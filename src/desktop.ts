@@ -7,11 +7,13 @@ import { registerProjectHandlers } from "./project-ipc.js";
 import { TeamFileStore } from "./team-files.js";
 import { registerTeamHandlers } from "./team-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
+import { createClaudeCli } from "./claude-cli.js";
+import { registerClaudeHandlers } from "./claude-ipc.js";
 import { S } from "./strings.js";
 
-type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain">;
+type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell">;
 
-export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: Desktop): Promise<void> {
+export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, shell }: Desktop): Promise<void> {
   app.setName(S.app.name);
   if (!app.requestSingleInstanceLock()) {
     app.quit();
@@ -32,7 +34,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: 
   try {
     await app.whenReady();
     const root = app.getPath("userData");
-    const store = new AgentFileStore(root, createSystemKeychain());
+    const keychain = createSystemKeychain();
+    const store = new AgentFileStore(root, keychain);
+    const claude = createClaudeCli({ keychain });
+    app.on("before-quit", () => { void claude.cancelLogin().catch(() => {}); });
     const agentExists = (id: string) => store.has(id);
     const projects = new ProjectFileStore(root, agentExists);
     const teams = new TeamFileStore(root, agentExists);
@@ -57,6 +62,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: 
     registerAgentHandlers(ipcMain, window.webContents, store);
     registerProjectHandlers(ipcMain, window.webContents, projects);
     registerTeamHandlers(ipcMain, window.webContents, teams);
+    registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

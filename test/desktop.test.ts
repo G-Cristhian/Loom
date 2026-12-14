@@ -50,7 +50,8 @@ function fixture() {
   const Menu = { setApplicationMenu: vi.fn() };
   const dialog = { showErrorBox: vi.fn() };
   const ipcMain = { handle: vi.fn() };
-  const electron = { app, BrowserWindow: Window, Menu, dialog, ipcMain } as unknown as Parameters<typeof runDesktop>[0];
+  const shell = { openExternal: vi.fn(async () => {}) };
+  const electron = { app, BrowserWindow: Window, Menu, dialog, ipcMain, shell } as unknown as Parameters<typeof runDesktop>[0];
   return { app, Window, Menu, dialog, loadFile, electron, ipcMain };
 }
 
@@ -89,6 +90,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
     "agents:list", "agents:save", "agents:delete", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete",
     "teams:list", "teams:create", "teams:update", "teams:delete",
+    "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({

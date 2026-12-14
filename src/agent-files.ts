@@ -137,6 +137,8 @@ export class AgentFileStore extends SafeDirectory {
       const hadKey = keyReference(parseJson(current["backend.json"]));
       const agent: Agent = {
         ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
+        backend: { id: input.backend.id, model: input.backend.model,
+          ...(input.backend.id === "claude" ? { authMethod: "cli" as const } : {}) },
         hasApiKey: !!apiKey || hadKey,
       };
       let previousKey: string | undefined;

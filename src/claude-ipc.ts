@@ -1,0 +1,18 @@
+import type { IpcMain, WebContents, shell } from "electron";
+import type { ClaudeCli } from "./claude-cli.js";
+import { storageHandler } from "./storage-ipc.js";
+
+export function registerClaudeHandlers(
+  ipcMain: Pick<IpcMain, "handle">,
+  contents: WebContents,
+  cli: Omit<ClaudeCli, "env">,
+  external: Pick<typeof shell, "openExternal">,
+): void {
+  const handle = storageHandler(ipcMain, contents);
+  handle("claude:status", 0, () => cli.status());
+  handle("claude:login", 0, () => cli.login());
+  handle("claude:cancelLogin", 0, () => cli.cancelLogin());
+  handle("claude:saveToken", 1, (token) => cli.saveToken(token));
+  handle("claude:removeToken", 0, () => cli.removeToken());
+  handle("claude:openInstallGuide", 0, () => external.openExternal("https://docs.claude.com/en/docs/claude-code/setup"));
+}

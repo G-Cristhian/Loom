@@ -11,6 +11,9 @@ import { ProjectFileStore } from "../src/project-files.js";
 import { TeamFileStore } from "../src/team-files.js";
 import type { LoomBridge } from "../src/bridge.js";
 import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
+import type { WebContents } from "electron";
+import { registerClaudeHandlers } from "../src/claude-ipc.js";
+import { claudeFixture, fakeToken } from "./claude-fixtures.js";
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "loom-preload-"));
@@ -22,7 +25,10 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await projects.initialize();
     const teams = new TeamFileStore(root, (id) => store.has(id));
     await teams.initialize();
-    const { invoke } = ipcFixture(store, projects, teams);
+    const { invoke, ipcMain, contents } = ipcFixture(store, projects, teams);
+    const claude = claudeFixture();
+    const external = { openExternal: vi.fn(async () => {}) };
+    registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude.cli, external);
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
@@ -41,7 +47,18 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams"]);
+    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams", "claude"]);
+    expect(Object.keys(bridge.claude)).toEqual(["status", "login", "cancelLogin", "saveToken", "removeToken", "openInstallGuide"]);
+    expect(await bridge.claude.status()).toEqual({ ok: true, value: { installed: true, signedIn: false, tokenSaved: false } });
+    expect(await bridge.claude.saveToken(fakeToken)).toEqual({ ok: true, value: undefined });
+    expect(await bridge.claude.status()).toEqual({ ok: true, value: { installed: true, signedIn: false, tokenSaved: true } });
+    expect(await bridge.claude.removeToken()).toEqual({ ok: true, value: undefined });
+    const login = bridge.claude.login();
+    expect(await bridge.claude.cancelLogin()).toEqual({ ok: true, value: undefined });
+    claude.child.emit("close", null);
+    expect(await login).toEqual({ ok: false, code: "storage" });
+    expect(await bridge.claude.openInstallGuide()).toEqual({ ok: true, value: undefined });
+    expect(external.openExternal).toHaveBeenCalledExactlyOnceWith("https://docs.claude.com/en/docs/claude-code/setup");
     expect(Object.keys(bridge.projects)).toEqual(["list", "create", "update", "setAgents", "delete"]);
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     const project = await bridge.projects.create({ type: "code", name: "Example" });

@@ -423,6 +423,7 @@ it("sends an optional password only through the bridge and keeps it out of agent
   const write = vi.spyOn(Storage.prototype, "setItem");
   await user.type(textbox(S.identity.name), "Keyed agent");
   await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "codex");
   const input = screen.getByLabelText(S.backend.apiKey) as HTMLInputElement;
   expect(input.type).toBe("password");
   expect(input.required).toBe(false);
@@ -447,6 +448,7 @@ it("shows a keychain error, retains the draft, and lets the user retry without a
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   await user.type(textbox(S.identity.name), "Ada");
   await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "codex");
   await user.type(screen.getByLabelText(S.backend.apiKey), "private-test-key");
   bridge.save.mockResolvedValueOnce({ ok: false, code: "keychain" });
   await user.click(screen.getByRole("button", { name: S.builder.save }));
@@ -463,6 +465,7 @@ it("shows a keychain error, retains the draft, and lets the user retry without a
 it("treats typing only an API key as an unsaved change", async () => {
   const { user } = await openBuilder();
   await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "codex");
   await user.type(screen.getByLabelText(S.backend.apiKey), "private-test-key");
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   const dialog = await screen.findByRole("dialog", { name: S.builder.leaveTitle });

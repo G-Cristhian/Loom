@@ -19,8 +19,8 @@ export class KeychainError extends Error {
 
 const SERVICE = "loom-agents";
 
-function onPath(command: string): string | undefined {
-  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+export function onPath(command: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
     try {
       const file = resolve(directory, command);
       accessSync(file, constants.X_OK);

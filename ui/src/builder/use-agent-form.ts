@@ -50,7 +50,7 @@ export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid
 
   useEffect(() => {
     onDirtyChange((draft !== initialDraft && JSON.stringify(draft) !== initialJson)
-      || apiKey.length > 0 || (rawOverride !== null && rawOverride !== initialRaw));
+      || (draft.backend.id !== "claude" && apiKey.length > 0) || (rawOverride !== null && rawOverride !== initialRaw));
   }, [draft, initialDraft, initialJson, initialRaw, rawOverride, apiKey, onDirtyChange]);
 
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
@@ -90,7 +90,8 @@ export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid
     }
     setSaving(true);
     try {
-      await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } }, apiKey || undefined);
+      await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } },
+        draft.backend.id === "claude" ? undefined : apiKey || undefined);
       setApiKey("");
       onExit();
     } catch (error) {

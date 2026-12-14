@@ -8,6 +8,7 @@ import { HarnessEditor } from "./harness-editor";
 import { SkillsEditor } from "./skills-editor";
 import { ToolsEditor } from "./tools-editor";
 import type { AgentForm } from "./use-agent-form";
+import { ClaudeConnection } from "./claude-connection";
 
 export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools"] as const;
 export type EditSection = typeof EDIT_SECTIONS[number];
@@ -34,11 +35,12 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
       </ToggleGroup.Root>
     </>;
     case "backend": return <>
-      <Hint>{S.backend.hint}</Hint>
+      <Hint>{draft.backend.id === "claude" ? S.backend.claude.hint : S.backend.hint}</Hint>
       <Field label={S.backend.picker}>
         <NativeSelect value={draft.backend.id} onChange={(event) => {
           const id = event.target.value as BackendId;
-          patch("backend", { id, model: BACKENDS[id].models[0].id });
+          setDraft((current) => ({ ...current, backend: { id, model: BACKENDS[id].models[0].id,
+            ...(id === "claude" ? { authMethod: "cli" as const } : {}) } }));
         }}>
           {Object.entries(BACKENDS).map(([id, backend]) => <option key={id} value={id}>{backend.label}</option>)}
         </NativeSelect>
@@ -48,9 +50,9 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
           {BACKENDS[draft.backend.id].models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
         </NativeSelect>
       </Field>
-      <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
+      {draft.backend.id === "claude" ? <ClaudeConnection /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
         <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
-      </Field>
+      </Field>}
     </>;
     case "harness": return <HarnessEditor harness={draft.harness} onHarnessChange={changeHarness}
         raw={raw} rawMode={rawMode} onRawModeChange={setRawMode} error={rawError} onRawChange={changeRaw} />;

@@ -598,3 +598,37 @@ it("refuses reads and writes through linked files without changing the link targ
   await store.delete(saved.id);
   expect(await fs.readFile(outside, "utf8")).toBe(original);
 });
+
+it("writes CLI auth for Claude and preserves an existing API key without accessing the keychain", async () => {
+  const oldDraft = draft();
+  delete oldDraft.backend.authMethod;
+  const agent = await store.save(oldDraft, "fixture-existing-key");
+  expect(agent.backend.authMethod).toBe("cli");
+  keychain.get.mockClear();
+  keychain.set.mockClear();
+  const saved = await store.save({ ...agentInput(agent), identity: { ...agent.identity, role: "Updated" } });
+  expect(await readJson(root, saved.id, "backend.json")).toEqual({ id: "claude", model: agent.backend.model, authMethod: "cli", apiKey: "keychain" });
+  expect(saved.hasApiKey).toBe(true);
+  expect(keychain.get).not.toHaveBeenCalled();
+  expect(keychain.set).not.toHaveBeenCalled();
+  expect(keychain.delete).not.toHaveBeenCalled();
+  expect(await keychain.get(saved.id)).toBe("fixture-existing-key");
+});
+
+it.each([undefined, "apiKey", null, 1, "cli"])("loads Claude authMethod %j as cli", async (authMethod) => {
+  const agent = await store.save(draft());
+  await fs.writeFile(join(root, "agents", agent.id, "backend.json"), JSON.stringify({ id: "claude", model: agent.backend.model, authMethod, apiKey: null }));
+  expect((await store.list())[0].backend).toEqual({ id: "claude", model: agent.backend.model, authMethod: "cli" });
+});
+
+it.each(["codex", "gpt"] as const)("never loads or saves authMethod for %s", async (id) => {
+  const model = id === "codex" ? "gpt-5-codex" : "gpt-4.1";
+  const agent = await store.save({ ...draft(), backend: { id, model } });
+  expect(await readJson(root, agent.id, "backend.json")).toEqual({ id, model, apiKey: null });
+  await fs.writeFile(join(root, "agents", agent.id, "backend.json"), JSON.stringify({ id, model, authMethod: "cli", apiKey: null }));
+  const loaded = (await store.list())[0];
+  expect(loaded.backend).toEqual({ id, model });
+  await store.save(agentInput(loaded));
+  expect(await readJson(root, agent.id, "backend.json")).toEqual({ id, model, apiKey: null });
+  await expect(store.save({ ...draft(), backend: { id, model, authMethod: "cli" } })).rejects.toMatchObject({ code: "invalid" });
+});
