@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { validSlugId } from "../../../src/text-validation.js";
 
 const currentRoute = () => location.hash || "#/";
 
@@ -13,6 +14,15 @@ export function agentPath(id: string, editing = false): string {
 export function parseAgentRoute(path: string): { id: string; editing: boolean } | null {
   const match = /^#\/agents\/([a-z0-9-]+)(\/edit)?$/.exec(path);
   return match ? { id: match[1], editing: !!match[2] } : null;
+}
+
+export function projectPath(id: string, editing = false): string {
+  return `#/project/${id}${editing ? "/edit" : ""}`;
+}
+
+export function parseProjectRoute(path: string): { id: string; editing: boolean } | null {
+  const match = /^#\/project\/([a-z0-9-]+)(\/edit)?$/.exec(path);
+  return match && match[0] === path && validSlugId(match[1]) ? { id: match[1], editing: !!match[2] } : null;
 }
 
 export function useHashRouter() {

@@ -42,13 +42,21 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
     expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams"]);
-    expect(Object.keys(bridge.projects)).toEqual(["list", "create"]);
+    expect(Object.keys(bridge.projects)).toEqual(["list", "create", "update", "delete"]);
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     const project = await bridge.projects.create({ type: "code", name: "Example" });
     expect(project.ok).toBe(true);
     if (!project.ok) throw new Error("Create failed");
     expect(project.value.id).toBe("example");
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [project.value] });
+    const updatedProject = await bridge.projects.update(project.value.id, { type: "code", name: "Renamed" });
+    expect(updatedProject).toMatchObject({ ok: true, value: {
+      id: "example", name: "Renamed", createdAt: project.value.createdAt, updatedAt: expect.any(String),
+    } });
+    expect(await bridge.projects.list()).toEqual({ ok: true, value: [updatedProject.ok && updatedProject.value] });
+    expect(await bridge.projects.delete(project.value.id)).toEqual({ ok: true, value: undefined });
+    expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
+    expect(await fs.readdir(join(root, "projects"))).toEqual([]);
     expect(Object.keys(bridge.agents)).toEqual(["list", "save", "delete"]);
     expect(await bridge.agents.list()).toEqual({ ok: true, value: [] });
     const saved = await bridge.agents.save(draft(), "secret-test-key");

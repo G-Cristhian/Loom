@@ -86,8 +86,10 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "teams"]);
   expect(await fs.readdir(join(root, "Loom", "projects"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "teams"))).toEqual([]);
-  expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual(["agents:list", "agents:save", "agents:delete", "projects:list", "projects:create", "teams:list", "teams:create"]);
-  expect(f.ipcMain.handle.mock.invocationCallOrder[6]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
+  expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
+    "agents:list", "agents:save", "agents:delete", "projects:list", "projects:create", "projects:update", "projects:delete", "teams:list", "teams:create",
+  ]);
+  expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({
     title: S.app.name,
     width: 1200,

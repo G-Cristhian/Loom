@@ -4,7 +4,7 @@ export const S = {
     name: "Loom",
     openFailed: "Loom could not open. Close the app and try again.",
   },
-  common: { close: "Close", error: "Something went wrong. Try again." },
+  common: { close: "Close", error: "Something went wrong. Try again.", edit: "Edit", delete: "Delete", home: "Home" },
   nav: { agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", files: "Files", settings: "Settings" },
   placeholder: { comingSoon: "Coming soon" },
   profile: {
@@ -40,6 +40,15 @@ export const S = {
     loadError: "Your teams could not be loaded. Close the app and try again.",
   },
   projects: {
+    detail: {
+      created: "Created", breadcrumbSeparator: "›",
+      empty: "No details yet. Use Edit to add some.",
+      loading: "Loading project.", notFound: "Project not found.",
+      editTitle: "Edit project", editDescription: "Update your project, then save your changes.",
+      deleteTitle: "Delete this project?",
+      deleteDescription: "Deleting this project removes its folder and all its files. This cannot be undone.",
+      deleteError: "Your project could not be deleted. Check that the app can write to its data folder and try again.",
+    },
     description: "Choose a type, then add your project details.",
     type: "Project type", save: "Save Project",
     saved: "Your saved projects are in the sidebar.",

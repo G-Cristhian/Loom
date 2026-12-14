@@ -29,5 +29,6 @@ export function normalizeProject(input: unknown): NormalizedProject {
 export function normalizeSavedProject(raw: unknown): Project {
   const { type, name, ...rest } = normalizeProject(raw);
   const createdAt = normalizeCreatedAt((raw as Record<string, unknown>).createdAt);
-  return { type, name, createdAt, ...rest };
+  const updatedAt = (raw as Record<string, unknown>).updatedAt;
+  return { type, name, createdAt, ...(updatedAt === undefined ? {} : { updatedAt: normalizeCreatedAt(updatedAt) }), ...rest };
 }

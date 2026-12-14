@@ -3,6 +3,13 @@ import { cn } from "./lib/utils";
 import { Slot } from "radix-ui";
 import { Checkbox } from "./components/ui/checkbox";
 import { Label } from "./components/ui/label";
+import { Card } from "./components/ui/card";
+
+export function ProfileCard({ title, children, wide = false }: { title: string; children: ReactNode; wide?: boolean }) {
+  return <section aria-label={title} className={wide ? "profile-wide" : undefined}>
+    <Card className="panel h-full"><h2>{title}</h2>{children}</Card>
+  </section>;
+}
 
 export function EmptyState({ children }: { children: ReactNode }) {
   return <div className="empty-state">{children}</div>;

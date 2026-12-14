@@ -5,17 +5,21 @@ import { ITEM_TYPE_IDS, isItemType } from "../../src/item-types.js";
 import { projectFields, type ProjectFieldKey, type ProjectInput, type ProjectType } from "../../src/projects/project.js";
 import { normalizeProject } from "../../src/projects/project-validation.js";
 import { Card } from "./components/ui/card";
+import { Badge } from "./components/ui/badge";
 import { FormHeader } from "./builder/form-header";
 import { ProjectFieldInput } from "./project-field-input";
 import { useFormSubmit } from "./lib/use-form-submit";
 
-export function ProjectCreator({ onSave, onExit, onDirtyChange }: {
+export function ProjectCreator({ initial, onSave, onExit, onDirtyChange }: {
+  initial?: ProjectInput;
   onSave: (input: ProjectInput) => Promise<void>;
   onExit: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const [type, setType] = useState<ProjectType | null>(null);
-  const [values, setValues] = useState<Partial<Record<ProjectFieldKey, string>>>({});
+  const [type, setType] = useState<ProjectType | null>(initial?.type ?? null);
+  const [baseline] = useState<Partial<Record<ProjectFieldKey, string>>>(() => initial
+    ? Object.fromEntries(projectFields(initial.type).map((field) => [field.key, initial[field.key] ?? ""])) : {});
+  const [values, setValues] = useState(baseline);
   const [attempted, setAttempted] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const nameError = attempted && !values.name?.trim();
@@ -24,7 +28,9 @@ export function ProjectCreator({ onSave, onExit, onDirtyChange }: {
     onExit();
   }, { invalid: S.projects.invalidError, storage: S.projects.saveError });
 
-  useEffect(() => { onDirtyChange(Object.values(values).some((value) => value.trim() !== "")); }, [values, onDirtyChange]);
+  useEffect(() => {
+    onDirtyChange(Object.entries(values).some(([key, value]) => value.trim() !== (baseline[key as ProjectFieldKey] ?? "").trim()));
+  }, [values, baseline, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   async function save() {
@@ -39,16 +45,17 @@ export function ProjectCreator({ onSave, onExit, onDirtyChange }: {
   }
 
   return <form className="builder" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    <FormHeader title={S.home.newProject} description={S.projects.description} saveLabel={S.projects.save}
+    <FormHeader title={initial ? S.projects.detail.editTitle : S.home.newProject}
+      description={initial ? S.projects.detail.editDescription : S.projects.description} saveLabel={initial ? S.edit.save : S.projects.save}
       saving={saving} error={error} onCancel={onExit} showSave={type !== null} />
     <Card className="panel">
       <h2>{S.projects.type}</h2>
-      <RadioGroup.Root className="segmented-switch flex-wrap" aria-label={S.projects.type} value={type ?? ""}
+      {initial ? <Badge>{S.types[initial.type]}</Badge> : <RadioGroup.Root className="segmented-switch flex-wrap" aria-label={S.projects.type} value={type ?? ""}
         disabled={saving} onValueChange={(value) => {
           if (isItemType(value)) { setType(value); setError(null); }
         }}>
         {ITEM_TYPE_IDS.map((id) => <RadioGroup.Item key={id} value={id}>{S.types[id]}</RadioGroup.Item>)}
-      </RadioGroup.Root>
+      </RadioGroup.Root>}
       {type && <fieldset className="form min-w-0" disabled={saving}>
         {projectFields(type).map((field) => <ProjectFieldInput key={field.key} field={field} value={values[field.key] ?? ""}
           onChange={(value) => setValues((current) => ({ ...current, [field.key]: value }))}

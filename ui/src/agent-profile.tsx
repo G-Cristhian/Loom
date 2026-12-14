@@ -1,20 +1,13 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { S } from "../../src/strings";
 import type { SavedAgent } from "../../src/agents/agent.js";
 import { MEMORY_CATEGORIES, modelLabel } from "../../src/agents/agent-data.js";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
-import { Card } from "./components/ui/card";
-import { CheckRow, Hint } from "./shared";
+import { CheckRow, Hint, ProfileCard } from "./shared";
 import { harnessToConfig } from "../../src/agents/harness-config.js";
 import { cn } from "./lib/utils";
 import { agentPath } from "./lib/hash-router";
-
-function ProfileCard({ title, children, wide = false }: { title: string; children: ReactNode; wide?: boolean }) {
-  return <section aria-label={title} className={wide ? "profile-wide" : undefined}>
-    <Card className="panel h-full"><h2>{title}</h2>{children}</Card>
-  </section>;
-}
 
 function PromptPreview({ prompt }: { prompt: string }) {
   const [expanded, setExpanded] = useState(false);

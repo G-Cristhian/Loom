@@ -255,3 +255,149 @@ it("skips symlink entries and refuses a linked projects root", async () => {
   await expect(store.create({ type: "code", name: "Stop" })).rejects.toMatchObject({ code: "storage" });
   expect(await fs.readdir(external)).toEqual(["project.json"]);
 });
+
+it("updates both files, preserving the folder id, creation date, agent assignments and sessions", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+  const saved = await store.create({ type: "writing", name: "Draft", writingType: "docs", description: "Old description" });
+  const folder = join(root, "projects", saved.id);
+  const agents = join(folder, "agents.json");
+  const session = join(folder, "sessions", "notes.md");
+  await fs.writeFile(agents, '["ada"]\n');
+  await fs.writeFile(session, "Keep this session");
+  const before = await Promise.all([agents, session].map((path) => fs.stat(path)));
+  vi.setSystemTime(new Date("2026-02-01T12:00:00.000Z"));
+  const updated = await store.update(saved.id, {
+    type: "writing", name: "  Renamed  ", writingType: "blog", audience: "Readers", additionalContext: "Line one\nLine two",
+    id: "ignored", createdAt: "ignored", updatedAt: "ignored", framework: "ignored",
+  });
+  expect(updated).toEqual({ type: "writing", name: "Renamed", id: saved.id, createdAt: saved.createdAt,
+    updatedAt: "2026-02-01T12:00:00.000Z", writingType: "blog", audience: "Readers", description: "", additionalContext: "Line one\nLine two" });
+  const { id, ...project } = updated;
+  expect(await fs.readFile(join(folder, "project.json"), "utf8")).toBe(JSON.stringify(project, null, 2) + "\n");
+  expect(await fs.readFile(join(folder, "context.md"), "utf8")).toBe(
+    "# Renamed\n\nA writing project.\n\n## Writing type\n\nBlog\n\n## Target audience\n\nReaders\n\n## Additional context\n\nLine one\nLine two\n",
+  );
+  expect(await fs.readFile(agents, "utf8")).toBe('["ada"]\n');
+  expect(await fs.readFile(session, "utf8")).toBe("Keep this session");
+  const after = await Promise.all([agents, session].map((path) => fs.stat(path)));
+  expect(after.map((info) => [info.ino, info.mtimeMs])).toEqual(before.map((info) => [info.ino, info.mtimeMs]));
+  expect(await fs.readdir(join(root, "projects"))).toEqual([id]);
+  expect(await fs.readdir(folder)).toEqual(["agents.json", "context.md", "project.json", "sessions"]);
+  expect(await new ProjectFileStore(root).list()).toEqual([updated]);
+});
+
+it.each([{ type: "code", name: "Changed type" }, { type: "other", name: "" }, { type: "other", name: "Name", description: 42 }])(
+  "rejects an invalid update without changing the saved project: %j", async (input) => {
+    const saved = await store.create({ type: "other", name: "Original" });
+    await expect(store.update(saved.id, input)).rejects.toMatchObject({ code: "invalid" });
+    expect(await store.list()).toEqual([saved]);
+  },
+);
+
+it.each(["missing", "../escape", "", "Uppercase", "two--hyphens", "-leading", "trailing-", "a".repeat(65), null])(
+  "rejects unknown or invalid ids for update and delete: %j", async (id) => {
+    await expect(store.update(id, { type: "other", name: "Name" })).rejects.toMatchObject({ code: "invalid" });
+    await expect(store.delete(id)).rejects.toMatchObject({ code: "invalid" });
+    expect(await fs.readdir(join(root, "projects"))).toEqual([]);
+  },
+);
+
+it.each(["missing", "malformed", "invalid", "directory", "unreadable"])("rejects update when project.json is %s", async (kind) => {
+  const saved = await store.create({ type: "other", name: "Name" });
+  const path = join(root, "projects", saved.id, "project.json");
+  if (kind === "missing" || kind === "directory") await fs.rm(path);
+  if (kind === "directory") await fs.mkdir(path);
+  if (kind === "malformed") await fs.writeFile(path, "{");
+  if (kind === "invalid") await fs.writeFile(path, "{}");
+  if (kind === "unreadable") vi.spyOn(fs, "readFile").mockRejectedValueOnce(new Error("Read failed"));
+  await expect(store.update(saved.id, { type: "other", name: "Changed" })).rejects.toMatchObject({ code: "invalid" });
+});
+
+it.each([1, 2])("keeps both original files and cleans partial temp files if update write %i fails", async (failedWrite) => {
+  const saved = await store.create({ type: "other", name: "Original", description: "Keep" });
+  const folder = join(root, "projects", saved.id);
+  const snapshot = () => Promise.all(["project.json", "context.md"].map((file) => fs.readFile(join(folder, file), "utf8")));
+  const before = await snapshot();
+  const originalWrite = fs.writeFile;
+  let writes = 0;
+  const write = vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
+    if (++writes === failedWrite) {
+      await originalWrite(args[0], "Partial write");
+      throw new Error("Disk full");
+    }
+    return originalWrite(...args);
+  });
+  await expect(store.update(saved.id, { type: "other", name: "Changed" })).rejects.toThrow("Disk full");
+  expect(await snapshot()).toEqual(before);
+  expect(await fs.readdir(folder)).toEqual(["agents.json", "context.md", "project.json", "sessions"]);
+  expect(await store.list()).toEqual([saved]);
+  write.mockRestore();
+  expect((await store.update(saved.id, { type: "other", name: "Retry" })).name).toBe("Retry");
+});
+
+it("queues reads and deletion behind an update, then removes the whole project folder", async () => {
+  const saved = await store.create({ type: "other", name: "Original" });
+  await fs.writeFile(join(root, "projects", saved.id, "sessions", "notes.md"), "Session");
+  const started = deferred();
+  const paused = deferred();
+  const originalWrite = fs.writeFile;
+  vi.spyOn(fs, "writeFile").mockImplementationOnce(async (...args) => {
+    started.resolve();
+    await paused.promise;
+    return originalWrite(...args);
+  });
+  const update = store.update(saved.id, { type: "other", name: "Changed" });
+  await started.promise;
+  const list = store.list();
+  const rename = vi.spyOn(fs, "rename");
+  const deleting = store.delete(saved.id);
+  expect(rename).not.toHaveBeenCalled();
+  paused.resolve();
+  expect(await list).toEqual([await update]);
+  await deleting;
+  expect(await store.list()).toEqual([]);
+  expect(await fs.readdir(join(root, "projects"))).toEqual([]);
+});
+
+it("rejects a symlinked project folder on update and delete without touching its target", async () => {
+  const saved = await store.create({ type: "other", name: "Original" });
+  const external = join(root, "external");
+  const folder = join(root, "projects", saved.id);
+  await fs.rename(folder, external);
+  await fs.symlink(external, folder);
+  await expect(store.update(saved.id, { type: "other", name: "Changed" })).rejects.toMatchObject({ code: "invalid" });
+  await expect(store.delete(saved.id)).rejects.toMatchObject({ code: "storage" });
+  expect(JSON.parse(await fs.readFile(join(external, "project.json"), "utf8")).name).toBe("Original");
+  expect(await fs.readlink(folder)).toBe(external);
+});
+
+it.each(["project.json", "context.md"])("rejects a linked %s during update and leaves its target intact", async (file) => {
+  const saved = await store.create({ type: "other", name: "Original" });
+  const folder = join(root, "projects", saved.id);
+  const target = join(root, "external-file");
+  await fs.rename(join(folder, file), target);
+  const before = await fs.readFile(target, "utf8");
+  await fs.symlink(target, join(folder, file));
+  await expect(store.update(saved.id, { type: "other", name: "Changed" })).rejects.toHaveProperty("code");
+  expect(await fs.readFile(target, "utf8")).toBe(before);
+  expect(await fs.readdir(folder)).toEqual(["agents.json", "context.md", "project.json", "sessions"]);
+});
+
+it("keeps a project when delete cannot rename the folder", async () => {
+  const saved = await store.create({ type: "other", name: "Keep" });
+  vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("Rename failed"));
+  await expect(store.delete(saved.id)).rejects.toThrow("Rename failed");
+  expect(await store.list()).toEqual([saved]);
+  expect(await fs.readdir(join(root, "projects"))).toEqual([saved.id]);
+});
+
+it("hides a deleted project when removal fails and sweeps its temporary folder on startup", async () => {
+  const saved = await store.create({ type: "other", name: "Remove" });
+  vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("Removal interrupted"));
+  await store.delete(saved.id);
+  expect(await store.list()).toEqual([]);
+  expect(await fs.readdir(join(root, "projects"))).toEqual([expect.stringMatching(/^\.tmp-/)]);
+  await new ProjectFileStore(root).initialize();
+  expect(await fs.readdir(join(root, "projects"))).toEqual([]);
+});

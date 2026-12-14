@@ -38,7 +38,7 @@ export type ProjectType = ItemType;
 export type ProjectFieldKey = keyof typeof PROJECT_FIELDS;
 export type ProjectInput = { type: ProjectType; name: string } & Partial<Record<ProjectFieldKey, string>>;
 export type NormalizedProject = ProjectInput & { additionalContext: string };
-export type Project = NormalizedProject & { createdAt: string };
+export type Project = NormalizedProject & { createdAt: string; updatedAt?: string };
 export type SavedProject = Project & { id: string };
 
 export function projectFields(type: ProjectType) {
