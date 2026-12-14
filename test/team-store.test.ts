@@ -62,6 +62,15 @@ it("keeps member rows on load after an agent is deleted", async () => {
   await expect(store.create(input)).rejects.toMatchObject({ code: "invalid" });
 });
 
+it("lists a saved team with unknown keys using its folder id", async () => {
+  const saved = await store.create(input);
+  const { id, ...team } = saved;
+  await fs.writeFile(join(root, "teams", id, "team.json"), json({
+    ...team, id: "other-id", futureField: { enabled: true },
+  }));
+  expect(await new TeamFileStore(root, (id) => agents.has(id)).list()).toEqual([saved]);
+});
+
 it("reserves suffixes for simultaneous creates and after a restart", async () => {
   const saved = await Promise.all([store.create(input), store.create(input), store.create(input)]);
   expect(saved.map((team) => team.id)).toEqual(["builders", "builders-2", "builders-3"]);
@@ -100,7 +109,7 @@ it("loads sorted teams on startup, skipping broken and non-slug folders and swee
   for (const [name, content] of Object.entries({
     broken: "{", missing: undefined, empty: "{}", "wrong-type": json({ ...raw, type: "unknown" }),
     "bad-date": json({ ...raw, createdAt: "yesterday" }), "noncanonical-date": json({ ...raw, createdAt: "2026-01-02T00:00:00Z" }),
-    "extra-key": json({ ...raw, id: "extra-key" }), "bad-member": json({ ...raw, members: [{ ...member, roleLabel: "" }] }),
+    "bad-member": json({ ...raw, members: [{ ...member, roleLabel: "" }] }),
     ".tmp-leftover": json(raw), Uppercase: json(raw), "has space": json(raw), under_score: json(raw),
     "-leading": json(raw), "trailing-": json(raw), "two--hyphens": json(raw), ["a".repeat(65)]: json(raw),
   })) {
@@ -140,8 +149,8 @@ it.each(invalidInputs.map((value, i) => [i, value] as const))("rejects invalid i
 
 it("applies the same field validation to persisted teams", () => {
   for (const value of invalidInputs) {
-    // createdAt is allowed on load, but all other invalid fields must still fail.
-    if (value && typeof value === "object" && "createdAt" in value) continue;
+    // Saved dates and unknown top-level keys are allowed on load.
+    if (value && typeof value === "object" && ["createdAt", "extra", "id"].some((key) => key in value)) continue;
     expect(() => normalizeSavedTeam({ ...value as object, createdAt: timestamp })).toThrow("invalid");
   }
 });
@@ -300,7 +309,7 @@ it.each([
 it("checks all new members concurrently and skips existence checks for kept members", async () => {
   const saved = await store.create(input);
   const paused = deferred<boolean>();
-  const exists = vi.fn(() => paused.promise);
+  const exists = vi.fn<(id: string) => Promise<boolean>>();
   const checkingStore = new TeamFileStore(root, exists);
   const started = deferred();
   exists.mockImplementation(() => {
@@ -359,6 +368,20 @@ it("rejects a linked team.json during update without touching its target", async
   const before = await fs.readFile(target, "utf8");
   await fs.symlink(target, path);
   await expect(store.update(saved.id, { ...input, name: "Changed" })).rejects.toMatchObject({ code: "storage" });
+  expect(await fs.readFile(target, "utf8")).toBe(before);
+  expect(await fs.readlink(path)).toBe(target);
+});
+
+it("rejects invalid update input before reading a linked team.json", async () => {
+  const saved = await store.create(input);
+  const path = join(root, "teams", saved.id, "team.json");
+  const target = join(root, "external-file");
+  await fs.rename(path, target);
+  const before = await fs.readFile(target, "utf8");
+  await fs.symlink(target, path);
+  const read = vi.spyOn(fs, "readFile");
+  await expect(store.update(saved.id, { ...input, name: "" })).rejects.toMatchObject({ code: "invalid" });
+  expect(read).not.toHaveBeenCalled();
   expect(await fs.readFile(target, "utf8")).toBe(before);
   expect(await fs.readlink(path)).toBe(target);
 });

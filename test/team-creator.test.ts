@@ -48,7 +48,7 @@ it.each(["#/", "#/teams"])("opens New Team from %s with all fields and shared ty
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   expect(screen.getByRole("heading", { name: S.home.newTeam })).toBeTruthy();
   expect(textbox(S.projects.fields.name).required).toBe(true);
-  expect(textbox(S.projects.fields.description)).toBeTruthy();
+  expect(textbox(S.common.description)).toBeTruthy();
   const type = select(S.teams.type);
   expect(type.required).toBe(true);
   expect(type.value).toBe("");
@@ -193,7 +193,7 @@ it("focuses the first empty role, shows row errors and preserves other member ro
 it("saves each member role, returns home and shows one sidebar item with a type badge", async () => {
   const { user, bridge } = await openCreator();
   await nameAndType(user, "  Builders  ");
-  await user.type(textbox(S.projects.fields.description), "  Build together{Enter}Review changes  ");
+  await user.type(textbox(S.common.description), "  Build together{Enter}Review changes  ");
   await add(user);
   await user.type(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }), "  Lead Dev  ");
   await add(user, "grace");
@@ -239,7 +239,7 @@ it("cancels a filled team without saving or prompting", async () => {
 it.each(["untouched", "picker only", "whitespace", "cleared", "removed member"])("leaves a %s draft without a dirty prompt", async (kind) => {
   const { user, bridge } = await openCreator();
   if (kind === "picker only") await user.selectOptions(select(S.teams.agent), "ada");
-  if (kind === "whitespace") await user.type(textbox(S.projects.fields.description), "  {Enter}  ");
+  if (kind === "whitespace") await user.type(textbox(S.common.description), "  {Enter}  ");
   if (kind === "cleared") {
     await user.type(textbox(S.projects.fields.name), "Clear this");
     await user.clear(textbox(S.projects.fields.name));
@@ -259,7 +259,7 @@ it.each(["name", "type", "description", "member"])("prompts after changing %s, k
   const { user, bridge } = await openCreator();
   if (kind === "type") await user.selectOptions(select(S.teams.type), "code");
   if (kind === "name") await user.type(textbox(S.projects.fields.name), "Draft");
-  if (kind === "description") await user.type(textbox(S.projects.fields.description), "Draft");
+  if (kind === "description") await user.type(textbox(S.common.description), "Draft");
   if (kind === "member") await add(user);
   await user.click(screen.getByRole("link", { name: S.nav.teams }));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
@@ -267,7 +267,7 @@ it.each(["name", "type", "description", "member"])("prompts after changing %s, k
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   if (kind === "type") expect(select(S.teams.type).value).toBe("code");
   if (kind === "name") expect(textbox(S.projects.fields.name).value).toBe("Draft");
-  if (kind === "description") expect(textbox(S.projects.fields.description).value).toBe("Draft");
+  if (kind === "description") expect(textbox(S.common.description).value).toBe("Draft");
   if (kind === "member") expect(row("Ada")).toBeTruthy();
   await user.click(screen.getByRole("link", { name: S.nav.teams }));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });

@@ -75,7 +75,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(updatedTeam).toMatchObject({ ok: true, value: {
       id: "builders", name: "Renamed team", type: "research", createdAt: team.value.createdAt, updatedAt: expect.any(String),
     } });
-    expect(await bridge.teams.list()).toEqual({ ok: true, value: [updatedTeam.ok && updatedTeam.value] });
+    if (!updatedTeam.ok) throw new Error("Update failed");
+    expect(await bridge.teams.list()).toEqual({ ok: true, value: [updatedTeam.value] });
     expect(await bridge.teams.delete(team.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.teams.list()).toEqual({ ok: true, value: [] });
     expect(await fs.readdir(join(root, "teams"))).toEqual([]);

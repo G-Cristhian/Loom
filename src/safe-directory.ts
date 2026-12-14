@@ -116,6 +116,11 @@ export class SafeDirectory {
     }
   }
 
+  protected async deleteItem(directory: string, id: unknown): Promise<void> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(() => this.removeFolder(directory, id));
+  }
+
   protected async removeFolder(directory: string, id: string, afterRename?: () => Promise<void>): Promise<void> {
     const folder = join(directory, id);
     const info = await this.stat(folder);

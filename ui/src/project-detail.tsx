@@ -6,13 +6,10 @@ import { projectPath } from "./lib/hash-router";
 
 export function ProjectDetail({ project, onDelete }: { project: SavedProject; onDelete: () => void }) {
   const fields = projectFields(project.type).filter((field) => field.key !== "name" && project[field.key]?.trim());
-  return <div className="project-detail">
+  return <div className="item-detail">
     <Breadcrumb name={project.name} />
-    <ProfileHeader title={project.name} badge={S.types[project.type]} editHref={projectPath(project.id, true)} onDelete={onDelete}>
-      <Hint>{S.projects.detail.created}{" "}<time dateTime={project.createdAt}>
-        {new Date(project.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}
-      </time></Hint>
-    </ProfileHeader>
+    <ProfileHeader title={project.name} badge={S.types[project.type]} createdAt={project.createdAt}
+      editHref={projectPath(project.id, true)} onDelete={onDelete} />
     <div className="profile-grid">
       {fields.length ? fields.map((field) => <ProfileCard key={field.key} title={field.label}>
         <p className="profile-text">{field.options?.[project[field.key]!] ?? project[field.key]}</p>

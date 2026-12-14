@@ -35,6 +35,10 @@ type DeleteDescriptor = {
   errorMessage: string; run: () => Promise<void>;
 };
 
+function findRouted<T extends { id: string }>(items: T[], route: { id: string } | null): T | undefined {
+  return validSlugId(route?.id) ? items.find((item) => item.id === route.id) : undefined;
+}
+
 const sections = [
   { route: "#/agents", label: S.nav.agentLibrary, icon: BookOpen },
   { route: "#/projects", label: S.nav.projects, icon: Folder },
@@ -108,11 +112,11 @@ export function App() {
   }
 
   const agentRoute = router.route === "#/agents" ? null : parseAgentRoute(router.route);
-  const activeAgent = validSlugId(agentRoute?.id) ? agents.find((agent) => agent.id === agentRoute.id) : undefined;
+  const activeAgent = findRouted(agents, agentRoute);
   const projectRoute = parseProjectRoute(router.route);
-  const activeProject = validSlugId(projectRoute?.id) ? projects.find((project) => project.id === projectRoute.id) : undefined;
+  const activeProject = findRouted(projects, projectRoute);
   const teamRoute = parseTeamRoute(router.route);
-  const activeTeam = validSlugId(teamRoute?.id) ? teams.find((team) => team.id === teamRoute.id) : undefined;
+  const activeTeam = findRouted(teams, teamRoute);
   const placeholder = sections.find((section) => section.route === router.route && section.placeholder);
   const homeResources = [
     { route: "#/agents", id: "agent-library-title", title: S.nav.agentLibrary, icon: BookOpen,
@@ -141,12 +145,14 @@ export function App() {
   }
 
   let content: ReactNode;
+  let showsAgentLoadError = false;
   if (router.route === NEW_AGENT_ROUTE) {
     content = <AgentBuilder onDirtyChange={onDirtyChange} onSave={persistAgent}
       onExit={() => router.leave("#/")} />;
   } else if (router.route === NEW_PROJECT_ROUTE) {
     content = <ProjectCreator onDirtyChange={onDirtyChange} onSave={persistProject} onExit={() => router.leave("#/")} />;
   } else if (router.route === NEW_TEAM_ROUTE) {
+    showsAgentLoadError = true;
     content = <TeamCreator agents={agents} loading={loading} loadError={loadError}
       onDirtyChange={onDirtyChange} onSave={persistTeam} onExit={() => router.leave("#/")} />;
   } else if (projectRoute) {
@@ -160,6 +166,7 @@ export function App() {
           await deleteProject(project.id); removeProject(project.id);
         })} />} />;
   } else if (teamRoute) {
+    showsAgentLoadError = !!activeTeam && teamRoute.editing;
     content = <SavedItemPage item={activeTeam} loading={teamLoading} loadError={teamLoadError} editing={teamRoute.editing}
       messages={{ ...S.teams.detail, loadError: S.teams.loadError }}
       edit={(team) => <TeamCreator key={team.id} initial={team} agents={agents} loading={loading} loadError={loadError}
@@ -251,7 +258,7 @@ export function App() {
         </ToggleGroup.Root>
       </aside>
       <main className="page-content">
-        {loadError && router.route !== NEW_TEAM_ROUTE && !(activeTeam && teamRoute?.editing) && <Hint error>{S.library.loadError}</Hint>}
+        {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !projectRoute && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}
         {content}

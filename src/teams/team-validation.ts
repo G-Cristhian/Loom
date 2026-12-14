@@ -1,7 +1,7 @@
 import { isItemType } from "../item-types.js";
 import { PROJECT_FIELDS } from "../projects/project.js";
 import { StorageError } from "../storage-result.js";
-import { canonicalDate, fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
+import { fieldText, object, savedDates, validSlugId } from "../text-validation.js";
 import { MAX_TEAM_MEMBERS, type Team } from "./team.js";
 
 export function normalizeTeam(input: unknown): Omit<Team, "createdAt" | "updatedAt"> {
@@ -25,7 +25,6 @@ export function normalizeTeam(input: unknown): Omit<Team, "createdAt" | "updated
 }
 
 export function normalizeSavedTeam(raw: unknown): Team {
-  const { createdAt, updatedAt: rawUpdatedAt, ...input } = object(raw);
-  const updatedAt = canonicalDate(rawUpdatedAt);
-  return { ...normalizeTeam(input), createdAt: normalizeCreatedAt(createdAt), ...(updatedAt === undefined ? {} : { updatedAt }) };
+  const { name, type, description, members } = object(raw);
+  return { ...normalizeTeam({ name, type, description, members }), ...savedDates(raw) };
 }

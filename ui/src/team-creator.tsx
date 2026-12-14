@@ -10,12 +10,22 @@ import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Input } from "./components/ui/input";
 import { ProjectFieldInput } from "./project-field-input";
+import { MemberName, useAgentNames } from "./member-name";
 import { NEW_AGENT_ROUTE } from "./lib/hash-router";
 import { useFormSubmit } from "./lib/use-form-submit";
 import { Field, Hint, NativeSelect } from "./shared";
 
 const createCopy = { title: S.home.newTeam, description: S.teams.description, saveLabel: S.teams.save };
 const editCopy = { title: S.teams.detail.editTitle, description: S.teams.detail.editDescription, saveLabel: S.edit.save };
+
+type TeamForm = { name: string; type: ItemType | ""; description: string; members: TeamMember[] };
+
+function snapshot({ name, type, description, members }: TeamForm) {
+  return JSON.stringify({
+    name: name.trim(), type, description: description.trim(),
+    members: members.map(({ agentSlug, roleLabel }) => ({ agentSlug, roleLabel: roleLabel.trim() })),
+  });
+}
 
 export function TeamCreator({ initial, agents, loading, loadError, onSave, onExit, onDirtyChange }: {
   initial?: TeamInput;
@@ -27,19 +37,20 @@ export function TeamCreator({ initial, agents, loading, loadError, onSave, onExi
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const copy = initial ? editCopy : createCopy;
-  const [baseline] = useState(() => ({
-    name: initial?.name ?? "", type: initial?.type ?? ("" as const), description: initial?.description ?? "", members: initial?.members ?? [],
+  const [baseline] = useState<TeamForm>(() => ({
+    name: initial?.name ?? "", type: initial?.type ?? "", description: initial?.description ?? "", members: initial?.members ?? [],
   }));
+  const baselineSnapshot = useMemo(() => snapshot(baseline), [baseline]);
   const [name, setName] = useState(baseline.name);
-  const [type, setType] = useState<ItemType | "">(baseline.type);
+  const [type, setType] = useState(baseline.type);
   const [description, setDescription] = useState(baseline.description);
-  const [members, setMembers] = useState<TeamMember[]>(baseline.members);
+  const [members, setMembers] = useState(baseline.members);
   const [selectedAgent, setSelectedAgent] = useState("");
   const [attempted, setAttempted] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const typeInput = useRef<HTMLSelectElement>(null);
   const roleInputs = useRef(new Map<string, HTMLInputElement>());
-  const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.identity.name])), [agents]);
+  const agentNames = useAgentNames(agents);
   const memberSlugs = new Set(members.map((member) => member.agentSlug));
   const available = agents.filter((agent) => !memberSlugs.has(agent.id));
   const full = members.length >= MAX_TEAM_MEMBERS;
@@ -49,10 +60,8 @@ export function TeamCreator({ initial, agents, loading, loadError, onSave, onExi
   }, { invalid: S.teams.invalidError, storage: S.teams.saveError });
 
   useEffect(() => {
-    onDirtyChange(name.trim() !== baseline.name.trim() || type !== baseline.type || description.trim() !== baseline.description.trim()
-      || members.length !== baseline.members.length || members.some((member, index) =>
-        member.agentSlug !== baseline.members[index]?.agentSlug || member.roleLabel.trim() !== baseline.members[index]?.roleLabel.trim()));
-  }, [name, type, description, members, baseline, onDirtyChange]);
+    onDirtyChange(snapshot({ name, type, description, members }) !== baselineSnapshot);
+  }, [name, type, description, members, baselineSnapshot, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   function addMember() {
@@ -97,7 +106,7 @@ export function TeamCreator({ initial, agents, loading, loadError, onSave, onExi
             {ITEM_TYPE_IDS.map((id) => <option key={id} value={id}>{S.types[id]}</option>)}
           </NativeSelect>
         </Field>
-        <ProjectFieldInput field={PROJECT_FIELDS.description} value={description} onChange={setDescription} />
+        <ProjectFieldInput field={{ ...PROJECT_FIELDS.description, label: S.common.description }} value={description} onChange={setDescription} />
       </fieldset>
     </Card>
     <Card className="panel">
@@ -122,9 +131,7 @@ export function TeamCreator({ initial, agents, loading, loadError, onSave, onExi
         {members.length > 0 && <ul className="library-list">
           {members.map((member) => <li key={member.agentSlug}>
             <Card className="library-card">
-              <h3 className={agentNames.has(member.agentSlug) ? undefined : "hint"}>
-                {agentNames.get(member.agentSlug) ?? (loading || loadError ? member.agentSlug : S.teams.detail.deleted)}
-              </h3>
+              <MemberName as="h3" slug={member.agentSlug} agentNames={agentNames} loading={loading} loadError={loadError} />
               <Field label={S.teams.roleLabel} error={attempted && !member.roleLabel.trim() ? S.teams.roleError : null}>
                 <Input value={member.roleLabel} placeholder={S.teams.rolePlaceholder} required aria-required maxLength={100}
                   ref={(input) => { if (input) roleInputs.current.set(member.agentSlug, input); else roleInputs.current.delete(member.agentSlug); }}

@@ -7,6 +7,7 @@ export const S = {
   common: {
     close: "Close", error: "Something went wrong. Try again.", home: "Go home",
     edit: "Edit", delete: "Delete", editAgent: "Edit Agent", deleteAgent: "Delete Agent",
+    created: "Created", description: "Description",
   },
   nav: { agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", files: "Files", settings: "Settings" },
   placeholder: { comingSoon: "Coming soon" },
@@ -30,7 +31,7 @@ export const S = {
   types: { code: "Code", academic: "Academic", research: "Research", writing: "Writing", other: "Other" },
   teams: {
     detail: {
-      created: "Created", deleted: "(deleted)",
+      deleted: "(deleted)", namesLoadError: "Agent names could not be loaded.",
       empty: "No members yet. Use Edit to add some.",
       loading: "Loading team.", notFound: "Team not found.",
       editTitle: "Edit team", editDescription: "Update your team, then save your changes.",
@@ -53,7 +54,6 @@ export const S = {
   },
   projects: {
     detail: {
-      created: "Created",
       empty: "No details yet. Use Edit to add some.",
       loading: "Loading project.", notFound: "Project not found.",
       editTitle: "Edit project", editDescription: "Update your project, then save your changes.",

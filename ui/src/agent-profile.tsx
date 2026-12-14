@@ -44,7 +44,7 @@ export function AgentProfile({ agent, onDelete }: { agent: SavedAgent; onDelete:
     { name: S.tools.names.terminal, permission: permissions[tools.terminal.permission],
       detail: tools.terminal.permission === "allowed" ? tools.terminal.allowedCommands : undefined },
   ];
-  return <div className="agent-profile">
+  return <div className="item-detail agent-profile">
     <Breadcrumb name={identity.name} href="#/agents" label={S.profile.agents} />
     <ProfileHeader title={identity.name} badge={modelLabel(agent.backend)}
       marker={<span className="agent-dot" data-color={identity.color} aria-hidden="true" />}
