@@ -1,5 +1,5 @@
 import { StorageError } from "../storage-result.js";
-import { fieldText, normalizeCreatedAt, object } from "../text-validation.js";
+import { canonicalDate, fieldText, normalizeCreatedAt, object } from "../text-validation.js";
 import { isItemType } from "../item-types.js";
 import { projectFields, type NormalizedProject, type Project } from "./project.js";
 
@@ -29,6 +29,6 @@ export function normalizeProject(input: unknown): NormalizedProject {
 export function normalizeSavedProject(raw: unknown): Project {
   const { type, name, ...rest } = normalizeProject(raw);
   const createdAt = normalizeCreatedAt((raw as Record<string, unknown>).createdAt);
-  const updatedAt = (raw as Record<string, unknown>).updatedAt;
-  return { type, name, createdAt, ...(updatedAt === undefined ? {} : { updatedAt: normalizeCreatedAt(updatedAt) }), ...rest };
+  const updatedAt = canonicalDate((raw as Record<string, unknown>).updatedAt);
+  return { type, name, createdAt, ...(updatedAt === undefined ? {} : { updatedAt }), ...rest };
 }

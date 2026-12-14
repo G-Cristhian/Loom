@@ -4,6 +4,42 @@ import { Slot } from "radix-ui";
 import { Checkbox } from "./components/ui/checkbox";
 import { Label } from "./components/ui/label";
 import { Card } from "./components/ui/card";
+import { Badge } from "./components/ui/badge";
+import { Button } from "./components/ui/button";
+import { S } from "../../src/strings";
+
+export function Breadcrumb({ name, href = "#/", label = S.common.home }: { name: string; href?: string; label?: string }) {
+  return <nav aria-label={S.profile.breadcrumb} className="breadcrumb">
+    <a href={href}>{label}</a><span aria-hidden="true">{S.profile.breadcrumbSeparator}</span><span>{name}</span>
+  </nav>;
+}
+
+export function ProfileHeader({ title, badge, marker, children, editHref, editLabel = S.common.edit, deleteLabel = S.common.delete, onDelete }: {
+  title: string; badge: string; marker?: ReactNode; children: ReactNode; editHref: string;
+  editLabel?: string; deleteLabel?: string; onDelete: () => void;
+}) {
+  return <header className="page-head">
+    <div className="profile-identity">
+      <div className="profile-title">{marker}<h1>{title}</h1><Badge>{badge}</Badge></div>
+      {children}
+    </div>
+    <div className="button-row">
+      <Button asChild variant="outline"><a href={editHref}>{editLabel}</a></Button>
+      <Button type="button" variant="destructive" onClick={onDelete}>{deleteLabel}</Button>
+    </div>
+  </header>;
+}
+
+export function NotFoundCard({ loading, error = false, message }: { loading: boolean; error?: boolean; message: string }) {
+  return <Card className="panel"><EmptyState>
+    <Hint error={error}>{message}</Hint>
+    {!loading && <Button asChild variant="outline"><a href="#/">{S.common.home}</a></Button>}
+  </EmptyState></Card>;
+}
+
+export function LibraryLink({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
+  return <a href={href} className="library-link" aria-current={active ? "page" : undefined}>{children}</a>;
+}
 
 export function ProfileCard({ title, children, wide = false }: { title: string; children: ReactNode; wide?: boolean }) {
   return <section aria-label={title} className={wide ? "profile-wide" : undefined}>

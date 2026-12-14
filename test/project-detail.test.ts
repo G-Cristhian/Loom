@@ -4,7 +4,8 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
-import { parseProjectRoute, projectPath } from "../ui/src/lib/hash-router";
+import { agentPath, parseAgentRoute, parseProjectRoute, projectPath } from "../ui/src/lib/hash-router";
+import * as deleteConfirmation from "../ui/src/delete-confirmation";
 import { S } from "../src/strings.js";
 import type { ProjectInput } from "../src/projects/project.js";
 import { deferred } from "./agent-fixtures.js";
@@ -37,16 +38,23 @@ async function openEdit() {
   return result;
 }
 
-it("builds and parses project routes with slug ids", () => {
+it.each([
+  { segment: "project", pathFor: projectPath, parse: parseProjectRoute },
+  { segment: "agents", pathFor: agentPath, parse: parseAgentRoute },
+])("builds and parses $segment routes and retains malformed ids for not-found pages", ({ segment, pathFor, parse }) => {
   for (const id of ["app", "my-project-2", "a".repeat(64), "a".repeat(64) + "-23"]) {
-    expect(projectPath(id)).toBe(`#/project/${id}`);
-    expect(projectPath(id, true)).toBe(`#/project/${id}/edit`);
-    expect(parseProjectRoute(projectPath(id))).toEqual({ id, editing: false });
-    expect(parseProjectRoute(projectPath(id, true))).toEqual({ id, editing: true });
+    expect(pathFor(id)).toBe(`#/${segment}/${id}`);
+    expect(pathFor(id, true)).toBe(`#/${segment}/${id}/edit`);
+    expect(parse(pathFor(id))).toEqual({ id, editing: false });
+    expect(parse(pathFor(id, true))).toEqual({ id, editing: true });
   }
-  for (const path of ["#/projects/app", "#/project/UPPER", "#/project/has_space", "#/project/-start",
-    "#/project/end-", "#/project/two--parts", "#/project/app/extra", "#/project/", "#/project/%2F", "#/project/app\n", `#/project/${"a".repeat(65)}`]) {
-    expect(parseProjectRoute(path)).toBeNull();
+  for (const id of ["UPPER", "has_space", "-start", "end-", "two--parts", "app/extra", "", "%2F", "app\n", "a".repeat(65)]) {
+    expect(parse(pathFor(id))).toEqual({ id, editing: false });
+    expect(parse(pathFor(id, true))).toEqual({ id, editing: true });
+  }
+  expect(parse(`#/${segment}`)).toEqual({ id: "", editing: false });
+  for (const path of ["#/", "#/projects/app", `#/${segment}-other/app`]) {
+    expect(parse(path)).toBeNull();
   }
 });
 
@@ -118,7 +126,7 @@ it.each([false, true])("shows the load error without a not-found message (editin
   expect((await main().findByRole("alert")).textContent).toBe(S.projects.loadError);
   expect(main().queryByText(S.projects.detail.notFound)).toBeNull();
   expect(main().queryByText(S.projects.detail.loading)).toBeNull();
-  expect(main().getByRole("link", { name: S.profile.home })).toBeTruthy();
+  expect(main().getByRole("link", { name: S.common.home })).toBeTruthy();
 });
 
 it.each(["#/project/missing", "#/project/missing/edit", "#/project/UPPER", "#/project/two--parts",
@@ -129,7 +137,7 @@ it.each(["#/project/missing", "#/project/missing/edit", "#/project/UPPER", "#/pr
   render(createElement(App));
   await main().findByText(S.projects.detail.notFound);
   expect(main().queryByRole("link", { name: S.common.edit })).toBeNull();
-  await user.click(main().getByRole("link", { name: S.profile.home }));
+  await user.click(main().getByRole("link", { name: S.common.home }));
   await main().findByText(S.projects.saved);
   expect(location.hash).toBe("#/");
 });
@@ -230,6 +238,35 @@ it("confirms project deletion, removes its sidebar entry and returns home", asyn
   expect(bridge.projects.delete).toHaveBeenCalledExactlyOnceWith(project.id);
   expect(bridge.projects.list).toHaveBeenCalledOnce();
   expect(await bridge.projectStore.list()).toEqual([]);
+});
+
+it("closes the dialog, removes the sidebar entry and goes home when the project is already gone", async () => {
+  const { bridge, project, user } = await openProject();
+  await bridge.projectStore.delete(project.id);
+  await user.click(main().getByRole("button", { name: S.common.delete }));
+  const dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
+  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await main().findByText(S.home.noProjects);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("link", { name: /Project notes/ })).toBeNull();
+  expect(location.hash).toBe("#/");
+  expect(bridge.projects.delete).toHaveBeenCalledExactlyOnceWith(project.id);
+});
+
+it("retains the project delete descriptor when cancelling the dialog", async () => {
+  const original = deleteConfirmation.DeleteConfirmation;
+  const confirmation = vi.spyOn(deleteConfirmation, "DeleteConfirmation")
+    .mockImplementation((props) => createElement(original, props));
+  const { bridge, project, user } = await openProject();
+  await user.click(main().getByRole("button", { name: S.common.delete }));
+  const dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
+  await user.click(dialog.getByRole("button", { name: S.builder.cancel }));
+  expect(confirmation.mock.calls.at(-1)?.[0]).toMatchObject({
+    open: false, title: S.projects.detail.deleteTitle, description: S.projects.detail.deleteDescription,
+    name: project.name, confirmLabel: S.common.delete, cancelLabel: S.builder.cancel,
+  });
+  expect(bridge.projects.delete).not.toHaveBeenCalled();
+  expect(location.hash).toBe(projectPath(project.id));
 });
 
 it("keeps the delete dialog open with an error on failure and allows retry", async () => {

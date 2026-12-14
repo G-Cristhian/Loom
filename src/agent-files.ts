@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { join, sep } from "node:path";
 import { homedir } from "node:os";
-import { randomUUID } from "node:crypto";
 import type { Agent, SavedAgent } from "./agents/agent.js";
 import { agentSlug, record, recoverAgent, validAgentInput, validApiKey } from "./agents/agent-validation.js";
 import { validSlugId } from "./text-validation.js";
@@ -112,30 +111,6 @@ export class AgentFileStore extends SafeDirectory {
     };
   }
 
-  private async writeFiles(folder: string, files: Record<string, string>, current: Record<string, string | undefined>): Promise<boolean> {
-    const pending: [string, string][] = [];
-    try {
-      for (const [name, content] of Object.entries(files)) {
-        const path = join(folder, name);
-        const previous = Object.hasOwn(current, name) ? current[name] : (await this.readFile(path))?.content;
-        if (previous === content) continue;
-        const temporary = join(dirname(path), `${TEMP_PREFIX}${randomUUID()}`);
-        await this.stat(temporary);
-        pending.push([temporary, path]);
-        await fs.writeFile(temporary, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
-      }
-      // All writes must succeed before any original file is replaced. Backend is last.
-      for (const [temporary, path] of pending) {
-        await this.stat(temporary);
-        await this.stat(path);
-        await fs.rename(temporary, path);
-      }
-      return pending.length > 0;
-    } finally {
-      await Promise.all(pending.map(([temporary]) => this.remove(temporary)));
-    }
-  }
-
   async save(input: unknown, apiKey?: unknown): Promise<SavedAgent> {
     if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid");
     return this.queued(async () => {
@@ -179,7 +154,7 @@ export class AgentFileStore extends SafeDirectory {
         const destination = temporary ?? folder;
         const memory = join(destination, "memory");
         await this.ensureDirectory(memory);
-        written = await this.writeFiles(destination, this.files(agent), current);
+        written = await this.replaceFiles(this.agentsDirectory, destination, this.files(agent), current);
         if (temporary) {
           await this.stat(temporary);
           await this.stat(folder);
@@ -213,18 +188,12 @@ export class AgentFileStore extends SafeDirectory {
     if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
       const folder = this.folder(id);
-      const info = await this.stat(folder);
-      if (!info) return;
-      if (!info.isDirectory()) throw new StorageError("storage");
       const hadKey = keyReference(parseJson((await this.readFile(join(folder, "backend.json")))?.content));
-      const temporary = join(this.agentsDirectory, `${TEMP_PREFIX}${randomUUID()}`);
-      await this.stat(temporary);
-      await fs.rename(folder, temporary);
-      if (hadKey) {
-        try { await this.keychain.delete(id); } catch { /* The agent is already hidden. */ }
-      }
-      // The agent is already gone from the library; initialize() removes leftovers on the next start.
-      try { await this.remove(temporary); } catch { /* Best effort. */ }
+      await this.removeFolder(this.agentsDirectory, id, async () => {
+        if (hadKey) {
+          try { await this.keychain.delete(id); } catch { /* The agent is already hidden. */ }
+        }
+      });
     });
   }
 }

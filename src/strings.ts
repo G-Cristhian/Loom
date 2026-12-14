@@ -4,15 +4,18 @@ export const S = {
     name: "Loom",
     openFailed: "Loom could not open. Close the app and try again.",
   },
-  common: { close: "Close", error: "Something went wrong. Try again.", edit: "Edit", delete: "Delete", home: "Home" },
+  common: {
+    close: "Close", error: "Something went wrong. Try again.", home: "Go home",
+    edit: "Edit", delete: "Delete", editAgent: "Edit Agent", deleteAgent: "Delete Agent",
+  },
   nav: { agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", files: "Files", settings: "Settings" },
   placeholder: { comingSoon: "Coming soon" },
   profile: {
     agents: "Agents", breadcrumb: "Breadcrumb", breadcrumbSeparator: "/",
-    edit: "Edit Agent", delete: "Delete Agent", lastUpdated: "Last updated", folder: "Folder",
+    lastUpdated: "Last updated", folder: "Folder",
     showPrompt: "Show full prompt", hidePrompt: "Show less",
     assignedTo: "Assigned to", assignmentNote: "Project assignments are managed from each project.",
-    notFound: "Agent not found.", home: "Go home", loading: "Loading agent.",
+    notFound: "Agent not found.", loading: "Loading agent.",
   },
   edit: { description: "Update your agent, then save your changes.", save: "Save changes" },
   home: {
@@ -41,7 +44,7 @@ export const S = {
   },
   projects: {
     detail: {
-      created: "Created", breadcrumbSeparator: "›",
+      created: "Created",
       empty: "No details yet. Use Edit to add some.",
       loading: "Loading project.", notFound: "Project not found.",
       editTitle: "Edit project", editDescription: "Update your project, then save your changes.",

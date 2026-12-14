@@ -2,11 +2,12 @@ import { S } from "../../src/strings";
 import type { ItemType } from "../../src/item-types.js";
 import { Badge } from "./components/ui/badge";
 import { Card } from "./components/ui/card";
+import { LibraryLink } from "./shared";
 
 type TypedItem = { id: string; name: string; type: ItemType };
 
-export function TypedItemList<T extends TypedItem>({ items, href, activeId }: {
-  items: T[]; href?: (item: T) => string; activeId?: string;
+export function TypedItemList({ items, href, activeId }: {
+  items: TypedItem[]; href?: (id: string) => string; activeId?: string;
 }) {
   return <ul className="library-list">
     {items.map((item) => {
@@ -15,7 +16,7 @@ export function TypedItemList<T extends TypedItem>({ items, href, activeId }: {
         <Badge>{S.types[item.type]}</Badge>
       </Card>;
       return <li key={item.id}>{href
-        ? <a href={href(item)} className="library-link" aria-current={activeId === item.id ? "page" : undefined}>{card}</a>
+        ? <LibraryLink href={href(item.id)} active={activeId === item.id}>{card}</LibraryLink>
         : card}</li>;
     })}
   </ul>;

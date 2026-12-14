@@ -10,12 +10,16 @@ import { FormHeader } from "./builder/form-header";
 import { ProjectFieldInput } from "./project-field-input";
 import { useFormSubmit } from "./lib/use-form-submit";
 
+const createCopy = { title: S.home.newProject, description: S.projects.description, saveLabel: S.projects.save };
+const editCopy = { title: S.projects.detail.editTitle, description: S.projects.detail.editDescription, saveLabel: S.edit.save };
+
 export function ProjectCreator({ initial, onSave, onExit, onDirtyChange }: {
   initial?: ProjectInput;
   onSave: (input: ProjectInput) => Promise<void>;
   onExit: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
+  const copy = initial ? editCopy : createCopy;
   const [type, setType] = useState<ProjectType | null>(initial?.type ?? null);
   const [baseline] = useState<Partial<Record<ProjectFieldKey, string>>>(() => initial
     ? Object.fromEntries(projectFields(initial.type).map((field) => [field.key, initial[field.key] ?? ""])) : {});
@@ -45,8 +49,7 @@ export function ProjectCreator({ initial, onSave, onExit, onDirtyChange }: {
   }
 
   return <form className="builder" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    <FormHeader title={initial ? S.projects.detail.editTitle : S.home.newProject}
-      description={initial ? S.projects.detail.editDescription : S.projects.description} saveLabel={initial ? S.edit.save : S.projects.save}
+    <FormHeader {...copy}
       saving={saving} error={error} onCancel={onExit} showSave={type !== null} />
     <Card className="panel">
       <h2>{S.projects.type}</h2>

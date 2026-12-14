@@ -11,9 +11,6 @@ export function useSavedList<T extends { id: string }>(list: () => Promise<T[]>,
   const add = useCallback((incoming: T[]) => {
     setItems((current) => mergeById(current, incoming, compare));
   }, [compare]);
-  const replace = useCallback((item: T) => {
-    setItems((current) => current.map((saved) => saved.id === item.id ? item : saved).sort(compare));
-  }, [compare]);
   const remove = useCallback((id: string) => {
     setItems((current) => current.filter((item) => item.id !== id));
   }, []);
@@ -28,5 +25,5 @@ export function useSavedList<T extends { id: string }>(list: () => Promise<T[]>,
     return () => { cancelled = true; };
   }, [list, add]);
 
-  return { items, add, replace, remove, loading, loadError };
+  return { items, add, remove, loading, loadError };
 }
