@@ -30,7 +30,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const store = new AgentFileStore(root, keychain, join(root, "home"));
   await store.initialize();
   for (const agent of initial) await store.save(agentDraft(agent), agent.hasApiKey ? "saved-test-key" : undefined);
-  const projectStore = new ProjectFileStore(root);
+  const projectStore = new ProjectFileStore(root, (id) => store.has(id));
   await projectStore.initialize();
   for (const project of initialProjects) await projectStore.create(project);
   const teamStore = new TeamFileStore(root, (id) => store.has(id));
@@ -46,6 +46,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     list: vi.fn(() => invoke<SavedProject[]>("projects:list")),
     create: vi.fn((input: ProjectInput) => invoke<SavedProject>("projects:create", input)),
     update: vi.fn((id: string, input: ProjectInput) => invoke<SavedProject>("projects:update", id, input)),
+    setAgents: vi.fn((id: string, agentIds: string[]) => invoke<SavedProject>("projects:setAgents", id, agentIds)),
     delete: vi.fn((id: string) => invoke<void>("projects:delete", id)),
   } satisfies ProjectBridge;
   const teams = {

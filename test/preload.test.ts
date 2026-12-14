@@ -18,7 +18,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const keychain = fakeKeychain();
     const store = new AgentFileStore(root, keychain);
     await store.initialize();
-    const projects = new ProjectFileStore(root);
+    const projects = new ProjectFileStore(root, (id) => store.has(id));
     await projects.initialize();
     const teams = new TeamFileStore(root, (id) => store.has(id));
     await teams.initialize();
@@ -42,7 +42,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
     expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams"]);
-    expect(Object.keys(bridge.projects)).toEqual(["list", "create", "update", "delete"]);
+    expect(Object.keys(bridge.projects)).toEqual(["list", "create", "update", "setAgents", "delete"]);
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     const project = await bridge.projects.create({ type: "code", name: "Example" });
     expect(project.ok).toBe(true);
@@ -64,6 +64,13 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     if (!saved.ok) throw new Error("Save failed");
     expect(saved.value.id).toBe("ada");
     expect(saved.value.hasApiKey).toBe(true);
+    const assignedProject = await bridge.projects.create({ type: "other", name: "Assigned" });
+    if (!assignedProject.ok) throw new Error("Create failed");
+    const assigned = await bridge.projects.setAgents(assignedProject.value.id, ["ada"]);
+    expect(assigned).toMatchObject({ ok: true, value: { id: "assigned", agents: ["ada"] } });
+    expect(await bridge.projects.list()).toEqual({ ok: true, value: [assigned.ok && assigned.value] });
+    expect(await bridge.projects.setAgents(assignedProject.value.id, ["missing"])).toEqual({ ok: false, code: "invalid" });
+    await bridge.projects.delete(assignedProject.value.id);
     expect(Object.keys(bridge.teams)).toEqual(["list", "create", "update", "delete"]);
     expect(await bridge.teams.list()).toEqual({ ok: true, value: [] });
     const team = await bridge.teams.create({ name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] });

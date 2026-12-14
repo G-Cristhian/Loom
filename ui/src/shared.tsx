@@ -7,8 +7,18 @@ import { Card } from "./components/ui/card";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { S } from "../../src/strings";
+import type { SavedAgent } from "../../src/agents/agent.js";
+import { agentPath } from "./lib/hash-router";
 
 const createdDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
+export function AgentLabel({ agent, linked = false }: { agent: SavedAgent; linked?: boolean }) {
+  return <>
+    <span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" />
+    {linked ? <a href={agentPath(agent.id)} className="profile-text underline">{agent.identity.name}</a>
+      : <span className="profile-text">{agent.identity.name}</span>}
+  </>;
+}
 
 export function Breadcrumb({ name, href = "#/", label = S.common.home }: { name: string; href?: string; label?: string }) {
   return <nav aria-label={S.profile.breadcrumb} className="breadcrumb">

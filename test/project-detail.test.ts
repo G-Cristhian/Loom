@@ -79,7 +79,7 @@ it.each(examples)("opens $input.type from the sidebar with its filled fields in 
   const link = within(screen.getByRole("complementary")).getByRole("heading", { name: project.name }).closest("a")!;
   expect(link.getAttribute("href")).toBe(projectPath(project.id));
   expect(link.getAttribute("aria-current")).toBe("page");
-  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(labels);
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([...labels, S.projects.assigned.title]);
   labels.forEach((label, index) => {
     const text = main().getByRole("region", { name: label }).querySelector(".profile-text");
     expect(text?.textContent).toBe(values[index]);
@@ -95,8 +95,8 @@ it.each(examples)("opens $input.type from the sidebar with its filled fields in 
 it("shows one hint card for a project with no details and follows its breadcrumb home", async () => {
   const { user } = await openProject({ type: "other", name: "Empty", description: "  ", additionalContext: "\n" });
   expect(main().getByText(S.projects.detail.empty)).toBeTruthy();
-  expect(main().queryByRole("heading", { level: 2 })).toBeNull();
-  expect(screen.getByRole("main").querySelectorAll(".profile-grid > *")).toHaveLength(1);
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.projects.assigned.title]);
+  expect(screen.getByRole("main").querySelectorAll(".profile-grid > *")).toHaveLength(2);
   const breadcrumb = within(main().getByRole("navigation", { name: S.profile.breadcrumb }));
   expect(breadcrumb.getByText("Empty")).toBeTruthy();
   await user.click(breadcrumb.getByRole("link", { name: S.common.home }));

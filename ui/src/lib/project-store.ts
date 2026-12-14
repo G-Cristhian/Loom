@@ -16,3 +16,7 @@ export function updateProject(id: string, input: ProjectInput): Promise<SavedPro
 export function deleteProject(id: string): Promise<void> {
   return request(() => window.loom.projects.delete(id));
 }
+
+export function setProjectAgents(id: string, agentIds: string[]): Promise<SavedProject> {
+  return request(() => window.loom.projects.setAgents(id, agentIds));
+}

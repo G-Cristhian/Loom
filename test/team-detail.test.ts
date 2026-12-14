@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
-import { agentPath, teamPath } from "../ui/src/lib/hash-router";
+import { NEW_TEAM_ROUTE, agentPath, teamPath } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings.js";
 import type { TeamInput } from "../src/teams/team.js";
 import { deferred, draft, savedAgent } from "./agent-fixtures.js";
@@ -145,6 +145,24 @@ it.each([false, true])("shows the agent load-error banner once for an unknown te
   expect(main().queryByText(S.teams.detail.namesLoadError)).toBeNull();
 });
 
+it("keeps the agent load error visible when a created team's edit route cannot load the team list", async () => {
+  const bridge = await installFakeBridge();
+  bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+  bridge.teams.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+  history.replaceState(null, "", NEW_TEAM_ROUTE);
+  const user = userEvent.setup();
+  render(createElement(App));
+  await main().findByText(S.library.loadError);
+  await user.selectOptions(select(S.teams.type), "other");
+  await user.type(textbox(S.projects.fields.name), "Created");
+  await user.click(main().getByRole("button", { name: S.teams.save }));
+  await screen.findByRole("heading", { name: "Created", level: 3 });
+  await act(async () => { location.hash = teamPath("created", true); });
+  await main().findByText(S.teams.loadError);
+  expect(main().getAllByText(S.library.loadError)).toHaveLength(1);
+  expect(main().queryByRole("heading", { name: S.teams.detail.editTitle, level: 1 })).toBeNull();
+});
+
 it("omits a blank description, shows the no-members hint and follows the breadcrumb home", async () => {
   const { user } = await openTeam({ ...sample, description: " \n ", members: [] });
   expect(main().queryByRole("region", { name: S.common.description })).toBeNull();
@@ -214,7 +232,7 @@ it("pre-fills and edits all team fields, updating the detail page and sidebar wi
   await user.type(textbox(S.common.description), "New description");
   await user.clear(editRow("Grace").getByRole("textbox", { name: S.teams.roleLabel }));
   await user.type(editRow("Grace").getByRole("textbox", { name: S.teams.roleLabel }), "  Researcher  ");
-  await user.click(editRow("Ada").getByRole("button", { name: S.teams.remove }));
+  await user.click(editRow("Ada").getByRole("button", { name: S.common.remove }));
   await user.selectOptions(select(S.teams.agent), "lin");
   await user.click(main().getByRole("button", { name: S.teams.add }));
   await user.type(editRow("Lin").getByRole("textbox", { name: S.teams.roleLabel }), "Writer");
@@ -241,7 +259,7 @@ it.each([false, true])("edits a deleted member row and can save with or without 
   const { bridge, team, user } = await openEdit("grace");
   const row = editRow(S.teams.detail.deleted);
   expect((row.getByRole("textbox", { name: S.teams.roleLabel }) as HTMLInputElement).value).toBe("Reviewer");
-  if (remove) await user.click(row.getByRole("button", { name: S.teams.remove }));
+  if (remove) await user.click(row.getByRole("button", { name: S.common.remove }));
   await user.type(textbox(S.projects.fields.name), " renamed");
   await user.click(main().getByRole("button", { name: S.edit.save }));
   await main().findByRole("heading", { name: "Builders renamed", level: 1 });
@@ -275,7 +293,7 @@ it.each(["untouched", "restored", "whitespace"])("leaves an %s edit without prom
     await user.selectOptions(select(S.teams.type), "code");
     await user.selectOptions(select(S.teams.agent), "lin");
     await user.click(main().getByRole("button", { name: S.teams.add }));
-    await user.click(editRow("Lin").getByRole("button", { name: S.teams.remove }));
+    await user.click(editRow("Lin").getByRole("button", { name: S.common.remove }));
   }
   await user.click(screen.getByRole("link", { name: S.nav.teams }));
   await main().findByText(S.teams.saved);
@@ -293,10 +311,10 @@ it.each(["name", "type", "description", "add", "remove", "role", "order"])("prom
     await user.selectOptions(select(S.teams.agent), "lin");
     await user.click(main().getByRole("button", { name: S.teams.add }));
   }
-  if (kind === "remove") await user.click(editRow("Grace").getByRole("button", { name: S.teams.remove }));
+  if (kind === "remove") await user.click(editRow("Grace").getByRole("button", { name: S.common.remove }));
   if (kind === "role") await user.type(editRow("Grace").getByRole("textbox", { name: S.teams.roleLabel }), " changed");
   if (kind === "order") {
-    await user.click(editRow("Grace").getByRole("button", { name: S.teams.remove }));
+    await user.click(editRow("Grace").getByRole("button", { name: S.common.remove }));
     await user.selectOptions(select(S.teams.agent), "grace");
     await user.click(main().getByRole("button", { name: S.teams.add }));
     await user.type(editRow("Grace").getByRole("textbox", { name: S.teams.roleLabel }), "Reviewer");

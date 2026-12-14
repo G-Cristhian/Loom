@@ -12,6 +12,7 @@ const bridge: LoomBridge = {
     list: () => ipcRenderer.invoke("projects:list"),
     create: (input) => ipcRenderer.invoke("projects:create", input),
     update: (id, input) => ipcRenderer.invoke("projects:update", id, input),
+    setAgents: (id, agentIds) => ipcRenderer.invoke("projects:setAgents", id, agentIds),
     delete: (id) => ipcRenderer.invoke("projects:delete", id),
   },
   teams: {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
@@ -17,8 +17,9 @@ import { SavedItemPage } from "./saved-item-page";
 import { TypedItemList } from "./typed-item-list";
 import { createTeam, deleteTeam, listTeams, updateTeam } from "./lib/team-store";
 import type { TeamInput } from "../../src/teams/team.js";
-import { createProject, deleteProject, listProjects, updateProject } from "./lib/project-store";
-import type { ProjectInput } from "../../src/projects/project.js";
+import { createProject, deleteProject, listProjects, setProjectAgents, updateProject } from "./lib/project-store";
+import type { ProjectInput, SavedProject } from "../../src/projects/project.js";
+import { StorageError } from "../../src/storage-result.js";
 import { validSlugId } from "../../src/text-validation.js";
 import { compareByCreatedAtThenName } from "../../src/saved-items.js";
 import { useSavedList } from "./lib/use-saved-list";
@@ -70,6 +71,7 @@ export function App() {
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const { items: projects, add: addProjects, remove: removeProject,
     loading: projectLoading, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
+  const projectAgentSaves = useRef(new Map<string, Promise<SavedProject | undefined>>());
   const { items: teams, add: addTeams, remove: removeTeam,
     loading: teamLoading, loadError: teamLoadError } = useSavedList(listTeams, compareByCreatedAtThenName);
   const [loading, setLoading] = useState(true);
@@ -139,6 +141,21 @@ export function App() {
     addProjects([saved]);
   }
 
+  async function persistProjectAgents(id: string, change: (ids: string[]) => string[]) {
+    const previous = projectAgentSaves.current.get(id) ?? Promise.resolve(projects.find((project) => project.id === id));
+    const save = previous.then(async (project) => {
+      if (!project) throw new StorageError("invalid");
+      const ids = change(project.agents);
+      if (ids === project.agents) return project;
+      const updated = await setProjectAgents(id, ids);
+      addProjects([updated]);
+      return updated;
+    });
+    // Keep the last saved result for queued changes, while the caller still receives failures.
+    projectAgentSaves.current.set(id, save.catch(() => previous));
+    await save;
+  }
+
   async function persistTeam(input: TeamInput) {
     const saved = await createTeam(input);
     addTeams([saved]);
@@ -146,6 +163,7 @@ export function App() {
 
   let content: ReactNode;
   let showsAgentLoadError = false;
+  let showsProjectLoadError = false;
   if (router.route === NEW_AGENT_ROUTE) {
     content = <AgentBuilder onDirtyChange={onDirtyChange} onSave={persistAgent}
       onExit={() => router.leave("#/")} />;
@@ -156,17 +174,20 @@ export function App() {
     content = <TeamCreator agents={agents} loading={loading} loadError={loadError}
       onDirtyChange={onDirtyChange} onSave={persistTeam} onExit={() => router.leave("#/")} />;
   } else if (projectRoute) {
+    showsAgentLoadError = !!activeProject && !projectLoading && !projectLoadError && !projectRoute.editing;
+    showsProjectLoadError = true;
     content = <SavedItemPage item={activeProject} loading={projectLoading} loadError={projectLoadError} editing={projectRoute.editing}
       messages={{ ...S.projects.detail, loadError: S.projects.loadError }}
       edit={(project) => <ProjectCreator key={project.id} initial={project} onDirtyChange={onDirtyChange}
         onSave={async (input) => { addProjects([await updateProject(project.id, input)]); }}
         onExit={() => router.leave(projectPath(project.id))} />}
-      detail={(project) => <ProjectDetail project={project}
+      detail={(project) => <ProjectDetail key={project.id} project={project} agents={agents} loading={loading} loadError={loadError}
+        onChangeAgents={(change) => persistProjectAgents(project.id, change)}
         onDelete={() => openItemDelete(project.name, S.projects.detail, async () => {
-          await deleteProject(project.id); removeProject(project.id);
+          await deleteProject(project.id); removeProject(project.id); projectAgentSaves.current.delete(project.id);
         })} />} />;
   } else if (teamRoute) {
-    showsAgentLoadError = !!activeTeam && teamRoute.editing;
+    showsAgentLoadError = !!activeTeam && !teamLoading && !teamLoadError && teamRoute.editing;
     content = <SavedItemPage item={activeTeam} loading={teamLoading} loadError={teamLoadError} editing={teamRoute.editing}
       messages={{ ...S.teams.detail, loadError: S.teams.loadError }}
       edit={(team) => <TeamCreator key={team.id} initial={team} agents={agents} loading={loading} loadError={loadError}
@@ -183,7 +204,9 @@ export function App() {
       onExit={() => router.leave(agentPath(activeAgent.id))}
       onSave={(draft, apiKey) => persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey)} />;
   } else if (activeAgent) {
-    content = <AgentProfile key={activeAgent.id} agent={activeAgent}
+    showsProjectLoadError = true;
+    content = <AgentProfile key={activeAgent.id} agent={activeAgent} projects={projects}
+      projectsLoading={projectLoading} projectsLoadError={projectLoadError}
       onDelete={() => openDelete({
         name: activeAgent.identity.name, title: S.library.deleteTitle, description: S.library.deleteDescription,
         confirmLabel: S.library.delete, cancelLabel: S.library.keep, errorMessage: S.library.deleteError,
@@ -259,7 +282,7 @@ export function App() {
       </aside>
       <main className="page-content">
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
-        {projectLoadError && !projectRoute && <Hint error>{S.projects.loadError}</Hint>}
+        {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}
         {content}
         {pendingDelete && <DeleteConfirmation {...pendingDelete} open={deleteOpen} deleting={deleting} error={deleteError}

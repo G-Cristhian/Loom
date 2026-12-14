@@ -1,7 +1,7 @@
 import { StorageError } from "../storage-result.js";
-import { fieldText, object, savedDates } from "../text-validation.js";
+import { fieldText, object, savedDates, validSlugId } from "../text-validation.js";
 import { isItemType } from "../item-types.js";
-import { projectFields, type NormalizedProject, type Project } from "./project.js";
+import { MAX_PROJECT_AGENTS, projectFields, type NormalizedProject, type Project } from "./project.js";
 
 export function validDueDate(value: string): boolean {
   if (!value) return true;
@@ -28,5 +28,15 @@ export function normalizeProject(input: unknown): NormalizedProject {
 
 export function normalizeSavedProject(raw: unknown): Project {
   const { type, name, ...rest } = normalizeProject(raw);
-  return { type, name, ...savedDates(raw), ...rest };
+  const { agents } = object(raw);
+  return { type, name, ...savedDates(raw), ...rest,
+    agents: Array.isArray(agents) ? [...new Set(agents.filter(validSlugId))].slice(0, MAX_PROJECT_AGENTS) : [],
+  };
+}
+
+export function validateProjectAgents(input: unknown): string[] {
+  if (!Array.isArray(input) || input.length > MAX_PROJECT_AGENTS) throw new StorageError("invalid");
+  const ids = Array.from(input);
+  if (!ids.every(validSlugId) || new Set(ids).size !== ids.length) throw new StorageError("invalid");
+  return ids;
 }

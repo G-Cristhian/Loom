@@ -135,7 +135,7 @@ it("removes added agents from the picker, blocks duplicates, and restores remove
   await add(user, "grace");
   expect(select(S.teams.agent).disabled).toBe(true);
   expect(screen.getByText(S.teams.allAdded)).toBeTruthy();
-  await user.click(row("Ada").getByRole("button", { name: S.teams.remove }));
+  await user.click(row("Ada").getByRole("button", { name: S.common.remove }));
   expect([...select(S.teams.agent).options].map((option) => option.value)).toEqual(["", "ada"]);
   expect(select(S.teams.agent).disabled).toBe(false);
   expect(screen.queryByText(S.teams.allAdded)).toBeNull();
@@ -246,7 +246,7 @@ it.each(["untouched", "picker only", "whitespace", "cleared", "removed member"])
   }
   if (kind === "removed member") {
     await add(user);
-    await user.click(row("Ada").getByRole("button", { name: S.teams.remove }));
+    await user.click(row("Ada").getByRole("button", { name: S.common.remove }));
   }
   await user.click(screen.getByRole("link", { name: S.nav.teams }));
   expect(location.hash).toBe("#/teams");

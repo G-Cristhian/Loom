@@ -5,5 +5,6 @@ export interface ProjectBridge {
   list(): Promise<StorageResult<SavedProject[]>>;
   create(input: ProjectInput): Promise<StorageResult<SavedProject>>;
   update(id: string, input: ProjectInput): Promise<StorageResult<SavedProject>>;
+  setAgents(id: string, agentIds: string[]): Promise<StorageResult<SavedProject>>;
   delete(id: string): Promise<StorageResult<void>>;
 }
