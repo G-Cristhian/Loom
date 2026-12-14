@@ -14,7 +14,11 @@ import { NEW_AGENT_ROUTE } from "./lib/hash-router";
 import { useFormSubmit } from "./lib/use-form-submit";
 import { Field, Hint, NativeSelect } from "./shared";
 
-export function TeamCreator({ agents, loading, loadError, onSave, onExit, onDirtyChange }: {
+const createCopy = { title: S.home.newTeam, description: S.teams.description, saveLabel: S.teams.save };
+const editCopy = { title: S.teams.detail.editTitle, description: S.teams.detail.editDescription, saveLabel: S.edit.save };
+
+export function TeamCreator({ initial, agents, loading, loadError, onSave, onExit, onDirtyChange }: {
+  initial?: TeamInput;
   agents: SavedAgent[];
   loading: boolean;
   loadError: boolean;
@@ -22,10 +26,14 @@ export function TeamCreator({ agents, loading, loadError, onSave, onExit, onDirt
   onExit: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const [name, setName] = useState("");
-  const [type, setType] = useState<ItemType | "">("");
-  const [description, setDescription] = useState("");
-  const [members, setMembers] = useState<TeamMember[]>([]);
+  const copy = initial ? editCopy : createCopy;
+  const [baseline] = useState(() => ({
+    name: initial?.name ?? "", type: initial?.type ?? ("" as const), description: initial?.description ?? "", members: initial?.members ?? [],
+  }));
+  const [name, setName] = useState(baseline.name);
+  const [type, setType] = useState<ItemType | "">(baseline.type);
+  const [description, setDescription] = useState(baseline.description);
+  const [members, setMembers] = useState<TeamMember[]>(baseline.members);
   const [selectedAgent, setSelectedAgent] = useState("");
   const [attempted, setAttempted] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -40,7 +48,11 @@ export function TeamCreator({ agents, loading, loadError, onSave, onExit, onDirt
     onExit();
   }, { invalid: S.teams.invalidError, storage: S.teams.saveError });
 
-  useEffect(() => { onDirtyChange(!!name.trim() || !!type || !!description.trim() || members.length > 0); }, [name, type, description, members, onDirtyChange]);
+  useEffect(() => {
+    onDirtyChange(name.trim() !== baseline.name.trim() || type !== baseline.type || description.trim() !== baseline.description.trim()
+      || members.length !== baseline.members.length || members.some((member, index) =>
+        member.agentSlug !== baseline.members[index]?.agentSlug || member.roleLabel.trim() !== baseline.members[index]?.roleLabel.trim()));
+  }, [name, type, description, members, baseline, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   function addMember() {
@@ -72,7 +84,7 @@ export function TeamCreator({ agents, loading, loadError, onSave, onExit, onDirt
   }
 
   return <form className="builder" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    <FormHeader title={S.home.newTeam} description={S.teams.description} saveLabel={S.teams.save}
+    <FormHeader {...copy}
       saving={saving} error={error} onCancel={onExit} />
     <Card className="panel">
       <fieldset className="form" disabled={saving}>
@@ -110,7 +122,9 @@ export function TeamCreator({ agents, loading, loadError, onSave, onExit, onDirt
         {members.length > 0 && <ul className="library-list">
           {members.map((member) => <li key={member.agentSlug}>
             <Card className="library-card">
-              <h3>{agentNames.get(member.agentSlug) ?? member.agentSlug}</h3>
+              <h3 className={agentNames.has(member.agentSlug) ? undefined : "hint"}>
+                {agentNames.get(member.agentSlug) ?? (loading || loadError ? member.agentSlug : S.teams.detail.deleted)}
+              </h3>
               <Field label={S.teams.roleLabel} error={attempted && !member.roleLabel.trim() ? S.teams.roleError : null}>
                 <Input value={member.roleLabel} placeholder={S.teams.rolePlaceholder} required aria-required maxLength={100}
                   ref={(input) => { if (input) roleInputs.current.set(member.agentSlug, input); else roleInputs.current.delete(member.agentSlug); }}

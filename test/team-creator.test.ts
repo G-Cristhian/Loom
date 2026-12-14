@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
-import { NEW_AGENT_ROUTE, NEW_TEAM_ROUTE } from "../ui/src/lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_TEAM_ROUTE, teamPath } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings.js";
 import { ITEM_TYPE_IDS } from "../src/item-types.js";
 import type { SavedTeam } from "../src/teams/team.js";
@@ -206,7 +206,7 @@ it("saves each member role, returns home and shows one sidebar item with a type 
   });
   const sidebar = within(screen.getByRole("complementary")).getByRole("region", { name: S.nav.teams });
   const heading = within(sidebar).getByRole("heading", { name: "Builders" });
-  expect(heading.closest("a")).toBeNull();
+  expect(heading.closest("a")?.getAttribute("href")).toBe(teamPath("builders"));
   expect(within(sidebar).getByText(S.types.code)).toBeTruthy();
   expect(screen.getAllByRole("heading", { name: "Builders" })).toHaveLength(1);
   const home = within(screen.getByRole("main")).getByRole("region", { name: S.nav.teams });
@@ -308,7 +308,7 @@ it("loads saved teams and shared type badges alongside projects and agents", asy
   const teams = within(await sidebar.findByRole("region", { name: S.nav.teams }));
   for (const type of ITEM_TYPE_IDS) {
     const heading = teams.getByRole("heading", { name: `${type} team` });
-    expect(heading.closest("a")).toBeNull();
+    expect(heading.closest("a")?.getAttribute("href")).toBe(teamPath(`${type}-team`));
     expect(within(heading.closest("li")!).getByText(S.types[type])).toBeTruthy();
   }
   expect(await sidebar.findByRole("heading", { name: "App" })).toBeTruthy();

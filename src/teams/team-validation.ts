@@ -1,10 +1,10 @@
 import { isItemType } from "../item-types.js";
 import { PROJECT_FIELDS } from "../projects/project.js";
 import { StorageError } from "../storage-result.js";
-import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
+import { canonicalDate, fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
 import { MAX_TEAM_MEMBERS, type Team } from "./team.js";
 
-export function normalizeTeam(input: unknown): Omit<Team, "createdAt"> {
+export function normalizeTeam(input: unknown): Omit<Team, "createdAt" | "updatedAt"> {
   const value = object(input);
   if (Object.keys(value).some((key) => !["name", "type", "description", "members"].includes(key))
     || !isItemType(value.type) || !Array.isArray(value.members) || value.members.length > MAX_TEAM_MEMBERS) {
@@ -25,6 +25,7 @@ export function normalizeTeam(input: unknown): Omit<Team, "createdAt"> {
 }
 
 export function normalizeSavedTeam(raw: unknown): Team {
-  const { createdAt, ...input } = object(raw);
-  return { ...normalizeTeam(input), createdAt: normalizeCreatedAt(createdAt) };
+  const { createdAt, updatedAt: rawUpdatedAt, ...input } = object(raw);
+  const updatedAt = canonicalDate(rawUpdatedAt);
+  return { ...normalizeTeam(input), createdAt: normalizeCreatedAt(createdAt), ...(updatedAt === undefined ? {} : { updatedAt }) };
 }

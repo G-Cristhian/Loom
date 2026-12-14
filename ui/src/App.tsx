@@ -12,8 +12,10 @@ import { ProjectCreator } from "./project-creator";
 import { ProjectDetail } from "./project-detail";
 import { DeleteConfirmation } from "./delete-confirmation";
 import { TeamCreator } from "./team-creator";
+import { TeamDetail } from "./team-detail";
+import { SavedItemPage } from "./saved-item-page";
 import { TypedItemList } from "./typed-item-list";
-import { createTeam, listTeams } from "./lib/team-store";
+import { createTeam, deleteTeam, listTeams, updateTeam } from "./lib/team-store";
 import type { TeamInput } from "../../src/teams/team.js";
 import { createProject, deleteProject, listProjects, updateProject } from "./lib/project-store";
 import type { ProjectInput } from "../../src/projects/project.js";
@@ -24,7 +26,7 @@ import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
 import { useTheme } from "./lib/theme";
-import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, agentPath, parseAgentRoute, parseProjectRoute, projectPath, useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, agentPath, parseAgentRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
 
@@ -64,7 +66,8 @@ export function App() {
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const { items: projects, add: addProjects, remove: removeProject,
     loading: projectLoading, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
-  const { items: teams, add: addTeams, loadError: teamLoadError } = useSavedList(listTeams, compareByCreatedAtThenName);
+  const { items: teams, add: addTeams, remove: removeTeam,
+    loading: teamLoading, loadError: teamLoadError } = useSavedList(listTeams, compareByCreatedAtThenName);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<DeleteDescriptor | null>(null);
@@ -87,6 +90,11 @@ export function App() {
     setDeleteOpen(true);
   }
 
+  function openItemDelete(name: string, copy: { deleteTitle: string; deleteDescription: string; deleteError: string }, run: () => Promise<void>) {
+    openDelete({ name, title: copy.deleteTitle, description: copy.deleteDescription, errorMessage: copy.deleteError,
+      confirmLabel: S.common.delete, cancelLabel: S.builder.cancel, run });
+  }
+
   async function confirmDelete() {
     if (!pendingDelete || deleting) return;
     setDeleting(true);
@@ -103,6 +111,8 @@ export function App() {
   const activeAgent = validSlugId(agentRoute?.id) ? agents.find((agent) => agent.id === agentRoute.id) : undefined;
   const projectRoute = parseProjectRoute(router.route);
   const activeProject = validSlugId(projectRoute?.id) ? projects.find((project) => project.id === projectRoute.id) : undefined;
+  const teamRoute = parseTeamRoute(router.route);
+  const activeTeam = validSlugId(teamRoute?.id) ? teams.find((team) => team.id === teamRoute.id) : undefined;
   const placeholder = sections.find((section) => section.route === router.route && section.placeholder);
   const homeResources = [
     { route: "#/agents", id: "agent-library-title", title: S.nav.agentLibrary, icon: BookOpen,
@@ -140,21 +150,25 @@ export function App() {
     content = <TeamCreator agents={agents} loading={loading} loadError={loadError}
       onDirtyChange={onDirtyChange} onSave={persistTeam} onExit={() => router.leave("#/")} />;
   } else if (projectRoute) {
-    if (projectLoading || projectLoadError || !activeProject) {
-      content = <NotFoundCard loading={projectLoading} error={projectLoadError} message={projectLoading ? S.projects.detail.loading
-        : projectLoadError ? S.projects.loadError : S.projects.detail.notFound} />;
-    } else if (projectRoute.editing) {
-      content = <ProjectCreator key={activeProject.id} initial={activeProject} onDirtyChange={onDirtyChange}
-        onSave={async (input) => { addProjects([await updateProject(activeProject.id, input)]); }}
-        onExit={() => router.leave(projectPath(activeProject.id))} />;
-    } else {
-      content = <ProjectDetail project={activeProject}
-        onDelete={() => openDelete({
-          name: activeProject.name, title: S.projects.detail.deleteTitle, description: S.projects.detail.deleteDescription,
-          confirmLabel: S.common.delete, cancelLabel: S.builder.cancel, errorMessage: S.projects.detail.deleteError,
-          run: async () => { await deleteProject(activeProject.id); removeProject(activeProject.id); },
-        })} />;
-    }
+    content = <SavedItemPage item={activeProject} loading={projectLoading} loadError={projectLoadError} editing={projectRoute.editing}
+      messages={{ ...S.projects.detail, loadError: S.projects.loadError }}
+      edit={(project) => <ProjectCreator key={project.id} initial={project} onDirtyChange={onDirtyChange}
+        onSave={async (input) => { addProjects([await updateProject(project.id, input)]); }}
+        onExit={() => router.leave(projectPath(project.id))} />}
+      detail={(project) => <ProjectDetail project={project}
+        onDelete={() => openItemDelete(project.name, S.projects.detail, async () => {
+          await deleteProject(project.id); removeProject(project.id);
+        })} />} />;
+  } else if (teamRoute) {
+    content = <SavedItemPage item={activeTeam} loading={teamLoading} loadError={teamLoadError} editing={teamRoute.editing}
+      messages={{ ...S.teams.detail, loadError: S.teams.loadError }}
+      edit={(team) => <TeamCreator key={team.id} initial={team} agents={agents} loading={loading} loadError={loadError}
+        onDirtyChange={onDirtyChange} onSave={async (input) => { addTeams([await updateTeam(team.id, input)]); }}
+        onExit={() => router.leave(teamPath(team.id))} />}
+      detail={(team) => <TeamDetail team={team} agents={agents} loading={loading} loadError={loadError}
+        onDelete={() => openItemDelete(team.name, S.teams.detail, async () => {
+          await deleteTeam(team.id); removeTeam(team.id);
+        })} />} />;
   } else if (agentRoute && !activeAgent) {
     content = <NotFoundCard loading={loading} message={loading ? S.profile.loading : S.profile.notFound} />;
   } else if (activeAgent && agentRoute?.editing) {
@@ -218,7 +232,7 @@ export function App() {
         </section>}
         {teams.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-teams-title">
           <h2 id="sidebar-teams-title">{S.nav.teams}</h2>
-          <TypedItemList items={teams} />
+          <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
         </section>}
         <ToggleGroup.Root
           type="single"
@@ -237,9 +251,9 @@ export function App() {
         </ToggleGroup.Root>
       </aside>
       <main className="page-content">
-        {loadError && router.route !== NEW_TEAM_ROUTE && <Hint error>{S.library.loadError}</Hint>}
+        {loadError && router.route !== NEW_TEAM_ROUTE && !(activeTeam && teamRoute?.editing) && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !projectRoute && <Hint error>{S.projects.loadError}</Hint>}
-        {teamLoadError && <Hint error>{S.teams.loadError}</Hint>}
+        {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}
         {content}
         {pendingDelete && <DeleteConfirmation {...pendingDelete} open={deleteOpen} deleting={deleting} error={deleteError}
           onClose={() => setDeleteOpen(false)} onConfirm={confirmDelete} />}

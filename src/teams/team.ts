@@ -8,5 +8,5 @@ export interface TeamInput {
   description?: string;
   members: TeamMember[];
 }
-export type Team = TeamInput & { description: string; createdAt: string };
+export type Team = TeamInput & { description: string; createdAt: string; updatedAt?: string };
 export type SavedTeam = Team & { id: string };

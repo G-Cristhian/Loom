@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
-import { agentPath, parseAgentRoute, parseProjectRoute, projectPath } from "../ui/src/lib/hash-router";
+import { agentPath, parseAgentRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath } from "../ui/src/lib/hash-router";
 import * as deleteConfirmation from "../ui/src/delete-confirmation";
 import { S } from "../src/strings.js";
 import type { ProjectInput } from "../src/projects/project.js";
@@ -41,6 +41,7 @@ async function openEdit() {
 it.each([
   { segment: "project", pathFor: projectPath, parse: parseProjectRoute },
   { segment: "agents", pathFor: agentPath, parse: parseAgentRoute },
+  { segment: "team", pathFor: teamPath, parse: parseTeamRoute },
 ])("builds and parses $segment routes and retains malformed ids for not-found pages", ({ segment, pathFor, parse }) => {
   for (const id of ["app", "my-project-2", "a".repeat(64), "a".repeat(64) + "-23"]) {
     expect(pathFor(id)).toBe(`#/${segment}/${id}`);

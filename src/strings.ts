@@ -29,6 +29,15 @@ export const S = {
   theme: { label: "Theme", auto: "Auto", light: "Light", dark: "Dark" },
   types: { code: "Code", academic: "Academic", research: "Research", writing: "Writing", other: "Other" },
   teams: {
+    detail: {
+      created: "Created", deleted: "(deleted)",
+      empty: "No members yet. Use Edit to add some.",
+      loading: "Loading team.", notFound: "Team not found.",
+      editTitle: "Edit team", editDescription: "Update your team, then save your changes.",
+      deleteTitle: "Delete this team?",
+      deleteDescription: "Deleting this team removes its file. The agents on it stay in your library. This can't be undone.",
+      deleteError: "Your team could not be deleted. Check that the app can write to its data folder and try again.",
+    },
     description: "Name your team, choose a type, and add agents with their roles.",
     type: "Team type", save: "Save Team",
     typePlaceholder: "Choose a type", typeError: "Choose a type for the team.",

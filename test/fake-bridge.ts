@@ -51,6 +51,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const teams = {
     list: vi.fn(() => invoke<SavedTeam[]>("teams:list")),
     create: vi.fn((input: TeamInput) => invoke<SavedTeam>("teams:create", input)),
+    update: vi.fn((id: string, input: TeamInput) => invoke<SavedTeam>("teams:update", id, input)),
+    delete: vi.fn((id: string) => invoke<void>("teams:delete", id)),
   } satisfies TeamBridge;
   window.loom = { agents: bridge, projects, teams };
   return { ...bridge, projects, projectStore, teams, teamStore, root, store, keychain };
