@@ -1,6 +1,6 @@
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../../src/strings";
-import { AGENT_COLORS, BACKENDS, MEMORY_CATEGORIES, type BackendId } from "../../../src/agents/agent-data.js";
+import { AGENT_COLORS, BACKENDS, backendFor, MEMORY_CATEGORIES, type BackendDefinition, type BackendId } from "../../../src/agents/agent-data.js";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { CheckRow, Field, Hint, NativeSelect } from "../shared";
@@ -8,6 +8,7 @@ import { HarnessEditor } from "./harness-editor";
 import { SkillsEditor } from "./skills-editor";
 import { ToolsEditor } from "./tools-editor";
 import type { AgentForm } from "./use-agent-form";
+import { ClaudeConnection } from "./claude-connection";
 
 export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools"] as const;
 export type EditSection = typeof EDIT_SECTIONS[number];
@@ -15,6 +16,7 @@ export type EditSection = typeof EDIT_SECTIONS[number];
 export function AgentFormSection({ id, form }: { id: EditSection; form: AgentForm }) {
   const { draft, setDraft, hasApiKey, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
     nameError, directoryError, attachInput, patch, changeHarness, changeRaw } = form;
+  const backend: BackendDefinition = BACKENDS[draft.backend.id];
   switch (id) {
     case "identity": return <>
       <Hint>{S.identity.hint}</Hint>
@@ -34,23 +36,23 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
       </ToggleGroup.Root>
     </>;
     case "backend": return <>
-      <Hint>{S.backend.hint}</Hint>
+      <Hint>{backend.authMethod === "cli" ? S.backend.claude.hint : S.backend.hint}</Hint>
       <Field label={S.backend.picker}>
         <NativeSelect value={draft.backend.id} onChange={(event) => {
           const id = event.target.value as BackendId;
-          patch("backend", { id, model: BACKENDS[id].models[0].id });
+          patch("backend", backendFor(id, BACKENDS[id].models[0].id));
         }}>
           {Object.entries(BACKENDS).map(([id, backend]) => <option key={id} value={id}>{backend.label}</option>)}
         </NativeSelect>
       </Field>
       <Field label={S.backend.model}>
         <NativeSelect value={draft.backend.model} onChange={(event) => patch("backend", { model: event.target.value })}>
-          {BACKENDS[draft.backend.id].models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+          {backend.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
         </NativeSelect>
       </Field>
-      <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
+      {backend.authMethod === "cli" ? <ClaudeConnection /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
         <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
-      </Field>
+      </Field>}
     </>;
     case "harness": return <HarnessEditor harness={draft.harness} onHarnessChange={changeHarness}
         raw={raw} rawMode={rawMode} onRawModeChange={setRawMode} error={rawError} onRawChange={changeRaw} />;

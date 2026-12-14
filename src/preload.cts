@@ -21,5 +21,13 @@ const bridge: LoomBridge = {
     update: (id, input) => ipcRenderer.invoke("teams:update", id, input),
     delete: (id) => ipcRenderer.invoke("teams:delete", id),
   },
+  claude: {
+    status: () => ipcRenderer.invoke("claude:status"),
+    login: () => ipcRenderer.invoke("claude:login"),
+    cancelLogin: () => ipcRenderer.invoke("claude:cancelLogin"),
+    saveToken: (token) => ipcRenderer.invoke("claude:saveToken", token),
+    removeToken: () => ipcRenderer.invoke("claude:removeToken"),
+    openInstallGuide: () => ipcRenderer.invoke("claude:openInstallGuide"),
+  },
 };
 contextBridge.exposeInMainWorld("loom", bridge);

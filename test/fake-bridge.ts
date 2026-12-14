@@ -17,6 +17,8 @@ import { TeamFileStore } from "../src/team-files.js";
 import type { TeamInput, SavedTeam } from "../src/teams/team.js";
 import type { TeamBridge } from "../src/teams/bridge.js";
 import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
+import { claudeFixture } from "./claude-fixtures.js";
+import type { ClaudeBridge, ClaudeStatus } from "../src/claude-bridge.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -36,7 +38,20 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const teamStore = new TeamFileStore(root, (id) => store.has(id));
   await teamStore.initialize();
   for (const team of initialTeams) await teamStore.create(team);
-  const { invoke } = ipcFixture(store, projectStore, teamStore);
+  const claudeFake = claudeFixture();
+  vi.mocked(claudeFake.child.kill).mockImplementation(() => {
+    queueMicrotask(() => claudeFake.child.emit("close", null));
+    return true;
+  });
+  const { invoke, external } = ipcFixture(store, projectStore, teamStore, claudeFake.cli);
+  const claude = {
+    status: vi.fn(() => invoke<ClaudeStatus>("claude:status")),
+    login: vi.fn(() => invoke<void>("claude:login")),
+    cancelLogin: vi.fn(() => invoke<void>("claude:cancelLogin")),
+    saveToken: vi.fn((token: string) => invoke<void>("claude:saveToken", token)),
+    removeToken: vi.fn(() => invoke<void>("claude:removeToken")),
+    openInstallGuide: vi.fn(() => invoke<void>("claude:openInstallGuide")),
+  } satisfies ClaudeBridge;
   const bridge = {
     list: vi.fn(() => invoke<SavedAgent[]>("agents:list")),
     save: vi.fn((input: AgentInput, apiKey?: string) => invoke<SavedAgent>("agents:save", input, apiKey)),
@@ -55,10 +70,14 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     update: vi.fn((id: string, input: TeamInput) => invoke<SavedTeam>("teams:update", id, input)),
     delete: vi.fn((id: string) => invoke<void>("teams:delete", id)),
   } satisfies TeamBridge;
-  window.loom = { agents: bridge, projects, teams };
-  return { ...bridge, projects, projectStore, teams, teamStore, root, store, keychain };
+  window.loom = { agents: bridge, projects, teams, claude };
+  return { ...bridge, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, external };
 }
 
+export function section(name: keyof typeof S.builder.sections) {
+  return within(screen.getByRole("tablist", { name: S.builder.navigation })).getByRole("tab", { name: S.builder.sections[name] });
+}
+export function button(name: string) { return screen.getByRole("button", { name }) as HTMLButtonElement; }
 export function textbox(name: string) { return screen.getByRole("textbox", { name }) as HTMLInputElement; }
 export function select(name: string) { return screen.getByRole("combobox", { name }) as HTMLSelectElement; }
 export function attachedNames() {

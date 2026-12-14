@@ -7,6 +7,7 @@ import { AgentFileStore } from "../src/agent-files.js";
 import { createAgentDraft, type Agent } from "../src/agents/agent.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 import { agentInput, deferred, draft, fakeKeychain, files, ipcFixture, readJson, savedAgent } from "./agent-fixtures.js";
+import { claudeFixture, fakeToken, tokenAccount } from "./claude-fixtures.js";
 
 let root: string;
 let store: AgentFileStore;
@@ -300,7 +301,7 @@ it.each(["..", "../outside", "a/b", "/tmp/outside", "C:\\outside", "a\\b", "", "
 it("rejects invalid drafts and unknown update ids without writing", async () => {
   await expect(store.save(draft(" "))).rejects.toMatchObject({ code: "invalid" });
   await expect(store.save(agentInput(savedAgent({ id: "missing" })))).rejects.toMatchObject({ code: "invalid" });
-  await expect(store.save({ ...draft(), backend: { id: "claude", model: "missing" } })).rejects.toMatchObject({ code: "invalid" });
+  await expect(store.save({ ...draft(), backend: { ...draft().backend, model: "missing" } })).rejects.toMatchObject({ code: "invalid" });
   expect(await fs.readdir(join(root, "agents"))).toEqual([]);
 });
 
@@ -597,4 +598,50 @@ it("refuses reads and writes through linked files without changing the link targ
   expect(await fs.readFile(outside, "utf8")).toBe(original);
   await store.delete(saved.id);
   expect(await fs.readFile(outside, "utf8")).toBe(original);
+});
+
+it("writes CLI auth for Claude and preserves an existing API key without accessing the keychain", async () => {
+  const agent = await store.save(draft(), "fixture-existing-key");
+  expect(agent.backend.authMethod).toBe("cli");
+  keychain.get.mockClear();
+  keychain.set.mockClear();
+  const saved = await store.save({ ...agentInput(agent), identity: { ...agent.identity, role: "Updated" } });
+  expect(await readJson(root, saved.id, "backend.json")).toEqual({ id: "claude", model: agent.backend.model, authMethod: "cli", apiKey: "keychain" });
+  expect(saved.hasApiKey).toBe(true);
+  expect(keychain.get).not.toHaveBeenCalled();
+  expect(keychain.set).not.toHaveBeenCalled();
+  expect(keychain.delete).not.toHaveBeenCalled();
+  expect(await keychain.get(saved.id)).toBe("fixture-existing-key");
+});
+
+it("saving an agent named Claude OAuth Token does not touch the Claude connection token", async () => {
+  const f = claudeFixture();
+  const agents = new AgentFileStore(root, f.keychain, f.home);
+  await f.cli.saveToken(fakeToken);
+  f.keychain.set.mockClear();
+  const agent = await agents.save(draft("Claude OAuth Token"), "fixture-agent-api-key");
+  expect(agent.id).toBe("claude-oauth-token");
+  expect(f.keychain.set).toHaveBeenCalledExactlyOnceWith(agent.id, "fixture-agent-api-key");
+  expect(f.keychain.delete).not.toHaveBeenCalled();
+  expect(await f.keychain.get(agent.id)).toBe("fixture-agent-api-key");
+  expect(await f.keychain.get(tokenAccount)).toBe(fakeToken);
+  expect(await f.cli.env()).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: fakeToken });
+});
+
+it.each([undefined, "apiKey", null, 1, "cli"])("loads Claude authMethod %j as cli", async (authMethod) => {
+  const agent = await store.save(draft());
+  await fs.writeFile(join(root, "agents", agent.id, "backend.json"), JSON.stringify({ id: "claude", model: agent.backend.model, authMethod, apiKey: null }));
+  expect((await store.list())[0].backend).toEqual({ id: "claude", model: agent.backend.model, authMethod: "cli" });
+});
+
+it.each(["codex", "gpt"] as const)("never loads or saves authMethod for %s", async (id) => {
+  const model = id === "codex" ? "gpt-5-codex" : "gpt-4.1";
+  const agent = await store.save({ ...draft(), backend: { id, model } });
+  expect(await readJson(root, agent.id, "backend.json")).toEqual({ id, model, apiKey: null });
+  await fs.writeFile(join(root, "agents", agent.id, "backend.json"), JSON.stringify({ id, model, authMethod: "cli", apiKey: null }));
+  const loaded = (await store.list())[0];
+  expect(loaded.backend).toEqual({ id, model });
+  await store.save(agentInput(loaded));
+  expect(await readJson(root, agent.id, "backend.json")).toEqual({ id, model, apiKey: null });
+  await expect(store.save({ ...draft(), backend: { id, model, authMethod: "cli" } })).rejects.toMatchObject({ code: "invalid" });
 });

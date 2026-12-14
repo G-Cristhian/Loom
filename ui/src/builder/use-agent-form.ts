@@ -54,9 +54,12 @@ export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid
   }, [draft, initialDraft, initialJson, initialRaw, rawOverride, apiKey, onDirtyChange]);
 
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useEffect(() => { setApiKey(""); }, [draft.backend.id]);
 
   function patch<K extends Exclude<keyof AgentDraft, "skills">>(section: K, partial: Partial<AgentDraft[K]>) {
-    setDraft((current) => ({ ...current, [section]: { ...current[section], ...partial } }));
+    setDraft((current) => ({ ...current,
+      [section]: section === "backend" && "id" in partial ? partial : { ...current[section], ...partial },
+    }));
   }
   function changeHarness(harness: Harness) {
     patch("harness", harness);
@@ -90,7 +93,8 @@ export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid
     }
     setSaving(true);
     try {
-      await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } }, apiKey || undefined);
+      await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } },
+        apiKey || undefined);
       setApiKey("");
       onExit();
     } catch (error) {

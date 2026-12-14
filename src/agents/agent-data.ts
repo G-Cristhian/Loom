@@ -1,7 +1,13 @@
 import { S } from "../strings.js";
 
+export interface BackendDefinition {
+  label: string;
+  authMethod?: "cli";
+  models: readonly { id: string; label: string }[];
+}
+
 export const BACKENDS = {
-  claude: { label: S.backend.names.claude, models: [
+  claude: { label: S.backend.names.claude, authMethod: "cli", models: [
     { id: "claude-sonnet-4", label: S.backend.models.sonnet },
     { id: "claude-opus-4", label: S.backend.models.opus },
   ] },
@@ -13,7 +19,12 @@ export const BACKENDS = {
     { id: "gpt-4.1", label: S.backend.models.gpt41 },
     { id: "gpt-4.1-mini", label: S.backend.models.gpt41mini },
   ] },
-} as const;
+} as const satisfies Record<string, BackendDefinition>;
+
+export function backendFor(id: BackendId, model: string): { id: BackendId; model: string; authMethod?: "cli" } {
+  const backend: BackendDefinition = BACKENDS[id];
+  return { id, model, ...(backend.authMethod ? { authMethod: backend.authMethod } : {}) };
+}
 
 export const SKILLS = ["review", "debug", "testing", "study", "summary"] as const;
 export const MEMORY_CATEGORIES = ["decisions", "corrections", "preferences", "domain", "history"] as const;

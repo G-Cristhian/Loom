@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { join, sep } from "node:path";
 import { homedir } from "node:os";
 import type { Agent, SavedAgent } from "./agents/agent.js";
+import { backendFor } from "./agents/agent-data.js";
 import { agentSlug, record, recoverAgent, validAgentInput, validApiKey } from "./agents/agent-validation.js";
 import { validSlugId } from "./text-validation.js";
 import { configToHarness, harnessToConfig } from "./agents/harness-config.js";
@@ -137,6 +138,7 @@ export class AgentFileStore extends SafeDirectory {
       const hadKey = keyReference(parseJson(current["backend.json"]));
       const agent: Agent = {
         ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
+        backend: backendFor(input.backend.id, input.backend.model),
         hasApiKey: !!apiKey || hadKey,
       };
       let previousKey: string | undefined;
