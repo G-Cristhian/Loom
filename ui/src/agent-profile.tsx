@@ -1,20 +1,13 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { S } from "../../src/strings";
 import type { SavedAgent } from "../../src/agents/agent.js";
 import { MEMORY_CATEGORIES, modelLabel } from "../../src/agents/agent-data.js";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
-import { Card } from "./components/ui/card";
-import { CheckRow, Hint } from "./shared";
+import { Breadcrumb, CheckRow, Hint, ProfileCard, ProfileHeader } from "./shared";
 import { harnessToConfig } from "../../src/agents/harness-config.js";
 import { cn } from "./lib/utils";
 import { agentPath } from "./lib/hash-router";
-
-function ProfileCard({ title, children, wide = false }: { title: string; children: ReactNode; wide?: boolean }) {
-  return <section aria-label={title} className={wide ? "profile-wide" : undefined}>
-    <Card className="panel h-full"><h2>{title}</h2>{children}</Card>
-  </section>;
-}
 
 function PromptPreview({ prompt }: { prompt: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -52,24 +45,16 @@ export function AgentProfile({ agent, onDelete }: { agent: SavedAgent; onDelete:
       detail: tools.terminal.permission === "allowed" ? tools.terminal.allowedCommands : undefined },
   ];
   return <div className="agent-profile">
-    <nav aria-label={S.profile.breadcrumb} className="breadcrumb">
-      <a href="#/agents">{S.profile.agents}</a><span aria-hidden="true">{S.profile.breadcrumbSeparator}</span><span>{identity.name}</span>
-    </nav>
-    <header className="page-head">
-      <div className="profile-identity">
-        <div className="profile-title"><span className="agent-dot" data-color={identity.color} aria-hidden="true" />
-          <h1>{identity.name}</h1><Badge>{modelLabel(agent.backend)}</Badge></div>
-        <p className="description">{identity.role || S.library.noRole}</p>
-        <Hint>{S.profile.lastUpdated}{" "}<time dateTime={agent.updatedAt}>
-          {new Date(agent.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-        </time></Hint>
-        <Hint className="mono" aria-label={S.profile.folder}>{agent.folder}</Hint>
-      </div>
-      <div className="button-row">
-        <Button asChild variant="outline"><a href={agentPath(agent.id, true)}>{S.profile.edit}</a></Button>
-        <Button type="button" variant="destructive" onClick={onDelete}>{S.profile.delete}</Button>
-      </div>
-    </header>
+    <Breadcrumb name={identity.name} href="#/agents" label={S.profile.agents} />
+    <ProfileHeader title={identity.name} badge={modelLabel(agent.backend)}
+      marker={<span className="agent-dot" data-color={identity.color} aria-hidden="true" />}
+      editHref={agentPath(agent.id, true)} editLabel={S.common.editAgent} deleteLabel={S.common.deleteAgent} onDelete={onDelete}>
+      <p className="description">{identity.role || S.library.noRole}</p>
+      <Hint>{S.profile.lastUpdated}{" "}<time dateTime={agent.updatedAt}>
+        {new Date(agent.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+      </time></Hint>
+      <Hint className="mono" aria-label={S.profile.folder}>{agent.folder}</Hint>
+    </ProfileHeader>
     <div className="profile-grid">
       <ProfileCard title={S.builder.sections.harness}><PromptPreview prompt={prompt} /></ProfileCard>
       <ProfileCard title={S.builder.sections.memory}>

@@ -36,3 +36,16 @@ it.each([undefined, 0, "yesterday", "2026-01-01", "2026-01-01T00:00:00Z", "2026-
     expect(() => normalizeSavedProject({ type: "other", name: "Name", createdAt })).toThrow("invalid");
   },
 );
+
+it("accepts saved projects with and without a canonical update date", () => {
+  const input = { type: "other", name: "Name", createdAt: "2026-01-01T00:00:00.000Z" };
+  expect(normalizeSavedProject(input)).not.toHaveProperty("updatedAt");
+  const updatedAt = "2026-02-01T12:00:00.000Z";
+  expect(normalizeSavedProject({ ...input, updatedAt })).toMatchObject({ ...input, updatedAt });
+});
+
+it.each([null, 0, "", "yesterday", "2026-01-01", "2026-01-01T00:00:00Z", "2026-01-01T01:00:00.000+01:00"])(
+  "drops a noncanonical saved update date: %j", (updatedAt) => {
+    expect(normalizeSavedProject({ type: "other", name: "Name", createdAt: "2026-01-01T00:00:00.000Z", updatedAt })).not.toHaveProperty("updatedAt");
+  },
+);

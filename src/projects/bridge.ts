@@ -4,4 +4,6 @@ import type { ProjectInput, SavedProject } from "./project.js";
 export interface ProjectBridge {
   list(): Promise<StorageResult<SavedProject[]>>;
   create(input: ProjectInput): Promise<StorageResult<SavedProject>>;
+  update(id: string, input: ProjectInput): Promise<StorageResult<SavedProject>>;
+  delete(id: string): Promise<StorageResult<void>>;
 }

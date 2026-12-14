@@ -9,21 +9,29 @@ import { AgentBuilder } from "./agent-builder";
 import { AgentEdit } from "./agent-edit";
 import { AgentProfile } from "./agent-profile";
 import { ProjectCreator } from "./project-creator";
+import { ProjectDetail } from "./project-detail";
+import { DeleteConfirmation } from "./delete-confirmation";
 import { TeamCreator } from "./team-creator";
 import { TypedItemList } from "./typed-item-list";
 import { createTeam, listTeams } from "./lib/team-store";
 import type { TeamInput } from "../../src/teams/team.js";
-import { createProject, listProjects } from "./lib/project-store";
+import { createProject, deleteProject, listProjects, updateProject } from "./lib/project-store";
 import type { ProjectInput } from "../../src/projects/project.js";
+import { validSlugId } from "../../src/text-validation.js";
 import { compareByCreatedAtThenName } from "../../src/saved-items.js";
 import { useSavedList } from "./lib/use-saved-list";
 import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
 import { useTheme } from "./lib/theme";
-import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, agentPath, parseAgentRoute, useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, agentPath, parseAgentRoute, parseProjectRoute, projectPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
-import { EmptyState, Hint } from "./shared";
+import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
+
+type DeleteDescriptor = {
+  name: string; title: string; description: string; confirmLabel: string; cancelLabel: string;
+  errorMessage: string; run: () => Promise<void>;
+};
 
 const sections = [
   { route: "#/agents", label: S.nav.agentLibrary, icon: BookOpen },
@@ -54,13 +62,15 @@ export function App() {
   const [theme, setTheme] = useTheme();
   const router = useHashRouter();
   const [agents, setAgents] = useState<SavedAgent[]>([]);
-  const { items: projects, add: addProjects, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
+  const { items: projects, add: addProjects, remove: removeProject,
+    loading: projectLoading, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
   const { items: teams, add: addTeams, loadError: teamLoadError } = useSavedList(listTeams, compareByCreatedAtThenName);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<SavedAgent | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<DeleteDescriptor | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     void listAgents().then((saved) => {
@@ -71,21 +81,28 @@ export function App() {
     return () => { cancelled = true; };
   }, []);
 
+  function openDelete(descriptor: DeleteDescriptor) {
+    setPendingDelete(descriptor);
+    setDeleteError(null);
+    setDeleteOpen(true);
+  }
+
   async function confirmDelete() {
     if (!pendingDelete || deleting) return;
     setDeleting(true);
-    setDeleteError(false);
+    setDeleteError(null);
     try {
-      await deleteAgent(pendingDelete.id);
-      setAgents((current) => current.filter((agent) => agent.id !== pendingDelete.id));
-      setPendingDelete(null);
+      await pendingDelete.run();
+      setDeleteOpen(false);
       router.leave("#/");
-    } catch { setDeleteError(true); }
+    } catch { setDeleteError(pendingDelete.errorMessage); }
     finally { setDeleting(false); }
   }
 
-  const agentRoute = parseAgentRoute(router.route);
-  const activeAgent = agents.find((agent) => agent.id === agentRoute?.id);
+  const agentRoute = router.route === "#/agents" ? null : parseAgentRoute(router.route);
+  const activeAgent = validSlugId(agentRoute?.id) ? agents.find((agent) => agent.id === agentRoute.id) : undefined;
+  const projectRoute = parseProjectRoute(router.route);
+  const activeProject = validSlugId(projectRoute?.id) ? projects.find((project) => project.id === projectRoute.id) : undefined;
   const placeholder = sections.find((section) => section.route === router.route && section.placeholder);
   const homeResources = [
     { route: "#/agents", id: "agent-library-title", title: S.nav.agentLibrary, icon: BookOpen,
@@ -122,17 +139,38 @@ export function App() {
   } else if (router.route === NEW_TEAM_ROUTE) {
     content = <TeamCreator agents={agents} loading={loading} loadError={loadError}
       onDirtyChange={onDirtyChange} onSave={persistTeam} onExit={() => router.leave("#/")} />;
+  } else if (projectRoute) {
+    if (projectLoading || projectLoadError || !activeProject) {
+      content = <NotFoundCard loading={projectLoading} error={projectLoadError} message={projectLoading ? S.projects.detail.loading
+        : projectLoadError ? S.projects.loadError : S.projects.detail.notFound} />;
+    } else if (projectRoute.editing) {
+      content = <ProjectCreator key={activeProject.id} initial={activeProject} onDirtyChange={onDirtyChange}
+        onSave={async (input) => { addProjects([await updateProject(activeProject.id, input)]); }}
+        onExit={() => router.leave(projectPath(activeProject.id))} />;
+    } else {
+      content = <ProjectDetail project={activeProject}
+        onDelete={() => openDelete({
+          name: activeProject.name, title: S.projects.detail.deleteTitle, description: S.projects.detail.deleteDescription,
+          confirmLabel: S.common.delete, cancelLabel: S.builder.cancel, errorMessage: S.projects.detail.deleteError,
+          run: async () => { await deleteProject(activeProject.id); removeProject(activeProject.id); },
+        })} />;
+    }
   } else if (agentRoute && !activeAgent) {
-    content = <Card className="panel"><EmptyState><p>{loading ? S.profile.loading : S.profile.notFound}</p>
-      {!loading && <Button asChild variant="outline"><a href="#/">{S.profile.home}</a></Button>}
-    </EmptyState></Card>;
+    content = <NotFoundCard loading={loading} message={loading ? S.profile.loading : S.profile.notFound} />;
   } else if (activeAgent && agentRoute?.editing) {
     content = <AgentEdit key={activeAgent.id} agent={activeAgent} onDirtyChange={onDirtyChange}
       onExit={() => router.leave(agentPath(activeAgent.id))}
       onSave={(draft, apiKey) => persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey)} />;
   } else if (activeAgent) {
     content = <AgentProfile key={activeAgent.id} agent={activeAgent}
-      onDelete={() => { setDeleteError(false); setPendingDelete(activeAgent); }} />;
+      onDelete={() => openDelete({
+        name: activeAgent.identity.name, title: S.library.deleteTitle, description: S.library.deleteDescription,
+        confirmLabel: S.library.delete, cancelLabel: S.library.keep, errorMessage: S.library.deleteError,
+        run: async () => {
+          await deleteAgent(activeAgent.id);
+          setAgents((current) => current.filter((agent) => agent.id !== activeAgent.id));
+        },
+      })} />;
   } else if (placeholder) {
     content = <Card className="panel"><h1>{placeholder.label}</h1><EmptyState>
       <placeholder.icon aria-hidden="true" className="empty-icon" /><p>{S.placeholder.comingSoon}</p>
@@ -164,19 +202,19 @@ export function App() {
           <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
           <ul className="library-list">
             {agents.map((agent) => <li key={agent.id}>
-              <a href={agentPath(agent.id)} aria-current={activeAgent?.id === agent.id ? "page" : undefined} className="library-link">
+              <LibraryLink href={agentPath(agent.id)} active={activeAgent?.id === agent.id}>
                 <Card className="library-card">
                   <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
                   <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
                   <Badge>{modelLabel(agent.backend)}</Badge>
                 </Card>
-              </a>
+              </LibraryLink>
             </li>)}
           </ul>
         </section>}
         {projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
           <h2 id="sidebar-projects-title">{S.nav.projects}</h2>
-          <TypedItemList items={projects} />
+          <TypedItemList items={projects} href={projectPath} activeId={activeProject?.id} />
         </section>}
         {teams.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-teams-title">
           <h2 id="sidebar-teams-title">{S.nav.teams}</h2>
@@ -200,23 +238,11 @@ export function App() {
       </aside>
       <main className="page-content">
         {loadError && router.route !== NEW_TEAM_ROUTE && <Hint error>{S.library.loadError}</Hint>}
-        {projectLoadError && <Hint error>{S.projects.loadError}</Hint>}
+        {projectLoadError && !projectRoute && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && <Hint error>{S.teams.loadError}</Hint>}
         {content}
-        <Dialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open && !deleting) setPendingDelete(null); }}>
-          <DialogContent className="confirm-dialog">
-            <DialogHeader>
-              <DialogTitle>{S.library.deleteTitle}</DialogTitle>
-              <DialogDescription>{S.library.deleteDescription}</DialogDescription>
-            </DialogHeader>
-            <p>{pendingDelete?.identity.name}</p>
-            {deleteError && <Hint error>{S.library.deleteError}</Hint>}
-            <DialogFooter>
-              <DialogClose asChild><Button type="button" variant="outline" disabled={deleting}>{S.library.keep}</Button></DialogClose>
-              <Button type="button" variant="destructive" disabled={deleting} onClick={confirmDelete}>{S.library.delete}</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        {pendingDelete && <DeleteConfirmation {...pendingDelete} open={deleteOpen} deleting={deleting} error={deleteError}
+          onClose={() => setDeleteOpen(false)} onConfirm={confirmDelete} />}
         <Dialog open={router.pendingRoute !== null} onOpenChange={(open) => { if (!open) router.stay(); }}>
           <DialogContent className="confirm-dialog">
             <DialogHeader>

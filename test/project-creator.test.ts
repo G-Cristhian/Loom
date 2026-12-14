@@ -187,14 +187,14 @@ it("prompts after typing an optional field even when switching to a type without
   expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
 });
 
-it("loads projects with type badges below agents on startup, using non-link items", async () => {
+it("loads projects with type badges below agents on startup, linking to their detail pages", async () => {
   const bridge = await installFakeBridge([savedAgent()], ITEM_TYPE_IDS.map((type) => ({ type, name: `${type} sample` })));
   render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
   const projects = within(await sidebar.findByRole("region", { name: S.nav.projects }));
   for (const type of ITEM_TYPE_IDS) {
     const heading = projects.getByRole("heading", { name: `${type} sample` });
-    expect(heading.closest("a")).toBeNull();
+    expect(heading.closest("a")?.getAttribute("href")).toBe(`#/project/${type}-sample`);
     expect(within(heading.closest("li")!).getByText(S.types[type])).toBeTruthy();
   }
   expect(await sidebar.findByRole("heading", { name: "Ada" })).toBeTruthy();

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { SafeDirectory, json } from "./safe-directory.js";
-import { nameSlug } from "./text-validation.js";
+import { nameSlug, validSlugId } from "./text-validation.js";
+import { StorageError } from "./storage-result.js";
 import type { Project, SavedProject } from "./projects/project.js";
 import { compareByCreatedAtThenName } from "./saved-items.js";
 import { normalizeProject, normalizeSavedProject } from "./projects/project-validation.js";
@@ -33,5 +34,23 @@ export class ProjectFileStore extends SafeDirectory {
       }, ["sessions"]);
       return { ...project, id };
     });
+  }
+
+  async update(id: unknown, input: unknown): Promise<SavedProject> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    const { type, name, ...rest } = normalizeProject(input);
+    return this.queued(async () => {
+      const folder = join(this.directory, id);
+      const saved = await this.readJson(join(folder, "project.json"), normalizeSavedProject);
+      if (type !== saved.type) throw new StorageError("invalid");
+      const project: Project = { type, name, createdAt: saved.createdAt, updatedAt: new Date().toISOString(), ...rest };
+      await this.replaceFiles(this.directory, folder, { "project.json": json(project), "context.md": projectContext(project) });
+      return { ...project, id };
+    });
+  }
+
+  async delete(id: unknown): Promise<void> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(() => this.removeFolder(this.directory, id));
   }
 }

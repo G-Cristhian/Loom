@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import type { Stats } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { StorageError } from "./storage-result.js";
 import { validSlugId } from "./text-validation.js";
@@ -68,12 +69,63 @@ export class SafeDirectory {
       .map(async (entry): Promise<(T & { id: string }) | null> => {
         try {
           const path = join(directory, entry.name, fileName);
-          if (!(await fs.lstat(path)).isFile()) return null;
-          const raw: unknown = JSON.parse(await fs.readFile(path, "utf8"));
-          return { ...parse(raw), id: entry.name };
+          return { ...await this.readJson(path, parse), id: entry.name };
         } catch { return null; }
       }));
     return items.filter((item) => item !== null);
+  }
+
+  protected async readJson<T>(path: string, parse: (raw: unknown) => T): Promise<T> {
+    try {
+      const info = await this.stat(path);
+      if (!info) throw new StorageError("invalid");
+      if (!info.isFile()) throw new StorageError("storage");
+      return parse(JSON.parse(await fs.readFile(path, "utf8")));
+    } catch (error) {
+      if (error instanceof StorageError) throw error;
+      throw new StorageError(missing(error) || error instanceof SyntaxError ? "invalid" : "storage");
+    }
+  }
+
+  protected async replaceFiles(directory: string, folder: string, files: Record<string, string>, current: Record<string, string | undefined> = {}): Promise<boolean> {
+    if (!(await this.stat(folder))?.isDirectory()) throw new StorageError("storage");
+    const pending = new Map<string, string>();
+    try {
+      for (const [name, content] of Object.entries(files)) {
+        const path = join(folder, name);
+        const info = await fs.lstat(path).catch((error: unknown) => {
+          if (!missing(error)) throw error;
+          return undefined;
+        });
+        if (info && !info.isFile()) throw new StorageError("storage");
+        const previous = Object.hasOwn(current, name) ? current[name] : info ? await fs.readFile(path, "utf8") : undefined;
+        if (previous === content) continue;
+        const temporary = join(directory, `${TEMP_PREFIX}${randomUUID()}`);
+        pending.set(temporary, path);
+        await fs.writeFile(temporary, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+      }
+      const written = pending.size > 0;
+      // Stage every changed file before replacing any original, preserving the supplied order.
+      for (const [temporary, path] of pending) {
+        await fs.rename(temporary, path);
+        pending.delete(temporary);
+      }
+      return written;
+    } finally {
+      await Promise.all([...pending.keys()].map((path) => fs.rm(path, { force: true })));
+    }
+  }
+
+  protected async removeFolder(directory: string, id: string, afterRename?: () => Promise<void>): Promise<void> {
+    const folder = join(directory, id);
+    const info = await this.stat(folder);
+    if (!info) return;
+    if (!info.isDirectory()) throw new StorageError("storage");
+    const temporary = join(directory, `${TEMP_PREFIX}${randomUUID()}`);
+    await fs.rename(folder, temporary);
+    await afterRename?.();
+    // Startup sweeps any leftover folder if removal is interrupted.
+    try { await fs.rm(temporary, { recursive: true, force: true }); } catch { /* Best effort after hiding the item. */ }
   }
 
   /** Check every component inside userData before accessing a path. Never follow links. */
@@ -96,7 +148,7 @@ export class SafeDirectory {
 
   protected async sweepTemp(directory: string): Promise<void> {
     await Promise.all((await fs.readdir(directory, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory() && entry.name.startsWith(TEMP_PREFIX))
+      .filter((entry) => (entry.isDirectory() || entry.isFile()) && entry.name.startsWith(TEMP_PREFIX))
       .map((entry) => this.remove(join(directory, entry.name))));
   }
 }

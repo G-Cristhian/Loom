@@ -22,10 +22,16 @@ export function fieldText(raw: unknown, field: { kind: string; maxLength: number
   return text;
 }
 
-export function normalizeCreatedAt(value: unknown): string {
+export function canonicalDate(value: unknown): string | undefined {
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))
-    || new Date(value).toISOString() !== value) throw new StorageError("invalid");
+    || new Date(value).toISOString() !== value) return undefined;
   return value;
+}
+
+export function normalizeCreatedAt(value: unknown): string {
+  const date = canonicalDate(value);
+  if (date === undefined) throw new StorageError("invalid");
+  return date;
 }
 
 export function nameSlug(name: string, fallback: string): string {

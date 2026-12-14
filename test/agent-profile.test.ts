@@ -54,8 +54,8 @@ afterEach(() => {
 
 async function openEdit() {
   const user = await openProfile(agent.identity.name);
-  await user.click(main().getByRole("link", { name: S.profile.edit }));
-  await main().findByRole("heading", { name: S.profile.edit, level: 1 });
+  await user.click(main().getByRole("link", { name: S.common.editAgent }));
+  await main().findByRole("heading", { name: S.common.editAgent, level: 1 });
   return user;
 }
 async function fileSnapshot() {
@@ -78,7 +78,7 @@ it("links the whole sidebar card to its profile, with a color, role, model label
   await profile();
   expect(location.hash).toBe("#/agents/ada");
   expect(card.getAttribute("aria-current")).toBe("page");
-  await user.click(main().getByRole("link", { name: S.profile.edit }));
+  await user.click(main().getByRole("link", { name: S.common.editAgent }));
   expect(card.getAttribute("aria-current")).toBe("page");
 });
 
@@ -117,8 +117,8 @@ it("shows the complete profile, read-only memory states, ordered skills, permiss
   expect(tools.getByText(agent.tools.files.directory)).toBeTruthy();
   expect(tools.getByText("npm test npm run build")).toBeTruthy();
   expect(main().getByText(S.profile.assignmentNote)).toBeTruthy();
-  expect(main().getByRole("button", { name: S.profile.delete }).getAttribute("data-variant")).toBe("destructive");
-  expect(main().getByRole("link", { name: S.profile.edit }).getAttribute("data-variant")).toBe("outline");
+  expect(main().getByRole("button", { name: S.common.deleteAgent }).getAttribute("data-variant")).toBe("destructive");
+  expect(main().getByRole("link", { name: S.common.editAgent }).getAttribute("data-variant")).toBe("outline");
 });
 
 it("expands and collapses a clipped prompt inline and remeasures when its width changes", async () => {
@@ -271,7 +271,7 @@ it("cancels edits without writing files or keys and reopens the original saved v
   expect(await fileSnapshot()).toEqual(before);
   expect(await bridge.store.list()).toEqual([agent]);
   expect(main().queryByText("Discard this name")).toBeNull();
-  await user.click(main().getByRole("link", { name: S.profile.edit }));
+  await user.click(main().getByRole("link", { name: S.common.editAgent }));
   expect(textbox(S.identity.name).value).toBe(agent.identity.name);
   expect(textbox(S.harness.blocks.does).value).toBe(agent.harness.does);
 });
@@ -293,7 +293,7 @@ it.each([
   let dialog = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
   await user.click(within(dialog).getByRole("button", { name: S.builder.stay }));
   expect(location.hash).toBe("#/agents/ada/edit");
-  expect(main().getByRole("heading", { name: S.profile.edit, level: 1 })).toBeTruthy();
+  expect(main().getByRole("heading", { name: S.common.editAgent, level: 1 })).toBeTruthy();
   check();
   // A direct hash change also exercises browser history navigation.
   act(() => { location.hash = "#/files"; });
@@ -313,7 +313,7 @@ it("leaves clean edits and reverted edits without an unsaved changes prompt", as
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(screen.getByRole("link", { name: /Ada/ }));
   await profile();
-  await user.click(main().getByRole("link", { name: S.profile.edit }));
+  await user.click(main().getByRole("link", { name: S.common.editAgent }));
   fireEvent.change(textbox(S.identity.name), { target: { value: "Changed" } });
   fireEvent.change(textbox(S.identity.name), { target: { value: agent.identity.name } });
   await user.click(screen.getByRole("link", { name: S.nav.settings }));
@@ -395,13 +395,13 @@ it("disables duplicate saves and does not close a newer form when an older edit 
 
 it("confirms deletion on the profile, removes the folder and sidebar card, then goes home", async () => {
   const user = await openProfile(agent.identity.name);
-  await user.click(main().getByRole("button", { name: S.profile.delete }));
+  await user.click(main().getByRole("button", { name: S.common.deleteAgent }));
   let dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   await user.click(within(dialog).getByRole("button", { name: S.library.keep }));
   expect(await bridge.store.list()).toEqual([agent]);
   expect(bridge.delete).not.toHaveBeenCalled();
   expect(location.hash).toBe("#/agents/ada");
-  await user.click(main().getByRole("button", { name: S.profile.delete }));
+  await user.click(main().getByRole("button", { name: S.common.deleteAgent }));
   dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
   await screen.findByText(S.home.noAgents);
@@ -416,7 +416,7 @@ it("confirms deletion on the profile, removes the folder and sidebar card, then 
 it("keeps the profile and folder when delete fails, shows the safe error, and allows retry", async () => {
   const user = await openProfile(agent.identity.name);
   vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("private path"));
-  await user.click(main().getByRole("button", { name: S.profile.delete }));
+  await user.click(main().getByRole("button", { name: S.common.deleteAgent }));
   const dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
   expect((await within(dialog).findByRole("alert")).textContent).toBe(S.library.deleteError);
@@ -455,8 +455,8 @@ it.each(["#/agents/missing", "#/agents/missing/edit"])("shows an unknown agent w
   const user = userEvent.setup();
   render(createElement(App));
   await main().findByText(S.profile.notFound);
-  expect(main().queryByRole("link", { name: S.profile.edit })).toBeNull();
-  await user.click(main().getByRole("link", { name: S.profile.home }));
+  expect(main().queryByRole("link", { name: S.common.editAgent })).toBeNull();
+  await user.click(main().getByRole("link", { name: S.common.home }));
   await main().findByText(S.library.saved);
   expect(location.hash).toBe("#/");
 });
@@ -466,7 +466,7 @@ it("waits for confirmed deletion to finish before removing the card", async () =
   const remove = bridge.delete.getMockImplementation()!;
   bridge.delete.mockImplementationOnce(async (id) => { await paused.promise; return remove(id); });
   const user = await openProfile(agent.identity.name);
-  await user.click(await screen.findByRole("button", { name: S.profile.delete }));
+  await user.click(await screen.findByRole("button", { name: S.common.deleteAgent }));
   const dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   const confirm = within(dialog).getByRole("button", { name: S.library.delete }) as HTMLButtonElement;
   await user.click(confirm);

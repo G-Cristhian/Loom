@@ -45,6 +45,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const projects = {
     list: vi.fn(() => invoke<SavedProject[]>("projects:list")),
     create: vi.fn((input: ProjectInput) => invoke<SavedProject>("projects:create", input)),
+    update: vi.fn((id: string, input: ProjectInput) => invoke<SavedProject>("projects:update", id, input)),
+    delete: vi.fn((id: string) => invoke<void>("projects:delete", id)),
   } satisfies ProjectBridge;
   const teams = {
     list: vi.fn(() => invoke<SavedTeam[]>("teams:list")),

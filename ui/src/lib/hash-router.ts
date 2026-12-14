@@ -6,14 +6,23 @@ export const NEW_AGENT_ROUTE = "#/new-agent";
 export const NEW_PROJECT_ROUTE = "#/new-project";
 export const NEW_TEAM_ROUTE = "#/new-team";
 
-export function agentPath(id: string, editing = false): string {
-  return `#/agents/${id}${editing ? "/edit" : ""}`;
+function itemRoute(segment: string) {
+  const prefix = `#/${segment}`;
+  return {
+    path(id: string, editing = false): string {
+      return `${prefix}/${id}${editing ? "/edit" : ""}`;
+    },
+    parse(path: string): { id: string; editing: boolean } | null {
+      if (path !== prefix && !path.startsWith(`${prefix}/`)) return null;
+      const tail = path.slice(prefix.length + 1);
+      const editing = tail.endsWith("/edit");
+      return { id: editing ? tail.slice(0, -5) : tail, editing };
+    },
+  };
 }
 
-export function parseAgentRoute(path: string): { id: string; editing: boolean } | null {
-  const match = /^#\/agents\/([a-z0-9-]+)(\/edit)?$/.exec(path);
-  return match ? { id: match[1], editing: !!match[2] } : null;
-}
+export const { path: agentPath, parse: parseAgentRoute } = itemRoute("agents");
+export const { path: projectPath, parse: parseProjectRoute } = itemRoute("project");
 
 export function useHashRouter() {
   const [route, setRoute] = useState(() => ({ path: currentRoute() }));

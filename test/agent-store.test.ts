@@ -536,7 +536,7 @@ it("leaves every original file intact and removes staged files when a later temp
   expect(await invoke("agents:save", changed, "new-key")).toEqual({ ok: false, code: "storage" });
   expect(rename).not.toHaveBeenCalled();
   expect(await Promise.all(files.map((file) => fs.readFile(path(saved.id, file), "utf8")))).toEqual(originals);
-  expect(await fs.readdir(path(saved.id), { recursive: true })).not.toEqual(expect.arrayContaining([expect.stringContaining(".tmp-")]));
+  expect(await fs.readdir(root, { recursive: true })).not.toEqual(expect.arrayContaining([expect.stringContaining(".tmp-")]));
   expect(await keychain.get(saved.id)).toBe("original-key");
   expect(await store.list()).toMatchObject([agentInput(saved)]);
 });
