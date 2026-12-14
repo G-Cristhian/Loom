@@ -138,7 +138,7 @@ export function TeamCreator({ initial, agents, loading, loadError, onSave, onExi
                   onChange={(event) => updateRole(member.agentSlug, event.target.value)} />
               </Field>
               <Button type="button" variant="outline" className="self-start"
-                onClick={() => removeMember(member.agentSlug)}>{S.teams.remove}</Button>
+                onClick={() => removeMember(member.agentSlug)}>{S.common.remove}</Button>
             </Card>
           </li>)}
         </ul>}

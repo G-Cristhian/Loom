@@ -45,7 +45,7 @@ export const S = {
     typePlaceholder: "Choose a type", typeError: "Choose a type for the team.",
     nameError: "Give the team a name.", roleError: "Give this member a role label.",
     members: "Members", agent: "Agent", agentPlaceholder: "Choose an agent",
-    add: "Add", remove: "Remove", roleLabel: "Role label", rolePlaceholder: "Lead Dev",
+    add: "Add", roleLabel: "Role label", rolePlaceholder: "Lead Dev",
     noAgents: "Create an agent in your library to add team members.",
     allAdded: "All library agents have been added.", memberLimit: "A team can have up to 50 members.",
     saved: "Your saved teams are in the sidebar.",
@@ -56,7 +56,8 @@ export const S = {
   projects: {
     assigned: {
       title: "Assigned Agents", add: "Add Agent", dialogTitle: "Add an agent",
-      loading: "Loading agents.", loadError: "Assigned agents could not be loaded.",
+      loadError: "Assigned agents could not be loaded.",
+      limit: "This project has the most agents it can hold.",
       empty: "No agents assigned yet.", allAssigned: "All your agents are assigned.", libraryEmpty: "Your agent library is empty.",
       invalidError: "Check your assigned agents and try again. A project can have up to 50 agents.",
       saveError: "Your assignments could not be saved. Check that the app can write to its data folder and try again.",

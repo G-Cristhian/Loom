@@ -2,10 +2,11 @@
 import { createElement } from "react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi, type Mock } from "vitest";
 import { S } from "../src/strings.js";
+import { MAX_PROJECT_AGENTS } from "../src/projects/project.js";
 import { App } from "../ui/src/App";
-import { agentPath, projectPath } from "../ui/src/lib/hash-router";
+import { NEW_PROJECT_ROUTE, agentPath, projectPath } from "../ui/src/lib/hash-router";
 import { deferred, savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge, textbox } from "./fake-bridge.js";
 
@@ -28,20 +29,45 @@ afterEach(() => {
   history.replaceState(null, "", "#/");
 });
 
-async function fixture(ids: string[] = [], deleted: string[] = []) {
-  const bridge = await installFakeBridge(agents, [{ type: "code", name: "App", description: "Project notes" }]);
+async function fixture(ids: string[] = [], deleted: string[] = [], library = agents) {
+  const bridge = await installFakeBridge(library, [{ type: "code", name: "App", description: "Project notes" }]);
   const project = await bridge.projectStore.setAgents("app", ids);
   for (const id of deleted) await bridge.store.delete(id);
   return { bridge, project };
 }
 
-async function openProject() {
+async function openProject({ waitForAgents = true } = {}) {
   history.replaceState(null, "", projectPath("app"));
   const user = userEvent.setup();
   render(createElement(App));
   await main().findByRole("heading", { name: "App", level: 1 });
-  await waitFor(() => expect(assigned().queryByText(S.projects.assigned.loading)).toBeNull());
+  if (waitForAgents) await waitFor(() => expect(assigned().queryByText(S.library.loading)).toBeNull());
   return user;
+}
+
+async function openAgent(id: string) {
+  history.replaceState(null, "", agentPath(id));
+  const user = userEvent.setup();
+  render(createElement(App));
+  await main().findByRole("heading", { level: 1 });
+  return user;
+}
+
+function pauseNext<Args extends unknown[], Result>(mock: Mock<(...args: Args) => Promise<Result>>) {
+  const paused = deferred();
+  const implementation = mock.getMockImplementation()!;
+  mock.mockImplementationOnce(async (...args) => {
+    await paused.promise;
+    return implementation(...args);
+  });
+  return paused;
+}
+
+async function remountProject(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(main().getByRole("link", { name: S.common.edit }));
+  await main().findByRole("heading", { name: S.projects.detail.editTitle, level: 1 });
+  await user.click(main().getByRole("button", { name: S.builder.cancel }));
+  await main().findByRole("heading", { name: "App", level: 1 });
 }
 
 async function chooseAgent(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -114,19 +140,15 @@ it.each([{ ids: [] }, { ids: ["grace"] }])("shows the empty hint when no assigne
 
 it("shows a loading hint until the agent library resolves, then displays its rows", async () => {
   const { bridge } = await fixture(["ada"]);
-  const paused = deferred();
-  const list = bridge.list.getMockImplementation()!;
-  bridge.list.mockImplementationOnce(async () => { await paused.promise; return list(); });
-  history.replaceState(null, "", projectPath("app"));
-  render(createElement(App));
-  await main().findByRole("heading", { name: "App", level: 1 });
-  expect(assigned().getByText(S.projects.assigned.loading)).toBeTruthy();
+  const paused = pauseNext(bridge.list);
+  await openProject({ waitForAgents: false });
+  expect(assigned().getByText(S.library.loading)).toBeTruthy();
   expect(assigned().queryByText(S.projects.assigned.empty)).toBeNull();
   expect(assigned().queryByRole("listitem")).toBeNull();
   expect(assigned().queryByRole("button", { name: S.projects.assigned.add })).toBeNull();
   await act(async () => paused.resolve());
   await assigned().findByRole("link", { name: "Ada" });
-  expect(assigned().queryByText(S.projects.assigned.loading)).toBeNull();
+  expect(assigned().queryByText(S.library.loading)).toBeNull();
 });
 
 it("shows an agent load error without rows or an Add button", async () => {
@@ -139,15 +161,49 @@ it("shows an agent load error without rows or an Add button", async () => {
   expect(assigned().queryByText(S.projects.assigned.empty)).toBeNull();
 });
 
-it.each(["all assigned", "empty library"])("disables Add with the correct hint for %s", async (kind) => {
-  if (kind === "all assigned") await fixture(["ada", "grace", "lin"]);
-  else await installFakeBridge([], [{ type: "other", name: "App" }]);
+it.each(["failed", "loading"])("keeps the agent load error visible when a created project's list is %s", async (state) => {
+  const bridge = await installFakeBridge();
+  bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+  const paused = pauseNext(bridge.projects.list);
+  history.replaceState(null, "", NEW_PROJECT_ROUTE);
+  const user = userEvent.setup();
+  render(createElement(App));
+  await main().findByText(S.library.loadError);
+  if (state === "failed") await act(async () => paused.reject(new Error("List failed")));
+  await user.click(main().getByRole("radio", { name: S.types.other }));
+  await user.type(textbox(S.projects.fields.name), "Created");
+  await user.click(main().getByRole("button", { name: S.projects.save }));
+  const heading = await screen.findByRole("heading", { name: "Created", level: 3 });
+  await user.click(heading.closest("a")!);
+  await main().findByText(state === "failed" ? S.projects.loadError : S.projects.detail.loading);
+  expect(main().getAllByText(S.library.loadError)).toHaveLength(1);
+  expect(main().queryByRole("region", { name: S.projects.assigned.title })).toBeNull();
+  if (state === "loading") {
+    await act(async () => paused.resolve());
+    await main().findByRole("heading", { name: "Created", level: 1 });
+    expect(main().getAllByRole("alert").map((alert) => alert.textContent)).toEqual([S.projects.assigned.loadError]);
+  }
+});
+
+const limitAgents = Array.from({ length: MAX_PROJECT_AGENTS }, (_, i) =>
+  savedAgent({ identity: { name: `Agent ${i}`, role: "Builder", color: "blue" } }));
+const limitIds = limitAgents.map((_, i) => `agent-${i}`);
+it.each([
+  { kind: "all assigned", setup: () => fixture(["ada", "grace", "lin"]), hint: S.projects.assigned.allAssigned },
+  { kind: "empty library", setup: () => fixture([], [], []), hint: S.projects.assigned.libraryEmpty },
+  { kind: "cap reached with hidden ids", setup: () => fixture(limitIds, limitIds, [...agents, ...limitAgents]), hint: S.projects.assigned.limit },
+  { kind: "cap reached with an empty library", setup: () => fixture(limitIds, limitIds, limitAgents), hint: S.projects.assigned.limit },
+])("disables Add with the correct hint for $kind", async ({ setup, hint }) => {
+  const { bridge } = await setup();
   const user = await openProject();
   expect(addButton().disabled).toBe(true);
-  expect(assigned().getByText(kind === "all assigned" ? S.projects.assigned.allAssigned : S.projects.assigned.libraryEmpty)).toBeTruthy();
-  expect(assigned().queryByText(kind === "all assigned" ? S.projects.assigned.libraryEmpty : S.projects.assigned.allAssigned)).toBeNull();
+  expect(assigned().getByText(hint)).toBeTruthy();
+  for (const otherHint of [S.projects.assigned.allAssigned, S.projects.assigned.libraryEmpty, S.projects.assigned.limit].filter((text) => text !== hint)) {
+    expect(assigned().queryByText(otherHint)).toBeNull();
+  }
   await user.click(addButton());
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(bridge.projects.setAgents).not.toHaveBeenCalled();
 });
 
 it("removes an agent immediately and updates its profile assignment note", async () => {
@@ -163,11 +219,74 @@ it("removes an agent immediately and updates its profile assignment note", async
   expect(assignedProjects().queryByRole("link")).toBeNull();
 });
 
+it("serializes removals across an Edit and Cancel remount without reassigning the first agent", async () => {
+  const { bridge } = await fixture(["ada", "grace"]);
+  const paused = pauseNext(bridge.projects.setAgents);
+  const user = await openProject();
+  await user.click(removeButton("Ada"));
+  await remountProject(user);
+  await user.click(removeButton("Grace"));
+  expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", ["grace"]);
+  await act(async () => paused.resolve());
+  await assigned().findByText(S.projects.assigned.empty);
+  expect(bridge.projects.setAgents.mock.calls).toEqual([["app", ["grace"]], ["app", []]]);
+  expect((await bridge.projectStore.list())[0].agents).toEqual([]);
+});
+
+it("does not save an agent twice when Add is repeated after a remount", async () => {
+  const { bridge } = await fixture();
+  const paused = pauseNext(bridge.projects.setAgents);
+  const user = await openProject();
+  await chooseAgent(user, "Ada");
+  await remountProject(user);
+  await chooseAgent(user, "Ada");
+  await act(async () => paused.resolve());
+  await assigned().findByRole("link", { name: "Ada" });
+  await waitFor(() => expect(addButton().disabled).toBe(false));
+  expect(assigned().queryByRole("alert")).toBeNull();
+  expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", ["ada"]);
+  expect((await bridge.projectStore.list())[0].agents).toEqual(["ada"]);
+});
+
+it("continues queued changes from the last successful save after a failure", async () => {
+  const { bridge } = await fixture(["ada", "grace", "lin"]);
+  const paused = pauseNext(bridge.projects.setAgents);
+  bridge.projects.setAgents.mockResolvedValueOnce({ ok: false, code: "storage" });
+  const user = await openProject();
+  await user.click(removeButton("Ada"));
+  await remountProject(user);
+  await user.click(removeButton("Grace"));
+  await remountProject(user);
+  await user.click(removeButton("Lin"));
+  expect(bridge.projects.setAgents).toHaveBeenCalledOnce();
+  await act(async () => paused.resolve());
+  await waitFor(() => expect(addButton().disabled).toBe(false));
+  expect(bridge.projects.setAgents.mock.calls).toEqual([
+    ["app", ["grace", "lin"]], ["app", ["lin"]], ["app", ["grace"]],
+  ]);
+  expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Grace"]);
+  expect((await bridge.projectStore.list())[0].agents).toEqual(["grace"]);
+});
+
+it("allows a different project's assignments to save while one project is paused", async () => {
+  const { bridge } = await fixture(["ada"]);
+  const other = await bridge.projectStore.create({ type: "other", name: "Other" });
+  await bridge.projectStore.setAgents(other.id, ["grace"]);
+  const paused = pauseNext(bridge.projects.setAgents);
+  const user = await openProject();
+  await user.click(removeButton("Ada"));
+  await user.click(screen.getByRole("heading", { name: "Other", level: 3 }).closest("a")!);
+  await main().findByRole("heading", { name: "Other", level: 1 });
+  await user.click(removeButton("Grace"));
+  await assigned().findByText(S.projects.assigned.empty);
+  expect(bridge.projects.setAgents.mock.calls).toEqual([["app", []], ["other", []]]);
+  await act(async () => paused.resolve());
+  expect((await bridge.projectStore.list()).every((project) => !project.agents.length)).toBe(true);
+});
+
 it.each(["add", "remove"])("disables Add and Remove while an assignment %s is saving", async (operation) => {
   const { bridge } = await fixture(["ada"]);
-  const paused = deferred();
-  const save = bridge.projects.setAgents.getMockImplementation()!;
-  bridge.projects.setAgents.mockImplementationOnce(async (id, ids) => { await paused.promise; return save(id, ids); });
+  const paused = pauseNext(bridge.projects.setAgents);
   const user = await openProject();
   if (operation === "add") await chooseAgent(user, "Grace");
   else await user.dblClick(removeButton("Ada"));
@@ -245,10 +364,7 @@ it("lists only assigned projects on the agent profile in the sidebar order and f
   for (const project of [z, a, first]) await bridge.projectStore.setAgents(project.id, ["ada"]);
   await bridge.projectStore.setAgents(unrelated.id, ["grace"]);
   vi.useRealTimers();
-  history.replaceState(null, "", agentPath("ada"));
-  const user = userEvent.setup();
-  render(createElement(App));
-  await main().findByRole("heading", { name: "Ada", level: 1 });
+  const user = await openAgent("ada");
   await assignedProjects().findByRole("link", { name: "First" });
   const links = assignedProjects().getAllByRole("link");
   expect(links.map((link) => link.textContent)).toEqual(["First", "Apple", "Zebra"]);
@@ -262,21 +378,15 @@ it("lists only assigned projects on the agent profile in the sidebar order and f
 
 it("shows the existing note when the agent has no assigned projects", async () => {
   await fixture(["grace"]);
-  history.replaceState(null, "", agentPath("ada"));
-  render(createElement(App));
-  await main().findByRole("heading", { name: "Ada", level: 1 });
+  await openAgent("ada");
   await assignedProjects().findByText(S.profile.assignmentNote);
   expect(assignedProjects().queryByRole("link")).toBeNull();
 });
 
 it("shows a loading hint on the agent profile while projects load", async () => {
   const { bridge } = await fixture(["ada"]);
-  const paused = deferred();
-  const list = bridge.projects.list.getMockImplementation()!;
-  bridge.projects.list.mockImplementationOnce(async () => { await paused.promise; return list(); });
-  history.replaceState(null, "", agentPath("ada"));
-  render(createElement(App));
-  await main().findByRole("heading", { name: "Ada", level: 1 });
+  const paused = pauseNext(bridge.projects.list);
+  await openAgent("ada");
   expect(assignedProjects().getByText(S.profile.assignmentsLoading)).toBeTruthy();
   expect(assignedProjects().queryByText(S.profile.assignmentNote)).toBeNull();
   expect(assignedProjects().queryByRole("link")).toBeNull();
@@ -285,13 +395,14 @@ it("shows a loading hint on the agent profile while projects load", async () => 
   expect(assignedProjects().queryByText(S.profile.assignmentsLoading)).toBeNull();
 });
 
-it("shows a project load error on the agent profile without the empty note", async () => {
+it("shows the project load error once in the agent profile card without the global banner or empty note", async () => {
   const { bridge } = await fixture(["ada"]);
   bridge.projects.list.mockResolvedValueOnce({ ok: false, code: "storage" });
-  history.replaceState(null, "", agentPath("ada"));
-  render(createElement(App));
-  await main().findByRole("heading", { name: "Ada", level: 1 });
-  expect((await assignedProjects().findByRole("alert")).textContent).toBe(S.profile.assignmentsLoadError);
+  await openAgent("ada");
+  const error = await assignedProjects().findByRole("alert");
+  expect(error.textContent).toBe(S.profile.assignmentsLoadError);
+  expect(main().getAllByRole("alert")).toEqual([error]);
+  expect(main().queryByText(S.projects.loadError)).toBeNull();
   expect(assignedProjects().queryByRole("link")).toBeNull();
   expect(assignedProjects().queryByText(S.profile.assignmentNote)).toBeNull();
 });

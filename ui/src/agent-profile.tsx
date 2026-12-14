@@ -33,6 +33,15 @@ function PromptPreview({ prompt }: { prompt: string }) {
   </>;
 }
 
+function AssignedProjects({ projects, loading, loadError }: { projects: SavedProject[]; loading: boolean; loadError: boolean }) {
+  if (loading) return <Hint>{S.profile.assignmentsLoading}</Hint>;
+  if (loadError) return <Hint error>{S.profile.assignmentsLoadError}</Hint>;
+  if (!projects.length) return <Hint>{S.profile.assignmentNote}</Hint>;
+  return <ul>{projects.map((project) => <li key={project.id} className="tool-row">
+    <a href={projectPath(project.id)} className="profile-text underline">{project.name}</a>
+  </li>)}</ul>;
+}
+
 export function AgentProfile({ agent, projects, projectsLoading, projectsLoadError, onDelete }: {
   agent: SavedAgent; projects: SavedProject[]; projectsLoading: boolean; projectsLoadError: boolean; onDelete: () => void;
 }) {
@@ -78,11 +87,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
         </li>)}</ul>
       </ProfileCard>
       <ProfileCard title={S.profile.assignedTo} wide>
-        {projectsLoading ? <Hint>{S.profile.assignmentsLoading}</Hint>
-          : projectsLoadError ? <Hint error>{S.profile.assignmentsLoadError}</Hint>
-          : assignedProjects.length ? <ul>{assignedProjects.map((project) => <li key={project.id} className="tool-row">
-            <a href={projectPath(project.id)} className="profile-text underline">{project.name}</a>
-          </li>)}</ul> : <Hint>{S.profile.assignmentNote}</Hint>}
+        <AssignedProjects projects={assignedProjects} loading={projectsLoading} loadError={projectsLoadError} />
       </ProfileCard>
     </div>
   </div>;

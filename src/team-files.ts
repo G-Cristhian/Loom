@@ -7,6 +7,10 @@ import { assertAgentsExist } from "./agent-references.js";
 import { compareByCreatedAtThenName } from "./saved-items.js";
 import { normalizeTeam, normalizeSavedTeam } from "./teams/team-validation.js";
 
+function memberIds(members: Team["members"]): string[] {
+  return members.map(({ agentSlug }) => agentSlug);
+}
+
 export class TeamFileStore extends SafeDirectory {
   private readonly directory: string;
 
@@ -26,7 +30,7 @@ export class TeamFileStore extends SafeDirectory {
   async create(input: unknown): Promise<SavedTeam> {
     const normalized = normalizeTeam(input);
     return this.queued(async () => {
-      await assertAgentsExist(normalized.members.map(({ agentSlug }) => agentSlug), this.agentExists);
+      await assertAgentsExist(memberIds(normalized.members), this.agentExists);
       const team: Team = { ...normalized, createdAt: new Date().toISOString() };
       const id = await this.createUniqueFolder(this.directory, nameSlug(team.name, "team"), { "team.json": json(team) });
       return { ...team, id };
@@ -39,8 +43,8 @@ export class TeamFileStore extends SafeDirectory {
     return this.queued(async () => {
       const folder = join(this.directory, id);
       const saved = await this.readJson(join(folder, "team.json"), normalizeSavedTeam);
-      const kept = new Set(saved.members.map(({ agentSlug }) => agentSlug));
-      await assertAgentsExist(normalized.members.map(({ agentSlug }) => agentSlug), this.agentExists, kept);
+      const kept = new Set(memberIds(saved.members));
+      await assertAgentsExist(memberIds(normalized.members), this.agentExists, kept);
       const team: Team = { ...normalized, createdAt: saved.createdAt, updatedAt: new Date().toISOString() };
       // Always write the update without reading the file again to compare it.
       await this.replaceFiles(this.directory, folder, { "team.json": json(team) }, { "team.json": undefined });

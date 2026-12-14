@@ -9,15 +9,16 @@ import { deferred } from "./agent-fixtures.js";
 
 let root: string;
 let store: ProjectFileStore;
-const existingAgents = new Set<string>();
+let existingAgents: Set<string>;
 const agentExists = vi.fn(async (id: string) => existingAgents.has(id));
+const newStore = () => new ProjectFileStore(root, agentExists);
+const invalidIds = [undefined, null, 42, "../escape", "", "Uppercase", "two--hyphens", "-leading", "trailing-", "a".repeat(65)];
+
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-projects-"));
-  existingAgents.clear();
-  existingAgents.add("ada");
-  existingAgents.add("grace");
+  existingAgents = new Set(["ada", "grace"]);
   agentExists.mockClear();
-  store = new ProjectFileStore(root, agentExists);
+  store = newStore();
   await store.initialize();
 });
 afterEach(async () => {
@@ -61,7 +62,7 @@ it.each(ITEM_TYPE_IDS)("creates all four %s outputs with ordered fields, trimmin
   expect(await fs.readFile(join(folder, "context.md"), "utf8")).toBe(`# Sample project\n\n${example.context}\n\n## Additional context\n\nMore context\nSecond line\n`);
   expect(await fs.readFile(join(folder, "agents.json"), "utf8")).toBe("[]\n");
   expect(await fs.readdir(join(folder, "sessions"))).toEqual([]);
-  expect(await new ProjectFileStore(root, agentExists).list()).toEqual([saved]);
+  expect(await newStore().list()).toEqual([saved]);
 });
 
 it("fills missing optional fields, accepts blank dates and writing types, and skips empty context sections", async () => {
@@ -82,7 +83,7 @@ it("reserves collision suffixes inside the queue for simultaneous saves and acro
   const input = { type: "other", name: "Same Name!" };
   const saved = await Promise.all([store.create(input), store.create(input), store.create(input)]);
   expect(saved.map((project) => project.id)).toEqual(["same-name", "same-name-2", "same-name-3"]);
-  expect((await new ProjectFileStore(root, agentExists).create(input)).id).toBe("same-name-4");
+  expect((await newStore().create(input)).id).toBe("same-name-4");
   expect(await store.list()).toHaveLength(4);
 });
 
@@ -179,7 +180,7 @@ it("removes leftover temporary directories on startup without removing saved pro
   const leftover = join(root, "projects", ".tmp-interrupted");
   await fs.mkdir(join(leftover, "sessions"), { recursive: true });
   await fs.writeFile(join(leftover, "project.json"), "partial write");
-  const restarted = new ProjectFileStore(root, agentExists);
+  const restarted = newStore();
   await restarted.initialize();
   expect(await fs.readdir(join(root, "projects"))).toEqual([saved.id]);
   expect(await restarted.list()).toEqual([saved]);
@@ -188,7 +189,7 @@ it("removes leftover temporary directories on startup without removing saved pro
 it("removes a leftover temporary file on startup without removing saved projects", async () => {
   const saved = await store.create({ type: "other", name: "Keep" });
   await fs.writeFile(join(root, "projects", ".tmp-interrupted-write"), "partial write");
-  const restarted = new ProjectFileStore(root, agentExists);
+  const restarted = newStore();
   await restarted.initialize();
   expect(await fs.readdir(join(root, "projects"))).toEqual([saved.id]);
   expect(await restarted.list()).toEqual([saved]);
@@ -241,7 +242,7 @@ it("preserves the original write error when cleanup fails and sweeps the leftove
   await expect(store.create({ type: "other", name: "Retry" })).rejects.toBe(originalError);
   expect(remove).toHaveBeenCalledOnce();
   expect(await store.list()).toEqual([]);
-  await new ProjectFileStore(root, agentExists).initialize();
+  await newStore().initialize();
   expect(await fs.readdir(join(root, "projects"))).toEqual([]);
 });
 
@@ -308,7 +309,7 @@ it("updates both files, preserving the folder id, creation date, agent assignmen
   expect(after.map((info) => [info.ino, info.mtimeMs])).toEqual(before.map((info) => [info.ino, info.mtimeMs]));
   expect(await fs.readdir(join(root, "projects"))).toEqual([id]);
   expect(await fs.readdir(folder)).toEqual(["agents.json", "context.md", "project.json", "sessions"]);
-  expect(await new ProjectFileStore(root, agentExists).list()).toEqual([updated]);
+  expect(await newStore().list()).toEqual([updated]);
 });
 
 it.each([{ type: "code", name: "Changed type" }, { type: "other", name: "" }, { type: "other", name: "Name", description: 42 }])(
@@ -319,7 +320,7 @@ it.each([{ type: "code", name: "Changed type" }, { type: "other", name: "" }, { 
   },
 );
 
-it.each(["../escape", "", "Uppercase", "two--hyphens", "-leading", "trailing-", "a".repeat(65), null])(
+it.each(invalidIds)(
   "rejects invalid ids for update and delete: %j", async (id) => {
     await expect(store.update(id, { type: "other", name: "Name" })).rejects.toMatchObject({ code: "invalid" });
     await expect(store.delete(id)).rejects.toMatchObject({ code: "invalid" });
@@ -447,7 +448,7 @@ it("hides a deleted project when removal fails and sweeps its temporary folder o
   await store.delete(saved.id);
   expect(await store.list()).toEqual([]);
   expect(await fs.readdir(join(root, "projects"))).toEqual([expect.stringMatching(/^\.tmp-/)]);
-  await new ProjectFileStore(root, agentExists).initialize();
+  await newStore().initialize();
   expect(await fs.readdir(join(root, "projects"))).toEqual([]);
 });
 
@@ -458,13 +459,13 @@ it.each([
   { agents: {}, expected: [] },
   { agents: [null, 42, {}, "../ada", "Ada", " ada", "two--parts", ""], expected: [] },
   { agents: ["grace", null, "ada", "grace", "../escape", "ada"], expected: ["grace", "ada"] },
-  { agents: Array.from({ length: 51 }, (_, i) => `agent-${i}`), expected: Array.from({ length: 50 }, (_, i) => `agent-${i}`) },
+  { agents: Array.from({ length: MAX_PROJECT_AGENTS + 1 }, (_, i) => `agent-${i}`), expected: Array.from({ length: MAX_PROJECT_AGENTS }, (_, i) => `agent-${i}`) },
 ])("loads a project with recovered assignments: $agents", async ({ agents, expected }) => {
   const saved = await store.create({ type: "other", name: "Legacy" });
   const path = join(root, "projects", saved.id, "project.json");
   await fs.writeFile(path, JSON.stringify({ ...saved, agents }));
   const before = await fs.readFile(path, "utf8");
-  expect(await new ProjectFileStore(root, agentExists).list()).toEqual([{ ...saved, agents: expected }]);
+  expect(await newStore().list()).toEqual([{ ...saved, agents: expected }]);
   expect(await fs.readFile(path, "utf8")).toBe(before);
   expect(agentExists).not.toHaveBeenCalled();
 });
@@ -499,7 +500,7 @@ it("sets agents in order, preserves project fields and other files, and reads pr
   expect(await snapshot()).toEqual(before);
   const { id, ...project } = updated;
   expect(JSON.parse(await fs.readFile(join(folder, "project.json"), "utf8"))).toEqual(project);
-  expect(await new ProjectFileStore(root, agentExists).list()).toEqual([updated]);
+  expect(await newStore().list()).toEqual([updated]);
   expect(await fs.readdir(folder)).toEqual(["agents.json", "context.md", "project.json", "sessions"]);
   expect(await fs.readdir(join(root, "projects"))).toEqual([id]);
 });
@@ -541,7 +542,7 @@ it.each([
   expect(agentExists).not.toHaveBeenCalled();
 });
 
-it.each([undefined, null, 42, "../escape", "", "Uppercase", "two--hyphens", "-leading", "trailing-", "a".repeat(65)])(
+it.each(invalidIds)(
   "rejects an invalid project id before file access when setting agents: %j", async (id) => {
     const read = vi.spyOn(fs, "readFile");
     const stat = vi.spyOn(fs, "lstat");

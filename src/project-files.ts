@@ -58,6 +58,7 @@ export class ProjectFileStore extends SafeDirectory {
       const saved = await this.readJson(join(folder, "project.json"), normalizeSavedProject);
       await assertAgentsExist(agents, this.agentExists, new Set(saved.agents));
       const project: Project = { ...saved, agents, updatedAt: new Date().toISOString() };
+      // Always write the update without reading the file again to compare it.
       await this.replaceFiles(this.directory, folder, { "project.json": json(project) }, { "project.json": undefined });
       return { ...project, id };
     });
