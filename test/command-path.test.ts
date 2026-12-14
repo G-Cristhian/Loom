@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
-import { onPath } from "../src/keychain.js";
+import { onPath } from "../src/command-path.js";
 
 it("finds an executable through the supplied GUI environment PATH without executing it", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "loom-path-"));

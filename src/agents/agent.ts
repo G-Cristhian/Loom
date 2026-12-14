@@ -1,5 +1,5 @@
 import { S } from "../strings.js";
-import { BACKENDS, type AgentColor, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data.js";
+import { BACKENDS, backendFor, type AgentColor, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data.js";
 
 export type Harness = Record<HarnessBlock, string>;
 
@@ -39,7 +39,7 @@ export function agentDraft(agent: AgentDraft): AgentDraft {
 export function createAgentDraft(): AgentDraft {
   return {
     identity: { name: "", role: "", color: "blue" },
-    backend: { id: "claude", model: BACKENDS.claude.models[0].id, authMethod: "cli" },
+    backend: backendFor("claude", BACKENDS.claude.models[0].id),
     harness: { ...S.harness.templateText.blank },
     skills: [],
     memory: { categories: { decisions: false, corrections: false, preferences: false, domain: false, history: false }, seed: "" },

@@ -1,8 +1,7 @@
 import { expect, it, vi } from "vitest";
-import type { WebContents } from "electron";
-import { registerClaudeHandlers } from "../src/claude-ipc.js";
+import { CLAUDE_INSTALL_URL } from "../src/claude-ipc.js";
 import { StorageError } from "../src/storage-result.js";
-import { ipcFixture, savedAgent } from "./agent-fixtures.js";
+import { ipcFixture } from "./agent-fixtures.js";
 import { fakeToken } from "./claude-fixtures.js";
 
 const calls = [
@@ -10,15 +9,12 @@ const calls = [
 ] as const;
 
 function fixture() {
-  const f = ipcFixture({ list: vi.fn(), save: vi.fn(async () => savedAgent()), delete: vi.fn() });
   const cli = {
     status: vi.fn(async () => ({ installed: true, signedIn: true, tokenSaved: false })),
     login: vi.fn(async () => {}), cancelLogin: vi.fn(async () => {}),
     saveToken: vi.fn(async (_token: unknown) => {}), removeToken: vi.fn(async () => {}),
   };
-  const external = { openExternal: vi.fn(async (_url: string) => {}) };
-  registerClaudeHandlers(f.ipcMain, f.contents as unknown as WebContents, cli, external);
-  return { ...f, cli, external };
+  return { ...ipcFixture(undefined, undefined, undefined, cli), cli };
 }
 
 it("registers all Claude channels with fixed install instructions and no secret return value", async () => {
@@ -29,7 +25,7 @@ it("registers all Claude channels with fixed install instructions and no secret 
   }
   expect(f.cli.saveToken).toHaveBeenCalledExactlyOnceWith(fakeToken);
   for (const action of [f.cli.status, f.cli.login, f.cli.cancelLogin, f.cli.removeToken]) expect(action).toHaveBeenCalledExactlyOnceWith();
-  expect(f.external.openExternal).toHaveBeenCalledExactlyOnceWith("https://docs.claude.com/en/docs/claude-code/setup");
+  expect(f.external.openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_INSTALL_URL);
 });
 
 it.each(["unknown", "subframe", "missing", "destroyed"])("rejects every Claude call from %s senders before side effects", async (kind) => {

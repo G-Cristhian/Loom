@@ -1,6 +1,6 @@
 import { hasControlCharacters, nameSlug, validSlugId } from "../text-validation.js";
 export { hasControlCharacters } from "../text-validation.js";
-import { AGENT_COLORS, BACKENDS, SKILLS, type BackendId } from "./agent-data.js";
+import { AGENT_COLORS, BACKENDS, backendFor, SKILLS, type BackendId } from "./agent-data.js";
 import { agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
 
 export function record(value: unknown): Record<string, unknown> {
@@ -36,8 +36,7 @@ export function recoverAgent(value: unknown): Agent | null {
     hasApiKey: saved.hasApiKey === true,
     createdAt: typeof saved.createdAt === "string" && Number.isFinite(Date.parse(saved.createdAt)) ? saved.createdAt : new Date(0).toISOString(),
     identity: { ...fields(identity, draft.identity), color: choice(identity.color, AGENT_COLORS, draft.identity.color) },
-    backend: { id: backendId, model: models.find((model) => model.id === backend.model)?.id ?? models[0].id,
-      ...(backendId === "claude" ? { authMethod: "cli" as const } : {}) },
+    backend: backendFor(backendId, models.find((model) => model.id === backend.model)?.id ?? models[0].id),
     harness: fields(saved.harness, draft.harness),
     skills: Array.isArray(saved.skills) ? [...new Set(saved.skills.filter((id): id is Agent["skills"][number] => SKILLS.includes(id)))] : draft.skills,
     memory: { categories: fields(memory.categories, draft.memory.categories), seed: fields(memory, { seed: draft.memory.seed }).seed },
@@ -79,10 +78,6 @@ export function validAgentInput(value: unknown): value is AgentInput {
     ...saved, id: "agent", createdAt: new Date(0).toISOString(), hasApiKey: false,
   });
   if (!recovered || (recovered.tools.files.enabled && !recovered.tools.files.directory.trim())) return false;
-  // Older renderer drafts may omit Claude's auth method. The store always sets it.
-  if (record(saved.backend).id === "claude" && !Object.hasOwn(record(saved.backend), "authMethod")) {
-    delete recovered.backend.authMethod;
-  }
   if (updating) return sameShape(saved, recovered);
   return sameShape(saved, agentDraft(recovered));
 }

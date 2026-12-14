@@ -11,8 +11,7 @@ import { ProjectFileStore } from "../src/project-files.js";
 import { TeamFileStore } from "../src/team-files.js";
 import type { LoomBridge } from "../src/bridge.js";
 import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
-import type { WebContents } from "electron";
-import { registerClaudeHandlers } from "../src/claude-ipc.js";
+import { CLAUDE_INSTALL_URL } from "../src/claude-ipc.js";
 import { claudeFixture, fakeToken } from "./claude-fixtures.js";
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {
@@ -25,10 +24,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await projects.initialize();
     const teams = new TeamFileStore(root, (id) => store.has(id));
     await teams.initialize();
-    const { invoke, ipcMain, contents } = ipcFixture(store, projects, teams);
     const claude = claudeFixture();
-    const external = { openExternal: vi.fn(async () => {}) };
-    registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude.cli, external);
+    const { invoke, external } = ipcFixture(store, projects, teams, claude.cli);
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
@@ -58,7 +55,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     claude.child.emit("close", null);
     expect(await login).toEqual({ ok: false, code: "storage" });
     expect(await bridge.claude.openInstallGuide()).toEqual({ ok: true, value: undefined });
-    expect(external.openExternal).toHaveBeenCalledExactlyOnceWith("https://docs.claude.com/en/docs/claude-code/setup");
+    expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_INSTALL_URL);
     expect(Object.keys(bridge.projects)).toEqual(["list", "create", "update", "setAgents", "delete"]);
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     const project = await bridge.projects.create({ type: "code", name: "Example" });

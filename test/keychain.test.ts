@@ -136,7 +136,7 @@ it.each(["", "secret\ncommand", "secret\0", "secret\u007f"])("rejects invalid ke
 it.each(["linux", "darwin"] as const)("accepts the app-wide Claude token account on %s", async (platform) => {
   const { keychain, spawn, finish } = fixture(platform);
   const value = "sk-ant-oat01-fixture-only";
-  const saving = keychain.set("claude-oauth-token", value);
+  const saving = keychain.set("claude:oauth-token", value);
   finish();
   if (platform === "darwin") {
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));

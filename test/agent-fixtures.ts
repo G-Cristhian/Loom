@@ -7,6 +7,7 @@ import type { StorageResult } from "../src/storage-result.js";
 import { registerAgentHandlers } from "../src/agent-ipc.js";
 import { registerProjectHandlers } from "../src/project-ipc.js";
 import { registerTeamHandlers } from "../src/team-ipc.js";
+import { registerClaudeHandlers } from "../src/claude-ipc.js";
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import type { Keychain } from "../src/keychain.js";
 
@@ -47,17 +48,24 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture(store: Parameters<typeof registerAgentHandlers>[2], projects?: Parameters<typeof registerProjectHandlers>[2], teams?: Parameters<typeof registerTeamHandlers>[2]) {
+export function ipcFixture(
+  store?: Parameters<typeof registerAgentHandlers>[2],
+  projects?: Parameters<typeof registerProjectHandlers>[2],
+  teams?: Parameters<typeof registerTeamHandlers>[2],
+  claude?: Parameters<typeof registerClaudeHandlers>[2],
+) {
   const page = "file:///test-app/ui/index.html";
   const frame = { url: page + NEW_AGENT_ROUTE };
   const contents = { isDestroyed: vi.fn(() => false), mainFrame: frame };
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const ipcMain = { handle: vi.fn((channel, handler) => { handlers.set(channel, handler); }) };
-  registerAgentHandlers(ipcMain, contents as unknown as WebContents, store);
+  if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store);
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects);
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
+  const external = { openExternal: vi.fn(async (_url: string) => {}) };
+  if (claude) registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude, external);
   const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<StorageResult<T>> =>
     handlers.get(channel)!(event, ...args) as Promise<StorageResult<T>>;
-  return { page, frame, contents, event, handlers, ipcMain, invoke };
+  return { page, frame, contents, event, handlers, ipcMain, invoke, external };
 }

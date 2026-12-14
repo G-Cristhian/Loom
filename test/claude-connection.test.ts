@@ -4,6 +4,7 @@ import { act, cleanup, render, screen, within, waitFor } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { S } from "../src/strings.js";
+import { CLAUDE_INSTALL_URL } from "../src/claude-ipc.js";
 import type { ClaudeStatus } from "../src/claude-bridge.js";
 import type { StorageResult } from "../src/storage-result.js";
 import { App } from "../ui/src/App";
@@ -12,20 +13,19 @@ import { AgentBuilder } from "../ui/src/agent-builder";
 import { AgentEdit } from "../ui/src/agent-edit";
 import { deferred, readJson, savedAgent } from "./agent-fixtures.js";
 import { fakeToken, tokenAccount } from "./claude-fixtures.js";
-import { installFakeBridge, select } from "./fake-bridge.js";
+import { button, installFakeBridge, section, select } from "./fake-bridge.js";
 
 const text = S.backend.claude;
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
 beforeEach(async () => { bridge = await installFakeBridge(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); history.replaceState(null, "", "#/"); });
-const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const tokenInput = () => screen.getByLabelText(text.token) as HTMLInputElement;
-const tab = (name: keyof typeof S.builder.sections) => screen.getByRole("tab", { name: S.builder.sections[name] });
 function status(value: ClaudeStatus) { bridge.claude.status.mockResolvedValue({ ok: true, value }); }
-async function openConnection() {
+async function openConnection(value?: ClaudeStatus) {
+  if (value) status(value);
   const user = userEvent.setup();
   render(createElement(ClaudeConnection));
-  await screen.findByText(text.disconnected);
+  await waitFor(() => expect(button(text.recheck).disabled).toBe(false));
   return user;
 }
 
@@ -54,18 +54,15 @@ it.each([
   expect(button(text.recheck).disabled).toBe(false);
   expect(!!screen.queryByRole("button", { name: text.install })).toBe(!value.installed);
   expect(!!screen.queryByRole("button", { name: text.login })).toBe(value.installed && !value.signedIn && !value.tokenSaved);
-  expect(!!screen.queryByRole("button", { name: text.removeToken })).toBe(value.installed && !value.signedIn && value.tokenSaved);
+  expect(!!screen.queryByRole("button", { name: text.removeToken })).toBe(value.tokenSaved);
   expect(!!screen.queryByText(text.tokenUnchecked)).toBe(value.installed && !value.signedIn && value.tokenSaved);
 });
 
 it("opens install instructions and rechecks without accepting a renderer URL", async () => {
-  status({ installed: false, signedIn: false, tokenSaved: false });
-  const user = userEvent.setup();
-  render(createElement(ClaudeConnection));
-  await screen.findByText(text.notInstalled);
+  const user = await openConnection({ installed: false, signedIn: false, tokenSaved: false });
   await user.click(button(text.install));
   expect(bridge.claude.openInstallGuide).toHaveBeenCalledExactlyOnceWith();
-  expect(bridge.external.openExternal).toHaveBeenCalledExactlyOnceWith("https://docs.claude.com/en/docs/claude-code/setup");
+  expect(bridge.external.openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_INSTALL_URL);
   status({ installed: true, signedIn: false, tokenSaved: false });
   await user.click(button(text.recheck));
   await screen.findByText(text.disconnected);
@@ -97,6 +94,22 @@ it("cancels a browser login, displays the cancellation and rechecks", async () =
   expect(bridge.claudeFake.child.kill).toHaveBeenCalledWith("SIGKILL");
   expect(bridge.claude.status).toHaveBeenCalledTimes(2);
   expect(button(text.login).disabled).toBe(false);
+});
+
+it("shows a fresh connected status without a cancellation error when sign-in finishes as Cancel is clicked", async () => {
+  const user = await openConnection();
+  await user.click(button(text.login));
+  status({ installed: true, signedIn: true, tokenSaved: false });
+  vi.mocked(bridge.claudeFake.child.kill).mockImplementationOnce(() => {
+    queueMicrotask(() => bridge.claudeFake.child.emit("close", 0));
+    return true;
+  });
+  await user.click(button(text.cancel));
+  await screen.findByText(text.connected);
+  expect(bridge.claude.cancelLogin).toHaveBeenCalledOnce();
+  expect(bridge.claude.status).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(text.loginCancelled)).toBeNull();
 });
 
 it("cleans up a pending browser login when the connection view closes", async () => {
@@ -140,7 +153,7 @@ it.each(["invalid", "storage"])("shows a safe %s token error and preserves the i
   expect(screen.getByRole("alert").textContent).toBe(kind === "invalid" ? text.invalidToken : text.storageError);
   expect(tokenInput().value).toBe(input);
   expect(button(text.connect).disabled).toBe(false);
-  expect(bridge.claude.status).toHaveBeenCalledTimes(2);
+  expect(bridge.claude.status).toHaveBeenCalledTimes(kind === "invalid" ? 1 : 2);
   expect(log).not.toHaveBeenCalled();
 });
 
@@ -172,12 +185,31 @@ it("shows keychain errors on removal and allows retry", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+it.each([
+  { installed: true, signedIn: true, tokenSaved: true },
+  { installed: false, signedIn: false, tokenSaved: true },
+])("removes a saved token while status is %j without changing the status text", async (value) => {
+  await bridge.claudeFake.cli.saveToken(fakeToken);
+  const user = await openConnection(value);
+  const message = value.installed ? text.connected : text.notInstalled;
+  expect(screen.getByRole("status").textContent).toBe(message);
+  status({ ...value, tokenSaved: false });
+  await user.click(button(text.removeToken));
+  await waitFor(() => expect(screen.queryByRole("button", { name: text.removeToken })).toBeNull());
+  expect(bridge.claude.removeToken).toHaveBeenCalledExactlyOnceWith();
+  expect(bridge.claudeFake.keychain.delete).toHaveBeenCalledExactlyOnceWith(tokenAccount);
+  expect(screen.getByRole("status").textContent).toBe(message);
+  expect(screen.queryByText(text.tokenUnchecked)).toBeNull();
+});
+
 it("shows a safe transport error and lets Recheck recover", async () => {
   bridge.claude.status.mockRejectedValueOnce(new Error(fakeToken));
   const user = userEvent.setup();
   render(createElement(ClaudeConnection));
   await waitFor(() => expect(button(text.recheck).disabled).toBe(false));
   expect(screen.getByRole("alert").textContent).toBe(text.statusError);
+  expect(screen.getAllByText(text.statusError)).toHaveLength(1);
+  expect(screen.getByRole("status").textContent).toBe("");
   await user.click(button(text.recheck));
   await screen.findByText(text.disconnected);
   expect(screen.queryByRole("alert")).toBeNull();
@@ -187,12 +219,12 @@ it("checks on each showing of the builder Backend tab and when selecting Claude"
   const user = userEvent.setup();
   render(createElement(AgentBuilder, { onSave: vi.fn(), onExit: vi.fn(), onDirtyChange: vi.fn() }));
   expect(bridge.claude.status).not.toHaveBeenCalled();
-  await user.click(tab("backend"));
+  await user.click(section("backend"));
   await screen.findByText(text.disconnected);
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
   expect(screen.getByText(text.hint)).toBeTruthy();
-  await user.click(tab("identity"));
-  await user.click(tab("backend"));
+  await user.click(section("identity"));
+  await user.click(section("backend"));
   expect(bridge.claude.status).toHaveBeenCalledTimes(2);
   await user.selectOptions(select(S.backend.picker), "codex");
   expect(screen.getByLabelText(S.backend.apiKey)).toBeTruthy();
@@ -211,7 +243,7 @@ it.each(["builder", "edit"])("connection actions and token input never dirty the
   const user = userEvent.setup();
   if (form === "builder") {
     render(createElement(AgentBuilder, props));
-    await user.click(tab("backend"));
+    await user.click(section("backend"));
   } else render(createElement(AgentEdit, { ...props, agent: savedAgent() }));
   await screen.findByText(text.disconnected);
   await user.click(button(text.recheck));
@@ -248,12 +280,36 @@ it("editing a Claude agent preserves its existing API key and sends no new key",
   expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ id: "claude", model: "claude-sonnet-4", authMethod: "cli", apiKey: "keychain" });
 });
 
-it("shows an inline error when install instructions cannot be opened", async () => {
-  status({ installed: false, signedIn: false, tokenSaved: false });
-  bridge.external.openExternal.mockRejectedValueOnce(new Error("private details"));
+it("clears a typed Codex key when switching back to Claude so it neither dirties nor saves the key", async () => {
+  const props = { onSave: vi.fn(async () => {}), onExit: vi.fn(), onDirtyChange: vi.fn() };
   const user = userEvent.setup();
-  render(createElement(ClaudeConnection));
-  await screen.findByText(text.notInstalled);
+  render(createElement(AgentEdit, { ...props, agent: savedAgent() }));
+  await screen.findByText(text.disconnected);
+  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.type(screen.getByLabelText(S.backend.apiKey), "typed-fixture-key");
+  expect(props.onDirtyChange).toHaveBeenLastCalledWith(true);
+  await user.selectOptions(select(S.backend.picker), "claude");
+  await screen.findByText(text.disconnected);
+  expect(props.onDirtyChange).toHaveBeenLastCalledWith(false);
+  await user.click(button(S.edit.save));
+  expect(props.onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ backend: savedAgent().backend }), undefined);
+});
+
+it("clears a typed API key when switching between other backends", async () => {
+  const props = { onSave: vi.fn(async () => {}), onExit: vi.fn(), onDirtyChange: vi.fn() };
+  const user = userEvent.setup();
+  render(createElement(AgentEdit, { ...props, agent: savedAgent() }));
+  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.type(screen.getByLabelText(S.backend.apiKey), "typed-fixture-key");
+  await user.selectOptions(select(S.backend.picker), "gpt");
+  expect((screen.getByLabelText(S.backend.apiKey) as HTMLInputElement).value).toBe("");
+  await user.click(button(S.edit.save));
+  expect(props.onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ backend: { id: "gpt", model: "gpt-4.1" } }), undefined);
+});
+
+it("shows an inline error when install instructions cannot be opened", async () => {
+  bridge.external.openExternal.mockRejectedValueOnce(new Error("private details"));
+  const user = await openConnection({ installed: false, signedIn: false, tokenSaved: false });
   await user.click(button(text.install));
   expect(screen.getByRole("alert").textContent).toBe(text.installError);
   expect(button(text.install).disabled).toBe(false);

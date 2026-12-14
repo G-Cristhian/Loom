@@ -18,8 +18,6 @@ import type { TeamInput, SavedTeam } from "../src/teams/team.js";
 import type { TeamBridge } from "../src/teams/bridge.js";
 import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 import { claudeFixture } from "./claude-fixtures.js";
-import { registerClaudeHandlers } from "../src/claude-ipc.js";
-import type { WebContents } from "electron";
 import type { ClaudeBridge, ClaudeStatus } from "../src/claude-bridge.js";
 
 const roots: string[] = [];
@@ -40,14 +38,12 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const teamStore = new TeamFileStore(root, (id) => store.has(id));
   await teamStore.initialize();
   for (const team of initialTeams) await teamStore.create(team);
-  const { invoke, ipcMain, contents } = ipcFixture(store, projectStore, teamStore);
   const claudeFake = claudeFixture();
   vi.mocked(claudeFake.child.kill).mockImplementation(() => {
     queueMicrotask(() => claudeFake.child.emit("close", null));
     return true;
   });
-  const external = { openExternal: vi.fn(async () => {}) };
-  registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claudeFake.cli, external);
+  const { invoke, external } = ipcFixture(store, projectStore, teamStore, claudeFake.cli);
   const claude = {
     status: vi.fn(() => invoke<ClaudeStatus>("claude:status")),
     login: vi.fn(() => invoke<void>("claude:login")),
@@ -78,6 +74,10 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   return { ...bridge, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, external };
 }
 
+export function section(name: keyof typeof S.builder.sections) {
+  return within(screen.getByRole("tablist", { name: S.builder.navigation })).getByRole("tab", { name: S.builder.sections[name] });
+}
+export function button(name: string) { return screen.getByRole("button", { name }) as HTMLButtonElement; }
 export function textbox(name: string) { return screen.getByRole("textbox", { name }) as HTMLInputElement; }
 export function select(name: string) { return screen.getByRole("combobox", { name }) as HTMLSelectElement; }
 export function attachedNames() {

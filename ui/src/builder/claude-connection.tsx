@@ -10,33 +10,47 @@ import { Field, Hint } from "../shared";
 const text = S.backend.claude;
 type Action = "checking" | "login" | "token" | "remove" | "install";
 
+function statusText(status: ClaudeStatus | null, busy: Action | null) {
+  if (busy === "checking") return text.checking;
+  if (busy === "login") return text.signingIn;
+  if (!status) return null;
+  if (!status.installed) return text.notInstalled;
+  if (status.signedIn) return text.connected;
+  if (status.tokenSaved) return text.tokenConnected;
+  return text.disconnected;
+}
+
 export function ClaudeConnection() {
   const [status, setStatus] = useState<ClaudeStatus | null>(null);
   const [busy, setBusy] = useState<Action | null>("checking");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Action | "invalid" | null>(null);
   const [token, setToken] = useState("");
-  const [cancelling, setCancelling] = useState(false);
-  const mounted = useRef(false);
-  const loginRunning = useRef(false);
-  const cancelled = useRef(false);
+  const [cancelled, setCancelled] = useState(false);
+  // A mount identity also rejects stale responses from Strict Mode's earlier effect.
+  const mounted = useRef<symbol | null>(null);
+  const errorMessages = {
+    checking: text.statusError, login: cancelled ? text.loginCancelled : text.loginError,
+    token: text.storageError, remove: text.storageError, install: text.installError, invalid: text.invalidToken,
+  };
 
-  async function refresh(isCurrent = () => mounted.current) {
+  async function refresh() {
+    const mount = mounted.current;
+    if (!mount) return;
     try {
       const next = await claudeCli.status();
-      if (isCurrent()) setStatus(next);
+      if (mounted.current === mount) setStatus(next);
     } catch {
-      if (isCurrent()) setError((current) => current ?? text.statusError);
+      if (mounted.current === mount) setError((current) => current ?? "checking");
     }
   }
 
   useEffect(() => {
-    let current = true;
-    mounted.current = true;
-    void refresh(() => current).finally(() => { if (current) setBusy(null); });
+    const mount = Symbol();
+    mounted.current = mount;
+    void refresh().finally(() => { if (mounted.current === mount) setBusy(null); });
     return () => {
-      current = false;
-      mounted.current = false;
-      if (loginRunning.current) void claudeCli.cancelLogin().catch(() => {});
+      mounted.current = null;
+      void claudeCli.cancelLogin().catch(() => {});
     };
   }, []);
 
@@ -44,55 +58,45 @@ export function ClaudeConnection() {
     if (busy) return;
     setBusy(action);
     setError(null);
+    setCancelled(false);
+    let invalid = false;
+    const calls = {
+      checking: refresh, login: claudeCli.login, token: () => claudeCli.saveToken(token),
+      remove: claudeCli.removeToken, install: claudeCli.openInstallGuide,
+    };
     try {
-      if (action === "login") {
-        cancelled.current = false;
-        loginRunning.current = true;
-        await claudeCli.login();
-      } else if (action === "token") {
-        await claudeCli.saveToken(token);
-        if (mounted.current) setToken("");
-      } else if (action === "remove") await claudeCli.removeToken();
-      else if (action === "install") await claudeCli.openInstallGuide();
+      await calls[action]();
+      if (action === "token" && mounted.current) setToken("");
     } catch (failure) {
-      if (mounted.current) setError(action === "login" ? (cancelled.current ? text.loginCancelled : text.loginError)
-        : action === "install" ? text.installError
-          : action === "token" && failure instanceof StorageError && failure.code === "invalid" ? text.invalidToken : text.storageError);
+      invalid = action === "token" && failure instanceof StorageError && failure.code === "invalid";
+      if (mounted.current) setError(invalid ? "invalid" : action);
     } finally {
-      if (action === "login") loginRunning.current = false;
-      if (mounted.current) {
-        if (action !== "install") await refresh();
-        if (mounted.current) { setBusy(null); setCancelling(false); }
-      }
+      if (action !== "install" && action !== "checking" && !invalid) await refresh();
+      if (mounted.current) setBusy(null);
     }
   }
 
   async function cancel() {
-    setCancelling(true);
-    cancelled.current = true;
+    setCancelled(true);
     try { await claudeCli.cancelLogin(); }
-    catch { if (mounted.current) { setError(text.loginError); setCancelling(false); } }
+    catch { if (mounted.current) { setError("login"); setCancelled(false); } }
   }
 
   const disabled = busy !== null;
   const disconnected = status?.installed && !status.signedIn && !status.tokenSaved;
+  const tokenOnly = status?.installed && !status.signedIn && status.tokenSaved;
   return <section className="form" aria-label={text.connection}>
     <h3>{text.connection}</h3>
-    <p role="status">{busy === "checking" ? text.checking
-      : busy === "login" ? text.signingIn
-        : !status ? text.statusError
-          : !status.installed ? text.notInstalled
-            : status.signedIn ? text.connected
-              : status.tokenSaved ? text.tokenConnected : text.disconnected}</p>
-    {error && <Hint error>{error}</Hint>}
+    <p role="status">{statusText(status, busy)}</p>
+    {error && <Hint error>{errorMessages[error]}</Hint>}
     <div className="flex flex-wrap gap-2">
       {status && !status.installed && <Button type="button" disabled={disabled} onClick={() => void run("install")}>{text.install}</Button>}
       {disconnected && busy !== "login" && <Button type="button" disabled={disabled} onClick={() => void run("login")}>{text.login}</Button>}
-      {busy === "login" && <Button type="button" variant="outline" disabled={cancelling} onClick={() => void cancel()}>{text.cancel}</Button>}
-      {status?.installed && !status.signedIn && status.tokenSaved && <Button type="button" variant="outline" disabled={disabled} onClick={() => void run("remove")}>{text.removeToken}</Button>}
+      {busy === "login" && <Button type="button" variant="outline" disabled={cancelled} onClick={() => void cancel()}>{text.cancel}</Button>}
+      {status?.tokenSaved && <Button type="button" variant="outline" disabled={disabled} onClick={() => void run("remove")}>{text.removeToken}</Button>}
       <Button type="button" variant="outline" disabled={disabled} onClick={() => void run("checking")}>{text.recheck}</Button>
     </div>
-    {status?.installed && !status.signedIn && status.tokenSaved && <Hint>{text.tokenUnchecked}</Hint>}
+    {tokenOnly && <Hint>{text.tokenUnchecked}</Hint>}
     {disconnected && <div className="form rounded-md border p-4">
       <h4>{text.useToken}</h4>
       <Field label={text.token} hint={text.tokenHint}>

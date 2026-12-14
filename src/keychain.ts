@@ -1,6 +1,5 @@
-import { execFile, type ChildProcess, type ExecFileException, type ExecFileOptionsWithStringEncoding } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, resolve } from "node:path";
+import { execFile } from "node:child_process";
+import { onPath, type Exec } from "./command-path.js";
 import { hasControlCharacters } from "./text-validation.js";
 
 export interface Keychain {
@@ -19,22 +18,9 @@ export class KeychainError extends Error {
 
 const SERVICE = "loom-agents";
 
-export function onPath(command: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
-    try {
-      const file = resolve(directory, command);
-      accessSync(file, constants.X_OK);
-      if (statSync(file).isFile()) return file;
-    } catch { /* Try the next PATH entry. */ }
-  }
-}
-
-type Spawn = (command: string, args: string[], options: ExecFileOptionsWithStringEncoding,
-  callback: (error: ExecFileException | null, stdout: string, stderr: string) => void) => Pick<ChildProcess, "stdin">;
-
 /** Injection is for command-builder tests; they never execute a system keychain tool. */
 export function createSystemKeychain(options: {
-  platform?: NodeJS.Platform; spawn?: Spawn; onPath?: (command: string) => string | undefined;
+  platform?: NodeJS.Platform; spawn?: Exec; onPath?: (command: string) => string | undefined;
 } = {}): Keychain {
   const platform = options.platform ?? process.platform;
   const spawn = options.spawn ?? execFile;
