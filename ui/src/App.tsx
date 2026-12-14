@@ -156,12 +156,14 @@ export function App() {
     content = <TeamCreator agents={agents} loading={loading} loadError={loadError}
       onDirtyChange={onDirtyChange} onSave={persistTeam} onExit={() => router.leave("#/")} />;
   } else if (projectRoute) {
+    showsAgentLoadError = !!activeProject && !projectRoute.editing;
     content = <SavedItemPage item={activeProject} loading={projectLoading} loadError={projectLoadError} editing={projectRoute.editing}
       messages={{ ...S.projects.detail, loadError: S.projects.loadError }}
       edit={(project) => <ProjectCreator key={project.id} initial={project} onDirtyChange={onDirtyChange}
         onSave={async (input) => { addProjects([await updateProject(project.id, input)]); }}
         onExit={() => router.leave(projectPath(project.id))} />}
-      detail={(project) => <ProjectDetail project={project}
+      detail={(project) => <ProjectDetail key={project.id} project={project} agents={agents} loading={loading} loadError={loadError}
+        onSaved={(updated) => addProjects([updated])}
         onDelete={() => openItemDelete(project.name, S.projects.detail, async () => {
           await deleteProject(project.id); removeProject(project.id);
         })} />} />;
@@ -183,7 +185,8 @@ export function App() {
       onExit={() => router.leave(agentPath(activeAgent.id))}
       onSave={(draft, apiKey) => persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey)} />;
   } else if (activeAgent) {
-    content = <AgentProfile key={activeAgent.id} agent={activeAgent}
+    content = <AgentProfile key={activeAgent.id} agent={activeAgent} projects={projects}
+      projectsLoading={projectLoading} projectsLoadError={projectLoadError}
       onDelete={() => openDelete({
         name: activeAgent.identity.name, title: S.library.deleteTitle, description: S.library.deleteDescription,
         confirmLabel: S.library.delete, cancelLabel: S.library.keep, errorMessage: S.library.deleteError,
@@ -259,7 +262,7 @@ export function App() {
       </aside>
       <main className="page-content">
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
-        {projectLoadError && !projectRoute && <Hint error>{S.projects.loadError}</Hint>}
+        {projectLoadError && !projectRoute && !(activeAgent && !agentRoute?.editing) && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}
         {content}
         {pendingDelete && <DeleteConfirmation {...pendingDelete} open={deleteOpen} deleting={deleting} error={deleteError}

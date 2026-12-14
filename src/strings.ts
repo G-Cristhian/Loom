@@ -7,7 +7,7 @@ export const S = {
   common: {
     close: "Close", error: "Something went wrong. Try again.", home: "Go home",
     edit: "Edit", delete: "Delete", editAgent: "Edit Agent", deleteAgent: "Delete Agent",
-    created: "Created", description: "Description",
+    created: "Created", description: "Description", remove: "Remove",
   },
   nav: { agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", files: "Files", settings: "Settings" },
   placeholder: { comingSoon: "Coming soon" },
@@ -16,6 +16,7 @@ export const S = {
     lastUpdated: "Last updated", folder: "Folder",
     showPrompt: "Show full prompt", hidePrompt: "Show less",
     assignedTo: "Assigned to", assignmentNote: "Project assignments are managed from each project.",
+    assignmentsLoading: "Loading projects.", assignmentsLoadError: "Assigned projects could not be loaded.",
     notFound: "Agent not found.", loading: "Loading agent.",
   },
   edit: { description: "Update your agent, then save your changes.", save: "Save changes" },
@@ -53,6 +54,13 @@ export const S = {
     loadError: "Your teams could not be loaded. Close the app and try again.",
   },
   projects: {
+    assigned: {
+      title: "Assigned Agents", add: "Add Agent", dialogTitle: "Add an agent",
+      loading: "Loading agents.", loadError: "Assigned agents could not be loaded.",
+      empty: "No agents assigned yet.", allAssigned: "All your agents are assigned.", libraryEmpty: "Your agent library is empty.",
+      invalidError: "Check your assigned agents and try again. A project can have up to 50 agents.",
+      saveError: "Your assignments could not be saved. Check that the app can write to its data folder and try again.",
+    },
     detail: {
       empty: "No details yet. Use Edit to add some.",
       loading: "Loading project.", notFound: "Project not found.",

@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { S } from "../../src/strings";
 import type { SavedAgent } from "../../src/agents/agent.js";
+import type { SavedProject } from "../../src/projects/project.js";
 import { MEMORY_CATEGORIES, modelLabel } from "../../src/agents/agent-data.js";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Breadcrumb, CheckRow, Hint, ProfileCard, ProfileHeader } from "./shared";
 import { harnessToConfig } from "../../src/agents/harness-config.js";
 import { cn } from "./lib/utils";
-import { agentPath } from "./lib/hash-router";
+import { agentPath, projectPath } from "./lib/hash-router";
 
 function PromptPreview({ prompt }: { prompt: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -32,8 +33,11 @@ function PromptPreview({ prompt }: { prompt: string }) {
   </>;
 }
 
-export function AgentProfile({ agent, onDelete }: { agent: SavedAgent; onDelete: () => void }) {
+export function AgentProfile({ agent, projects, projectsLoading, projectsLoadError, onDelete }: {
+  agent: SavedAgent; projects: SavedProject[]; projectsLoading: boolean; projectsLoadError: boolean; onDelete: () => void;
+}) {
   const { identity, tools } = agent;
+  const assignedProjects = projects.filter((project) => project.agents.includes(agent.id));
   const permissions = S.tools.permissions;
   const prompt = harnessToConfig(agent.harness);
   const toolRows = [
@@ -73,7 +77,13 @@ export function AgentProfile({ agent, onDelete }: { agent: SavedAgent; onDelete:
           {detail && <Hint className="profile-text">{detail}</Hint>}
         </li>)}</ul>
       </ProfileCard>
-      <ProfileCard title={S.profile.assignedTo} wide><Hint>{S.profile.assignmentNote}</Hint></ProfileCard>
+      <ProfileCard title={S.profile.assignedTo} wide>
+        {projectsLoading ? <Hint>{S.profile.assignmentsLoading}</Hint>
+          : projectsLoadError ? <Hint error>{S.profile.assignmentsLoadError}</Hint>
+          : assignedProjects.length ? <ul>{assignedProjects.map((project) => <li key={project.id} className="tool-row">
+            <a href={projectPath(project.id)} className="profile-text underline">{project.name}</a>
+          </li>)}</ul> : <Hint>{S.profile.assignmentNote}</Hint>}
+      </ProfileCard>
     </div>
   </div>;
 }

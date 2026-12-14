@@ -4,13 +4,14 @@ import { nameSlug, validSlugId } from "./text-validation.js";
 import { StorageError } from "./storage-result.js";
 import type { Project, SavedProject } from "./projects/project.js";
 import { compareByCreatedAtThenName } from "./saved-items.js";
-import { normalizeProject, normalizeSavedProject } from "./projects/project-validation.js";
+import { normalizeProject, normalizeSavedProject, validateProjectAgents } from "./projects/project-validation.js";
 import { projectContext } from "./projects/context.js";
+import { assertAgentsExist } from "./agent-references.js";
 
 export class ProjectFileStore extends SafeDirectory {
   private readonly directory: string;
 
-  constructor(root: string) {
+  constructor(root: string, private readonly agentExists: (id: string) => Promise<boolean>) {
     super(root);
     this.directory = join(this.root, "projects");
   }
@@ -26,7 +27,7 @@ export class ProjectFileStore extends SafeDirectory {
   async create(input: unknown): Promise<SavedProject> {
     const { type, name, ...rest } = normalizeProject(input);
     return this.queued(async () => {
-      const project: Project = { type, name, createdAt: new Date().toISOString(), ...rest };
+      const project: Project = { type, name, createdAt: new Date().toISOString(), ...rest, agents: [] };
       const id = await this.createUniqueFolder(this.directory, nameSlug(name, "project"), {
         "project.json": json(project),
         "context.md": projectContext(project),
@@ -43,8 +44,21 @@ export class ProjectFileStore extends SafeDirectory {
       const folder = join(this.directory, id);
       const saved = await this.readJson(join(folder, "project.json"), normalizeSavedProject);
       if (type !== saved.type) throw new StorageError("invalid");
-      const project: Project = { type, name, createdAt: saved.createdAt, updatedAt: new Date().toISOString(), ...rest };
+      const project: Project = { type, name, createdAt: saved.createdAt, updatedAt: new Date().toISOString(), ...rest, agents: saved.agents };
       await this.replaceFiles(this.directory, folder, { "project.json": json(project), "context.md": projectContext(project) });
+      return { ...project, id };
+    });
+  }
+
+  async setAgents(id: unknown, agentIds: unknown): Promise<SavedProject> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    const agents = validateProjectAgents(agentIds);
+    return this.queued(async () => {
+      const folder = join(this.directory, id);
+      const saved = await this.readJson(join(folder, "project.json"), normalizeSavedProject);
+      await assertAgentsExist(agents, this.agentExists, new Set(saved.agents));
+      const project: Project = { ...saved, agents, updatedAt: new Date().toISOString() };
+      await this.replaceFiles(this.directory, folder, { "project.json": json(project) }, { "project.json": undefined });
       return { ...project, id };
     });
   }
