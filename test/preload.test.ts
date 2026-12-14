@@ -64,13 +64,23 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     if (!saved.ok) throw new Error("Save failed");
     expect(saved.value.id).toBe("ada");
     expect(saved.value.hasApiKey).toBe(true);
-    expect(Object.keys(bridge.teams)).toEqual(["list", "create"]);
+    expect(Object.keys(bridge.teams)).toEqual(["list", "create", "update", "delete"]);
     expect(await bridge.teams.list()).toEqual({ ok: true, value: [] });
     const team = await bridge.teams.create({ name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] });
     expect(team.ok).toBe(true);
     if (!team.ok) throw new Error("Create failed");
     expect(team.value.id).toBe("builders");
     expect(await bridge.teams.list()).toEqual({ ok: true, value: [team.value] });
+    const updatedTeam = await bridge.teams.update(team.value.id, { name: "Renamed team", type: "research", members: team.value.members });
+    expect(updatedTeam).toMatchObject({ ok: true, value: {
+      id: "builders", name: "Renamed team", type: "research", createdAt: team.value.createdAt, updatedAt: expect.any(String),
+    } });
+    if (!updatedTeam.ok) throw new Error("Update failed");
+    expect(await bridge.teams.list()).toEqual({ ok: true, value: [updatedTeam.value] });
+    expect(await bridge.teams.delete(team.value.id)).toEqual({ ok: true, value: undefined });
+    expect(await bridge.teams.list()).toEqual({ ok: true, value: [] });
+    expect(await fs.readdir(join(root, "teams"))).toEqual([]);
+    expect(await store.has("ada")).toBe(true);
     expect(keychain.set).toHaveBeenCalledWith("ada", "secret-test-key");
     const date = new Date("2025-01-01T00:00:00.000Z");
     for (const file of files) await fs.utimes(join(root, "agents", "ada", file), date, date);

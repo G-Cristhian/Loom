@@ -34,6 +34,13 @@ export function normalizeCreatedAt(value: unknown): string {
   return date;
 }
 
+export function savedDates(raw: unknown): { createdAt: string; updatedAt?: string } {
+  const value = object(raw);
+  const createdAt = normalizeCreatedAt(value.createdAt);
+  const updatedAt = canonicalDate(value.updatedAt);
+  return { createdAt, ...(updatedAt === undefined ? {} : { updatedAt }) };
+}
+
 export function nameSlug(name: string, fallback: string): string {
   return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "")
     .replace(/-+/g, "-").replace(/^-/, "").slice(0, 64).replace(/-$/, "") || fallback;

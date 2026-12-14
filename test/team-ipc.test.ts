@@ -5,16 +5,21 @@ import { ipcFixture, savedAgent } from "./agent-fixtures.js";
 const input = { name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] } as const;
 function fixture() {
   const team = { ...input, members: [...input.members], description: "", id: "builders", createdAt: "2026-01-01T00:00:00.000Z" };
-  const store = { list: vi.fn(async () => [team]), create: vi.fn(async () => team) };
+  const store = { list: vi.fn(async () => [team]), create: vi.fn(async () => team),
+    update: vi.fn(async () => team), delete: vi.fn(async () => {}) };
   const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}) };
   return { ...ipcFixture(agents, undefined, store), team, store };
 }
 
-it("passes team list and create calls from the trusted main frame", async () => {
+it("passes team list, create, update and delete calls from the trusted main frame", async () => {
   const f = fixture();
   expect(await f.invoke("teams:list")).toEqual({ ok: true, value: [f.team] });
   expect(await f.invoke("teams:create", input)).toEqual({ ok: true, value: f.team });
   expect(f.store.create).toHaveBeenCalledExactlyOnceWith(input);
+  expect(await f.invoke("teams:update", "builders", input)).toEqual({ ok: true, value: f.team });
+  expect(f.store.update).toHaveBeenCalledExactlyOnceWith("builders", input);
+  expect(await f.invoke("teams:delete", "builders")).toEqual({ ok: true, value: undefined });
+  expect(f.store.delete).toHaveBeenCalledExactlyOnceWith("builders");
 });
 
 it.each(["unknown", "subframe", "missing", "destroyed"])("rejects team calls from a %s sender", async (kind) => {
@@ -25,17 +30,25 @@ it.each(["unknown", "subframe", "missing", "destroyed"])("rejects team calls fro
   if (kind === "destroyed") f.contents.isDestroyed.mockReturnValue(true);
   expect(await f.invoke("teams:list")).toEqual({ ok: false, code: "invalid" });
   expect(await f.invoke("teams:create", input)).toEqual({ ok: false, code: "invalid" });
+  expect(await f.invoke("teams:update", "builders", input)).toEqual({ ok: false, code: "invalid" });
+  expect(await f.invoke("teams:delete", "builders")).toEqual({ ok: false, code: "invalid" });
   expect(f.store.list).not.toHaveBeenCalled();
   expect(f.store.create).not.toHaveBeenCalled();
+  expect(f.store.update).not.toHaveBeenCalled();
+  expect(f.store.delete).not.toHaveBeenCalled();
 });
 
 it("rejects wrong argument counts before calling the team store", async () => {
   const f = fixture();
-  for (const [channel, args] of [["list", ["extra"]], ["create", []], ["create", [input, "extra"]]] as const) {
+  for (const [channel, args] of [["list", ["extra"]], ["create", []], ["create", [input, "extra"]],
+    ["update", []], ["update", ["builders"]], ["update", ["builders", input, "extra"]],
+    ["delete", []], ["delete", ["builders", "extra"]]] as const) {
     expect(await f.invoke(`teams:${channel}`, ...args)).toEqual({ ok: false, code: "invalid" });
   }
   expect(f.store.list).not.toHaveBeenCalled();
   expect(f.store.create).not.toHaveBeenCalled();
+  expect(f.store.update).not.toHaveBeenCalled();
+  expect(f.store.delete).not.toHaveBeenCalled();
 });
 
 it.each(["storage", "invalid", "unexpected"])("returns safe team errors for %s failures", async (code) => {
@@ -43,7 +56,11 @@ it.each(["storage", "invalid", "unexpected"])("returns safe team errors for %s f
   const error = code === "unexpected" ? new Error("Private file path") : new StorageError(code as "storage" | "invalid");
   f.store.create.mockRejectedValue(error);
   f.store.list.mockRejectedValue(error);
+  f.store.update.mockRejectedValue(error);
+  f.store.delete.mockRejectedValue(error);
   const expected = { ok: false, code: code === "unexpected" ? "storage" : code };
   expect(await f.invoke("teams:create", input)).toEqual(expected);
   expect(await f.invoke("teams:list")).toEqual(expected);
+  expect(await f.invoke("teams:update", "builders", input)).toEqual(expected);
+  expect(await f.invoke("teams:delete", "builders")).toEqual(expected);
 });

@@ -49,8 +49,7 @@ export class ProjectFileStore extends SafeDirectory {
     });
   }
 
-  async delete(id: unknown): Promise<void> {
-    if (!validSlugId(id)) throw new StorageError("invalid");
-    return this.queued(() => this.removeFolder(this.directory, id));
+  delete(id: unknown): Promise<void> {
+    return this.deleteItem(this.directory, id);
   }
 }

@@ -8,19 +8,24 @@ import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { S } from "../../src/strings";
 
+const createdDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
 export function Breadcrumb({ name, href = "#/", label = S.common.home }: { name: string; href?: string; label?: string }) {
   return <nav aria-label={S.profile.breadcrumb} className="breadcrumb">
     <a href={href}>{label}</a><span aria-hidden="true">{S.profile.breadcrumbSeparator}</span><span>{name}</span>
   </nav>;
 }
 
-export function ProfileHeader({ title, badge, marker, children, editHref, editLabel = S.common.edit, deleteLabel = S.common.delete, onDelete }: {
-  title: string; badge: string; marker?: ReactNode; children: ReactNode; editHref: string;
+export function ProfileHeader({ title, badge, marker, createdAt, children, editHref, editLabel = S.common.edit, deleteLabel = S.common.delete, onDelete }: {
+  title: string; badge: string; marker?: ReactNode; createdAt?: string; children?: ReactNode; editHref: string;
   editLabel?: string; deleteLabel?: string; onDelete: () => void;
 }) {
   return <header className="page-head">
     <div className="profile-identity">
       <div className="profile-title">{marker}<h1>{title}</h1><Badge>{badge}</Badge></div>
+      {createdAt && <Hint>{S.common.created}{" "}<time dateTime={createdAt}>
+        {createdDateFormat.format(new Date(createdAt))}
+      </time></Hint>}
       {children}
     </div>
     <div className="button-row">

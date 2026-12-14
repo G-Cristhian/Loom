@@ -476,7 +476,7 @@ input:focus-visible {
 .library-link[aria-current="page"] .library-card { border-color: var(--primary); background: var(--accent); }
 .library-name, .profile-title { display: flex; align-items: center; gap: 8px; }
 .agent-dot { width: 10px; height: 10px; flex-shrink: 0; border-radius: 50%; background: var(--agent-color); }
-.agent-profile, .project-detail { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.item-detail { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .breadcrumb { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .breadcrumb a:hover { text-decoration: underline; }
 .profile-identity { min-width: 0; flex: 1 1 280px; display: flex; flex-direction: column; gap: 6px; }

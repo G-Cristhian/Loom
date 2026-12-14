@@ -7,6 +7,7 @@ export const S = {
   common: {
     close: "Close", error: "Something went wrong. Try again.", home: "Go home",
     edit: "Edit", delete: "Delete", editAgent: "Edit Agent", deleteAgent: "Delete Agent",
+    created: "Created", description: "Description",
   },
   nav: { agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", files: "Files", settings: "Settings" },
   placeholder: { comingSoon: "Coming soon" },
@@ -29,6 +30,15 @@ export const S = {
   theme: { label: "Theme", auto: "Auto", light: "Light", dark: "Dark" },
   types: { code: "Code", academic: "Academic", research: "Research", writing: "Writing", other: "Other" },
   teams: {
+    detail: {
+      deleted: "(deleted)", namesLoadError: "Agent names could not be loaded.",
+      empty: "No members yet. Use Edit to add some.",
+      loading: "Loading team.", notFound: "Team not found.",
+      editTitle: "Edit team", editDescription: "Update your team, then save your changes.",
+      deleteTitle: "Delete this team?",
+      deleteDescription: "Deleting this team removes its file. The agents on it stay in your library. This can't be undone.",
+      deleteError: "Your team could not be deleted. Check that the app can write to its data folder and try again.",
+    },
     description: "Name your team, choose a type, and add agents with their roles.",
     type: "Team type", save: "Save Team",
     typePlaceholder: "Choose a type", typeError: "Choose a type for the team.",
@@ -44,7 +54,6 @@ export const S = {
   },
   projects: {
     detail: {
-      created: "Created",
       empty: "No details yet. Use Edit to add some.",
       loading: "Loading project.", notFound: "Project not found.",
       editTitle: "Edit project", editDescription: "Update your project, then save your changes.",

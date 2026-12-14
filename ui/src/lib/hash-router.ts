@@ -23,6 +23,7 @@ function itemRoute(segment: string) {
 
 export const { path: agentPath, parse: parseAgentRoute } = itemRoute("agents");
 export const { path: projectPath, parse: parseProjectRoute } = itemRoute("project");
+export const { path: teamPath, parse: parseTeamRoute } = itemRoute("team");
 
 export function useHashRouter() {
   const [route, setRoute] = useState(() => ({ path: currentRoute() }));

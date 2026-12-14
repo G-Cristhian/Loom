@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
-import { NEW_AGENT_ROUTE, NEW_TEAM_ROUTE } from "../ui/src/lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_TEAM_ROUTE, teamPath } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings.js";
 import { ITEM_TYPE_IDS } from "../src/item-types.js";
 import type { SavedTeam } from "../src/teams/team.js";
@@ -48,7 +48,7 @@ it.each(["#/", "#/teams"])("opens New Team from %s with all fields and shared ty
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   expect(screen.getByRole("heading", { name: S.home.newTeam })).toBeTruthy();
   expect(textbox(S.projects.fields.name).required).toBe(true);
-  expect(textbox(S.projects.fields.description)).toBeTruthy();
+  expect(textbox(S.common.description)).toBeTruthy();
   const type = select(S.teams.type);
   expect(type.required).toBe(true);
   expect(type.value).toBe("");
@@ -193,7 +193,7 @@ it("focuses the first empty role, shows row errors and preserves other member ro
 it("saves each member role, returns home and shows one sidebar item with a type badge", async () => {
   const { user, bridge } = await openCreator();
   await nameAndType(user, "  Builders  ");
-  await user.type(textbox(S.projects.fields.description), "  Build together{Enter}Review changes  ");
+  await user.type(textbox(S.common.description), "  Build together{Enter}Review changes  ");
   await add(user);
   await user.type(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }), "  Lead Dev  ");
   await add(user, "grace");
@@ -206,7 +206,7 @@ it("saves each member role, returns home and shows one sidebar item with a type 
   });
   const sidebar = within(screen.getByRole("complementary")).getByRole("region", { name: S.nav.teams });
   const heading = within(sidebar).getByRole("heading", { name: "Builders" });
-  expect(heading.closest("a")).toBeNull();
+  expect(heading.closest("a")?.getAttribute("href")).toBe(teamPath("builders"));
   expect(within(sidebar).getByText(S.types.code)).toBeTruthy();
   expect(screen.getAllByRole("heading", { name: "Builders" })).toHaveLength(1);
   const home = within(screen.getByRole("main")).getByRole("region", { name: S.nav.teams });
@@ -239,7 +239,7 @@ it("cancels a filled team without saving or prompting", async () => {
 it.each(["untouched", "picker only", "whitespace", "cleared", "removed member"])("leaves a %s draft without a dirty prompt", async (kind) => {
   const { user, bridge } = await openCreator();
   if (kind === "picker only") await user.selectOptions(select(S.teams.agent), "ada");
-  if (kind === "whitespace") await user.type(textbox(S.projects.fields.description), "  {Enter}  ");
+  if (kind === "whitespace") await user.type(textbox(S.common.description), "  {Enter}  ");
   if (kind === "cleared") {
     await user.type(textbox(S.projects.fields.name), "Clear this");
     await user.clear(textbox(S.projects.fields.name));
@@ -259,7 +259,7 @@ it.each(["name", "type", "description", "member"])("prompts after changing %s, k
   const { user, bridge } = await openCreator();
   if (kind === "type") await user.selectOptions(select(S.teams.type), "code");
   if (kind === "name") await user.type(textbox(S.projects.fields.name), "Draft");
-  if (kind === "description") await user.type(textbox(S.projects.fields.description), "Draft");
+  if (kind === "description") await user.type(textbox(S.common.description), "Draft");
   if (kind === "member") await add(user);
   await user.click(screen.getByRole("link", { name: S.nav.teams }));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
@@ -267,7 +267,7 @@ it.each(["name", "type", "description", "member"])("prompts after changing %s, k
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   if (kind === "type") expect(select(S.teams.type).value).toBe("code");
   if (kind === "name") expect(textbox(S.projects.fields.name).value).toBe("Draft");
-  if (kind === "description") expect(textbox(S.projects.fields.description).value).toBe("Draft");
+  if (kind === "description") expect(textbox(S.common.description).value).toBe("Draft");
   if (kind === "member") expect(row("Ada")).toBeTruthy();
   await user.click(screen.getByRole("link", { name: S.nav.teams }));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
@@ -308,7 +308,7 @@ it("loads saved teams and shared type badges alongside projects and agents", asy
   const teams = within(await sidebar.findByRole("region", { name: S.nav.teams }));
   for (const type of ITEM_TYPE_IDS) {
     const heading = teams.getByRole("heading", { name: `${type} team` });
-    expect(heading.closest("a")).toBeNull();
+    expect(heading.closest("a")?.getAttribute("href")).toBe(teamPath(`${type}-team`));
     expect(within(heading.closest("li")!).getByText(S.types[type])).toBeTruthy();
   }
   expect(await sidebar.findByRole("heading", { name: "App" })).toBeTruthy();

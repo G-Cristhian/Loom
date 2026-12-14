@@ -17,6 +17,8 @@ const bridge: LoomBridge = {
   teams: {
     list: () => ipcRenderer.invoke("teams:list"),
     create: (input) => ipcRenderer.invoke("teams:create", input),
+    update: (id, input) => ipcRenderer.invoke("teams:update", id, input),
+    delete: (id) => ipcRenderer.invoke("teams:delete", id),
   },
 };
 contextBridge.exposeInMainWorld("loom", bridge);
