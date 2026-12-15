@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { CODEX_INSTALL_URL } from "../src/codex-ipc.js";
 import { StorageError } from "../src/storage-result.js";
 import { ipcFixture } from "./agent-fixtures.js";
-import { privateOutput } from "./codex-fixtures.js";
+import { privateOutput } from "./cli-fixtures.js";
 
 const calls = [
   ["status", []], ["login", []], ["cancelLogin", []], ["logout", []], ["openInstallGuide", []],
@@ -14,7 +14,7 @@ function fixture() {
     login: vi.fn(async () => {}), cancelLogin: vi.fn(async () => {}),
     logout: vi.fn(async () => {}),
   };
-  return { ...ipcFixture(undefined, undefined, undefined, undefined, cli), cli };
+  return { ...ipcFixture({ codex: cli }), cli };
 }
 
 it("registers all Codex channels with fixed install instructions and no secret return value", async () => {

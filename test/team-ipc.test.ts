@@ -8,7 +8,7 @@ function fixture() {
   const store = { list: vi.fn(async () => [team]), create: vi.fn(async () => team),
     update: vi.fn(async () => team), delete: vi.fn(async () => {}) };
   const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}) };
-  return { ...ipcFixture(agents, undefined, store), team, store };
+  return { ...ipcFixture({ store: agents, teams: store }), team, store };
 }
 
 it("passes team list, create, update and delete calls from the trusted main frame", async () => {

@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { homedir } from "node:os";
-import { delimiter, dirname } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { onPath, type Exec } from "./command-path.js";
 import { StorageError } from "./storage-result.js";
 
@@ -17,14 +17,17 @@ export interface CliOptions {
 
 export function createCliRunner(options: CliOptions & {
   command: string;
-  fallbackFolders: (home: string) => string[];
+  extraFolders?: (home: string) => string[];
   loginArgs: string[];
   omitEnv?: string[];
 }) {
   const execute = options.execFile ?? execFile;
   const start = options.spawn ?? spawn;
   const environment = options.env ?? process.env;
-  const folders = process.platform === "win32" ? [] : options.fallbackFolders(options.homedir ?? homedir());
+  const home = options.homedir ?? homedir();
+  const folders = process.platform === "win32" ? [] : [
+    join(home, ".local", "bin"), ...(options.extraFolders?.(home) ?? []), "/opt/homebrew/bin", "/usr/local/bin",
+  ];
   const find = options.onPath ?? onPath;
   const lookup = () => find(options.command, environment)
     ?? (folders.length ? find(options.command, { ...environment, PATH: folders.join(delimiter) }) : undefined);
@@ -39,25 +42,21 @@ export function createCliRunner(options: CliOptions & {
   let login: LoginAttempt | undefined;
 
   return {
-    // Parse bounded output here so callers receive only the result they need.
-    async check<T>(args: string[], parse: (stdout: string, stderr: string) => T): Promise<{ installed: boolean; value?: T }> {
+    // Output must never reach the renderer or logs. Backends parse it in the main process.
+    async run(args: string[]): Promise<{ installed: boolean; ok: boolean; output: string }> {
       try {
         const command = lookup();
-        if (!command) return { installed: false };
-        return await new Promise<{ installed: boolean; value?: T }>((resolve) => {
+        if (!command) return { installed: false, ok: false, output: "" };
+        return await new Promise<{ installed: boolean; ok: boolean; output: string }>((resolve) => {
           const child = execute(command, args, {
             encoding: "utf8", shell: false, timeout: 15_000, killSignal: "SIGKILL", maxBuffer: 16 * 1024, env: childEnv(command),
           }, (error, stdout, stderr) => {
-            if (!error) {
-              try { resolve({ installed: true, value: parse(stdout, stderr) }); return; }
-              catch { /* Unusable output means the check failed. */ }
-            }
-            resolve({ installed: error?.code !== "ENOENT" });
+            resolve({ installed: error?.code !== "ENOENT", ok: !error, output: stdout + stderr });
           });
           child.stdin?.end();
         });
       } catch (error) {
-        return { installed: (error as NodeJS.ErrnoException)?.code !== "ENOENT" };
+        return { installed: (error as NodeJS.ErrnoException)?.code !== "ENOENT", ok: false, output: "" };
       }
     },
     async login() {

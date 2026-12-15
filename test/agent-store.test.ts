@@ -7,7 +7,7 @@ import { AgentFileStore } from "../src/agent-files.js";
 import { createAgentDraft, type Agent } from "../src/agents/agent.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 import { agentInput, deferred, draft, fakeKeychain, files, ipcFixture, readJson, savedAgent } from "./agent-fixtures.js";
-import { claudeFixture, fakeToken, tokenAccount } from "./claude-fixtures.js";
+import { claudeFixture, fakeToken, tokenAccount } from "./cli-fixtures.js";
 
 let root: string;
 let store: AgentFileStore;
@@ -161,7 +161,7 @@ it("abbreviates only a complete home-directory prefix using a temporary home", a
 
 it("keeps paths and metadata out of failed IPC results", async () => {
   const agent = await store.save(draft());
-  const { invoke } = ipcFixture(store);
+  const { invoke } = ipcFixture({ store });
   vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error(path(agent.id, "identity.json")));
   const result = await invoke("agents:save", { ...agentInput(agent), identity: { ...agent.identity, name: "Renamed" } });
   expect(result).toEqual({ ok: false, code: "storage" });
@@ -486,7 +486,7 @@ it("hides a deleted agent even when removal fails and cleans leftover folders at
   const saved = await store.save(draft(), "secret");
   const kept = await store.save(draft("Kept"));
   const remove = vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("private path"));
-  const { invoke } = ipcFixture(store);
+  const { invoke } = ipcFixture({ store });
   expect(await invoke("agents:delete", saved.id)).toEqual({ ok: true, value: undefined });
   expect(await store.list()).toMatchObject([agentInput(kept)]);
   expect(keychain.delete).toHaveBeenCalledExactlyOnceWith(saved.id);
@@ -533,7 +533,7 @@ it("leaves every original file intact and removes staged files when a later temp
   vi.spyOn(fs, "writeFile").mockImplementationOnce(write).mockRejectedValueOnce(new Error("Disk full"));
   const rename = vi.spyOn(fs, "rename");
   const changed = { ...agentInput(saved), identity: { ...saved.identity, name: "New name" }, skills: ["debug"] as Agent["skills"] };
-  const { invoke } = ipcFixture(store);
+  const { invoke } = ipcFixture({ store });
   expect(await invoke("agents:save", changed, "new-key")).toEqual({ ok: false, code: "storage" });
   expect(rename).not.toHaveBeenCalled();
   expect(await Promise.all(files.map((file) => fs.readFile(path(saved.id, file), "utf8")))).toEqual(originals);

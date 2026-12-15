@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../../src/strings";
-import { AGENT_COLORS, BACKENDS, backendFor, MEMORY_CATEGORIES, type BackendDefinition, type BackendId } from "../../../src/agents/agent-data.js";
+import { AGENT_COLORS, BACKENDS, backendFor, MEMORY_CATEGORIES, type BackendId, type CliBackendId } from "../../../src/agents/agent-data.js";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { CheckRow, Field, Hint, NativeSelect } from "../shared";
@@ -12,9 +12,9 @@ import type { AgentForm } from "./use-agent-form";
 import { ClaudeConnection } from "./claude-connection";
 import { CodexConnection } from "./codex-connection";
 
-const connections: Partial<Record<BackendId, { Panel: ComponentType; hint: string }>> = {
-  claude: { Panel: ClaudeConnection, hint: S.backend.claude.hint },
-  codex: { Panel: CodexConnection, hint: S.backend.codex.hint },
+const connections: Record<CliBackendId, ComponentType> = {
+  claude: ClaudeConnection,
+  codex: CodexConnection,
 };
 
 export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools"] as const;
@@ -23,8 +23,9 @@ export type EditSection = typeof EDIT_SECTIONS[number];
 export function AgentFormSection({ id, form }: { id: EditSection; form: AgentForm }) {
   const { draft, setDraft, hasApiKey, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
     nameError, directoryError, attachInput, patch, changeHarness, changeRaw } = form;
-  const backend: BackendDefinition = BACKENDS[draft.backend.id];
-  const connection = backend.authMethod === "cli" ? connections[draft.backend.id] : undefined;
+  const backend = BACKENDS[draft.backend.id];
+  const cliId = draft.backend.id in connections ? draft.backend.id as CliBackendId : undefined;
+  const Connection = cliId ? connections[cliId] : undefined;
   switch (id) {
     case "identity": return <>
       <Hint>{S.identity.hint}</Hint>
@@ -44,7 +45,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
       </ToggleGroup.Root>
     </>;
     case "backend": return <>
-      <Hint>{connection?.hint ?? S.backend.hint}</Hint>
+      <Hint>{cliId ? S.backend[cliId].hint : S.backend.hint}</Hint>
       <Field label={S.backend.picker}>
         <NativeSelect value={draft.backend.id} onChange={(event) => {
           const id = event.target.value as BackendId;
@@ -58,7 +59,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
           {backend.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
         </NativeSelect>
       </Field>
-      {connection ? <connection.Panel /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
+      {Connection ? <Connection /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
         <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
       </Field>}
     </>;

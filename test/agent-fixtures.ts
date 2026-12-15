@@ -49,13 +49,13 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture(
-  store?: Parameters<typeof registerAgentHandlers>[2],
-  projects?: Parameters<typeof registerProjectHandlers>[2],
-  teams?: Parameters<typeof registerTeamHandlers>[2],
-  claude?: Parameters<typeof registerClaudeHandlers>[2],
-  codex?: Parameters<typeof registerCodexHandlers>[2],
-) {
+export function ipcFixture({ store, projects, teams, claude, codex }: {
+  store?: Parameters<typeof registerAgentHandlers>[2];
+  projects?: Parameters<typeof registerProjectHandlers>[2];
+  teams?: Parameters<typeof registerTeamHandlers>[2];
+  claude?: Parameters<typeof registerClaudeHandlers>[2];
+  codex?: Parameters<typeof registerCodexHandlers>[2];
+} = {}) {
   const page = "file:///test-app/ui/index.html";
   const frame = { url: page + NEW_AGENT_ROUTE };
   const contents = { isDestroyed: vi.fn(() => false), mainFrame: frame };

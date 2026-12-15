@@ -41,8 +41,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const claude = createClaudeCli({ keychain });
     const codex = createCodexCli();
     app.on("before-quit", () => {
-      void claude.cancelLogin().catch(() => {});
-      void codex.cancelLogin().catch(() => {});
+      for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
     });
     const agentExists = (id: string) => store.has(id);
     const projects = new ProjectFileStore(root, agentExists);

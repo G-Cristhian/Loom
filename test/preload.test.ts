@@ -12,9 +12,8 @@ import { TeamFileStore } from "../src/team-files.js";
 import type { LoomBridge } from "../src/bridge.js";
 import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
 import { CLAUDE_INSTALL_URL } from "../src/claude-ipc.js";
-import { claudeFixture, fakeToken } from "./claude-fixtures.js";
+import { claudeFixture, fakeToken, codexFixture } from "./cli-fixtures.js";
 
-import { codexFixture } from "./codex-fixtures.js";
 import { CODEX_INSTALL_URL } from "../src/codex-ipc.js";
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {
@@ -29,7 +28,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await teams.initialize();
     const claude = claudeFixture();
     const codex = codexFixture();
-    const { invoke, external } = ipcFixture(store, projects, teams, claude.cli, codex.cli);
+    const { invoke, external } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli });
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {

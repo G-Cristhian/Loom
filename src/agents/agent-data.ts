@@ -33,6 +33,7 @@ export const TEMPLATES = ["blank", "coding", "study"] as const;
 export const AGENT_COLORS = ["blue", "green", "violet"] as const;
 
 export type BackendId = keyof typeof BACKENDS;
+export type CliBackendId = { [Id in BackendId]: typeof BACKENDS[Id] extends { authMethod: "cli" } ? Id : never }[BackendId];
 export type SkillId = typeof SKILLS[number];
 export type MemoryCategory = typeof MEMORY_CATEGORIES[number];
 export type HarnessBlock = typeof HARNESS_BLOCKS[number];

@@ -20,7 +20,7 @@ export function createClaudeCli(options: CliOptions & { keychain: Keychain }): C
   const keychain = options.keychain;
   const runner = createCliRunner({
     ...options, command: "claude", loginArgs: ["auth", "login"], omitEnv: ["CLAUDE_CODE_OAUTH_TOKEN"],
-    fallbackFolders: (home) => [join(home, ".local", "bin"), join(home, ".claude", "local"), "/opt/homebrew/bin", "/usr/local/bin"],
+    extraFolders: (home) => [join(home, ".claude", "local")],
   });
 
   async function token(): Promise<string | undefined> {
@@ -32,9 +32,14 @@ export function createClaudeCli(options: CliOptions & { keychain: Keychain }): C
   return {
     async status() {
       const [saved, status] = await Promise.all([
-        token(), runner.check(["auth", "status", "--json"], (stdout) => JSON.parse(stdout)?.loggedIn === true),
+        token(), runner.run(["auth", "status", "--json"]),
       ]);
-      return { installed: status.installed, signedIn: status.value === true, tokenSaved: !!saved };
+      let signedIn = false;
+      if (status.ok) {
+        try { signedIn = JSON.parse(status.output)?.loggedIn === true; }
+        catch { /* Unusable output means the check failed. */ }
+      }
+      return { installed: status.installed, signedIn, tokenSaved: !!saved };
     },
     login: runner.login,
     cancelLogin: runner.cancelLogin,

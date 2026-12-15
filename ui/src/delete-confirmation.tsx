@@ -2,21 +2,27 @@ import { Button } from "./components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { Hint } from "./shared";
 
-export function DeleteConfirmation({ open, title, description, name, confirmLabel, cancelLabel, deleting, error, onClose, onConfirm }: {
+interface ConfirmDialogProps {
   open: boolean; title: string; description: string; name?: string; confirmLabel: string; cancelLabel: string;
-  deleting: boolean; error: string | null; onClose: () => void; onConfirm: () => void;
-}) {
-  return <Dialog open={open} onOpenChange={(open) => { if (!open && !deleting) onClose(); }}>
+  busy?: boolean; error?: string | null; onClose: () => void; onConfirm: () => void;
+}
+
+export function DeleteConfirmation({ deleting, ...props }: Omit<ConfirmDialogProps, "busy"> & { deleting: boolean }) {
+  return <ConfirmDialog {...props} busy={deleting} />;
+}
+
+export function ConfirmDialog({ open, title, description, name, confirmLabel, cancelLabel, busy = false, error, onClose, onConfirm }: ConfirmDialogProps) {
+  return <Dialog open={open} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className="confirm-dialog">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
-      <p>{name}</p>
+      {name !== undefined && <p>{name}</p>}
       {error && <Hint error>{error}</Hint>}
       <DialogFooter>
-        <DialogClose asChild><Button type="button" variant="outline" disabled={deleting}>{cancelLabel}</Button></DialogClose>
-        <Button type="button" variant="destructive" disabled={deleting} onClick={onConfirm}>{confirmLabel}</Button>
+        <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>{cancelLabel}</Button></DialogClose>
+        <Button type="button" variant="destructive" disabled={busy} onClick={onConfirm}>{confirmLabel}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;
