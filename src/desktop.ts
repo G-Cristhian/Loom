@@ -9,6 +9,8 @@ import { registerTeamHandlers } from "./team-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
 import { createClaudeCli } from "./claude-cli.js";
 import { registerClaudeHandlers } from "./claude-ipc.js";
+import { createCodexCli } from "./codex-cli.js";
+import { registerCodexHandlers } from "./codex-ipc.js";
 import { S } from "./strings.js";
 
 type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell">;
@@ -37,7 +39,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const keychain = createSystemKeychain();
     const store = new AgentFileStore(root, keychain);
     const claude = createClaudeCli({ keychain });
-    app.on("before-quit", () => { void claude.cancelLogin().catch(() => {}); });
+    const codex = createCodexCli();
+    app.on("before-quit", () => {
+      for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
+    });
     const agentExists = (id: string) => store.has(id);
     const projects = new ProjectFileStore(root, agentExists);
     const teams = new TeamFileStore(root, agentExists);
@@ -63,6 +68,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerProjectHandlers(ipcMain, window.webContents, projects);
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
+    registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

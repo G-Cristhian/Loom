@@ -11,7 +11,7 @@ export const BACKENDS = {
     { id: "claude-sonnet-4", label: S.backend.models.sonnet },
     { id: "claude-opus-4", label: S.backend.models.opus },
   ] },
-  codex: { label: S.backend.names.codex, models: [
+  codex: { label: S.backend.names.codex, authMethod: "cli", models: [
     { id: "gpt-5-codex", label: S.backend.models.codex },
     { id: "gpt-5.1-codex", label: S.backend.models.codex51 },
   ] },
@@ -33,6 +33,7 @@ export const TEMPLATES = ["blank", "coding", "study"] as const;
 export const AGENT_COLORS = ["blue", "green", "violet"] as const;
 
 export type BackendId = keyof typeof BACKENDS;
+export type CliBackendId = { [Id in BackendId]: typeof BACKENDS[Id] extends { authMethod: "cli" } ? Id : never }[BackendId];
 export type SkillId = typeof SKILLS[number];
 export type MemoryCategory = typeof MEMORY_CATEGORIES[number];
 export type HarnessBlock = typeof HARNESS_BLOCKS[number];

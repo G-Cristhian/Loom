@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { CLAUDE_INSTALL_URL } from "../src/claude-ipc.js";
 import { StorageError } from "../src/storage-result.js";
 import { ipcFixture } from "./agent-fixtures.js";
-import { fakeToken } from "./claude-fixtures.js";
+import { fakeToken } from "./cli-fixtures.js";
 
 const calls = [
   ["status", []], ["login", []], ["cancelLogin", []], ["saveToken", [fakeToken]], ["removeToken", []], ["openInstallGuide", []],
@@ -14,7 +14,7 @@ function fixture() {
     login: vi.fn(async () => {}), cancelLogin: vi.fn(async () => {}),
     saveToken: vi.fn(async (_token: unknown) => {}), removeToken: vi.fn(async () => {}),
   };
-  return { ...ipcFixture(undefined, undefined, undefined, cli), cli };
+  return { ...ipcFixture({ claude: cli }), cli };
 }
 
 it("registers all Claude channels with fixed install instructions and no secret return value", async () => {

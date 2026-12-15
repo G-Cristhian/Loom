@@ -12,7 +12,9 @@ import { TeamFileStore } from "../src/team-files.js";
 import type { LoomBridge } from "../src/bridge.js";
 import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
 import { CLAUDE_INSTALL_URL } from "../src/claude-ipc.js";
-import { claudeFixture, fakeToken } from "./claude-fixtures.js";
+import { claudeFixture, fakeToken, codexFixture } from "./cli-fixtures.js";
+
+import { CODEX_INSTALL_URL } from "../src/codex-ipc.js";
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "loom-preload-"));
@@ -25,7 +27,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const teams = new TeamFileStore(root, (id) => store.has(id));
     await teams.initialize();
     const claude = claudeFixture();
-    const { invoke, external } = ipcFixture(store, projects, teams, claude.cli);
+    const codex = codexFixture();
+    const { invoke, external } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli });
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
@@ -44,7 +47,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams", "claude"]);
+    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams", "claude", "codex"]);
     expect(Object.keys(bridge.claude)).toEqual(["status", "login", "cancelLogin", "saveToken", "removeToken", "openInstallGuide"]);
     expect(await bridge.claude.status()).toEqual({ ok: true, value: { installed: true, signedIn: false, tokenSaved: false } });
     expect(await bridge.claude.saveToken(fakeToken)).toEqual({ ok: true, value: undefined });
@@ -56,6 +59,19 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await login).toEqual({ ok: false, code: "storage" });
     expect(await bridge.claude.openInstallGuide()).toEqual({ ok: true, value: undefined });
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_INSTALL_URL);
+    expect(Object.keys(bridge.codex)).toEqual(["status", "login", "cancelLogin", "logout", "openInstallGuide"]);
+    expect(await bridge.codex.status()).toEqual({ ok: true, value: { installed: true, signedIn: false } });
+    const codexLogin = bridge.codex.login();
+    expect(await bridge.codex.cancelLogin()).toEqual({ ok: true, value: undefined });
+    codex.child.emit("close", null);
+    expect(await codexLogin).toEqual({ ok: false, code: "storage" });
+    codex.execute.mockImplementation((_command, _args, _options, callback) => {
+      callback(null, "", "");
+      return { stdin: null };
+    });
+    expect(await bridge.codex.logout()).toEqual({ ok: true, value: undefined });
+    expect(await bridge.codex.openInstallGuide()).toEqual({ ok: true, value: undefined });
+    expect(external.openExternal).toHaveBeenLastCalledWith(CODEX_INSTALL_URL);
     expect(Object.keys(bridge.projects)).toEqual(["list", "create", "update", "setAgents", "delete"]);
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     const project = await bridge.projects.create({ type: "code", name: "Example" });

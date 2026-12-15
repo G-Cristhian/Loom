@@ -8,7 +8,7 @@ function fixture() {
   const store = {
     list: vi.fn(async () => [agent]), save: vi.fn(async () => agent), delete: vi.fn(async () => {}),
   };
-  return { ...ipcFixture(store), agent, store };
+  return { ...ipcFixture({ store }), agent, store };
 }
 
 it("passes saves, updates, deletes and list calls from the app's own main frame", async () => {

@@ -232,7 +232,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual(["ada"]);
   expect(await readJson(bridge.root, agent.id, "identity.json")).toEqual({ name: "Grace", role: "Reviews software.", color: "green", createdAt: agent.createdAt });
-  expect(await readJson(bridge.root, agent.id, "backend.json")).toEqual({ id: "codex", model: "gpt-5.1-codex", apiKey: "keychain" });
+  expect(await readJson(bridge.root, agent.id, "backend.json")).toEqual({ id: "codex", model: "gpt-5.1-codex", authMethod: "cli", apiKey: "keychain" });
   expect(await fs.readFile(filePath("harness.md"), "utf8")).toBe(harnessToConfig(harness));
   expect(await readJson(bridge.root, agent.id, "skills.json")).toEqual(["debug", "testing", "review"]);
   expect(await readJson(bridge.root, agent.id, "memory/config.json")).toEqual({ categories: { ...agent.memory.categories, corrections: true }, seed: "Updated context." });
