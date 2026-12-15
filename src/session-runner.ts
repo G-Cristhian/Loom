@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { AgentFileStore } from "./agent-files.js";
+import type { SavedAgent } from "./agents/agent.js";
 import type { ProjectFileStore } from "./project-files.js";
 import type { SessionFileStore } from "./session-files.js";
 import type { ClaudeCli } from "./claude-cli.js";
@@ -11,20 +12,21 @@ import type { CodexCli } from "./codex-cli.js";
 import { harnessToConfig } from "./agents/harness-config.js";
 import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
-import { cliSessionId, MAX_REPLY_TEXT, MAX_SESSION_MESSAGES, sessionId, sessionInput,
-  type Session, type SessionEvent, type SessionErrorCode, type SessionMessage } from "./sessions/session.js";
+import { claudeSession } from "./sessions/claude-session.js";
+import { codexSession } from "./sessions/codex-session.js";
+import type { SessionAdapter } from "./sessions/session-adapter.js";
+import { cliSessionId, isSessionBackend, MAX_REPLY_TEXT, sessionAtLimit, sessionId, sessionInput,
+  type Session, type SessionEvent, type SessionErrorCode, type SessionMessage, type SessionSendResult } from "./sessions/session.js";
 
-export type SessionChild = Pick<ChildProcess, "on" | "kill" | "stdin" | "stdout">;
+export type SessionChild = Pick<ChildProcess, "pid" | "on" | "kill" | "stdin" | "stdout">;
 export type SessionSpawn = (command: string, args: string[], options: SpawnOptions) => SessionChild;
 type Emit = (event: SessionEvent) => void;
 interface Turn {
-  id: string; emit: Emit; text: string; ended: boolean; idWrite: Promise<void>;
-  timer?: ReturnType<typeof setTimeout>; process?: Process; cliId?: string;
+  id: string; emit: Emit; text: string; ended: boolean;
+  timer?: ReturnType<typeof setTimeout>; child?: SessionChild; adapter?: SessionAdapter;
+  cliId?: string; savedCliId?: string;
+  deltaTimer?: ReturnType<typeof setTimeout>; pending?: { text: string; replace?: true };
 }
-interface Process { child: SessionChild; sessionId: string; backend: "claude" | "codex"; turn?: Turn }
-
-// JSON string escaping is also valid TOML basic-string escaping, except for DEL.
-export function tomlString(text: string): string { return JSON.stringify(text).replace(/\u007f/g, "\\u007f"); }
 
 /** Frame bytes before decoding so both the buffer and each JSON line are bounded. */
 function readLines(child: SessionChild, consume: (line: string) => void) {
@@ -32,6 +34,10 @@ function readLines(child: SessionChild, consume: (line: string) => void) {
   let pending = "";
   let bytes = 0;
   let skipping = false;
+  const flush = () => {
+    if (!skipping && bytes) consume(pending + decoder.end());
+    pending = ""; bytes = 0; skipping = false; decoder = new StringDecoder("utf8");
+  };
   child.stdout?.on("data", (data: Buffer | string) => {
     const chunk = Buffer.isBuffer(data) ? data : Buffer.from(data);
     let start = 0;
@@ -40,154 +46,126 @@ function readLines(child: SessionChild, consume: (line: string) => void) {
       const end = newline < 0 ? chunk.length : newline;
       const part = chunk.subarray(start, end);
       bytes += part.length;
-      if (bytes > 1024 * 1024) { skipping = true; pending = ""; }
+      if (bytes > 4 * 1024 * 1024) { skipping = true; pending = ""; }
       if (!skipping) pending += decoder.write(part);
       if (newline < 0) break;
-      if (!skipping) consume(pending + decoder.end());
-      pending = ""; bytes = 0; skipping = false; decoder = new StringDecoder("utf8");
+      flush();
       start = newline + 1;
     }
   });
+  child.stdout?.on("end", flush);
+  return flush;
 }
 
 export function createSessionRunner(options: {
-  claudeCli: Pick<ClaudeCli, "status" | "env" | "resolve">;
+  claudeCli: Pick<ClaudeCli, "status" | "resolve">;
   codexCli: Pick<CodexCli, "status" | "resolve">;
   agents: Pick<AgentFileStore, "list">; projects: Pick<ProjectFileStore, "list">;
   sessions: SessionFileStore; workspace: string; spawn?: SessionSpawn; timeoutMs?: number;
+  platform?: NodeJS.Platform; kill?: typeof process.kill;
 }) {
   const start = options.spawn ?? spawn;
+  const detached = (options.platform ?? process.platform) !== "win32";
+  const killGroup = options.kill ?? process.kill;
+  const adapters = { claude: claudeSession(options.claudeCli), codex: codexSession(options.codexCli) };
   const active = new Map<string, Turn>();
-  const claudeChildren = new Map<string, Process>();
-  const children = new Set<Process>();
+  const children = new Set<SessionChild>();
   let stopped = false;
   const emit = (turn: Turn, event: SessionEvent) => {
     try { turn.emit(event); } catch { /* The window may have closed. */ }
   };
-  function drop(process: Process) {
-    children.delete(process);
-    if (claudeChildren.get(process.sessionId) === process) claudeChildren.delete(process.sessionId);
+  function kill(child: SessionChild) {
+    children.delete(child);
+    if (detached && child.pid) {
+      try { killGroup(-child.pid, "SIGKILL"); return; } catch { /* Fall back if the process group is already gone. */ }
+    }
+    try { child.kill("SIGKILL"); } catch { /* No process details leave the runner. */ }
   }
-  function kill(process: Process) {
-    drop(process);
-    try { process.child.kill("SIGKILL"); } catch { /* No process details leave the runner. */ }
+  function flushDelta(turn: Turn) {
+    clearTimeout(turn.deltaTimer);
+    turn.deltaTimer = undefined;
+    if (turn.pending) emit(turn, { sessionId: turn.id, type: "delta", ...turn.pending });
+    turn.pending = undefined;
   }
   async function finish(turn: Turn, code?: SessionErrorCode, finalText?: string) {
     if (turn.ended) return;
     turn.ended = true;
     clearTimeout(turn.timer);
-    if (turn.process) {
-      turn.process.turn = undefined;
-      if (code) kill(turn.process);
-    }
+    flushDelta(turn);
+    if (code && turn.child) kill(turn.child);
     let message: SessionMessage | undefined;
     try {
-      await turn.idWrite;
       const text = (code ? turn.text : finalText || turn.text).slice(0, MAX_REPLY_TEXT);
+      const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
       if (text.trim()) {
         message = { id: randomUUID(), role: "agent", text, createdAt: new Date().toISOString(), ...(code ? { failed: true as const } : {}) };
-        await options.sessions.appendMessage(turn.id, message);
-      } else if (!code) code = "failed";
-    } catch { code = "failed"; if (turn.process) kill(turn.process); }
+        await options.sessions.appendMessage(turn.id, message, newId);
+      } else {
+        if (newId) await options.sessions.setCliSessionId(turn.id, newId);
+        if (!code) { code = "failed"; if (turn.child) kill(turn.child); }
+      }
+    } catch { code = "failed"; if (turn.child) kill(turn.child); }
     active.delete(turn.id);
     if (code) emit(turn, { sessionId: turn.id, type: "error", code });
     else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
   }
-  function remember(turn: Turn, value: unknown) {
-    if (turn.cliId) return;
-    let id: string;
-    try { id = cliSessionId(value); } catch { return; }
-    turn.cliId = id;
-    // Queue ID persistence ahead of the final reply, including when both arrive in one chunk.
-    turn.idWrite = turn.idWrite.then(() => options.sessions.setCliSessionId(turn.id, id));
-    void turn.idWrite.catch(() => { void finish(turn, "failed"); });
-  }
-  function delta(turn: Turn, text: unknown, replace = false) {
-    if (typeof text !== "string") return;
+  function delta(turn: Turn, text: string, replace?: true) {
     const next = text.slice(0, replace ? MAX_REPLY_TEXT : MAX_REPLY_TEXT - turn.text.length);
     turn.text = replace ? next : turn.text + next;
-    if (next) emit(turn, { sessionId: turn.id, type: "delta", text: next });
+    if (!next && !replace) return;
+    turn.pending = replace ? { text: next, replace } : { ...turn.pending, text: (turn.pending?.text ?? "") + next };
+    turn.deltaTimer ??= setTimeout(() => flushDelta(turn), 50);
   }
-  function line(process: Process, raw: string) {
-    const turn = process.turn;
-    if (!turn || turn.ended) return;
-    let value;
-    try { value = JSON.parse(raw); } catch { return; }
-    if (!value || typeof value !== "object") return;
-    if (process.backend === "claude") {
-      if ((value.type === "system" && value.subtype === "init") || value.type === "result") remember(turn, value.session_id);
-      if (value.type === "stream_event" && value.event?.type === "content_block_delta" && value.event.delta?.type === "text_delta") {
-        delta(turn, value.event.delta.text);
-      } else if (value.type === "result") {
-        const failed = value.is_error === true || value.subtype !== "success";
-        void finish(turn, failed ? "failed" : undefined, typeof value.result === "string" ? value.result : undefined);
-      }
-    } else {
-      if (value.type === "thread.started") remember(turn, value.thread_id);
-      else if (value.type === "item.completed" && value.item?.type === "agent_message") delta(turn, value.item.text, true);
-      else if (value.type === "turn.completed") void finish(turn);
-      else if (value.type === "turn.failed" || value.type === "error") void finish(turn, "failed");
-    }
-  }
-  async function run(turn: Turn, session: Session, text: string) {
+  function line(turn: Turn, raw: string) {
+    if (turn.ended) return;
     try {
-      const agent = (await options.agents.list()).find((item) => item.id === session.agentId);
-      if (!agent) { await finish(turn, "failed"); return; }
-      if (agent.backend.id === "gpt" || agent.backend.id !== session.agentBackend) { await finish(turn, "unsupported"); return; }
-      const claude = agent.backend.id === "claude";
-      const cli = claude ? options.claudeCli : options.codexCli;
-      const status = await cli.status();
+      for (const event of turn.adapter!.parse(raw)) {
+        if (turn.ended) break;
+        if (event.type === "cliId") {
+          try { turn.cliId = cliSessionId(event.id); } catch { /* Ignore invalid CLI IDs. */ }
+        } else if (event.type === "delta") delta(turn, event.text, event.replace);
+        else void finish(turn, event.type === "failed" ? "failed" : undefined, event.type === "done" ? event.text : undefined);
+      }
+    } catch { /* Ignore malformed lines. */ }
+  }
+  function attach(turn: Turn, child: SessionChild) {
+    const flush = readLines(child, (raw) => line(turn, raw));
+    const failed = () => { void finish(turn, "failed"); };
+    child.on("error", failed);
+    child.on("close", () => { flush(); children.delete(child); failed(); });
+    child.stdin?.on("error", failed);
+    child.stdout?.on("error", failed);
+  }
+  async function context(session: Session, agent: SavedAgent) {
+    const project = session.projectId ? (await options.projects.list()).find((item) => item.id === session.projectId) : undefined;
+    const prompt = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "");
+    const cwd = project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()
+      ? project.localPath : options.workspace;
+    return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId };
+  }
+  async function run(turn: Turn, session: Session, agent: SavedAgent, text: string) {
+    try {
+      if (!isSessionBackend(agent.backend.id) || agent.backend.id !== session.agentBackend) { await finish(turn, "unsupported"); return; }
+      const adapter = adapters[agent.backend.id];
+      turn.adapter = adapter;
+      turn.cliId = turn.savedCliId = session.cliSessionId;
+      const [status, config] = await Promise.all([adapter.status(), context(session, agent)]);
       if (turn.ended) return;
       if (!status.installed) { await finish(turn, "notInstalled"); return; }
-      if (!status.signedIn && !(claude && "tokenSaved" in status && status.tokenSaved)) { await finish(turn, "notConnected"); return; }
-      let process = claudeChildren.get(session.id);
-      if (!process) {
-        const project = session.projectId ? (await options.projects.list()).find((item) => item.id === session.projectId) : undefined;
-        const prompt = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "");
-        let cwd = options.workspace;
-        if (project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()) cwd = project.localPath;
-        if (cwd === options.workspace) {
-          await fs.mkdir(cwd, { recursive: true });
-          const info = await fs.lstat(cwd);
-          if (!info.isDirectory() || info.isSymbolicLink()) throw new StorageError("storage");
-        }
-        const resolved = cli.resolve();
-        if (!resolved) { await finish(turn, "notInstalled"); return; }
-        const env = { ...resolved.env };
-        delete env.CLAUDE_CODE_OAUTH_TOKEN;
-        if (claude) Object.assign(env, await options.claudeCli.env());
-        if (turn.ended || stopped) return;
-        const args = claude ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-          "--system-prompt", prompt, "--model", agent.backend.model, "--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep",
-          ...(session.cliSessionId ? ["--resume", session.cliSessionId] : [])]
-          : session.cliSessionId
-            ? ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="read-only"', "-m", agent.backend.model,
-              "-c", `developer_instructions=${tomlString(prompt)}`, session.cliSessionId, "-"]
-            : ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "-C", cwd, "-m", agent.backend.model,
-              "-c", `developer_instructions=${tomlString(prompt)}`, "-"];
-        process = { child: start(resolved.command, args, { cwd, env, shell: false, stdio: ["pipe", "pipe", "ignore"] }),
-          sessionId: session.id, backend: agent.backend.id, turn };
-        children.add(process);
-        if (claude) claudeChildren.set(session.id, process);
-        const running = process;
-        readLines(running.child, (raw) => line(running, raw));
-        const exited = () => { drop(running); if (running.turn) void finish(running.turn, "failed"); };
-        running.child.on("error", exited);
-        running.child.on("exit", () => drop(running));
-        running.child.on("close", exited);
-        running.child.stdin?.on("error", exited);
-        running.child.stdout?.on("error", exited);
-      }
-      if (turn.ended) return;
-      process.turn = turn;
-      turn.process = process;
-      if (!process.child.stdin || !process.child.stdout) { await finish(turn, "failed"); return; }
-      if (claude) process.child.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n");
-      else process.child.stdin.end(text);
+      if (!status.ready) { await finish(turn, "notConnected"); return; }
+      const resolved = await adapter.resolve();
+      if (turn.ended || stopped) return;
+      if (!resolved) { await finish(turn, "notInstalled"); return; }
+      const child = start(resolved.command, adapter.args(config), { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", "ignore"] });
+      turn.child = child;
+      children.add(child);
+      attach(turn, child);
+      if (!child.stdin || !child.stdout) { await finish(turn, "failed"); return; }
+      child.stdin.end(adapter.input(text));
     } catch { await finish(turn, "failed"); }
   }
   return {
-    async send(id: unknown, input: unknown, callback: Emit): Promise<{ sessionId: string }> {
+    async send(id: unknown, input: unknown, callback: Emit): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
       if (stopped) throw new StorageError("storage");
@@ -195,36 +173,34 @@ export function createSessionRunner(options: {
         callback({ sessionId: existingId, type: "error", code: "busy" });
         return { sessionId: existingId };
       }
-      const turn: Turn = { id: existingId ?? randomUUID(), emit: callback, text: "", ended: false, idWrite: Promise.resolve() };
+      const turn: Turn = { id: existingId ?? randomUUID(), emit: callback, text: "", ended: false };
       active.set(turn.id, turn);
       try {
-        let session: Session;
+        let session: Session | undefined;
         if (existingId) {
           session = await options.sessions.get(existingId);
-          if (request.agentId !== session.agentId || request.projectId !== session.projectId || session.messages.length > MAX_SESSION_MESSAGES - 2) throw new StorageError("invalid");
-          if (!(await options.agents.list()).some((agent) => agent.id === session.agentId)) throw new StorageError("invalid");
-          session = await options.sessions.appendMessage(existingId, { id: randomUUID(), role: "user", text: request.text, createdAt: new Date().toISOString() });
+          if (request.agentId !== session.agentId || request.projectId !== session.projectId || sessionAtLimit(session)) throw new StorageError("invalid");
+        }
+        const agent = (await options.agents.list()).find((item) => item.id === request.agentId);
+        if (!agent) throw new StorageError("invalid");
+        if (session) {
+          session = await options.sessions.appendMessage(session.id, { id: randomUUID(), role: "user", text: request.text, createdAt: new Date().toISOString() });
         } else {
-          const agent = (await options.agents.list()).find((agent) => agent.id === request.agentId);
-          if (!agent) throw new StorageError("invalid");
-          if (agent.backend.id === "gpt") {
-            await finish(turn, "unsupported");
-            return { sessionId: turn.id };
-          }
+          if (!isSessionBackend(agent.backend.id)) { active.delete(turn.id); return { error: "unsupported" }; }
           session = await options.sessions.create({ ...request, agentName: agent.identity.name, agentBackend: agent.backend.id });
           active.delete(turn.id); turn.id = session.id; active.set(turn.id, turn);
         }
-        if (stopped || turn.ended) return { sessionId: session.id };
+        if (stopped || turn.ended) { active.delete(turn.id); return { sessionId: session.id }; }
         emit(turn, { sessionId: turn.id, type: "started" });
         turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, options.timeoutMs ?? 10 * 60_000);
-        void run(turn, session, request.text);
+        void run(turn, session, agent, request.text);
         return { sessionId: session.id };
       } catch (error) { active.delete(turn.id); throw error instanceof StorageError ? error : new StorageError("storage"); }
     },
     stopAll() {
       stopped = true;
       for (const turn of active.values()) void finish(turn, "failed");
-      for (const process of children) kill(process);
+      for (const child of children) kill(child);
     },
   };
 }

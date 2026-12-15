@@ -1,5 +1,5 @@
 import { StorageError } from "../storage-result.js";
-import { normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
+import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
 
 export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
@@ -11,10 +11,13 @@ export interface Session {
   messages: SessionMessage[];
 }
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "updatedAt"> & { preview: string };
+export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
+export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex";
+export const sessionAtLimit = (session: Session): boolean => session.messages.length > MAX_SESSION_MESSAGES - 2;
 export interface SessionInput { agentId: string; projectId?: string; text: string }
 export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy";
 export type SessionEvent = { sessionId: string } & (
-  { type: "started" } | { type: "delta"; text: string } | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode }
+  { type: "started" } | { type: "delta"; text: string; replace?: true } | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode }
 );
 
 export function sessionText(value: unknown, max = MAX_MESSAGE_TEXT): string {
@@ -43,12 +46,12 @@ export function normalizeMessage(input: unknown): SessionMessage {
 }
 export function normalizeSession(input: unknown): Session {
   const raw = object(input);
-  if (raw.agentBackend !== "claude" && raw.agentBackend !== "codex") throw new StorageError("invalid");
+  if (!isSessionBackend(raw.agentBackend)) throw new StorageError("invalid");
   if (!Array.isArray(raw.messages) || raw.messages.length > MAX_SESSION_MESSAGES) throw new StorageError("invalid");
   const messages = raw.messages.map(normalizeMessage);
   if (new Set(messages.map((message) => message.id)).size !== messages.length) throw new StorageError("invalid");
-  return { id: sessionId(raw.id), agentId: sessionId(raw.agentId), agentName: sessionText(raw.agentName, 200),
-    agentBackend: raw.agentBackend, title: sessionText(raw.title, 60),
+  return { id: sessionId(raw.id), agentId: sessionId(raw.agentId), agentName: fieldText(raw.agentName, { kind: "text", maxLength: 200, required: true }),
+    agentBackend: raw.agentBackend, title: fieldText(raw.title, { kind: "text", maxLength: 60, required: true }),
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,
     ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }),
     ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }) };

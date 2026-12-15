@@ -428,13 +428,12 @@ it("keeps the profile and folder when delete fails, shows the safe error, and al
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual([]);
 });
 
-it.each(["sessions", "files", "settings"] as const)("opens the %s screen from the sidebar", async (key) => {
+it.each(["files", "settings"] as const)("opens the %s screen from the sidebar", async (key) => {
   const user = await openProfile(agent.identity.name);
   await user.click(screen.getByRole("link", { name: S.nav[key] }));
   await main().findByRole("heading", { name: S.nav[key] });
   expect(location.hash).toBe(`#/${key}`);
-  if (key === "sessions") expect(await main().findByText(S.sessions.empty)).toBeTruthy();
-  else expect(main().getByText(S.placeholder.comingSoon)).toBeTruthy();
+  expect(main().getByText(S.placeholder.comingSoon)).toBeTruthy();
   expect(screen.getByRole("link", { name: /Ada/ }).getAttribute("aria-current")).toBeNull();
 });
 
@@ -479,4 +478,12 @@ it("waits for confirmed deletion to finish before removing the card", async () =
   await act(async () => { paused.resolve(); });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("heading", { name: "Ada" })).toBeNull();
+});
+
+it("opens Sessions from the sidebar with its empty state", async () => {
+  const user = await openProfile(agent.identity.name);
+  await user.click(screen.getByRole("link", { name: S.nav.sessions }));
+  expect(await main().findByText(S.sessions.empty)).toBeTruthy();
+  expect(location.hash).toBe("#/sessions");
+  expect(screen.getByRole("link", { name: /Ada/ }).getAttribute("aria-current")).toBeNull();
 });

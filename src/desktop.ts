@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { SessionFileStore } from "./session-files.js";
 import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
@@ -49,7 +48,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const teams = new TeamFileStore(root, agentExists);
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, agents: store, projects, sessions,
-      workspace: join(root, "session-workspace") });
+      workspace: await sessions.ensureWorkspace() });
     app.on("before-quit", () => {
       sessionRunner.stopAll();
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});

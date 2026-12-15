@@ -1,13 +1,10 @@
 import { expect, it, vi } from "vitest";
-import type { SessionEvent } from "../src/sessions/session.js";
-import { ipcFixture } from "./agent-fixtures.js";
+import { fakeSessionRunner, ipcFixture } from "./agent-fixtures.js";
 
 const input = { agentId: "ada", text: "Hello" };
 function fixture() {
   const sessions = { list: vi.fn(async () => []), get: vi.fn(async () => { throw new Error("private path"); }) };
-  const sessionRunner = { send: vi.fn(async (_id: unknown, _input: unknown, emit: (event: SessionEvent) => void) => {
-    emit({ sessionId: "session", type: "started" }); return { sessionId: "session" };
-  }) };
+  const sessionRunner = fakeSessionRunner();
   return { ...ipcFixture({ sessions, sessionRunner }), sessions, sessionRunner };
 }
 it("registers session channels and sends events only to the registered window", async () => {

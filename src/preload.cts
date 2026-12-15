@@ -1,15 +1,19 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
+
+const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy"] satisfies readonly SessionErrorCode[];
 
 // Sandboxed preloads can require Electron only. All other imports must be types.
 function validSessionEvent(input: unknown): input is import("./sessions/session.js").SessionEvent {
   if (!input || typeof input !== "object") return false;
   const e = input as Record<string, unknown>;
-  const id = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+  const id = (value: unknown) => typeof value === "string" && !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
+    && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
   if (!id(e.sessionId)) return false;
   if (e.type === "started") return true;
-  if (e.type === "delta") return typeof e.text === "string" && e.text.length <= 200_000;
-  if (e.type === "error") return ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy"].includes(e.code as string);
+  if (e.type === "delta") return typeof e.text === "string" && e.text.length <= 200_000 && (e.replace === undefined || e.replace === true);
+  if (e.type === "error") return sessionErrorCodes.includes(e.code as SessionErrorCode);
   if (e.type !== "done" || !e.message || typeof e.message !== "object") return false;
   const m = e.message as Record<string, unknown>;
   return id(m.id) && m.role === "agent" && typeof m.text === "string" && !!m.text.trim() && m.text.length <= 200_000

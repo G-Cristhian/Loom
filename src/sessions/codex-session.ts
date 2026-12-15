@@ -1,0 +1,32 @@
+import type { CodexCli } from "../codex-cli.js";
+import type { SessionAdapter } from "./session-adapter.js";
+
+// JSON string escaping is also valid TOML basic-string escaping, except for DEL.
+export function tomlString(text: string): string { return JSON.stringify(text).replace(/\u007f/g, "\\u007f"); }
+
+export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): SessionAdapter {
+  return {
+    async status() {
+      const status = await cli.status();
+      return { installed: status.installed, ready: status.signedIn };
+    },
+    resolve: () => cli.resolve(),
+    args: ({ prompt, model, cwd, cliSessionId }) => cliSessionId
+      ? ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="read-only"', "-m", model,
+        "-c", `developer_instructions=${tomlString(prompt)}`, cliSessionId, "-"]
+      : ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "-C", cwd, "-m", model,
+        "-c", `developer_instructions=${tomlString(prompt)}`, "-"],
+    input: (text) => text,
+    parse(line) {
+      const value = JSON.parse(line);
+      if (!value || typeof value !== "object") return [];
+      if (value.type === "thread.started") return [{ type: "cliId", id: value.thread_id }];
+      if (value.type === "item.completed" && value.item?.type === "agent_message" && typeof value.item.text === "string") {
+        return [{ type: "delta", text: value.item.text, replace: true }];
+      }
+      if (value.type === "turn.completed") return [{ type: "done" }];
+      if (value.type === "turn.failed" || value.type === "error") return [{ type: "failed" }];
+      return [];
+    },
+  };
+}

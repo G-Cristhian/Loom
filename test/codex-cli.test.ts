@@ -134,3 +134,9 @@ it.each(["nonzero", "timeout", "missing", "throw"])("sanitizes logout failure %s
   if (kind === "throw") f.execute.mockImplementation(() => { throw new Error(privateOutput); });
   await expect(f.cli.logout()).rejects.toMatchObject({ code: "storage", message: "storage" });
 });
+
+it("resolves the child environment asynchronously without a Claude token", async () => {
+  const f = codexFixture();
+  expect(await f.cli.resolve()).toEqual({ command: "/fake/bin/codex", env: childEnv(f) });
+  expect(f.execute).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
+});

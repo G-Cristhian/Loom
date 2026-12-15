@@ -81,3 +81,57 @@ it.each(["--flag", "a b", "../id", "x\nsecret", "x".repeat(201)])("rejects inval
   const saved = await store.create(input);
   await expect(async () => store.setCliSessionId(saved.id, id)).rejects.toMatchObject({ code: "invalid" });
 });
+
+it("caches summaries on first list and updates them on create and append without rereading transcripts", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+  const first = await store.create(input);
+  const read = vi.spyOn(fs, "readFile");
+  try {
+    expect((await store.list()).map((item) => item.id)).toEqual([first.id]);
+    expect(read).toHaveBeenCalledOnce(); read.mockClear();
+    const rows = await store.list(); rows[0].title = "Caller mutation";
+    expect((await store.list())[0].title).toBe("Hello");
+    expect(read).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date("2026-01-02T00:00:00.000Z"));
+    const second = await store.create({ ...input, text: "Second" });
+    expect(await store.list()).toHaveLength(2); expect(read).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date("2026-01-03T00:00:00.000Z"));
+    await store.appendMessage(first.id, message(), "thread");
+    expect(read).toHaveBeenCalledOnce(); read.mockClear();
+    expect((await store.list()).map((item) => item.id)).toEqual([first.id, second.id]);
+    expect(read).not.toHaveBeenCalled();
+    const restarted = new SessionFileStore(root);
+    expect(await restarted.list()).toHaveLength(2); expect(read).toHaveBeenCalledTimes(2);
+  } finally { read.mockRestore(); }
+});
+it("writes compact JSON and saves replies and changed CLI IDs atomically without a comparison read", async () => {
+  const saved = await store.create(input);
+  const write = vi.spyOn(fs, "writeFile"); const read = vi.spyOn(fs, "readFile");
+  try {
+    await store.appendMessage(saved.id, message(), "new-thread");
+    expect(write).toHaveBeenCalledOnce(); expect(read).toHaveBeenCalledOnce();
+    const content = write.mock.calls[0][1] as string;
+    expect(content).toBe(JSON.stringify(JSON.parse(content)));
+    expect(JSON.parse(content)).toMatchObject({ cliSessionId: "new-thread", messages: [saved.messages[0], message()] });
+    await store.setCliSessionId(saved.id, "new-thread"); expect(write).toHaveBeenCalledOnce();
+    await store.setCliSessionId(saved.id, "changed-thread"); expect(write).toHaveBeenCalledTimes(2);
+  } finally { write.mockRestore(); read.mockRestore(); }
+});
+it("rejects control characters in stored names and titles while keeping multiline message text", async () => {
+  const saved = await store.create({ ...input, text: "First line\nSecond line\tTab" });
+  expect(saved.title).toBe("First line Second line Tab");
+  expect(saved.messages[0].text).toBe("First line\nSecond line\tTab");
+  for (const field of ["agentName", "title"] as const) {
+    for (const control of ["\n", "\t", "\u0000", "\u007f", "\u009f"]) {
+      expect(() => normalizeSession({ ...saved, [field]: `Before${control}after` })).toThrow("invalid");
+    }
+  }
+});
+it("creates the workspace safely at startup and refuses a symlink", async () => {
+  const workspace = await store.ensureWorkspace();
+  expect(workspace).toBe(join(root, "session-workspace"));
+  expect((await fs.stat(workspace)).isDirectory()).toBe(true);
+  await fs.rmdir(workspace); await fs.mkdir(join(root, "target")); await fs.symlink(join(root, "target"), workspace);
+  await expect(store.ensureWorkspace()).rejects.toMatchObject({ code: "storage" });
+});

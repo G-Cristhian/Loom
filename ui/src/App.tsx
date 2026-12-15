@@ -245,7 +245,7 @@ export function App() {
         <nav className="main-nav">
           {sections.map(({ route, label, icon: Icon }) => (
             <Button key={route} asChild variant="ghost" size="sm">
-              <a href={route} aria-current={router.route === route || (route === "#/sessions" && sessionRoute) ? "page" : undefined}>
+              <a href={route} aria-current={router.route === route || router.route.startsWith(route + "/") ? "page" : undefined}>
                 <Icon aria-hidden="true" />
                 <span>{label}</span>
               </a>

@@ -1,6 +1,6 @@
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
-import type { Session, SessionSummary, SessionEvent, SessionInput } from "../src/sessions/session.js";
+import type { Session, SessionSummary, SessionEvent, SessionInput, SessionSendResult } from "../src/sessions/session.js";
 import type { SessionBridge } from "../src/sessions/bridge.js";
 import { sessionSpawnFixture } from "./cli-fixtures.js";
 import { createElement } from "react";
@@ -57,7 +57,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   await sessionStore.initialize();
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
-    claudeCli: claudeFake.cli, codexCli: codexFake.cli, workspace: join(root, "session-workspace"), spawn: sessionSpawn.start });
+    claudeCli: claudeFake.cli, codexCli: codexFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
   const { invoke, external, contents } = ipcFixture({ store, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
     sessions: sessionStore, sessionRunner });
   const listeners = new Set<(event: SessionEvent) => void>();
@@ -66,7 +66,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessions = {
     list: vi.fn(() => invoke<SessionSummary[]>("sessions:list")),
     get: vi.fn((id: string) => invoke<Session>("sessions:get", id)),
-    send: vi.fn((id: string | null, input: SessionInput) => invoke<{ sessionId: string }>("sessions:send", id, input)),
+    send: vi.fn((id: string | null, input: SessionInput) => invoke<SessionSendResult>("sessions:send", id, input)),
     onEvent: vi.fn((callback: (event: SessionEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; }),
   } satisfies SessionBridge;
   const codex = {
