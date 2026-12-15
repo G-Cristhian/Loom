@@ -1,3 +1,5 @@
+import { SessionsScreen } from "./sessions/sessions-screen";
+import { useSessionEvents } from "./sessions/use-session-events";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
@@ -27,7 +29,7 @@ import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
 import { useTheme } from "./lib/theme";
-import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, agentPath, parseAgentRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
 
@@ -44,7 +46,7 @@ const sections = [
   { route: "#/agents", label: S.nav.agentLibrary, icon: BookOpen },
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
-  { route: "#/sessions", placeholder: true, label: S.nav.sessions, icon: MessageSquare },
+  { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
   { route: "#/files", placeholder: true, label: S.nav.files, icon: Files },
   { route: "#/settings", placeholder: true, label: S.nav.settings, icon: Settings },
 ];
@@ -68,6 +70,8 @@ function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: 
 export function App() {
   const [theme, setTheme] = useTheme();
   const router = useHashRouter();
+  const sessionTurns = useSessionEvents();
+  const sessionRoute = parseSessionRoute(router.route);
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const { items: projects, add: addProjects, remove: removeProject,
     loading: projectLoading, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
@@ -164,7 +168,13 @@ export function App() {
   let content: ReactNode;
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
-  if (router.route === NEW_AGENT_ROUTE) {
+  if (sessionRoute) {
+    showsAgentLoadError = true;
+    showsProjectLoadError = true;
+    content = <SessionsScreen id={sessionRoute.id} agents={agents} projects={projects}
+      loadingResources={loading || projectLoading} resourcesError={loadError || projectLoadError}
+      turns={sessionTurns} navigate={router.leave} />;
+  } else if (router.route === NEW_AGENT_ROUTE) {
     content = <AgentBuilder onDirtyChange={onDirtyChange} onSave={persistAgent}
       onExit={() => router.leave("#/")} />;
   } else if (router.route === NEW_PROJECT_ROUTE) {
@@ -235,7 +245,7 @@ export function App() {
         <nav className="main-nav">
           {sections.map(({ route, label, icon: Icon }) => (
             <Button key={route} asChild variant="ghost" size="sm">
-              <a href={route} aria-current={router.route === route ? "page" : undefined}>
+              <a href={route} aria-current={router.route === route || (route === "#/sessions" && sessionRoute) ? "page" : undefined}>
                 <Icon aria-hidden="true" />
                 <span>{label}</span>
               </a>
@@ -280,7 +290,7 @@ export function App() {
           ))}
         </ToggleGroup.Root>
       </aside>
-      <main className="page-content">
+      <main className={`page-content${sessionRoute ? " sessions-page" : ""}`}>
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}

@@ -8,6 +8,7 @@ import type { ClaudeStatus } from "./claude-bridge.js";
 const TOKEN_ACCOUNT = "claude:oauth-token";
 
 export interface ClaudeCli {
+  resolve(): { command: string; env: NodeJS.ProcessEnv } | undefined;
   status(): Promise<ClaudeStatus>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
@@ -30,6 +31,7 @@ export function createClaudeCli(options: CliOptions & { keychain: Keychain }): C
   }
 
   return {
+    resolve: runner.resolve,
     async status() {
       const [saved, status] = await Promise.all([
         token(), runner.run(["auth", "status", "--json"]),

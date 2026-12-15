@@ -428,12 +428,13 @@ it("keeps the profile and folder when delete fails, shows the safe error, and al
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual([]);
 });
 
-it.each(["sessions", "files", "settings"] as const)("opens the %s placeholder from the sidebar", async (key) => {
+it.each(["sessions", "files", "settings"] as const)("opens the %s screen from the sidebar", async (key) => {
   const user = await openProfile(agent.identity.name);
   await user.click(screen.getByRole("link", { name: S.nav[key] }));
   await main().findByRole("heading", { name: S.nav[key] });
   expect(location.hash).toBe(`#/${key}`);
-  expect(main().getByText(S.placeholder.comingSoon)).toBeTruthy();
+  if (key === "sessions") expect(await main().findByText(S.sessions.empty)).toBeTruthy();
+  else expect(main().getByText(S.placeholder.comingSoon)).toBeTruthy();
   expect(screen.getByRole("link", { name: /Ada/ }).getAttribute("aria-current")).toBeNull();
 });
 

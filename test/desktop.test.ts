@@ -1,3 +1,4 @@
+import * as sessionModule from "../src/session-runner.js";
 import fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -79,17 +80,25 @@ afterEach(async () => {
 
 it("opens the local shell in an isolated window and handles desktop lifecycle", async () => {
   const f = fixture();
+  const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
   const opening = runDesktop(f.electron);
   f.app.emit("second-instance");
   await opening;
   const window = f.Window.instances[0];
+  const stopAll = vi.spyOn(createRunner.mock.results[0].value, "stopAll");
+  const cancelClaude = vi.spyOn(vi.mocked(claudeModule.createClaudeCli).mock.results[0].value, "cancelLogin");
+  const cancelCodex = vi.spyOn(vi.mocked(codexModule.createCodexCli).mock.results[0].value, "cancelLogin");
+  f.app.emit("before-quit");
+  expect(stopAll).toHaveBeenCalledOnce();
+  expect(cancelClaude).toHaveBeenCalledOnce();
+  expect(cancelCodex).toHaveBeenCalledOnce();
   expect(f.app.setName).toHaveBeenCalledWith(S.app.name);
   const manifest = JSON.parse(await fs.readFile(new URL("../package.json", import.meta.url), "utf8"));
   expect(manifest.productName).toBe("Loom");
   expect(S.app.name).toBe(manifest.productName);
   expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
   expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
-  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "teams"]);
+  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "sessions", "teams"]);
   expect(await fs.readdir(join(root, "Loom", "projects"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "teams"))).toEqual([]);
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
@@ -97,6 +106,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "teams:list", "teams:create", "teams:update", "teams:delete",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
+    "sessions:list", "sessions:get", "sessions:send",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({

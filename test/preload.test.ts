@@ -1,3 +1,6 @@
+import { EventEmitter } from "node:events";
+import { SessionFileStore } from "../src/session-files.js";
+import type { SessionEvent, SessionInput } from "../src/sessions/session.js";
 import fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -28,13 +31,21 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await teams.initialize();
     const claude = claudeFixture();
     const codex = codexFixture();
-    const { invoke, external } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli });
+    const sessions = new SessionFileStore(root);
+    await sessions.initialize();
+    const sessionRunner = { send: vi.fn(async (_id: unknown, input: unknown, emit: (event: SessionEvent) => void) => {
+      const session = await sessions.create({ ...input as SessionInput, agentName: "Ada", agentBackend: "claude" });
+      emit({ sessionId: session.id, type: "started" }); return { sessionId: session.id };
+    }) };
+    const { invoke, external, contents } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner });
+    const renderer = Object.assign(new EventEmitter(), { invoke });
+    contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
       // Electron's sandbox cannot load local files or Node builtins.
       expect(name).toBe("electron");
-      return { contextBridge: { exposeInMainWorld }, ipcRenderer: { invoke } };
+      return { contextBridge: { exposeInMainWorld }, ipcRenderer: renderer };
     });
     const output = join(root, "compiled");
     await promisify(execFile)(process.execPath, [
@@ -47,7 +58,35 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams", "claude", "codex"]);
+    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["list", "get", "send", "onEvent"]);
+    expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
+    const onEvent = vi.fn();
+    const unsubscribe = bridge.sessions.onEvent(onEvent);
+    const sent = await bridge.sessions.send(null, { agentId: "ada", text: "Hello" });
+    if (!sent.ok) throw new Error("Send failed");
+    const sessionId = sent.value.sessionId;
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith({ sessionId, type: "started" });
+    expect(await bridge.sessions.get(sessionId)).toMatchObject({ ok: true, value: { id: sessionId, messages: [{ role: "user", text: "Hello" }] } });
+    expect(await bridge.sessions.list()).toMatchObject({ ok: true, value: [{ id: sessionId, preview: "Hello" }] });
+    const message = { id: "reply", role: "agent", text: "Answer", createdAt: "2026-01-01T00:00:00.000Z" };
+    for (const event of [{ sessionId, type: "delta", text: "Answer" }, { sessionId, type: "done", message }, { sessionId, type: "error", code: "failed" }]) {
+      renderer.emit("sessions:event", {}, event);
+      expect(onEvent).toHaveBeenLastCalledWith(event);
+    }
+    const validCalls = onEvent.mock.calls.length;
+    for (const event of [null, {}, { sessionId: "../escape", type: "started" }, { sessionId, type: "unknown" },
+      { sessionId, type: "delta", text: 1 }, { sessionId, type: "delta", text: "x".repeat(200_001) },
+      { sessionId, type: "error", code: "private output" }, { sessionId, type: "done", message: null },
+      ...[{ role: "user" }, { text: "" }, { text: "x".repeat(200_001) }, { createdAt: "bad" }, { failed: false }, { id: "../bad" }]
+        .map((invalid) => ({ sessionId, type: "done", message: { ...message, ...invalid } }))]) {
+      renderer.emit("sessions:event", {}, event);
+    }
+    expect(onEvent).toHaveBeenCalledTimes(validCalls);
+    unsubscribe();
+    renderer.emit("sessions:event", {}, { sessionId, type: "started" });
+    expect(onEvent).toHaveBeenCalledTimes(validCalls);
+    expect(renderer.listenerCount("sessions:event")).toBe(0);
     expect(Object.keys(bridge.claude)).toEqual(["status", "login", "cancelLogin", "saveToken", "removeToken", "openInstallGuide"]);
     expect(await bridge.claude.status()).toEqual({ ok: true, value: { installed: true, signedIn: false, tokenSaved: false } });
     expect(await bridge.claude.saveToken(fakeToken)).toEqual({ ok: true, value: undefined });

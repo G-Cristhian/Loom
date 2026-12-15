@@ -4,6 +4,7 @@ const currentRoute = () => location.hash || "#/";
 
 export const NEW_AGENT_ROUTE = "#/new-agent";
 export const NEW_PROJECT_ROUTE = "#/new-project";
+export const NEW_SESSION_ROUTE = "#/sessions/new";
 export const NEW_TEAM_ROUTE = "#/new-team";
 
 function itemRoute(segment: string) {
@@ -21,6 +22,7 @@ function itemRoute(segment: string) {
   };
 }
 
+export const { path: sessionPath, parse: parseSessionRoute } = itemRoute("sessions");
 export const { path: agentPath, parse: parseAgentRoute } = itemRoute("agents");
 export const { path: projectPath, parse: parseProjectRoute } = itemRoute("project");
 export const { path: teamPath, parse: parseTeamRoute } = itemRoute("team");

@@ -3,6 +3,7 @@ import type { CodexStatus } from "./codex-bridge.js";
 import { StorageError } from "./storage-result.js";
 
 export interface CodexCli {
+  resolve(): { command: string; env: NodeJS.ProcessEnv } | undefined;
   status(): Promise<CodexStatus>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
@@ -14,6 +15,7 @@ export function createCodexCli(options: CliOptions = {}): CodexCli {
     ...options, command: "codex", loginArgs: ["login"], omitEnv: ["CLAUDE_CODE_OAUTH_TOKEN"],
   });
   return {
+    resolve: runner.resolve,
     async status() {
       const { installed, ok, output } = await runner.run(["login", "status"]);
       if (ok && !output.includes("Not logged in")) {

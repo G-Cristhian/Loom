@@ -1,3 +1,4 @@
+import { PassThrough } from "node:stream";
 import { ChildProcess, type ExecFileException } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import fs from "node:fs/promises";
@@ -48,4 +49,17 @@ export function codexFixture() {
     CODEX_HOME: join(f.home, "custom-codex"), OPENAI_API_KEY: "fixture-openai-key", CODEX_API_KEY: "fixture-codex-key",
   });
   return { ...f, cli: createCodexCli(f.options) };
+}
+
+export function sessionSpawnFixture() {
+  const children: ChildProcess[] = [];
+  const start = vi.fn<import("../src/session-runner.js").SessionSpawn>(() => {
+    const child = new ChildProcess();
+    Object.assign(child, { stdin: new PassThrough(), stdout: new PassThrough() });
+    vi.spyOn(child, "kill").mockReturnValue(true);
+    children.push(child);
+    return child;
+  });
+  const line = (value: unknown, index = children.length - 1) => children[index].stdout!.emit("data", Buffer.from(JSON.stringify(value) + "\n"));
+  return { start, children, line };
 }

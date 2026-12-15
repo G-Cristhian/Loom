@@ -7,7 +7,7 @@ export const CLAUDE_INSTALL_URL = "https://docs.claude.com/en/docs/claude-code/s
 export function registerClaudeHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   contents: WebContents,
-  cli: Omit<ClaudeCli, "env">,
+  cli: Omit<ClaudeCli, "env" | "resolve">,
   external: Pick<typeof shell, "openExternal">,
 ): void {
   const handle = storageHandler(ipcMain, contents);

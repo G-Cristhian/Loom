@@ -7,7 +7,7 @@ export const CODEX_INSTALL_URL = "https://github.com/openai/codex";
 export function registerCodexHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   contents: WebContents,
-  cli: CodexCli,
+  cli: Omit<CodexCli, "resolve">,
   external: Pick<typeof shell, "openExternal">,
 ): void {
   const handle = storageHandler(ipcMain, contents);
