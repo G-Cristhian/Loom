@@ -20,6 +20,9 @@ import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 import { claudeFixture } from "./claude-fixtures.js";
 import type { ClaudeBridge, ClaudeStatus } from "../src/claude-bridge.js";
 
+import { codexFixture } from "./codex-fixtures.js";
+import type { CodexBridge, CodexStatus } from "../src/codex-bridge.js";
+
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
@@ -43,7 +46,19 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     queueMicrotask(() => claudeFake.child.emit("close", null));
     return true;
   });
-  const { invoke, external } = ipcFixture(store, projectStore, teamStore, claudeFake.cli);
+  const codexFake = codexFixture();
+  vi.mocked(codexFake.child.kill).mockImplementation(() => {
+    queueMicrotask(() => codexFake.child.emit("close", null));
+    return true;
+  });
+  const { invoke, external } = ipcFixture(store, projectStore, teamStore, claudeFake.cli, codexFake.cli);
+  const codex = {
+    status: vi.fn(() => invoke<CodexStatus>("codex:status")),
+    login: vi.fn(() => invoke<void>("codex:login")),
+    cancelLogin: vi.fn(() => invoke<void>("codex:cancelLogin")),
+    logout: vi.fn(() => invoke<void>("codex:logout")),
+    openInstallGuide: vi.fn(() => invoke<void>("codex:openInstallGuide")),
+  } satisfies CodexBridge;
   const claude = {
     status: vi.fn(() => invoke<ClaudeStatus>("claude:status")),
     login: vi.fn(() => invoke<void>("claude:login")),
@@ -70,8 +85,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     update: vi.fn((id: string, input: TeamInput) => invoke<SavedTeam>("teams:update", id, input)),
     delete: vi.fn((id: string) => invoke<void>("teams:delete", id)),
   } satisfies TeamBridge;
-  window.loom = { agents: bridge, projects, teams, claude };
-  return { ...bridge, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, external };
+  window.loom = { agents: bridge, projects, teams, claude, codex };
+  return { ...bridge, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

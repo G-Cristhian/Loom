@@ -2,6 +2,10 @@ import fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fakeKeychain } from "./agent-fixtures.js";
+import * as claudeModule from "../src/claude-cli.js";
+import * as codexModule from "../src/codex-cli.js";
+import { claudeFixture } from "./claude-fixtures.js";
+import { codexFixture } from "./codex-fixtures.js";
 import * as keychainModule from "../src/keychain.js";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -60,6 +64,8 @@ let originalSignals: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-desktop-"));
   vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
+  vi.spyOn(claudeModule, "createClaudeCli").mockReturnValue(claudeFixture().cli);
+  vi.spyOn(codexModule, "createCodexCli").mockReturnValue(codexFixture().cli);
   originalSignals = new Map(signals.map((signal) => [signal, process.listeners(signal)]));
 });
 afterEach(async () => {
@@ -91,6 +97,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "agents:list", "agents:save", "agents:delete", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete",
     "teams:list", "teams:create", "teams:update", "teams:delete",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
+    "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({

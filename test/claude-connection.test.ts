@@ -227,8 +227,8 @@ it("checks on each showing of the builder Backend tab and when selecting Claude"
   await user.click(section("backend"));
   expect(bridge.claude.status).toHaveBeenCalledTimes(2);
   await user.selectOptions(select(S.backend.picker), "codex");
-  expect(screen.getByLabelText(S.backend.apiKey)).toBeTruthy();
-  expect(screen.getByText(S.backend.hint)).toBeTruthy();
+  expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
+  expect(screen.getByText(S.backend.codex.hint)).toBeTruthy();
   await user.selectOptions(select(S.backend.picker), "gpt");
   expect(screen.getByLabelText(S.backend.apiKey)).toBeTruthy();
   await user.selectOptions(select(S.backend.picker), "claude");
@@ -273,6 +273,7 @@ it("editing a Claude agent preserves its existing API key and sends no new key",
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
   await user.click(button(S.edit.save));
   await waitFor(() => expect(bridge.save).toHaveBeenCalledOnce());
+  await act(async () => { await bridge.save.mock.results[0].value; });
   expect(bridge.save.mock.calls[0][1]).toBeUndefined();
   expect(bridge.keychain.set).toHaveBeenCalledTimes(1);
   expect(bridge.keychain.delete).not.toHaveBeenCalled();
@@ -280,12 +281,12 @@ it("editing a Claude agent preserves its existing API key and sends no new key",
   expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ id: "claude", model: "claude-sonnet-4", authMethod: "cli", apiKey: "keychain" });
 });
 
-it("clears a typed Codex key when switching back to Claude so it neither dirties nor saves the key", async () => {
+it("clears a typed GPT key when switching back to Claude so it neither dirties nor saves the key", async () => {
   const props = { onSave: vi.fn(async () => {}), onExit: vi.fn(), onDirtyChange: vi.fn() };
   const user = userEvent.setup();
   render(createElement(AgentEdit, { ...props, agent: savedAgent() }));
   await screen.findByText(text.disconnected);
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.selectOptions(select(S.backend.picker), "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "typed-fixture-key");
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(true);
   await user.selectOptions(select(S.backend.picker), "claude");
@@ -299,8 +300,10 @@ it("clears a typed API key when switching between other backends", async () => {
   const props = { onSave: vi.fn(async () => {}), onExit: vi.fn(), onDirtyChange: vi.fn() };
   const user = userEvent.setup();
   render(createElement(AgentEdit, { ...props, agent: savedAgent() }));
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.selectOptions(select(S.backend.picker), "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "typed-fixture-key");
+  await user.selectOptions(select(S.backend.picker), "codex");
+  expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
   await user.selectOptions(select(S.backend.picker), "gpt");
   expect((screen.getByLabelText(S.backend.apiKey) as HTMLInputElement).value).toBe("");
   await user.click(button(S.edit.save));

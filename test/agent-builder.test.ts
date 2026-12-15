@@ -253,7 +253,7 @@ it("saves a card with name, role, and model, hides the home empty state, and rel
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
   const saved = (await listAgents())[0];
   expect(saved.identity.name).toBe("Ada");
-  expect(saved.backend).toEqual({ id: "codex", model: "gpt-5.1-codex" });
+  expect(saved.backend).toEqual({ id: "codex", model: "gpt-5.1-codex", authMethod: "cli" });
   expect(saved.id).toBeTruthy();
   expect(Number.isFinite(Date.parse(saved.createdAt))).toBe(true);
   function checkCard() {
@@ -420,7 +420,7 @@ it("sends an optional password only through the bridge and keeps it out of agent
   const write = vi.spyOn(Storage.prototype, "setItem");
   await user.type(textbox(S.identity.name), "Keyed agent");
   await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.selectOptions(select(S.backend.picker), "gpt");
   const input = screen.getByLabelText(S.backend.apiKey) as HTMLInputElement;
   expect(input.type).toBe("password");
   expect(input.required).toBe(false);
@@ -445,7 +445,7 @@ it("shows a keychain error, retains the draft, and lets the user retry without a
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   await user.type(textbox(S.identity.name), "Ada");
   await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.selectOptions(select(S.backend.picker), "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "private-test-key");
   bridge.save.mockResolvedValueOnce({ ok: false, code: "keychain" });
   await user.click(button(S.builder.save));
@@ -462,7 +462,7 @@ it("shows a keychain error, retains the draft, and lets the user retry without a
 it("treats typing only an API key as an unsaved change", async () => {
   const { user } = await openBuilder();
   await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.selectOptions(select(S.backend.picker), "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "private-test-key");
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   const dialog = await screen.findByRole("dialog", { name: S.builder.leaveTitle });

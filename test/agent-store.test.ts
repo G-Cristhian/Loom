@@ -243,7 +243,7 @@ it("recovers fields independently with the existing recovery rules", async () =>
   const recovered = (await store.list())[0];
   expect(recovered).toEqual({
     ...createAgentDraft(), folder: path(partial.id), updatedAt: "2025-01-01T00:00:00.000Z", id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
-    identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "gpt-5-codex" },
+    identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "gpt-5-codex", authMethod: "cli" },
     skills: ["debug", "testing"],
     memory: { ...createAgentDraft().memory, categories: { ...createAgentDraft().memory.categories, domain: true } },
     tools: { ...createAgentDraft().tools, github: { enabled: true, permission: "read" }, canvas: { enabled: true }, terminal: { permission: "none", allowedCommands: "npm test" } },
@@ -408,7 +408,7 @@ it("hides a complete staging folder until its final rename", async () => {
 });
 
 it.each([
-  ["backend.json", (agent: Agent) => { agent.backend = { id: "codex", model: "gpt-5.1-codex" }; }],
+  ["backend.json", (agent: Agent) => { agent.backend = { id: "codex", model: "gpt-5.1-codex", authMethod: "cli" }; }],
   ["harness.md", (agent: Agent) => { agent.harness.does = "Updated instructions."; }],
   ["skills.json", (agent: Agent) => { agent.skills = ["debug", "testing"]; }],
   ["tools.json", (agent: Agent) => { agent.tools.web.enabled = true; }],
@@ -634,8 +634,8 @@ it.each([undefined, "apiKey", null, 1, "cli"])("loads Claude authMethod %j as cl
   expect((await store.list())[0].backend).toEqual({ id: "claude", model: agent.backend.model, authMethod: "cli" });
 });
 
-it.each(["codex", "gpt"] as const)("never loads or saves authMethod for %s", async (id) => {
-  const model = id === "codex" ? "gpt-5-codex" : "gpt-4.1";
+it.each(["gpt"] as const)("never loads or saves authMethod for %s", async (id) => {
+  const model = "gpt-4.1";
   const agent = await store.save({ ...draft(), backend: { id, model } });
   expect(await readJson(root, agent.id, "backend.json")).toEqual({ id, model, apiKey: null });
   await fs.writeFile(join(root, "agents", agent.id, "backend.json"), JSON.stringify({ id, model, authMethod: "cli", apiKey: null }));
@@ -644,4 +644,31 @@ it.each(["codex", "gpt"] as const)("never loads or saves authMethod for %s", asy
   await store.save(agentInput(loaded));
   expect(await readJson(root, agent.id, "backend.json")).toEqual({ id, model, apiKey: null });
   await expect(store.save({ ...draft(), backend: { id, model, authMethod: "cli" } })).rejects.toMatchObject({ code: "invalid" });
+});
+
+
+it.each([undefined, "apiKey", null, 1, "cli"])("loads old Codex authMethod %j as cli", async (authMethod) => {
+  const agent = await store.save(draft());
+  const model = "gpt-5-codex";
+  await fs.writeFile(path(agent.id, "backend.json"), JSON.stringify({ id: "codex", model, authMethod, apiKey: null }));
+  const loaded = (await store.list())[0];
+  expect(loaded.backend).toEqual({ id: "codex", model, authMethod: "cli" });
+  await store.save(agentInput(loaded));
+  expect(await readJson(root, agent.id, "backend.json")).toEqual({ id: "codex", model, authMethod: "cli", apiKey: null });
+});
+
+it("saves Codex CLI auth and preserves an old Codex key without accessing the keychain", async () => {
+  const backend = { id: "codex", model: "gpt-5-codex", authMethod: "cli" } as const;
+  const agent = await store.save({ ...draft(), backend }, "fixture-existing-key");
+  expect(agent.backend).toEqual(backend);
+  expect(await readJson(root, agent.id, "backend.json")).toEqual({ ...backend, apiKey: "keychain" });
+  await fs.writeFile(path(agent.id, "backend.json"), JSON.stringify({ id: backend.id, model: backend.model, apiKey: "keychain" }));
+  for (const method of Object.values(keychain)) method.mockClear();
+  const loaded = (await store.list())[0];
+  const saved = await store.save({ ...agentInput(loaded), identity: { ...loaded.identity, role: "Updated" } });
+  expect(saved.backend).toEqual(backend);
+  expect(saved.hasApiKey).toBe(true);
+  expect(await readJson(root, saved.id, "backend.json")).toEqual({ ...backend, apiKey: "keychain" });
+  for (const method of Object.values(keychain)) expect(method).not.toHaveBeenCalled();
+  expect(await keychain.get(saved.id)).toBe("fixture-existing-key");
 });

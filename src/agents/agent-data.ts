@@ -11,7 +11,7 @@ export const BACKENDS = {
     { id: "claude-sonnet-4", label: S.backend.models.sonnet },
     { id: "claude-opus-4", label: S.backend.models.opus },
   ] },
-  codex: { label: S.backend.names.codex, models: [
+  codex: { label: S.backend.names.codex, authMethod: "cli", models: [
     { id: "gpt-5-codex", label: S.backend.models.codex },
     { id: "gpt-5.1-codex", label: S.backend.models.codex51 },
   ] },

@@ -29,5 +29,12 @@ const bridge: LoomBridge = {
     removeToken: () => ipcRenderer.invoke("claude:removeToken"),
     openInstallGuide: () => ipcRenderer.invoke("claude:openInstallGuide"),
   },
+  codex: {
+    status: () => ipcRenderer.invoke("codex:status"),
+    login: () => ipcRenderer.invoke("codex:login"),
+    cancelLogin: () => ipcRenderer.invoke("codex:cancelLogin"),
+    logout: () => ipcRenderer.invoke("codex:logout"),
+    openInstallGuide: () => ipcRenderer.invoke("codex:openInstallGuide"),
+  },
 };
 contextBridge.exposeInMainWorld("loom", bridge);

@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../../src/strings";
 import { AGENT_COLORS, BACKENDS, backendFor, MEMORY_CATEGORIES, type BackendDefinition, type BackendId } from "../../../src/agents/agent-data.js";
@@ -9,6 +10,12 @@ import { SkillsEditor } from "./skills-editor";
 import { ToolsEditor } from "./tools-editor";
 import type { AgentForm } from "./use-agent-form";
 import { ClaudeConnection } from "./claude-connection";
+import { CodexConnection } from "./codex-connection";
+
+const connections: Partial<Record<BackendId, { Panel: ComponentType; hint: string }>> = {
+  claude: { Panel: ClaudeConnection, hint: S.backend.claude.hint },
+  codex: { Panel: CodexConnection, hint: S.backend.codex.hint },
+};
 
 export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools"] as const;
 export type EditSection = typeof EDIT_SECTIONS[number];
@@ -17,6 +24,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
   const { draft, setDraft, hasApiKey, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
     nameError, directoryError, attachInput, patch, changeHarness, changeRaw } = form;
   const backend: BackendDefinition = BACKENDS[draft.backend.id];
+  const connection = backend.authMethod === "cli" ? connections[draft.backend.id] : undefined;
   switch (id) {
     case "identity": return <>
       <Hint>{S.identity.hint}</Hint>
@@ -36,7 +44,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
       </ToggleGroup.Root>
     </>;
     case "backend": return <>
-      <Hint>{backend.authMethod === "cli" ? S.backend.claude.hint : S.backend.hint}</Hint>
+      <Hint>{connection?.hint ?? S.backend.hint}</Hint>
       <Field label={S.backend.picker}>
         <NativeSelect value={draft.backend.id} onChange={(event) => {
           const id = event.target.value as BackendId;
@@ -50,7 +58,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
           {backend.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
         </NativeSelect>
       </Field>
-      {backend.authMethod === "cli" ? <ClaudeConnection /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
+      {connection ? <connection.Panel /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
         <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
       </Field>}
     </>;
