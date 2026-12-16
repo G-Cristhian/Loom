@@ -185,15 +185,15 @@ export function createSessionRunner(options: {
         }
         const agent = (await options.agents.list()).find((item) => item.id === request.agentId);
         if (!agent) throw new StorageError("invalid");
-        if (!session && !isSessionBackend(agent.backend.id)) { active.delete(turn.id); return { error: "unsupported" }; }
+        const backend = session?.agentBackend ?? agent.backend.id;
+        if (!isSessionBackend(backend)) { active.delete(turn.id); return { error: "unsupported" }; }
         const project = request.projectId ? (await options.projects.list()).find((item) => item.id === request.projectId) : undefined;
         const contextFiles = session?.cliSessionId ? { prefix: "", notices: [] }
           : await readContextFiles([...(project?.contextFiles ?? []), ...agent.contextFiles]);
         if (session) {
           session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices);
         } else {
-          if (!isSessionBackend(agent.backend.id)) { active.delete(turn.id); return { error: "unsupported" }; }
-          session = await options.sessions.create({ ...request, agentName: agent.identity.name, agentBackend: agent.backend.id }, contextFiles.notices);
+          session = await options.sessions.create({ ...request, agentName: agent.identity.name, agentBackend: backend }, contextFiles.notices);
           active.delete(turn.id); turn.id = session.id; active.set(turn.id, turn);
         }
         if (stopped || turn.ended) { active.delete(turn.id); return { sessionId: session.id }; }

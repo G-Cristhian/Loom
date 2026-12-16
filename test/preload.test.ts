@@ -144,8 +144,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [project.value] });
     dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [executable] });
     expect(await bridge.projects.addContextFiles(project.value.id)).toMatchObject({ ok: true, value: { contextFiles: [executable] } });
+    expect(await bridge.contextFiles.status("project", project.value.id)).toEqual({ ok: true, value: [{ path: executable, state: "ok", size: 4 }] });
     expect(await bridge.projects.removeContextFile(project.value.id, executable)).toMatchObject({ ok: true, value: { contextFiles: [] } });
-    expect(await bridge.contextFiles.status([executable])).toEqual({ ok: true, value: [{ path: executable, found: true, size: 4 }] });
     const updatedProject = await bridge.projects.update(project.value.id, { type: "code", name: "Renamed" });
     expect(updatedProject).toMatchObject({ ok: true, value: {
       id: "example", name: "Renamed", createdAt: project.value.createdAt, updatedAt: expect.any(String),
@@ -196,9 +196,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-11T12:00:00.000Z"));
     const updated = await bridge.agents.save(renamed);
-    expect(updated).toEqual({ ok: true, value: { ...renamed, folder: saved.value.folder, updatedAt: "2026-12-11T12:00:00.000Z" } });
+    expect(updated).toEqual({ ok: true, value: { ...renamed, contextFiles: saved.value.contextFiles, folder: saved.value.folder, updatedAt: "2026-12-11T12:00:00.000Z" } });
     await fs.utimes(join(root, "agents", "ada", "identity.json"), date, date);
-    expect(await bridge.agents.save(renamed)).toEqual({ ok: true, value: { ...renamed, folder: saved.value.folder, updatedAt: "2025-01-01T00:00:00.000Z" } });
+    expect(await bridge.agents.save(renamed)).toEqual({ ok: true, value: { ...renamed, contextFiles: saved.value.contextFiles, folder: saved.value.folder, updatedAt: "2025-01-01T00:00:00.000Z" } });
     expect(await fs.readdir(join(root, "agents"))).toEqual(["ada"]);
     expect(await bridge.agents.delete("ada")).toEqual({ ok: true, value: undefined });
     expect(await fs.readdir(join(root, "agents"))).toEqual([]);

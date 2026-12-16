@@ -52,7 +52,7 @@ const bridge: LoomBridge = {
     update: (id, input) => ipcRenderer.invoke("teams:update", id, input),
     delete: (id) => ipcRenderer.invoke("teams:delete", id),
   },
-  contextFiles: { status: (paths) => ipcRenderer.invoke("contextFiles:status", paths) },
+  contextFiles: { status: (scope, id) => ipcRenderer.invoke("contextFiles:status", scope, id) },
   claude: {
     status: () => ipcRenderer.invoke("claude:status"),
     login: () => ipcRenderer.invoke("claude:login"),

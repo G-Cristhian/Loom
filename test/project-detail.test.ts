@@ -89,7 +89,7 @@ it.each(examples)("opens $input.type from the sidebar with its filled fields in 
   expect(time?.textContent).toBe(new Date(project.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" }));
   expect(main().getByRole("link", { name: S.common.edit }).getAttribute("href")).toBe(projectPath(project.id, true));
   expect(main().getByRole("button", { name: S.common.delete }).getAttribute("data-variant")).toBe("destructive");
-  expect(bridge.projects.list).toHaveBeenCalledTimes(2);
+  expect(bridge.projects.list).toHaveBeenCalledOnce();
 });
 
 it("shows one hint card for a project with no details and follows its breadcrumb home", async () => {
@@ -166,7 +166,7 @@ it("edits pre-filled fields with a fixed type and updates the detail page and si
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.update).toHaveBeenCalledExactlyOnceWith(project.id, { ...sample, name: "Revised notes", writingType: "blog", audience: "" });
   expect(bridge.projects.create).not.toHaveBeenCalled();
-  expect(bridge.projects.list).toHaveBeenCalledTimes(3);
+  expect(bridge.projects.list).toHaveBeenCalledOnce();
   expect(await bridge.projectStore.list()).toEqual([expect.objectContaining({ id: project.id, name: "Revised notes", createdAt: project.createdAt })]);
 });
 
@@ -237,7 +237,7 @@ it("confirms project deletion, removes its sidebar entry and returns home", asyn
   expect(location.hash).toBe("#/");
   expect(screen.queryByRole("link", { name: /Project notes/ })).toBeNull();
   expect(bridge.projects.delete).toHaveBeenCalledExactlyOnceWith(project.id);
-  expect(bridge.projects.list).toHaveBeenCalledTimes(2);
+  expect(bridge.projects.list).toHaveBeenCalledOnce();
   expect(await bridge.projectStore.list()).toEqual([]);
 });
 

@@ -12,3 +12,11 @@ export function saveAgent(agent: AgentInput, apiKey?: string): Promise<SavedAgen
 export function deleteAgent(id: string): Promise<void> {
   return request(() => window.loom.agents.delete(id));
 }
+
+export function addContextFiles(id: string): Promise<SavedAgent> {
+  return request(() => window.loom.agents.addContextFiles(id));
+}
+
+export function removeContextFile(id: string, path: string): Promise<SavedAgent> {
+  return request(() => window.loom.agents.removeContextFile(id, path));
+}

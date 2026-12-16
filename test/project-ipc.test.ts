@@ -7,9 +7,9 @@ function fixture() {
   const project = { ...input, id: "app", createdAt: "2026-01-01T00:00:00.000Z", additionalContext: "", agents: [], contextFiles: [] };
   const store = { list: vi.fn(async () => [project]), create: vi.fn(async () => project),
     update: vi.fn(async () => project), setAgents: vi.fn(async () => project), delete: vi.fn(async () => {}),
-    addContextFiles: vi.fn(async () => project), removeContextFile: vi.fn(async () => project) };
+    updateContextFiles: vi.fn(async () => project) };
   const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}),
-    addContextFiles: vi.fn(async () => savedAgent()), removeContextFile: vi.fn(async () => savedAgent()) };
+    updateContextFiles: vi.fn(async () => savedAgent()) };
   return { ...ipcFixture({ store: agents, projects: store }), project, store };
 }
 

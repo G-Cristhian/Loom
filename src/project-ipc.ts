@@ -1,13 +1,14 @@
 import type { IpcMain, WebContents } from "electron";
 import type { ProjectFileStore } from "./project-files.js";
 import { storageHandler } from "./storage-ipc.js";
-import { registerContextFileActions, type ContextFilePicker } from "./context-files-ipc.js";
+import { registerContextFileActions } from "./context-files-ipc.js";
+import type { FilePicker } from "./file-picker.js";
 
 export function registerProjectHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   contents: WebContents,
-  store: Pick<ProjectFileStore, "list" | "create" | "update" | "setAgents" | "delete" | "addContextFiles" | "removeContextFile">,
-  picker: ContextFilePicker,
+  store: Pick<ProjectFileStore, "list" | "create" | "update" | "setAgents" | "delete" | "updateContextFiles">,
+  picker: FilePicker,
 ): void {
   const handle = storageHandler(ipcMain, contents);
   handle("projects:list", 0, () => store.list());

@@ -248,7 +248,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(bridge.save).toHaveBeenCalledTimes(1);
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("updatedAt");
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("folder");
-  expect(bridge.list).toHaveBeenCalledTimes(3);
+  expect(bridge.list).toHaveBeenCalledOnce();
   expect(main().getByText(S.backend.models.codex51)).toBeTruthy();
   expect(screen.getByRole("link", { name: /Grace/ }).getAttribute("aria-current")).toBe("page");
   const updated = (await bridge.store.list())[0];
@@ -412,7 +412,7 @@ it("confirms deletion on the profile, removes the folder and sidebar card, then 
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual([]);
   expect(bridge.keychain.delete).toHaveBeenCalledWith(agent.id);
   expect(bridge.delete).toHaveBeenCalledExactlyOnceWith(agent.id);
-  expect(bridge.list).toHaveBeenCalledTimes(2);
+  expect(bridge.list).toHaveBeenCalledOnce();
 });
 
 it("keeps the profile and folder when delete fails, shows the safe error, and allows retry", async () => {
@@ -426,7 +426,7 @@ it("keeps the profile and folder when delete fails, shows the safe error, and al
   expect(await bridge.store.list()).toEqual([agent]);
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
   await screen.findByText(S.home.noAgents);
-  expect(bridge.list).toHaveBeenCalledTimes(2);
+  expect(bridge.list).toHaveBeenCalledOnce();
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual([]);
 });
 
@@ -474,7 +474,7 @@ it("waits for confirmed deletion to finish before removing the card", async () =
   await user.click(confirm);
   expect(confirm.disabled).toBe(true);
   expect(screen.getByRole("heading", { name: "Ada", level: 1, hidden: true })).toBeTruthy();
-  expect(bridge.list).toHaveBeenCalledTimes(2);
+  expect(bridge.list).toHaveBeenCalledOnce();
   await user.click(confirm);
   expect(bridge.delete).toHaveBeenCalledOnce();
   await act(async () => { paused.resolve(); });

@@ -20,3 +20,11 @@ export function deleteProject(id: string): Promise<void> {
 export function setProjectAgents(id: string, agentIds: string[]): Promise<SavedProject> {
   return request(() => window.loom.projects.setAgents(id, agentIds));
 }
+
+export function addContextFiles(id: string): Promise<SavedProject> {
+  return request(() => window.loom.projects.addContextFiles(id));
+}
+
+export function removeContextFile(id: string, path: string): Promise<SavedProject> {
+  return request(() => window.loom.projects.removeContextFile(id, path));
+}

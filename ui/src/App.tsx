@@ -135,7 +135,10 @@ export function App() {
   ];
 
   async function persistAgent(agent: AgentInput, apiKey?: string) {
-    const saved = await saveAgent(agent, apiKey);
+    upsertAgent(await saveAgent(agent, apiKey));
+  }
+
+  function upsertAgent(saved: SavedAgent) {
     setAgents((current) => current.some((agent) => agent.id === saved.id)
       ? current.map((agent) => agent.id === saved.id ? saved : agent) : [...current, saved]);
   }
@@ -195,7 +198,7 @@ export function App() {
         onSave={async (input) => { addProjects([await updateProject(project.id, input)]); }}
         onExit={() => router.leave(projectPath(project.id))} />}
       detail={(project) => <ProjectDetail key={project.id} project={project} agents={agents} loading={loading} loadError={loadError}
-        onChangeAgents={(change) => persistProjectAgents(project.id, change)}
+        onChangeAgents={(change) => persistProjectAgents(project.id, change)} onSaved={(saved) => addProjects([saved])}
         onDelete={() => openItemDelete(project.name, S.projects.detail, async () => {
           await deleteProject(project.id); removeProject(project.id); projectAgentSaves.current.delete(project.id);
         })} />} />;
@@ -219,7 +222,7 @@ export function App() {
   } else if (activeAgent) {
     showsProjectLoadError = true;
     content = <AgentProfile key={activeAgent.id} agent={activeAgent} projects={projects}
-      projectsLoading={projectLoading} projectsLoadError={projectLoadError}
+      projectsLoading={projectLoading} projectsLoadError={projectLoadError} onSaved={upsertAgent}
       onDelete={() => openDelete({
         name: activeAgent.identity.name, title: S.library.deleteTitle, description: S.library.deleteDescription,
         confirmLabel: S.library.delete, cancelLabel: S.library.keep, errorMessage: S.library.deleteError,

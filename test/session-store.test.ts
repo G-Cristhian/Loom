@@ -212,3 +212,12 @@ it("validates notice text and metadata and forbids the failed field", () => {
     expect(() => normalizeMessage({ ...notice, ...invalid })).toThrow("invalid");
   }
 });
+
+it("omits repeated notices and text already in the session before appending the user", async () => {
+  const saved = await store.create(input, ["Already seen"]);
+  const next = await store.appendUserMessage(saved.id, "Again", ["Already seen", input.text, "New notice", "New notice"]);
+  expect(next.messages.slice(saved.messages.length).map(({ role, text }) => ({ role, text }))).toEqual([
+    { role: "notice", text: "New notice" }, { role: "user", text: "Again" },
+  ]);
+  expect(await store.get(saved.id)).toEqual(next);
+});

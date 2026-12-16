@@ -10,8 +10,7 @@ import { StorageError } from "./storage-result.js";
 import { SafeDirectory, TEMP_PREFIX, json, missing } from "./safe-directory.js";
 import { KeychainError, type Keychain } from "./keychain.js";
 import { object } from "./text-validation.js";
-import { validateContextFiles, validContextPath } from "./context-files.js";
-import { addRegularContextFiles } from "./context-file-reader.js";
+import { normalizeContextFiles, validateContextFiles } from "./context-files.js";
 
 const AGENT_FILES = ["identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json", "agent.json"];
 interface AgentFile { content: string; mtimeMs: number }
@@ -29,9 +28,7 @@ function createdAt(identity: unknown): string {
   return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : new Date(0).toISOString();
 }
 function contextPaths(raw: string | undefined): string[] {
-  if (raw === undefined) return [];
-  const { contextFiles } = object(JSON.parse(raw));
-  return validateContextFiles(contextFiles === undefined ? [] : contextFiles);
+  return normalizeContextFiles(record(parseJson(raw)).contextFiles);
 }
 
 export class AgentFileStore extends SafeDirectory {
@@ -58,7 +55,7 @@ export class AgentFileStore extends SafeDirectory {
     } catch (error) { if (missing(error)) return undefined; throw error; }
   }
 
-  private metadata(agent: Agent, updatedAt: string): SavedAgent {
+  private metadata(agent: Agent & Pick<SavedAgent, "contextFiles">, updatedAt: string): SavedAgent {
     const folder = this.folder(agent.id);
     return {
       ...agent, updatedAt,
@@ -68,7 +65,7 @@ export class AgentFileStore extends SafeDirectory {
 
   private async readAgent(id: string): Promise<SavedAgent | null> {
     const folder = this.folder(id);
-    const files = await Promise.all(AGENT_FILES.map((name) => name === "agent.json" ? this.contextFile(id) : this.readFile(join(folder, name))));
+    const files = await Promise.all(AGENT_FILES.map((name) => this.readFile(join(folder, name))));
     const [identityRaw, backendRaw, config, skills, tools, memory, metadata] = files.map((file) => file?.content);
     const contextFiles = contextPaths(metadata);
     const identity = parseJson(identityRaw);
@@ -77,13 +74,13 @@ export class AgentFileStore extends SafeDirectory {
     const agent = recoverAgent({
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
-      createdAt: createdAt(identity), hasApiKey: keyReference(backend), contextFiles,
+      createdAt: createdAt(identity), hasApiKey: keyReference(backend),
     });
     if (!agent) return null;
     let updatedAt = agent.createdAt;
     try { updatedAt = newestMtime(files, agent.createdAt); }
     catch { /* Display metadata must not hide an otherwise readable agent. */ }
-    return this.metadata(agent, updatedAt);
+    return this.metadata({ ...agent, contextFiles }, updatedAt);
   }
 
   list(): Promise<SavedAgent[]> {
@@ -109,7 +106,7 @@ export class AgentFileStore extends SafeDirectory {
     } catch { return false; }
   }
 
-  private files(agent: Agent): Record<string, string> {
+  private files(agent: Agent & Pick<SavedAgent, "contextFiles">): Record<string, string> {
     return {
       "agent.json": json({ contextFiles: agent.contextFiles }),
       "identity.json": json({ ...agent.identity, createdAt: agent.createdAt }),
@@ -124,7 +121,8 @@ export class AgentFileStore extends SafeDirectory {
 
   async save(rawInput: unknown, apiKey?: unknown): Promise<SavedAgent> {
     // Context paths are owned by the main-process picker, including on updates.
-    const { contextFiles: _ignored, ...input } = object(rawInput);
+    const { contextFiles: _ignored, ...editable } = object(rawInput);
+    const input: unknown = editable;
     if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid");
     return this.queued(async () => {
       if (!(await this.stat(this.agentsDirectory))?.isDirectory()) throw new StorageError("storage");
@@ -138,7 +136,7 @@ export class AgentFileStore extends SafeDirectory {
         if (!info) throw new StorageError("invalid");
         if (!info.isDirectory()) throw new StorageError("storage");
         [current["identity.json"], current["backend.json"], current["agent.json"]] = await Promise.all([
-          this.readFile(join(folder, "identity.json")), this.readFile(join(folder, "backend.json")), this.contextFile(id),
+          this.readFile(join(folder, "identity.json")), this.readFile(join(folder, "backend.json")), this.readFile(join(folder, "agent.json")),
         ]).then((files) => files.map((file) => file?.content));
         const name = record(parseJson(current["identity.json"])).name;
         if (typeof name !== "string" || !name.trim()) throw new StorageError("invalid");
@@ -148,7 +146,7 @@ export class AgentFileStore extends SafeDirectory {
         for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
       }
       const hadKey = keyReference(parseJson(current["backend.json"]));
-      const agent: Agent = {
+      const agent: Agent & Pick<SavedAgent, "contextFiles"> = {
         ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
         backend: backendFor(input.backend.id, input.backend.model),
         hasApiKey: !!apiKey || hadKey,
@@ -199,33 +197,16 @@ export class AgentFileStore extends SafeDirectory {
     });
   }
 
-  private async contextFile(id: string): Promise<AgentFile | undefined> {
-    const path = join(this.folder(id), "agent.json");
-    const info = await this.stat(path);
-    if (!info) return undefined;
-    if (!info.isFile()) throw new StorageError("invalid");
-    return { content: await fs.readFile(path, "utf8"), mtimeMs: info.mtimeMs };
-  }
-
-  private changeContextFiles(id: unknown, change: (paths: string[]) => Promise<string[]>): Promise<SavedAgent> {
+  updateContextFiles(id: unknown, change: (paths: string[]) => Promise<string[]>): Promise<SavedAgent> {
     if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
       const saved = await this.readAgent(id);
       if (!saved) throw new StorageError("invalid");
-      const contextFiles = await change(saved.contextFiles);
+      const contextFiles = validateContextFiles(await change([...saved.contextFiles]));
       if (JSON.stringify(contextFiles) === JSON.stringify(saved.contextFiles)) return saved;
       const written = await this.replaceFiles(this.agentsDirectory, this.folder(id), { "agent.json": json({ contextFiles }) });
       return { ...saved, contextFiles, updatedAt: written ? new Date().toISOString() : saved.updatedAt };
     });
-  }
-
-  addContextFiles(id: unknown, selected: string[]): Promise<SavedAgent> {
-    return this.changeContextFiles(id, (paths) => addRegularContextFiles(paths, selected));
-  }
-
-  removeContextFile(id: unknown, path: unknown): Promise<SavedAgent> {
-    if (!validContextPath(path)) throw new StorageError("invalid");
-    return this.changeContextFiles(id, async (paths) => paths.filter((item) => item !== path));
   }
 
   async delete(id: unknown): Promise<void> {

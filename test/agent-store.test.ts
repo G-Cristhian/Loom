@@ -270,7 +270,7 @@ it("updates only changed files via temp-file renames and keeps the folder and cr
   expect(write).not.toHaveBeenCalled();
   const updated = { ...agentInput(agent), identity: { ...agent.identity, name: "New name" }, createdAt: "2020-01-01" };
   const result = await store.save(updated);
-  expect(result).toEqual({ ...updated, createdAt: agent.createdAt, updatedAt: expect.any(String), folder: path(agent.id) });
+  expect(result).toEqual({ ...updated, contextFiles: agent.contextFiles, createdAt: agent.createdAt, updatedAt: expect.any(String), folder: path(agent.id) });
   expect(write).toHaveBeenCalledTimes(1);
   expect(rename).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(".tmp-"), path(agent.id, "identity.json"));
   expect(await fs.readdir(join(root, "agents"))).toEqual([agent.id]);

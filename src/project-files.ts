@@ -7,8 +7,7 @@ import { compareByCreatedAtThenName } from "./saved-items.js";
 import { normalizeProject, normalizeSavedProject, validateProjectAgents } from "./projects/project-validation.js";
 import { projectContext } from "./projects/context.js";
 import { assertAgentsExist } from "./agent-references.js";
-import { validContextPath } from "./context-files.js";
-import { addRegularContextFiles } from "./context-file-reader.js";
+import { validateContextFiles } from "./context-files.js";
 
 export class ProjectFileStore extends SafeDirectory {
   private readonly directory: string;
@@ -70,25 +69,16 @@ export class ProjectFileStore extends SafeDirectory {
     return this.deleteItem(this.directory, id);
   }
 
-  private changeContextFiles(id: unknown, change: (paths: string[]) => Promise<string[]>): Promise<SavedProject> {
+  updateContextFiles(id: unknown, change: (paths: string[]) => Promise<string[]>): Promise<SavedProject> {
     if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
       const folder = join(this.directory, id);
       const saved = await this.readJson(join(folder, "project.json"), normalizeSavedProject);
-      const contextFiles = await change(saved.contextFiles);
+      const contextFiles = validateContextFiles(await change([...saved.contextFiles]));
       if (JSON.stringify(contextFiles) === JSON.stringify(saved.contextFiles)) return { ...saved, id };
       const project = { ...saved, contextFiles, updatedAt: new Date().toISOString() };
       await this.replaceFiles(this.directory, folder, { "project.json": json(project) });
       return { ...project, id };
     });
-  }
-
-  addContextFiles(id: unknown, selected: string[]): Promise<SavedProject> {
-    return this.changeContextFiles(id, (paths) => addRegularContextFiles(paths, selected));
-  }
-
-  removeContextFile(id: unknown, path: unknown): Promise<SavedProject> {
-    if (!validContextPath(path)) throw new StorageError("invalid");
-    return this.changeContextFiles(id, async (paths) => paths.filter((item) => item !== path));
   }
 }

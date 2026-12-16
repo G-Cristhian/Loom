@@ -1,6 +1,6 @@
 import { SettingsFileStore } from "../src/settings-files.js";
 import type { SettingsBridge } from "../src/settings/bridge.js";
-import type { ContextFileStatus } from "../src/context-files.js";
+import type { ContextFileScope, ContextFileStatus } from "../src/context-files.js";
 import type { SavedSettings, SettingsInfo, Theme, CliBackend } from "../src/settings/settings.js";
 import { loadTheme } from "../ui/src/lib/theme";
 import { SessionFileStore } from "../src/session-files.js";
@@ -124,7 +124,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     update: vi.fn((id: string, input: TeamInput) => invoke<SavedTeam>("teams:update", id, input)),
     delete: vi.fn((id: string) => invoke<void>("teams:delete", id)),
   } satisfies TeamBridge;
-  const contextFiles = { status: vi.fn((paths: string[]) => invoke<ContextFileStatus[]>("contextFiles:status", paths)) };
+  const contextFiles = { status: vi.fn((scope: ContextFileScope, id: string) => invoke<ContextFileStatus[]>("contextFiles:status", scope, id)) };
   window.loom = { contextFiles, settings, agents: bridge, projects, teams, claude, codex, sessions };
   await loadTheme();
   return { ...bridge, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };

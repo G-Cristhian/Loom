@@ -54,7 +54,6 @@ export class SessionFileStore extends SafeDirectory {
     const text = sessionText(input.text);
     const session = normalizeSession({ ...input, id, title: text.trim().replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").slice(0, 60), createdAt: now, updatedAt: now,
       messages: [...this.notices(notices, now), { id: randomUUID(), role: "user", text, createdAt: now }] });
-    if (session.messages.length >= MAX_SESSION_MESSAGES) throw new StorageError("invalid");
     return this.queued(async () => {
       await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
       this.summaries?.set(id, sessionSummary(session));
@@ -67,12 +66,14 @@ export class SessionFileStore extends SafeDirectory {
   appendUserMessage(id: unknown, text: string, notices: string[] = []): Promise<Session> {
     const safeId = sessionId(id);
     const now = new Date().toISOString();
-    const messages: SessionMessage[] = [...this.notices(notices, now),
-      { id: randomUUID(), role: "user", text: sessionText(text), createdAt: now }];
+    const message: SessionMessage = { id: randomUUID(), role: "user", text: sessionText(text), createdAt: now };
     return this.queued(async () => {
       const saved = await this.read(safeId);
-      if (sessionAtLimit(saved, notices.length)) throw new StorageError("invalid");
-      const session = { ...saved, updatedAt: now, messages: [...saved.messages, ...messages] };
+      if (sessionAtLimit(saved)) throw new StorageError("invalid");
+      const existing = new Set(saved.messages.map((message) => message.text));
+      const fresh = [...new Set(notices)].filter((text) => !existing.has(text));
+      const added = sessionAtLimit(saved, fresh.length) ? [] : this.notices(fresh, now);
+      const session = { ...saved, updatedAt: now, messages: [...saved.messages, ...added, message] };
       await this.write(session);
       return session;
     });

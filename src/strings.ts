@@ -3,7 +3,8 @@ export const S = {
   contextFiles: {
     title: "Context files", add: "Add file", remove: "Remove file",
     empty: "No context files yet. Files added here are sent with the first message of every session.",
-    notFound: "Not found", large: "Large file",
+    notFound: "Not found", unreadable: "Can't be read", large: "Large file",
+    limitError: "You can pin up to 100 files.",
     addError: "The files could not be added. Try again.",
     removeError: "The file could not be removed. Try again.",
     loadError: "Context files could not be loaded. Try again.",

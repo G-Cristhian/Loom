@@ -29,7 +29,7 @@ export function savedAgent(overrides: Partial<SavedAgent> = {}): SavedAgent {
 }
 
 export function agentInput(agent: Agent): Agent {
-  return { ...agentDraft(agent), id: agent.id, createdAt: agent.createdAt, hasApiKey: agent.hasApiKey, contextFiles: agent.contextFiles };
+  return { ...agentDraft(agent), id: agent.id, createdAt: agent.createdAt, hasApiKey: agent.hasApiKey };
 }
 
 export const files = ["identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json", "agent.json"];
@@ -74,7 +74,7 @@ export function ipcFixture({ store, projects, teams, claude, codex, sessions, se
   const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
   if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog });
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects, { window, dialog });
-  if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents);
+  if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };

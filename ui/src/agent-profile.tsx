@@ -9,6 +9,7 @@ import { Breadcrumb, CheckRow, Hint, ProfileCard, ProfileHeader } from "./shared
 import { harnessToConfig } from "../../src/agents/harness-config.js";
 import { cn } from "./lib/utils";
 import { agentPath, projectPath } from "./lib/hash-router";
+import { addContextFiles, removeContextFile } from "./lib/agent-store";
 import { ContextFileList } from "./context-file-list";
 
 function PromptPreview({ prompt }: { prompt: string }) {
@@ -43,8 +44,8 @@ function AssignedProjects({ projects, loading, loadError }: { projects: SavedPro
   </li>)}</ul>;
 }
 
-export function AgentProfile({ agent, projects, projectsLoading, projectsLoadError, onDelete }: {
-  agent: SavedAgent; projects: SavedProject[]; projectsLoading: boolean; projectsLoadError: boolean; onDelete: () => void;
+export function AgentProfile({ agent, projects, projectsLoading, projectsLoadError, onDelete, onSaved }: {
+  agent: SavedAgent; projects: SavedProject[]; projectsLoading: boolean; projectsLoadError: boolean; onDelete: () => void; onSaved: (saved: SavedAgent) => void;
 }) {
   const { identity, tools } = agent;
   const assignedProjects = projects.filter((project) => project.agents.includes(agent.id));
@@ -77,7 +78,9 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
         )}</div>
         {agent.memory.seed && <div><h3>{S.memory.seed}</h3><p className="profile-text">{agent.memory.seed}</p></div>}
       </ProfileCard>
-      <ProfileCard title={S.contextFiles.title}><ContextFileList scope="agent" id={agent.id} /></ProfileCard>
+      <ProfileCard title={S.contextFiles.title}><ContextFileList scope="agent" id={agent.id} paths={agent.contextFiles}
+        onAdd={async () => onSaved(await addContextFiles(agent.id))}
+        onRemove={async (path) => onSaved(await removeContextFile(agent.id, path))} /></ProfileCard>
       <ProfileCard title={S.builder.sections.skills}>
         {agent.skills.length ? <ul className="profile-tags">{agent.skills.map((skill) => <li key={skill}><Badge>{S.skills.names[skill]}</Badge></li>)}</ul>
           : <Hint>{S.skills.empty}</Hint>}

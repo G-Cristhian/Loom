@@ -78,7 +78,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const page = new URL("./ui/index.html", import.meta.url);
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog });
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
-    registerContextFilesHandlers(ipcMain, window.webContents);
+    registerContextFilesHandlers(ipcMain, window.webContents, { agent: store, project: projects });
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
