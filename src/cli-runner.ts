@@ -21,7 +21,7 @@ export function createCliRunner(options: CliOptions & {
   command: string;
   extraFolders?: (home: string) => string[];
   loginArgs: string[];
-  omitEnv?: string[];
+  omitEnv?: (string | RegExp)[];
 }) {
   const execute = options.execFile ?? execFile;
   const start = options.spawn ?? spawn;
@@ -39,7 +39,9 @@ export function createCliRunner(options: CliOptions & {
   };
   const childEnv = (command: string) => {
     const env = { ...environment };
-    for (const name of options.omitEnv ?? []) delete env[name];
+    for (const name of Object.keys(env)) {
+      if (options.omitEnv?.some((entry) => typeof entry === "string" ? name === entry : name.search(entry) !== -1)) delete env[name];
+    }
     if (folders.length) env.PATH = [...new Set([
       ...(environment.PATH ?? "").split(delimiter).filter(Boolean), dirname(command), ...folders,
     ])].join(delimiter);

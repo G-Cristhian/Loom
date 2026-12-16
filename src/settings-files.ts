@@ -38,12 +38,12 @@ export class SettingsFileStore extends SafeDirectory {
   async setCliPath(backend: CliBackend, path: string): Promise<SavedSettings> {
     this.assertWritable();
     if (!validPathString(path) || !validExecutable(path)) throw new StorageError("invalid");
-    return this.write({ [backend === "claude" ? "claudePath" : "codexPath"]: path });
+    return this.write({ [`${backend}Path`]: path });
   }
 
   async resetCliPath(backend: CliBackend): Promise<SavedSettings> {
     this.assertWritable();
-    return this.write({ [backend === "claude" ? "claudePath" : "codexPath"]: undefined });
+    return this.write({ [`${backend}Path`]: undefined });
   }
 
   private assertWritable(): void {

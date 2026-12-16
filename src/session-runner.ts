@@ -11,11 +11,13 @@ import type { ProjectFileStore } from "./project-files.js";
 import type { SessionFileStore } from "./session-files.js";
 import type { ClaudeCli } from "./claude-cli.js";
 import type { CodexCli } from "./codex-cli.js";
+import type { GeminiCli } from "./gemini-cli.js";
 import { harnessToConfig } from "./agents/harness-config.js";
 import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
 import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession } from "./sessions/codex-session.js";
+import { geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter } from "./sessions/session-adapter.js";
 import { cliSessionId, isSessionBackend, MAX_REPLY_TEXT, sessionAtLimit, sessionId, sessionInput,
   type Session, type SessionEvent, type SessionErrorCode, type SessionMessage, type SessionSendResult } from "./sessions/session.js";
@@ -62,6 +64,7 @@ function readLines(child: SessionChild, consume: (line: string) => void) {
 export function createSessionRunner(options: {
   claudeCli: Pick<ClaudeCli, "status" | "resolve">;
   codexCli: Pick<CodexCli, "status" | "resolve">;
+  geminiCli: Pick<GeminiCli, "status" | "resolve">;
   agents: Pick<AgentFileStore, "list">; projects: Pick<ProjectFileStore, "list">;
   sessions: SessionFileStore; workspace: string; spawn?: SessionSpawn; timeoutMs?: number;
   platform?: NodeJS.Platform; kill?: typeof process.kill;
@@ -69,7 +72,7 @@ export function createSessionRunner(options: {
   const start = options.spawn ?? spawn;
   const detached = (options.platform ?? process.platform) !== "win32";
   const killGroup = options.kill ?? process.kill;
-  const adapters = { claude: claudeSession(options.claudeCli), codex: codexSession(options.codexCli) };
+  const adapters = { claude: claudeSession(options.claudeCli), codex: codexSession(options.codexCli), gemini: geminiSession(options.geminiCli) };
   const active = new Map<string, Turn>();
   const children = new Set<SessionChild>();
   let stopped = false;
@@ -157,12 +160,13 @@ export function createSessionRunner(options: {
       const resolved = await adapter.resolve();
       if (turn.ended || stopped) return;
       if (!resolved) { await finish(turn, "notInstalled"); return; }
+      if ("error" in resolved) { await finish(turn, resolved.error); return; }
       const child = start(resolved.command, adapter.args(config), { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", "ignore"] });
       turn.child = child;
       children.add(child);
       attach(turn, child);
       if (!child.stdin || !child.stdout) { await finish(turn, "failed"); return; }
-      child.stdin.end(adapter.input(text));
+      child.stdin.end(adapter.input(text, config));
     } catch { await finish(turn, "failed"); }
   }
   return {

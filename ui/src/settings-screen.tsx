@@ -24,7 +24,7 @@ function CliPath({ backend, override, info, busy, loadFailed, onSaved }: {
       ? window.loom.settings.chooseCliPath(backend) : window.loom.settings.resetCliPath(backend));
     await onSaved(settings);
   }, { invalid: text.invalidPath, storage: text.pathError });
-  const label = backend === "claude" ? text.claudePath : text.codexPath;
+  const label = text[`${backend}Path`];
   return <section className="form" aria-label={label}>
     <h3>{label}</h3>
     <p className="select-text break-all">{override ?? text.autoDetect}</p>
@@ -63,7 +63,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
 
   async function refresh(backend: CliBackend, settings: SavedSettings) {
     setData((current) => current && { ...current, settings });
-    setConnections((current) => ({ ...current, [backend]: current[backend] + 1 }));
+    if (backend !== "gemini") setConnections((current) => ({ ...current, [backend]: current[backend] + 1 }));
     setInfoError(false);
     try {
       const info = await request(() => window.loom.settings.info());
@@ -114,6 +114,8 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
         onSaved={(settings) => refresh("claude", settings)} />
       <CliPath backend="codex" override={settings.codexPath} info={info.cli.codex} busy={codexBusy} loadFailed={settings.loadFailed}
         onSaved={(settings) => refresh("codex", settings)} />
+      <CliPath backend="gemini" override={settings.geminiPath} info={info.cli.gemini} busy={sessionBusy} loadFailed={settings.loadFailed}
+        onSaved={(settings) => refresh("gemini", settings)} />
       {infoError && <Hint error>{text.infoError}</Hint>}
     </ProfileCard>
     <ConfirmDialog open={confirm} title={text.clearTitle} description={text.clearDescription}

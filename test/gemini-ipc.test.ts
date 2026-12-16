@@ -1,17 +1,17 @@
 import { expect, it } from "vitest";
 import { createGeminiKey } from "../src/gemini-key.js";
-import { GEMINI_KEY_URL } from "../src/gemini-bridge.js";
+import { GEMINI_KEY_URL, GEMINI_INSTALL_URL } from "../src/gemini-bridge.js";
 import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 
 const fakeKey = "test-key-123";
-const calls = [["status", []], ["save", [fakeKey]], ["remove", []], ["openKeyPage", []]] as const;
+const calls = [["status", []], ["save", [fakeKey]], ["remove", []], ["openKeyPage", []], ["openInstallGuide", []]] as const;
 function fixture() {
   const keychain = fakeKeychain();
   const f = ipcFixture({ gemini: createGeminiKey({ keychain }) });
   return { ...f, keychain };
 }
 
-it("registers only the four Gemini channels and returns no secrets", async () => {
+it("registers only the five Gemini channels and returns no secrets", async () => {
   const f = fixture();
   expect([...f.handlers.keys()]).toEqual(calls.map(([name]) => `gemini:${name}`));
   expect(await f.invoke("gemini:save", fakeKey)).toEqual({ ok: true, value: undefined });
@@ -20,6 +20,9 @@ it("registers only the four Gemini channels and returns no secrets", async () =>
   expect(await f.invoke("gemini:remove")).toEqual({ ok: true, value: undefined });
   expect(await f.invoke("gemini:openKeyPage")).toEqual({ ok: true, value: undefined });
   expect(f.external.openExternal).toHaveBeenCalledExactlyOnceWith(GEMINI_KEY_URL);
+  expect(await f.invoke("gemini:openInstallGuide")).toEqual({ ok: true, value: undefined });
+  expect(f.external.openExternal).toHaveBeenLastCalledWith(GEMINI_INSTALL_URL);
+  expect(GEMINI_INSTALL_URL).toBe("https://github.com/google-gemini/gemini-cli");
 });
 
 it.each(calls)("rejects wrong argument counts for gemini:%s", async (name, args) => {

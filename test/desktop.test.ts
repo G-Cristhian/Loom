@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import { fakeKeychain } from "./agent-fixtures.js";
 import * as claudeModule from "../src/claude-cli.js";
 import * as codexModule from "../src/codex-cli.js";
-import { claudeFixture, codexFixture, cliFixture } from "./cli-fixtures.js";
+import { claudeFixture, codexFixture, geminiFixture, cliFixture } from "./cli-fixtures.js";
 import * as keychainModule from "../src/keychain.js";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as geminiModule from "../src/gemini-cli.js";
 import { runDesktop } from "../src/desktop.js";
 import { S } from "../src/strings.js";
 
@@ -68,6 +69,7 @@ beforeEach(async () => {
   vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
   vi.spyOn(claudeModule, "createClaudeCli").mockReturnValue(claudeFixture().cli);
   vi.spyOn(codexModule, "createCodexCli").mockReturnValue(codexFixture().cli);
+  vi.spyOn(geminiModule, "createGeminiCli").mockReturnValue(geminiFixture().cli);
   originalSignals = new Map(signals.map((signal) => [signal, process.listeners(signal)]));
 });
 afterEach(async () => {
@@ -88,6 +90,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   await opening;
   const window = f.Window.instances[0];
   const stopAll = vi.spyOn(createRunner.mock.results[0].value, "stopAll");
+  expect(createRunner.mock.calls[0][0].geminiCli).toBe(vi.mocked(geminiModule.createGeminiCli).mock.results[0].value);
   const cancelClaude = vi.spyOn(vi.mocked(claudeModule.createClaudeCli).mock.results[0].value, "cancelLogin");
   const cancelCodex = vi.spyOn(vi.mocked(codexModule.createCodexCli).mock.results[0].value, "cancelLogin");
   f.app.emit("before-quit");
@@ -111,7 +114,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "teams:list", "teams:create", "teams:update", "teams:delete",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
-    "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage",
+    "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
     "sessions:clear", "sessions:list", "sessions:get", "sessions:send",
     "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
   ]);
@@ -193,20 +196,28 @@ it("loads persisted overrides before constructing CLIs and keeps their callbacks
   await fs.mkdir(data);
   const command = join(root, "fixture-cli");
   await fs.writeFile(command, "fake", { mode: 0o700 });
-  await fs.writeFile(join(data, "settings.json"), JSON.stringify({ theme: "dark", claudePath: command }));
+  await fs.writeFile(join(data, "settings.json"), JSON.stringify({ theme: "dark", claudePath: command, geminiPath: command }));
   const f = fixture();
   await runDesktop(f.electron);
   const claudeOptions = vi.mocked(claudeModule.createClaudeCli).mock.calls.at(-1)![0];
   const codexOptions = vi.mocked(codexModule.createCodexCli).mock.calls.at(-1)![0];
+  const geminiOptions = vi.mocked(geminiModule.createGeminiCli).mock.calls.at(-1)![0];
+  expect(geminiOptions.override?.()).toBe(command);
+  expect(geminiOptions.home).toBe(join(data, "gemini-home"));
   expect(claudeOptions.override?.()).toBe(command);
   expect(codexOptions?.override?.()).toBeUndefined();
   const contents = f.Window.instances[0].webContents;
   const event = { sender: contents, senderFrame: contents.mainFrame };
+  const saveKey = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "gemini:save")![1];
+  expect(await saveKey(event, "test-key-123")).toMatchObject({ ok: true });
+  expect(await geminiOptions.key.key()).toBe("test-key-123");
   const choose = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "settings:chooseCliPath")![1];
   const reset = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "settings:resetCliPath")![1];
   f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [command] });
   expect(await choose(event, "codex")).toMatchObject({ ok: true });
   expect(codexOptions?.override?.()).toBe(command);
+  expect(await reset(event, "gemini")).toMatchObject({ ok: true });
+  expect(geminiOptions.override?.()).toBeUndefined();
   expect(await reset(event, "claude")).toMatchObject({ ok: true });
   expect(claudeOptions.override?.()).toBeUndefined();
   expect(f.loadFile.mock.calls[0][1]).toEqual({ query: { theme: "dark" } });
@@ -220,7 +231,7 @@ it.each(["auto", "light", "dark", "bad", undefined])("passes saved theme %s in t
   expect(f.loadFile.mock.calls[0][1]).toEqual({ query: { theme: theme === "auto" || theme === "dark" ? theme : "light" } });
 });
 
-it.each(["EACCES", "directory", "symlink"])("opens with a light theme and blocks both CLI lookups on settings %s", async (kind) => {
+it.each(["EACCES", "directory", "symlink"])("opens with a light theme and blocks all CLI lookups on settings %s", async (kind) => {
   const data = join(root, "Loom"); await fs.mkdir(data);
   const path = join(data, "settings.json");
   if (kind === "directory") await fs.mkdir(path);
@@ -235,7 +246,7 @@ it.each(["EACCES", "directory", "symlink"])("opens with a light theme and blocks
   expect(f.Window.instances[0].show).toHaveBeenCalledOnce();
   expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
   expect(f.loadFile.mock.calls[0][1]).toEqual({ query: { theme: "light" } });
-  for (const factory of [claudeModule.createClaudeCli, codexModule.createCodexCli]) {
+  for (const factory of [claudeModule.createClaudeCli, codexModule.createCodexCli, geminiModule.createGeminiCli]) {
     const options = vi.mocked(factory).mock.calls.at(-1)![0];
     expect(options?.override?.()).toBeNull();
     const cli = cliFixture();

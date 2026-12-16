@@ -21,7 +21,7 @@ async function open() {
   return { ...f, user: userEvent.setup() };
 }
 const clearButton = () => screen.getByRole("button", { name: text.clear });
-const pathForm = (backend: "claude" | "codex") => within(screen.getByRole("region", { name: text[backend === "claude" ? "claudePath" : "codexPath"] }));
+const pathForm = (backend: "claude" | "codex" | "gemini") => within(screen.getByRole("region", { name: text[`${backend}Path`] }));
 
 it("renders all sections and the Gemini API key panel", async () => {
   await open();
@@ -41,13 +41,13 @@ it("renders all sections and the Gemini API key panel", async () => {
 
 it.each([["darwin", text.finder], ["win32", text.explorer], ["linux", text.openFolder]])("opens the data folder on %s", async (platform, label) => {
   const f = await installFakeBridge();
-  f.settings.info.mockResolvedValue({ ok: true, value: { version: "2.3.4", dataFolder: f.root, platform, cli: { claude: {}, codex: {} } } });
+  f.settings.info.mockResolvedValue({ ok: true, value: { version: "2.3.4", dataFolder: f.root, platform, cli: { claude: {}, codex: {}, gemini: {} } } });
   location.hash = "#/settings"; render(createElement(App)); const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: label }));
   expect(f.settings.openDataFolder).toHaveBeenCalledExactlyOnceWith();
   expect(f.external.openPath).toHaveBeenCalledWith(f.root);
   expect(screen.getByText(f.root).className).toContain("select-text");
-  expect(screen.getAllByText(text.notFound)).toHaveLength(2);
+  expect(screen.getAllByText(text.notFound)).toHaveLength(3);
 });
 
 it("confirms permanent deletion, cancels safely, then clears and refreshes the sessions list", async () => {
@@ -235,4 +235,26 @@ it("keeps running state when navigating from a session to Settings", async () =>
   expect((await screen.findByRole("button", { name: text.clear }) as HTMLButtonElement).disabled).toBe(true);
   await act(async () => { f.sessionSpawn.line({ type: "result", subtype: "success", is_error: false, result: "Done" }); });
   await waitFor(() => expect((clearButton() as HTMLButtonElement).disabled).toBe(false));
+});
+
+it("chooses, validates and resets the Gemini CLI path alongside the other paths in Advanced", async () => {
+  const f = await open();
+  const section = within(screen.getByRole("region", { name: text.advanced }));
+  for (const name of [text.claudePath, text.codexPath, text.geminiPath]) expect(section.getByRole("region", { name })).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: text.gemini })).queryByRole("region", { name: text.geminiPath })).toBeNull();
+  const form = pathForm("gemini");
+  expect(form.getByText(text.detected("/fake/bin/gemini"))).toBeTruthy();
+  const command = join(f.root, "fixture.exe"); await fs.writeFile(command, "fake", { mode: 0o700 });
+  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [command] });
+  await f.user.click(form.getByRole("button", { name: text.choose }));
+  await form.findByText(text.usingOverride);
+  expect(f.settings.chooseCliPath).toHaveBeenLastCalledWith("gemini");
+  expect(f.settingsStore.current.geminiPath).toBe(command);
+  await f.user.click(form.getByRole("button", { name: text.reset }));
+  await form.findByText(text.autoDetect);
+  expect(f.settings.resetCliPath).toHaveBeenLastCalledWith("gemini");
+  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ["/missing-fixture-cli"] });
+  await f.user.click(form.getByRole("button", { name: text.choose }));
+  await form.findByText(text.invalidPath);
+  expect(f.geminiFake.execute).not.toHaveBeenCalled();
 });

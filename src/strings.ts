@@ -56,7 +56,7 @@ export const S = {
       removeTitle: "Remove the Gemini API key?", removeDescription: "You can add an API key again later.",
       removeError: "The API key could not be removed from the system keychain. Try again.",
     },
-    claudePath: "Claude CLI path", codexPath: "Codex CLI path", autoDetect: "Auto-detect",
+    claudePath: "Claude CLI path", codexPath: "Codex CLI path", geminiPath: "Gemini CLI path", autoDetect: "Auto-detect",
     detected: (path: string) => `Auto-detected: ${path}`, notFound: "Not found on this computer", choose: "Choose file", reset: "Reset to auto-detect",
     usingOverride: "Using this file", brokenOverride: "This file can't be run anymore. Choose another or reset.",
     invalidPath: "That file doesn't exist or can't be run.", pathError: "The CLI path could not be saved. Try again.",
@@ -76,6 +76,10 @@ export const S = {
     incomplete: "This reply did not finish.", deletedAgent: "This agent was deleted. You can still read this conversation.",
     backend: "Open agent Backend settings", running: "Reply in progress", feed: "Conversation",
     limit: "This session has reached its message limit. Start a new session to continue.",
+    gemini: {
+      notConnected: "Provider not connected. Add a Gemini API key in Settings.",
+      notInstalled: "Gemini CLI not installed", install: "How to install the Gemini CLI", settings: "Open Settings",
+    },
     errors: {
       notInstalled: "The CLI is not installed. Open the agent's Backend settings for install instructions.",
       notConnected: "The CLI is not connected. Open the agent's Backend settings to connect.",
@@ -272,11 +276,12 @@ export const S = {
     apiKey: "API key",
     apiKeyHint: "This optional key is stored in your system keychain.",
     savedApiKeyHint: "An API key is already saved. Leave this field blank to keep it.",
-    names: { claude: "Claude", codex: "Codex", gpt: "GPT" },
+    names: { claude: "Claude", codex: "Codex", gpt: "GPT", gemini: "Gemini" },
     models: {
       sonnet: "Claude Sonnet 4", opus: "Claude Opus 4",
       codex: "GPT-5 Codex", codex51: "GPT-5.1 Codex",
       gpt41: "GPT-4.1", gpt41mini: "GPT-4.1 Mini",
+      geminiPro: "Gemini 2.5 Pro", geminiFlash: "Gemini 2.5 Flash",
     },
   },
   harness: {

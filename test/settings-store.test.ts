@@ -121,3 +121,17 @@ it("initializes a missing folder and only sweeps its own interrupted writes", as
   vi.spyOn(fs, "readdir").mockRejectedValueOnce(new Error("cleanup unavailable"));
   expect((await openStore(data)).current.theme).toBe("dark");
 });
+
+it.each([undefined, null, 1, "", "bad\npath", "bad\u009fpath", "x".repeat(4097)])("drops an invalid Gemini override %#", (geminiPath) => {
+  expect(normalizeSettings({ geminiPath, theme: "dark" })).toEqual({ theme: "dark" });
+});
+
+it("persists and resets a Gemini override without changing the other settings", async () => {
+  const store = await openStore(); const command = join(root, "fixture.exe");
+  await fs.writeFile(command, "fake", { mode: 0o700 });
+  await store.setTheme("dark"); await store.setCliPath("claude", command);
+  await store.setCliPath("gemini", command);
+  expect((await openStore()).current).toEqual({ theme: "dark", claudePath: command, geminiPath: command });
+  await store.resetCliPath("gemini");
+  expect((await openStore()).current).toEqual({ theme: "dark", claudePath: command });
+});

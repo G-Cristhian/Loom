@@ -13,7 +13,7 @@ async function fixture() {
   const settings = new SettingsFileStore(root);
   await settings.initialize();
   const options = { settings, root, version: "1.2.3", platform: "darwin",
-    claude: { detected: vi.fn(() => "/fake/claude") }, codex: { detected: vi.fn(() => undefined) } };
+    claude: { detected: vi.fn(() => "/fake/claude") }, codex: { detected: vi.fn(() => undefined) }, gemini: { detected: vi.fn(() => "/fake/gemini") } };
   return { ...options, ...ipcFixture({ settings: options }) };
 }
 const channels = ["settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases"];
@@ -26,7 +26,7 @@ it("registers only the new channels and returns settings, version, platform and 
   expect(await f.invoke("settings:get")).toEqual({ ok: true, value: {} });
   expect(await f.invoke("settings:setTheme", "auto")).toMatchObject({ ok: true, value: { theme: "auto" } });
   expect(await f.invoke("settings:info")).toEqual({ ok: true, value: { version: "1.2.3", platform: "darwin", dataFolder: root,
-    cli: { claude: { detected: "/fake/claude" }, codex: { detected: undefined } } } });
+    cli: { claude: { detected: "/fake/claude" }, codex: { detected: undefined }, gemini: { detected: "/fake/gemini" } } } });
 });
 
 it.each(channels)("rejects invalid argument counts and untrusted senders for %s", async (channel) => {
@@ -43,17 +43,17 @@ it.each(channels)("rejects invalid argument counts and untrusted senders for %s"
   expect(f.dialog.showOpenDialog).not.toHaveBeenCalled();
 });
 
-it.each([["settings:setTheme", null], ["settings:setTheme", "bad"], ["settings:chooseCliPath", "gemini"],
+it.each([["settings:setTheme", null], ["settings:setTheme", "bad"], ["settings:chooseCliPath", "unknown"],
   ["settings:chooseCliPath", {}], ["settings:resetCliPath", null], ["settings:resetCliPath", "/renderer/path"]])(
   "rejects invalid argument types and values: %j", async (channel, value) => {
     expect(await (await fixture()).invoke(channel as string, value)).toEqual({ ok: false, code: "invalid" });
   });
 
-it.each(["claude", "codex"] as const)("chooses, revalidates and resets a %s override with a fake dialog", async (backend) => {
+it.each(["claude", "codex", "gemini"] as const)("chooses, revalidates and resets a %s override with a fake dialog", async (backend) => {
   const f = await fixture();
   const command = join(root, "fixture-cli");
   await fs.writeFile(command, "fake", { mode: 0o700 });
-  const key = backend === "claude" ? "claudePath" : "codexPath";
+  const key = `${backend}Path` as const;
   f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [command] });
   expect(await f.invoke("settings:chooseCliPath", backend)).toMatchObject({ ok: true, value: { [key]: command } });
   expect(f.dialog.showOpenDialog).toHaveBeenCalledExactlyOnceWith(f.window, { properties: ["openFile"] });
@@ -77,8 +77,8 @@ it("reports unreadable settings and neither detects CLIs nor opens a picker", as
   await fs.mkdir(join(root, "settings.json"));
   const f = await fixture();
   expect(await f.invoke("settings:get")).toEqual({ ok: true, value: { loadFailed: true } });
-  expect(await f.invoke("settings:info")).toMatchObject({ ok: true, value: { cli: { claude: {}, codex: {} } } });
-  for (const backend of ["claude", "codex"] as const) {
+  expect(await f.invoke("settings:info")).toMatchObject({ ok: true, value: { cli: { claude: {}, codex: {}, gemini: {} } } });
+  for (const backend of ["claude", "codex", "gemini"] as const) {
     expect(f[backend].detected).not.toHaveBeenCalled();
     expect(await f.invoke("settings:chooseCliPath", backend)).toEqual({ ok: false, code: "storage" });
     expect(await f.invoke("settings:resetCliPath", backend)).toEqual({ ok: false, code: "storage" });

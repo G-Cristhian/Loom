@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { MAX_NOTICE_TEXT, normalizeMessage, normalizeSession, sessionAtLimit, sessionSummary, type SessionMessage } from "../src/sessions/session.js";
@@ -172,6 +172,43 @@ it("reports partial clearing failure and invalidates cached summaries so a retry
     expect((await store.list()).map((item) => item.id)).toEqual([first.id]);
   } finally { spy.mockRestore(); }
   await store.clear(); expect(await store.list()).toEqual([]);
+});
+
+it.each(["present", "missing"])("clears Loom's Gemini transcripts when sessions are %s, preserving other Gemini files", async (sessions) => {
+  if (sessions === "present") await store.create({ ...input, agentBackend: "gemini" });
+  else await fs.rm(join(root, "sessions"), { recursive: true });
+  const home = join(root, "gemini-home");
+  const transcripts = join(home, ".gemini", "tmp");
+  await fs.mkdir(join(transcripts, "project", "chats"), { recursive: true });
+  await fs.writeFile(join(transcripts, "project", "chats", "session.json"), "fake transcript");
+  const settings = join(home, "loom-system-settings.json");
+  const userSettings = join(home, ".gemini", "settings.json");
+  const otherTranscript = join(root, ".gemini", "tmp", "keep.json");
+  await fs.mkdir(dirname(otherTranscript), { recursive: true });
+  for (const path of [settings, userSettings, otherTranscript]) await fs.writeFile(path, "keep");
+  await fs.symlink(dirname(otherTranscript), join(transcripts, "linked"), "dir");
+  await store.clear();
+  await expect(fs.lstat(transcripts)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await store.list()).toEqual([]);
+  for (const path of [settings, userSettings, otherTranscript]) expect(await fs.readFile(path, "utf8")).toBe("keep");
+  await store.clear();
+});
+
+it.each(["gemini-home", ".gemini", "tmp"])("refuses a symlinked %s while clearing Gemini transcripts", async (name) => {
+  const outside = await fs.mkdtemp(join(tmpdir(), "loom-other-gemini-"));
+  try {
+    const parts = ["gemini-home", ".gemini", "tmp"];
+    const index = parts.indexOf(name);
+    const transcript = join(outside, ...parts.slice(index + 1), "project", "chats", "session.json");
+    await fs.mkdir(dirname(transcript), { recursive: true });
+    await fs.writeFile(transcript, "keep outside transcript");
+    const link = join(root, ...parts.slice(0, index + 1));
+    await fs.mkdir(dirname(link), { recursive: true });
+    await fs.symlink(outside, link, "dir");
+    await expect(store.clear()).rejects.toMatchObject({ code: "storage", message: "storage" });
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    expect(await fs.readFile(transcript, "utf8")).toBe("keep outside transcript");
+  } finally { await fs.rm(outside, { recursive: true, force: true }); }
 });
 
 it("does not follow links while clearing and accepts a missing sessions folder", async () => {

@@ -9,7 +9,7 @@ import { storageHandler } from "./storage-ipc.js";
 export const RELEASES_URL = "https://github.com/G-Cristhian/Loom/releases";
 
 function cliBackend(value: unknown): CliBackend {
-  if (value !== "claude" && value !== "codex") throw new StorageError("invalid");
+  if (value !== "claude" && value !== "codex" && value !== "gemini") throw new StorageError("invalid");
   return value;
 }
 
@@ -17,6 +17,7 @@ export function registerSettingsHandlers(ipcMain: Pick<IpcMain, "handle">, conte
   settings: SettingsFileStore;
   root: string; version: string; platform: string;
   claude: { detected(): string | undefined }; codex: { detected(): string | undefined };
+  gemini: { detected(): string | undefined };
   shell: Pick<typeof shell, "openPath" | "openExternal">;
 }): void {
   const { settings } = options;
@@ -33,12 +34,12 @@ export function registerSettingsHandlers(ipcMain: Pick<IpcMain, "handle">, conte
   handle("settings:resetCliPath", 1, (backend) => settings.resetCliPath(cliBackend(backend)));
   function cliInfo(backend: CliBackend): CliPathInfo {
     if (settings.loadFailed) return {};
-    const override = settings.current[backend === "claude" ? "claudePath" : "codexPath"];
+    const override = settings.current[`${backend}Path`];
     return override === undefined ? { detected: options[backend].detected() } : { override, overrideValid: validExecutable(override) };
   }
   handle("settings:info", 0, async (): Promise<SettingsInfo> => ({
     version: options.version, dataFolder: options.root, platform: options.platform,
-    cli: { claude: cliInfo("claude"), codex: cliInfo("codex") },
+    cli: { claude: cliInfo("claude"), codex: cliInfo("codex"), gemini: cliInfo("gemini") },
   }));
   handle("settings:openDataFolder", 0, async () => {
     if (await options.shell.openPath(options.root)) throw new StorageError("storage");

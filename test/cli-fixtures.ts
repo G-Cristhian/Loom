@@ -8,6 +8,8 @@ import { afterEach, vi } from "vitest";
 import type { CliOptions } from "../src/cli-runner.js";
 import { createClaudeCli } from "../src/claude-cli.js";
 import { createCodexCli } from "../src/codex-cli.js";
+import { createGeminiCli } from "../src/gemini-cli.js";
+import { createGeminiKey } from "../src/gemini-key.js";
 import { fakeKeychain } from "./agent-fixtures.js";
 
 export const fakeToken = "sk-ant-oat01-fixture-only-not-a-real-token";
@@ -49,6 +51,13 @@ export function codexFixture(override?: CliOptions["override"]) {
     CODEX_HOME: join(f.home, "custom-codex"), OPENAI_API_KEY: "fixture-openai-key", CODEX_API_KEY: "fixture-codex-key",
   });
   return { ...f, cli: createCodexCli({ ...f.options, override }) };
+}
+
+export function geminiFixture(override?: CliOptions["override"], keychain = fakeKeychain()) {
+  const f = cliFixture("gemini");
+  const key = createGeminiKey({ keychain });
+  const home = join(f.home, "gemini-home");
+  return { ...f, key, keychain, cliHome: home, cli: createGeminiCli({ ...f.options, override, key, home }) };
 }
 
 export function sessionSpawnFixture() {

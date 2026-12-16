@@ -12,7 +12,7 @@ import type { SavedProject } from "../src/projects/project.js";
 import { MAX_SESSION_MESSAGES, sessionAtLimit, type SessionEvent } from "../src/sessions/session.js";
 import { S } from "../src/strings.js";
 import { savedAgent, deferred } from "./agent-fixtures.js";
-import { claudeFixture, codexFixture, fakeToken, sessionSpawnFixture } from "./cli-fixtures.js";
+import { claudeFixture, codexFixture, geminiFixture, fakeToken, sessionSpawnFixture } from "./cli-fixtures.js";
 
 let root: string;
 const runners: ReturnType<typeof createSessionRunner>[] = [];
@@ -23,9 +23,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await fs.rm(root, { recursive: true, force: true });
 });
-async function fixture(backend: "claude" | "codex" | "gpt" = "claude", platform: NodeJS.Platform = "linux") {
+async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude", platform: NodeJS.Platform = "linux") {
   const claude = claudeFixture();
   const codex = codexFixture();
+  const gemini = geminiFixture();
+  await gemini.key.save("test-key-123");
   vi.spyOn(claude.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
   vi.spyOn(codex.cli, "status").mockResolvedValue({ installed: true, signedIn: true, method: "chatgpt" });
   const agent = savedAgent({ backend: { id: backend, model: "model-id" } });
@@ -35,7 +37,7 @@ async function fixture(backend: "claude" | "codex" | "gpt" = "claude", platform:
   const child = sessionSpawnFixture();
   const workspace = await sessions.ensureWorkspace();
   const kill = vi.fn<typeof process.kill>(() => true);
-  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, timeoutMs: 600_000 });
+  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, timeoutMs: 600_000 });
   runners.push(runner);
   const events: SessionEvent[] = [];
   const emit = (event: SessionEvent) => { events.push(event); };
@@ -48,7 +50,7 @@ async function fixture(backend: "claude" | "codex" | "gpt" = "claude", platform:
   const done = (count = 1) => vi.waitFor(() => expect(events.filter((event) => event.type === "done" || event.type === "error")).toHaveLength(count));
   const result = (text = "Answer") => child.line({ type: "result", subtype: "success", is_error: false, result: text, session_id: "claude-thread" });
   const delta = (text = "Part") => child.line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
-  return { ...child, kill, agent, agents, projects, sessions, workspace, runner, claude, codex, events, emit, send, spawned, done, result, delta };
+  return { ...child, kill, agent, agents, projects, sessions, workspace, runner, claude, codex, gemini, events, emit, send, spawned, done, result, delta };
 }
 it("saves before returning, uses exact restricted Claude args and shared PATH, writes JSON lines, streams and persists the final reply", async () => {
   const f = await fixture();
@@ -88,7 +90,7 @@ it("spawns fresh Claude turns with resume and applies model, harness and token c
   for (const child of f.children) expect(child.stdin?.writableEnded).toBe(true);
   f.result(); await f.done(2);
   f.runner.stopAll();
-  const runner = createSessionRunner({ claudeCli: f.claude.cli, codexCli: f.codex.cli, agents: f.agents, projects: f.projects,
+  const runner = createSessionRunner({ claudeCli: f.claude.cli, codexCli: f.codex.cli, geminiCli: f.gemini.cli, agents: f.agents, projects: f.projects,
     sessions: f.sessions, workspace: f.workspace, spawn: f.start, kill: f.kill });
   runners.push(runner);
   await runner.send(sessionId, { agentId: "ada", text: "Restart" }, f.emit); await f.spawned(3);
@@ -501,4 +503,85 @@ it("omits notices when needed to save the user message and reserve room for a re
   f.result(); await f.done();
   expect((await f.sessions.get(saved.id)).messages).toHaveLength(MAX_SESSION_MESSAGES);
   await expect(f.send(saved.id)).rejects.toMatchObject({ code: "invalid" });
+});
+
+it("runs and resumes Gemini through fake spawns, saves its init ID, and sends instructions only in the first stdin", async () => {
+  const f = await fixture("gemini");
+  f.agent.backend.model = "gemini-2.5-pro";
+  const cliId = "38fe339a-c008-467b-9055-665f770c3f04";
+  const { sessionId } = await f.send(null, "First question"); await f.spawned();
+  const args = ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", "gemini-2.5-pro"];
+  expect(f.start.mock.calls[0]).toEqual(["/fake/bin/gemini", args, {
+    cwd: f.workspace, detached: true, shell: false, stdio: ["pipe", "pipe", "ignore"],
+    env: expect.objectContaining({ GEMINI_API_KEY: "test-key-123", GEMINI_CLI_HOME: f.gemini.cliHome,
+      GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(f.gemini.cliHome, "loom-system-settings.json"), GEMINI_CLI_TRUST_WORKSPACE: "false" }),
+  }]);
+  expect((f.children[0].stdin as PassThrough).read()?.toString())
+    .toBe(`<agent_instructions>\n${harnessToConfig(f.agent.harness)}\n</agent_instructions>\n\nFirst question`);
+  f.children[0].stdout!.emit("data", "malformed JSON\nnull\n");
+  f.line({ type: "init", session_id: cliId });
+  f.line({ type: "message", role: "user", content: "Ignored" });
+  f.line({ type: "tool_use" }); f.line({ type: "tool_result" });
+  f.line({ type: "error", severity: "error", message: "Non-fatal fixture error" });
+  f.line({ type: "message", role: "assistant", content: "Hello ", delta: true });
+  f.line({ type: "message", role: "assistant", content: "there", delta: true });
+  f.line({ type: "message", role: "assistant", content: "Hello there" });
+  f.line({ type: "result", status: "success" }); await f.done();
+  f.children[0].emit("close", 0);
+  expect(f.events).toEqual([{ sessionId, type: "started" }, { sessionId, type: "delta", text: "Hello there", replace: true },
+    { sessionId, type: "done", message: expect.objectContaining({ role: "agent", text: "Hello there" }) }]);
+  expect(await f.sessions.get(sessionId)).toMatchObject({ agentBackend: "gemini", cliSessionId: cliId,
+    messages: [expect.objectContaining({ role: "user" }), expect.objectContaining({ role: "agent", text: "Hello there" })] });
+  expect(JSON.stringify(f.events)).not.toContain("test-key-123");
+  await f.send(sessionId, "Next question"); await f.spawned(2);
+  expect(f.start.mock.calls[1][1]).toEqual([...args, "--resume", cliId]);
+  expect((f.children[1].stdin as PassThrough).read()?.toString()).toBe("Next question");
+  expect(f.gemini.keychain.get).toHaveBeenCalledTimes(4);
+  f.line({ type: "message", role: "assistant", content: "Resumed" });
+  f.line({ type: "result", status: "success" }); await f.done(2);
+  const reopened = new SessionFileStore(root); await reopened.initialize();
+  expect((await reopened.get(sessionId)).cliSessionId).toBe(cliId);
+  expect((await reopened.get(sessionId)).messages.at(-1)?.text).toBe("Resumed");
+});
+
+it.each(["notInstalled", "notConnected", "removed", "unavailable"])("does not spawn Gemini when %s", async (state) => {
+  const f = await fixture("gemini");
+  if (state === "notInstalled") f.gemini.onPath.mockReturnValue(undefined);
+  if (state === "notConnected") await f.gemini.key.remove();
+  if (state === "unavailable") f.gemini.keychain.available.mockResolvedValue(false);
+  if (state === "removed") {
+    const status = f.gemini.cli.status.bind(f.gemini.cli);
+    vi.spyOn(f.gemini.cli, "status").mockImplementation(async () => {
+      const result = await status(); await f.gemini.key.remove(); return result;
+    });
+  }
+  const { sessionId } = await f.send(); await f.done();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: state === "notInstalled" ? state : "notConnected" });
+  expect((await f.sessions.get(sessionId)).messages).toHaveLength(1);
+});
+
+it.each(["settings", "keychain"])("reports a generic Gemini failure without spawning after a %s error", async (kind) => {
+  const f = await fixture("gemini");
+  if (kind === "settings") await fs.writeFile(f.gemini.cliHome, "blocked");
+  else f.gemini.keychain.get.mockRejectedValue(new Error("private test-key-123"));
+  const { sessionId } = await f.send(); await f.done();
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed" });
+  expect(JSON.stringify(f.events)).not.toContain("test-key-123");
+  expect(f.start).not.toHaveBeenCalled();
+});
+
+it.each([0, 1, 42, 53])("fails Gemini exit %s without a final result, retaining a partial reply", async (code) => {
+  const f = await fixture("gemini"); const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "message", role: "assistant", content: "Partial" });
+  f.children[0].emit("close", code); await f.done();
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed" });
+  expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ text: "Partial", failed: true });
+});
+
+it("fails a Gemini error result even when the process later exits successfully", async () => {
+  const f = await fixture("gemini"); const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "result", status: "error", message: "private fixture failure" });
+  f.children[0].emit("close", 0); await f.done();
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed" });
 });

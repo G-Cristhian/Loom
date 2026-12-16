@@ -284,3 +284,112 @@ it("renders saved notices as muted single lines without agent labels or Copy but
   expect(await rows.findByRole("link", { name: "Ada My question" })).toBeTruthy();
   expect(rows.queryByText(notice)).toBeNull();
 });
+
+it.each(["new", "saved"])("blocks a %s Gemini session without a saved key and links to Settings", async (kind) => {
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  let path = NEW_SESSION_ROUTE;
+  if (kind === "saved") {
+    const session = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "gemini", text: "Question" });
+    path = sessionPath(session.id);
+  }
+  f.open(path);
+  if (kind === "new") await userEvent.setup().selectOptions(await screen.findByRole("combobox", { name: S.sessions.agent }), "ada");
+  expect(await screen.findByText(S.sessions.gemini.notConnected)).toBeTruthy();
+  expect(screen.getByRole("link", { name: S.sessions.gemini.settings }).getAttribute("href")).toBe("#/settings");
+  expect(button(S.sessions.send).disabled).toBe(true);
+  expect(textbox(S.sessions.message).disabled).toBe(true);
+  expect(f.sessions.send).not.toHaveBeenCalled(); expect(f.sessionSpawn.start).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["new", "rejected"], ["saved", "rejected"], ["new", "failed"], ["saved", "failed"],
+])("retries a %s Gemini session's %s connection check before enabling its composer", async (kind, failure) => {
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  await f.gemini.save("test-key-123");
+  let path = NEW_SESSION_ROUTE;
+  if (kind === "saved") {
+    const session = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "gemini", text: "Question" });
+    path = sessionPath(session.id);
+  }
+  if (failure === "rejected") f.gemini.status.mockRejectedValueOnce(new Error("fake status failure"));
+  else f.gemini.status.mockResolvedValueOnce({ ok: false, code: "storage" });
+  const pending = deferred<Awaited<ReturnType<typeof f.gemini.status>>>();
+  f.gemini.status.mockReturnValueOnce(pending.promise);
+  f.open(path); const user = userEvent.setup();
+  if (kind === "new") await user.selectOptions(await screen.findByRole("combobox", { name: S.sessions.agent }), "ada");
+  expect(await screen.findByText(S.settings.geminiKey.loadError)).toBeTruthy();
+  expect(textbox(S.sessions.message).disabled).toBe(true);
+  expect(button(S.sessions.send).disabled).toBe(true);
+  await user.click(button(S.common.retry));
+  await waitFor(() => expect(f.gemini.status).toHaveBeenCalledTimes(2));
+  expect(textbox(S.sessions.message).disabled).toBe(true);
+  await act(async () => pending.resolve({ ok: true, value: { keychainAvailable: true, connected: true } }));
+  await waitFor(() => expect(textbox(S.sessions.message).disabled).toBe(false));
+  expect(screen.queryByText(S.settings.geminiKey.loadError)).toBeNull();
+  expect(screen.queryByRole("button", { name: S.common.retry })).toBeNull();
+  await user.type(textbox(S.sessions.message), "Try again");
+  expect(button(S.sessions.send).disabled).toBe(false);
+  expect(f.sessions.send).not.toHaveBeenCalled();
+});
+
+it("shows the Gemini install message and opens only the main-process install guide", async () => {
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  await f.gemini.save("test-key-123");
+  f.geminiFake.onPath.mockReturnValue(undefined);
+  f.open(NEW_SESSION_ROUTE); const user = userEvent.setup();
+  await user.selectOptions(await screen.findByRole("combobox", { name: S.sessions.agent }), "ada");
+  await waitFor(() => expect(textbox(S.sessions.message).disabled).toBe(false));
+  await user.type(textbox(S.sessions.message), "Question"); await user.click(button(S.sessions.send));
+  expect(await screen.findByText(S.sessions.gemini.notInstalled)).toBeTruthy();
+  expect(textbox(S.sessions.message).disabled).toBe(true);
+  expect(button(S.sessions.send).disabled).toBe(true);
+  const link = screen.getByRole("link", { name: S.sessions.gemini.install });
+  expect(link.getAttribute("href")).toBe("https://github.com/google-gemini/gemini-cli");
+  await user.click(link);
+  expect(f.gemini.openInstallGuide).toHaveBeenCalledExactlyOnceWith();
+  expect(f.external.openExternal).toHaveBeenCalledExactlyOnceWith("https://github.com/google-gemini/gemini-cli");
+  expect(f.sessionSpawn.start).not.toHaveBeenCalled();
+  f.gemini.openInstallGuide.mockResolvedValueOnce({ ok: false, code: "storage" });
+  await user.click(link);
+  expect(await screen.findByText(S.backend.cli.installError)).toBeTruthy();
+});
+
+it("disables Gemini sends if the key disappears after the launcher's connection check", async () => {
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  await f.gemini.save("test-key-123");
+  f.open(NEW_SESSION_ROUTE); const user = userEvent.setup();
+  await user.selectOptions(await screen.findByRole("combobox", { name: S.sessions.agent }), "ada");
+  await waitFor(() => expect(textbox(S.sessions.message).disabled).toBe(false));
+  await user.type(textbox(S.sessions.message), "Question");
+  await f.gemini.remove();
+  await user.click(button(S.sessions.send));
+  expect(await screen.findByText(S.sessions.gemini.notConnected)).toBeTruthy();
+  expect(button(S.sessions.send).disabled).toBe(true);
+  expect(f.sessionSpawn.start).not.toHaveBeenCalled();
+});
+
+it("allows a Gemini session to recover through Settings after its key was removed", async () => {
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  const saved = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "gemini", text: "Question" });
+  f.open(sessionPath(saved.id)); const user = userEvent.setup();
+  await screen.findByText(S.sessions.gemini.notConnected);
+  await act(async () => { f.emitSession({ sessionId: saved.id, type: "error", code: "notConnected" }); });
+  await user.click(screen.getByRole("link", { name: S.sessions.gemini.settings }));
+  const section = within(await screen.findByRole("region", { name: S.settings.gemini }));
+  await user.type(await section.findByLabelText(S.settings.geminiKey.label), "test-key-123");
+  await user.click(section.getByRole("button", { name: S.settings.geminiKey.save }));
+  await section.findByText(S.settings.geminiKey.connected);
+  await user.click(screen.getByRole("link", { name: S.nav.sessions }));
+  await user.click(await screen.findByRole("link", { name: "Ada Question" }));
+  await waitFor(() => expect(textbox(S.sessions.message).disabled).toBe(false));
+  expect(screen.queryByText(S.sessions.gemini.notConnected)).toBeNull();
+  await user.type(textbox(S.sessions.message), "Try again");
+  await user.click(button(S.sessions.send));
+  await waitFor(() => expect(f.sessionSpawn.start).toHaveBeenCalledOnce());
+  await act(async () => {
+    f.sessionSpawn.line({ type: "message", role: "assistant", content: "Recovered" });
+    f.sessionSpawn.line({ type: "result", status: "success" });
+  });
+  await screen.findByText("Recovered");
+  await waitFor(() => expect(f.sessionRunner.busy()).toBe(false));
+});

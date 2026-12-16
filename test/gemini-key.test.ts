@@ -63,7 +63,7 @@ it.each([new KeychainError(), new Error(`tool output: ${fakeKey}`)])("sanitizes 
   keychain.set.mockRejectedValue(failure);
   keychain.delete.mockRejectedValue(failure);
   keychain.get.mockRejectedValue(failure);
-  for (const operation of [() => key.status(), () => key.save(fakeKey), () => key.remove()]) {
+  for (const operation of [() => key.key(), () => key.status(), () => key.save(fakeKey), () => key.remove()]) {
     const error = await operation().catch((error: unknown) => error);
     expect(error).toBeInstanceOf(StorageError);
     expect(error).toMatchObject({ code: "storage", message: "storage" });

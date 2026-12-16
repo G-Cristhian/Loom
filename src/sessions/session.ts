@@ -9,13 +9,13 @@ export type SessionMessage = { id: string; text: string; createdAt: string } & (
   { role: "user" | "notice"; failed?: never } | { role: "agent"; failed?: true }
 );
 export interface Session {
-  id: string; agentId: string; agentName: string; agentBackend: "claude" | "codex";
+  id: string; agentId: string; agentName: string; agentBackend: "claude" | "codex" | "gemini";
   projectId?: string; title: string; createdAt: string; updatedAt: string; cliSessionId?: string;
   messages: SessionMessage[];
 }
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "updatedAt"> & { preview: string };
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
-export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex";
+export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
 export interface SessionInput { agentId: string; projectId?: string; text: string }
 export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy";
