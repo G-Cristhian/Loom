@@ -3,17 +3,38 @@ import { S } from "../../../src/strings";
 import { isSessionBackend, type SessionInput } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
 import type { SavedProject } from "../../../src/projects/project";
+import type { SavedTemplate } from "../../../src/templates/template";
+import { ConfirmDialog } from "../delete-confirmation";
 import { Card } from "../components/ui/card";
 import { Field, Hint, NativeSelect } from "../shared";
 import { NEW_AGENT_ROUTE } from "../lib/hash-router";
 import { Composer } from "./session-chat";
 
-export function SessionLauncher({ agents, projects, loading, resourcesError, sending, error, onSend }: {
-  agents: SavedAgent[]; projects: SavedProject[]; loading: boolean; resourcesError: boolean;
+export function SessionLauncher({ agents, projects, templates, loading, resourcesError, sending, error, onSend }: {
+  agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loading: boolean; resourcesError: boolean;
   sending: boolean; error?: string; onSend: (input: SessionInput) => Promise<boolean>;
 }) {
   const [agentId, setAgentId] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [text, setText] = useState("");
+  const [templateId, setTemplateId] = useState("");
+  const [lastFill, setLastFill] = useState<string>();
+  const [pendingTemplate, setPendingTemplate] = useState<SavedTemplate | null>(null);
+  function fill(template: SavedTemplate) {
+    setText(template.text); setLastFill(template.text); setTemplateId(template.id); setPendingTemplate(null);
+  }
+  function pick(id: string) {
+    if (!id) { setTemplateId(""); return; }
+    const template = templates.find((item) => item.id === id);
+    if (!template) return;
+    if (!text.trim() || text === lastFill) fill(template);
+    else setPendingTemplate(template);
+  }
+  function changeText(value: string) {
+    setText(value);
+    // Reset the selection when cleared so choosing that same option emits a change.
+    if (!value.trim()) setTemplateId("");
+  }
   let content;
   if (loading) content = <Hint>{S.sessions.resourcesLoading}</Hint>;
   else if (resourcesError) content = <Hint error>{S.sessions.resourcesError}</Hint>;
@@ -25,13 +46,21 @@ export function SessionLauncher({ agents, projects, loading, resourcesError, sen
         {agent.identity.name}{isSessionBackend(agent.backend.id) ? "" : ` (${S.sessions.unsupportedAgent})`}
       </option>)}
     </NativeSelect></Field>
+    {!!templates.length && <Field label={S.templates.pick}><NativeSelect value={templateId} disabled={sending}
+      onChange={(event) => pick(event.target.value)}>
+      <option value="">{S.templates.none}</option>
+      {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+    </NativeSelect></Field>}
     {!!projects.length && <Field label={S.sessions.project}><NativeSelect value={projectId} disabled={sending} onChange={(event) => setProjectId(event.target.value)}>
       <option value="">{S.sessions.noProject}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
     </NativeSelect></Field>}
-    <Composer disabled={sending} canSend={agents.some((agent) => agent.id === agentId && isSessionBackend(agent.backend.id))}
+    <Composer value={text} onChange={changeText} disabled={sending} canSend={agents.some((agent) => agent.id === agentId && isSessionBackend(agent.backend.id))}
       onSend={(text) => onSend({ agentId, ...(projectId ? { projectId } : {}), text })} />
   </>;
   return <div className="session-center"><Card className="panel session-launcher"><h1>{S.sessions.launcher}</h1>
     {content}{error && <Hint error>{error}</Hint>}
+    <ConfirmDialog open={pendingTemplate !== null} title={S.templates.replaceTitle} description={S.templates.replaceDescription}
+      confirmLabel={S.templates.replace} cancelLabel={S.templates.keep} onClose={() => setPendingTemplate(null)}
+      onConfirm={() => { if (pendingTemplate) fill(pendingTemplate); }} />
   </Card></div>;
 }

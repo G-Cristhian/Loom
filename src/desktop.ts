@@ -1,3 +1,5 @@
+import { TemplateFileStore } from "./template-files.js";
+import { registerTemplateHandlers } from "./template-ipc.js";
 import { SettingsFileStore } from "./settings-files.js";
 import { registerSettingsHandlers } from "./settings-ipc.js";
 import { SessionFileStore } from "./session-files.js";
@@ -50,6 +52,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const codex = createCodexCli({ override: () => settings.loadFailed ? null : settings.current.codexPath });
     const agentExists = (id: string) => store.has(id);
     const projects = new ProjectFileStore(root, agentExists);
+    const templates = new TemplateFileStore(root);
     const teams = new TeamFileStore(root, agentExists);
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, agents: store, projects, sessions,
@@ -58,7 +61,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       sessionRunner.stopAll();
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
     });
-    await Promise.all([store.initialize(), projects.initialize(), teams.initialize(), sessions.initialize()]);
+    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), sessions.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -79,6 +82,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog });
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
     registerContextFilesHandlers(ipcMain, window.webContents, { agent: store, project: projects });
+    registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);

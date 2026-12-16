@@ -3,6 +3,7 @@ import { S } from "../../../src/strings";
 import { sessionSummary, type Session, type SessionInput, type SessionMessage, type SessionSummary } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
 import type { SavedProject } from "../../../src/projects/project";
+import type { SavedTemplate } from "../../../src/templates/template";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { EmptyState, Hint, LibraryLink } from "../shared";
@@ -19,8 +20,8 @@ function withReply(session: Session, message?: SessionMessage): Session {
 function sortItems(items: SessionSummary[]) {
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
 }
-export function SessionsScreen({ id, agents, projects, loadingResources, resourcesError, turns, navigate }: {
-  id: string; agents: SavedAgent[]; projects: SavedProject[]; loadingResources: boolean; resourcesError: boolean;
+export function SessionsScreen({ id, agents, projects, templates, loadingResources, resourcesError, turns, navigate }: {
+  id: string; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loadingResources: boolean; resourcesError: boolean;
   turns: Record<string, SessionTurn>; navigate: (path: string) => void;
 }) {
   const [items, setItems] = useState<SessionSummary[]>([]);
@@ -100,14 +101,14 @@ export function SessionsScreen({ id, agents, projects, loadingResources, resourc
   }
   const newButton = <Button asChild><a href={NEW_SESSION_ROUTE}>{S.sessions.newSession}</a></Button>;
   let pane;
-  if (isNew) pane = <SessionLauncher agents={agents} projects={projects} loading={loadingResources} resourcesError={resourcesError}
+  if (isNew) pane = <SessionLauncher agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
     sending={sending} error={sendError} onSend={send} />;
   else if (!id) pane = <div className="session-center"><EmptyState>
     {!loading && !listError && !items.length && <><h1>{S.sessions.empty}</h1><p>{S.sessions.emptyHint}</p>{newButton}</>}
     {!!items.length && <p>{S.sessions.pickSession}</p>}
   </EmptyState></div>;
   else if (loadError) pane = <EmptyState><Hint error>{S.sessions.loadError}</Hint>
-    <Button variant="outline" onClick={() => setRetrySession((value) => value + 1)}>{S.sessions.retry}</Button></EmptyState>;
+    <Button variant="outline" onClick={() => setRetrySession((value) => value + 1)}>{S.common.retry}</Button></EmptyState>;
   else if (session?.id === id) pane = <SessionChat key={id} session={session} agent={agents.find((agent) => agent.id === session.agentId)}
     agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError}
     onSend={(text) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text })} />;
@@ -116,7 +117,7 @@ export function SessionsScreen({ id, agents, projects, loadingResources, resourc
     <aside className="sessions-list" aria-label={S.sessions.list}>
       <div className="sessions-list-header"><h2>{S.sessions.title}</h2>{newButton}</div>
       {loading && <Hint>{S.sessions.loading}</Hint>}
-      {listError && <div><Hint error>{S.sessions.listError}</Hint><Button variant="outline" onClick={() => setRetryList((value) => value + 1)}>{S.sessions.retry}</Button></div>}
+      {listError && <div><Hint error>{S.sessions.listError}</Hint><Button variant="outline" onClick={() => setRetryList((value) => value + 1)}>{S.common.retry}</Button></div>}
       <ul>{items.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
         <Card className="library-card"><strong>{item.agentName}</strong><span>{item.preview}</span></Card>
       </LibraryLink></li>)}</ul>

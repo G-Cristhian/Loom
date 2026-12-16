@@ -1,3 +1,4 @@
+import { TemplateFileStore } from "../src/template-files.js";
 import { SettingsFileStore } from "../src/settings-files.js";
 import { RELEASES_URL } from "../src/settings-ipc.js";
 import { EventEmitter } from "node:events";
@@ -39,6 +40,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await store.initialize();
     const projects = new ProjectFileStore(root, (id) => store.has(id));
     await projects.initialize();
+    const templates = new TemplateFileStore(root);
+    await templates.initialize();
     const teams = new TeamFileStore(root, (id) => store.has(id));
     await teams.initialize();
     const claude = claudeFixture();
@@ -48,7 +51,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const sessionRunner = { ...fakeSessionRunner(sessions), busy: vi.fn(() => false) };
     const settings = new SettingsFileStore(root);
     await settings.initialize();
-    const { invoke, external, contents, dialog } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+    const { invoke, external, contents, dialog } = ipcFixture({ store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli } });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
@@ -66,7 +69,18 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["settings", "agents", "projects", "teams", "contextFiles", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge)).toEqual(["settings", "agents", "projects", "templates", "teams", "contextFiles", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge.templates)).toEqual(["list", "save", "delete"]);
+    expect(await bridge.templates.list()).toEqual({ ok: true, value: [] });
+    const template = await bridge.templates.save({ name: "Research brief", text: "  Research this.\n" });
+    if (!template.ok) throw new Error("Save failed");
+    expect(await bridge.templates.list()).toEqual({ ok: true, value: [template.value] });
+    const edited = await bridge.templates.save({ name: "Renamed", text: "Updated" }, template.value.id);
+    expect(edited).toMatchObject({ ok: true, value: { id: "renamed.md", name: "Renamed", text: "Updated" } });
+    expect(await bridge.templates.save({ name: "", text: "Blank name" })).toEqual({ ok: false, code: "invalid" });
+    expect(await bridge.templates.delete("../bad")).toEqual({ ok: false, code: "invalid" });
+    expect(await bridge.templates.delete("renamed.md")).toEqual({ ok: true, value: undefined });
+    expect(await bridge.templates.list()).toEqual({ ok: true, value: [] });
     expect(Object.keys(bridge.settings)).toEqual(["get", "setTheme", "chooseCliPath", "resetCliPath", "info", "openDataFolder", "openReleases"]);
     expect(await bridge.settings.get()).toEqual({ ok: true, value: {} });
     expect(await bridge.settings.setTheme("dark")).toMatchObject({ ok: true, value: { theme: "dark" } });

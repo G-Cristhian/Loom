@@ -1,3 +1,4 @@
+import { registerTemplateHandlers } from "../src/template-ipc.js";
 import { registerSettingsHandlers } from "../src/settings-ipc.js";
 import { registerContextFilesHandlers } from "../src/context-files-ipc.js";
 import type { SessionFileStore } from "../src/session-files.js";
@@ -54,12 +55,13 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, teams, claude, codex, sessions, sessionRunner, settings }: {
+export function ipcFixture({ store, projects, templates, teams, claude, codex, sessions, sessionRunner, settings }: {
   settings?: Omit<Parameters<typeof registerSettingsHandlers>[2], "shell" | "window" | "dialog">;
   sessions?: Parameters<typeof registerSessionHandlers>[2];
   sessionRunner?: Parameters<typeof registerSessionHandlers>[3];
   store?: Parameters<typeof registerAgentHandlers>[2];
   projects?: Parameters<typeof registerProjectHandlers>[2];
+  templates?: Parameters<typeof registerTemplateHandlers>[2];
   teams?: Parameters<typeof registerTeamHandlers>[2];
   claude?: Parameters<typeof registerClaudeHandlers>[2];
   codex?: Parameters<typeof registerCodexHandlers>[2];
@@ -75,6 +77,7 @@ export function ipcFixture({ store, projects, teams, claude, codex, sessions, se
   if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog });
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects, { window, dialog });
   if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });
+  if (templates) registerTemplateHandlers(ipcMain, contents as unknown as WebContents, templates);
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };

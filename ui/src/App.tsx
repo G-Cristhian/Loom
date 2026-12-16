@@ -1,6 +1,3 @@
-import { SettingsScreen } from "./settings-screen";
-import { SessionsScreen } from "./sessions/sessions-screen";
-import { useSessionEvents } from "./sessions/use-session-events";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
@@ -16,6 +13,10 @@ import { ProjectDetail } from "./project-detail";
 import { DeleteConfirmation } from "./delete-confirmation";
 import { TeamCreator } from "./team-creator";
 import { TeamDetail } from "./team-detail";
+import { FilesScreen } from "./files-screen";
+import { SettingsScreen } from "./settings-screen";
+import { SessionsScreen } from "./sessions/sessions-screen";
+import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
 import { TypedItemList } from "./typed-item-list";
 import { createTeam, deleteTeam, listTeams, updateTeam } from "./lib/team-store";
@@ -25,12 +26,14 @@ import type { ProjectInput, SavedProject } from "../../src/projects/project.js";
 import { StorageError } from "../../src/storage-result.js";
 import { validSlugId } from "../../src/text-validation.js";
 import { compareByCreatedAtThenName } from "../../src/saved-items.js";
+import { compareTemplates } from "../../src/templates/template";
+import { listTemplates, saveTemplate, deleteTemplate } from "./lib/template-store";
 import { useSavedList } from "./lib/use-saved-list";
 import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
 import { useTheme } from "./lib/theme";
-import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
 
@@ -48,7 +51,7 @@ const sections = [
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
-  { route: "#/files", placeholder: true, label: S.nav.files, icon: Files },
+  { route: "#/files", label: S.nav.files, icon: Files },
   { route: "#/settings", label: S.nav.settings, icon: Settings },
 ];
 
@@ -76,6 +79,14 @@ export function App() {
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const { items: projects, add: addProjects, remove: removeProject,
     loading: projectLoading, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
+  const { items: templates, add: addTemplates, remove: removeTemplate, reload: reloadTemplates,
+    loading: templateLoading, loadError: templateLoadError } = useSavedList(listTemplates, compareTemplates);
+  const previousTemplateRoute = useRef(router.route);
+  useEffect(() => {
+    if (previousTemplateRoute.current === router.route) return;
+    previousTemplateRoute.current = router.route;
+    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE) reloadTemplates();
+  }, [router.route, reloadTemplates]);
   const projectAgentSaves = useRef(new Map<string, Promise<SavedProject | undefined>>());
   const { items: teams, add: addTeams, remove: removeTeam,
     loading: teamLoading, loadError: teamLoadError } = useSavedList(listTeams, compareByCreatedAtThenName);
@@ -124,7 +135,6 @@ export function App() {
   const activeProject = findRouted(projects, projectRoute);
   const teamRoute = parseTeamRoute(router.route);
   const activeTeam = findRouted(teams, teamRoute);
-  const placeholder = sections.find((section) => section.route === router.route && section.placeholder);
   const homeResources = [
     { route: "#/agents", id: "agent-library-title", title: S.nav.agentLibrary, icon: BookOpen,
       hint: S.library.saved, empty: S.home.noAgents, newRoute: NEW_AGENT_ROUTE, newLabel: S.home.newAgent, count: agents.length },
@@ -174,10 +184,19 @@ export function App() {
   let showsProjectLoadError = false;
   if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
+  } else if (router.route === "#/files") {
+    content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}
+      onRetry={reloadTemplates}
+      onSave={async (input, id) => {
+        const saved = await saveTemplate(input, id);
+        addTemplates([saved]);
+        if (id && id !== saved.id) removeTemplate(id);
+      }}
+      onDelete={async (id) => { await deleteTemplate(id); removeTemplate(id); }} />;
   } else if (sessionRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
-    content = <SessionsScreen id={sessionRoute.id} agents={agents} projects={projects}
+    content = <SessionsScreen id={sessionRoute.id} agents={agents} projects={projects} templates={templates}
       loadingResources={loading || projectLoading} resourcesError={loadError || projectLoadError}
       turns={sessionTurns} navigate={router.leave} />;
   } else if (router.route === NEW_AGENT_ROUTE) {
@@ -231,10 +250,6 @@ export function App() {
           setAgents((current) => current.filter((agent) => agent.id !== activeAgent.id));
         },
       })} />;
-  } else if (placeholder) {
-    content = <Card className="panel"><h1>{placeholder.label}</h1><EmptyState>
-      <placeholder.icon aria-hidden="true" className="empty-icon" /><p>{S.placeholder.comingSoon}</p>
-    </EmptyState></Card>;
   } else {
     content = <>
       {homeResources.filter((resource) => router.route === "#/" || router.route === resource.route)
