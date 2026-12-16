@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createGeminiKey, GEMINI_KEY_ACCOUNT } from "../src/gemini-key.js";
+import { createGeminiKey, GEMINI_KEY_ACCOUNT, type GeminiKey } from "../src/gemini-key.js";
 import { KeychainError } from "../src/keychain.js";
 import { StorageError } from "../src/storage-result.js";
 import { fakeKeychain } from "./agent-fixtures.js";
@@ -7,21 +7,21 @@ import { fakeKeychain } from "./agent-fixtures.js";
 const fakeKey = "test-key-123";
 function fixture() {
   const keychain = fakeKeychain();
-  return { keychain, key: createGeminiKey({ keychain }) };
+  const key: GeminiKey = createGeminiKey({ keychain });
+  return { keychain, key };
 }
 
 it("trims and stores a key without requiring a prefix, then deletes the same account", async () => {
   const { key, keychain } = fixture();
-  expect(GEMINI_KEY_ACCOUNT).toBe("gemini:api-key");
   await key.save(` \t${fakeKey}\n `);
-  expect(keychain.set).toHaveBeenCalledExactlyOnceWith("gemini:api-key", fakeKey);
+  expect(keychain.set).toHaveBeenCalledExactlyOnceWith(GEMINI_KEY_ACCOUNT, fakeKey);
   await key.remove();
-  expect(keychain.delete).toHaveBeenCalledExactlyOnceWith("gemini:api-key");
+  expect(keychain.delete).toHaveBeenCalledExactlyOnceWith(GEMINI_KEY_ACCOUNT);
 });
 
 it.each([
   undefined, null, 123, true, {}, [], "", " \t\n ", "test key", "test\tkey", "test\nkey", "test\rkey",
-  "test\u00a0key", "test\u2003key", "test\u0000key", "test\u001fkey", "test\u007fkey", "test\u0085key", "test\u009fkey",
+  "test\u200bkey", "test\ufeffkey", "test\u00a0key", "test\u2003key", "test\u0000key", "test\u001fkey", "test\u007fkey", "test\u0085key", "test\u009fkey",
   "test-" + "x".repeat(196),
 ])("rejects invalid input %# before touching the keychain", async (value) => {
   const { key, keychain } = fixture();
@@ -63,14 +63,14 @@ it.each([new KeychainError(), new Error(`tool output: ${fakeKey}`)])("sanitizes 
   keychain.set.mockRejectedValue(failure);
   keychain.delete.mockRejectedValue(failure);
   keychain.get.mockRejectedValue(failure);
-  for (const operation of [() => key.save(fakeKey), () => key.remove()]) {
+  for (const operation of [() => key.status(), () => key.save(fakeKey), () => key.remove()]) {
     const error = await operation().catch((error: unknown) => error);
     expect(error).toBeInstanceOf(StorageError);
     expect(error).toMatchObject({ code: "storage", message: "storage" });
     expect(String(error)).not.toContain(fakeKey);
+    expect(String(error)).not.toContain("tool output");
     expect(error).not.toHaveProperty("cause");
   }
-  expect(await key.status()).toEqual({ keychainAvailable: true, connected: false });
 });
 
 it("sanitizes availability failures", async () => {

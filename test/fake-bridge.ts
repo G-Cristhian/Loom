@@ -1,7 +1,5 @@
-import type { GeminiBridge, GeminiStatus } from "../src/bridge.js";
-import type { WebContents } from "electron";
+import type { GeminiBridge, GeminiStatus } from "../src/gemini-bridge.js";
 import { createGeminiKey } from "../src/gemini-key.js";
-import { registerGeminiHandlers } from "../src/gemini-ipc.js";
 import { ProfileFileStore } from "../src/profile-files.js";
 import type { Profile, SavedProfile, StorageUsage, ExportResult } from "../src/profile/profile.js";
 import type { ProfileBridge } from "../src/profile/bridge.js";
@@ -80,10 +78,9 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
     claudeCli: claudeFake.cli, codexCli: codexFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
-  const { invoke, external, contents, dialog, ipcMain } = ipcFixture({ profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
+  const { invoke, external, contents, dialog } = ipcFixture({ gemini: createGeminiKey({ keychain }), profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
     sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli } });
-  registerGeminiHandlers(ipcMain, contents as unknown as WebContents, createGeminiKey({ keychain }), external);
   const listeners = new Set<(event: SessionEvent) => void>();
   const emitSession = (event: SessionEvent) => listeners.forEach((callback) => callback(event));
   contents.send.mockImplementation((_channel, event) => emitSession(event));

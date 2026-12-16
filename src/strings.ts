@@ -46,7 +46,7 @@ export const S = {
     loadError: "Settings could not be loaded. Try again.", loading: "Loading settings...", retry: "Try again",
     claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini",
     geminiKey: {
-      loading: "Checking connection...", loadError: "The Gemini connection could not be checked. Try again.", retry: "Retry",
+      loading: "Checking connection...", loadError: "The Gemini connection could not be checked. Try again.",
       connected: "Connected", disconnected: "Not connected", unavailable: "System keychain not available.",
       label: "API key", save: "Save", remove: "Remove", cancel: "Cancel",
       hint: "A free tier key works.", keyPage: "Get a key from Google AI Studio",

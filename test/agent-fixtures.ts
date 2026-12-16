@@ -17,6 +17,8 @@ import { registerEditorHandlers } from "../src/project-editor-ipc.js";
 import { ProjectEditorStore } from "../src/project-editor.js";
 import { registerTeamHandlers } from "../src/team-ipc.js";
 import { registerCodexHandlers } from "../src/codex-ipc.js";
+import type { GeminiKey } from "../src/gemini-key.js";
+import { registerGeminiHandlers } from "../src/gemini-ipc.js";
 import { registerClaudeHandlers } from "../src/claude-ipc.js";
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import type { Keychain } from "../src/keychain.js";
@@ -62,7 +64,7 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, templates, teams, claude, codex, sessions, sessionRunner, settings, profile }: {
+export function ipcFixture({ store, projects, templates, teams, claude, codex, gemini, sessions, sessionRunner, settings, profile }: {
   profile?: Omit<Parameters<typeof registerProfileHandlers>[2], "window" | "dialog">;
   settings?: Omit<Parameters<typeof registerSettingsHandlers>[2], "shell" | "window" | "dialog">;
   sessions?: Parameters<typeof registerSessionHandlers>[2];
@@ -72,6 +74,7 @@ export function ipcFixture({ store, projects, templates, teams, claude, codex, s
   templates?: Parameters<typeof registerTemplateHandlers>[2];
   teams?: Parameters<typeof registerTeamHandlers>[2];
   claude?: Parameters<typeof registerClaudeHandlers>[2];
+  gemini?: GeminiKey;
   codex?: Parameters<typeof registerCodexHandlers>[2];
 } = {}) {
   const page = "file:///test-app/ui/index.html";
@@ -92,6 +95,7 @@ export function ipcFixture({ store, projects, templates, teams, claude, codex, s
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };
   if (claude) registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude, external);
   if (codex) registerCodexHandlers(ipcMain, contents as unknown as WebContents, codex, external);
+  if (gemini) registerGeminiHandlers(ipcMain, contents as unknown as WebContents, gemini, external);
   if (profile) registerProfileHandlers(ipcMain, contents as unknown as WebContents, { ...profile, window, dialog });
   if (settings) registerSettingsHandlers(ipcMain, contents as unknown as WebContents, { ...settings, shell: external, window, dialog });
   const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<StorageResult<T>> =>

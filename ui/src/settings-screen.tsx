@@ -4,7 +4,7 @@ import { StorageError } from "../../src/storage-result";
 import type { CliBackend, CliPathInfo, SavedSettings, SettingsInfo } from "../../src/settings/settings";
 import { ClaudeConnection } from "./builder/claude-connection";
 import { CodexConnection } from "./builder/codex-connection";
-import { GeminiConnection } from "./settings/gemini-connection";
+import { GeminiConnection } from "./builder/gemini-connection";
 import { Button } from "./components/ui/button";
 import { ConfirmDialog } from "./delete-confirmation";
 import { Hint, ProfileCard } from "./shared";

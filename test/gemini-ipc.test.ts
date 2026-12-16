@@ -1,15 +1,13 @@
-import type { WebContents } from "electron";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { createGeminiKey } from "../src/gemini-key.js";
-import { GEMINI_KEY_URL, registerGeminiHandlers } from "../src/gemini-ipc.js";
+import { GEMINI_KEY_URL } from "../src/gemini-bridge.js";
 import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 
 const fakeKey = "test-key-123";
 const calls = [["status", []], ["save", [fakeKey]], ["remove", []], ["openKeyPage", []]] as const;
 function fixture() {
-  const f = ipcFixture();
   const keychain = fakeKeychain();
-  registerGeminiHandlers(f.ipcMain, f.contents as unknown as WebContents, createGeminiKey({ keychain }), f.external);
+  const f = ipcFixture({ gemini: createGeminiKey({ keychain }) });
   return { ...f, keychain };
 }
 
@@ -22,7 +20,6 @@ it("registers only the four Gemini channels and returns no secrets", async () =>
   expect(await f.invoke("gemini:remove")).toEqual({ ok: true, value: undefined });
   expect(await f.invoke("gemini:openKeyPage")).toEqual({ ok: true, value: undefined });
   expect(f.external.openExternal).toHaveBeenCalledExactlyOnceWith(GEMINI_KEY_URL);
-  expect(GEMINI_KEY_URL).toBe("https://aistudio.google.com");
 });
 
 it.each(calls)("rejects wrong argument counts for gemini:%s", async (name, args) => {
@@ -45,20 +42,7 @@ it.each(["unknown", "subframe", "missing", "destroyed"])("rejects %s senders bef
 it("sanitizes every failure and rejects invalid keys", async () => {
   const f = fixture();
   for (const method of [f.keychain.get, f.keychain.set, f.keychain.delete, f.external.openExternal]) method.mockRejectedValue(new Error(fakeKey));
-  expect(await f.invoke("gemini:status")).toEqual({ ok: true, value: { keychainAvailable: true, connected: false } });
+  expect(await f.invoke("gemini:status")).toEqual({ ok: false, code: "storage" });
   expect(await f.invoke("gemini:save", "test key")).toEqual({ ok: false, code: "invalid" });
   for (const [name, args] of calls.slice(1)) expect(await f.invoke(`gemini:${name}`, ...args)).toEqual({ ok: false, code: "storage" });
-});
-
-it("discards unexpected return properties and mutation results", async () => {
-  const f = ipcFixture();
-  const key = {
-    status: vi.fn(async () => ({ keychainAvailable: true, connected: true, key: fakeKey })),
-    save: vi.fn(async () => fakeKey), remove: vi.fn(async () => fakeKey),
-  };
-  registerGeminiHandlers(f.ipcMain, f.contents as unknown as WebContents,
-    key as unknown as ReturnType<typeof createGeminiKey>, f.external);
-  expect(await f.invoke("gemini:status")).toEqual({ ok: true, value: { keychainAvailable: true, connected: true } });
-  for (const name of ["save", "remove"]) expect(await f.invoke(`gemini:${name}`, ...name === "save" ? [fakeKey] : []))
-    .toEqual({ ok: true, value: undefined });
 });

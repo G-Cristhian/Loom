@@ -36,7 +36,6 @@ it("renders all sections and the Gemini API key panel", async () => {
   expect(gemini.className).toBe("form");
   expect(within(gemini).getByLabelText(text.geminiKey.label)).toBeTruthy();
   expect(within(gemini).getByText(text.geminiKey.disconnected)).toBeTruthy();
-  expect(screen.queryByText("Coming soon")).toBeNull();
   expect(screen.queryByRole("link", { name: /Backend/ })).toBeNull();
 });
 

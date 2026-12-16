@@ -1,6 +1,5 @@
-import type { WebContents } from "electron";
+import { GEMINI_KEY_URL } from "../src/gemini-bridge.js";
 import { createGeminiKey } from "../src/gemini-key.js";
-import { registerGeminiHandlers } from "../src/gemini-ipc.js";
 import { ProfileFileStore } from "../src/profile-files.js";
 import { TemplateFileStore } from "../src/template-files.js";
 import { SettingsFileStore } from "../src/settings-files.js";
@@ -57,9 +56,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await profile.initialize();
     const settings = new SettingsFileStore(root);
     await settings.initialize();
-    const { invoke, external, contents, dialog, ipcMain } = ipcFixture({ profile: { profile, root }, store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+    const { invoke, external, contents, dialog } = ipcFixture({ gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli } });
-    registerGeminiHandlers(ipcMain, contents as unknown as WebContents, createGeminiKey({ keychain }), external);
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
@@ -172,7 +170,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.gemini.remove()).toEqual({ ok: true, value: undefined });
     expect(await bridge.gemini.status()).toEqual({ ok: true, value: { keychainAvailable: true, connected: false } });
     expect(await bridge.gemini.openKeyPage()).toEqual({ ok: true, value: undefined });
-    expect(external.openExternal).toHaveBeenLastCalledWith("https://aistudio.google.com");
+    expect(external.openExternal).toHaveBeenLastCalledWith(GEMINI_KEY_URL);
     expect(Object.keys(bridge.codex)).toEqual(["status", "login", "cancelLogin", "logout", "openInstallGuide"]);
     expect(await bridge.codex.status()).toEqual({ ok: true, value: { installed: true, signedIn: false } });
     const codexLogin = bridge.codex.login();
