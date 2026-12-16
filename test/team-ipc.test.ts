@@ -7,7 +7,8 @@ function fixture() {
   const team = { ...input, members: [...input.members], description: "", id: "builders", createdAt: "2026-01-01T00:00:00.000Z" };
   const store = { list: vi.fn(async () => [team]), create: vi.fn(async () => team),
     update: vi.fn(async () => team), delete: vi.fn(async () => {}) };
-  const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}) };
+  const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}),
+    updateContextFiles: vi.fn(async () => savedAgent()) };
   return { ...ipcFixture({ store: agents, teams: store }), team, store };
 }
 

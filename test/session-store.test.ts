@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
-import { normalizeSession, type SessionMessage } from "../src/sessions/session.js";
+import { MAX_NOTICE_TEXT, normalizeMessage, normalizeSession, sessionAtLimit, sessionSummary, type SessionMessage } from "../src/sessions/session.js";
 
 let root: string;
 let store: SessionFileStore;
@@ -183,4 +183,41 @@ it("does not follow links while clearing and accepts a missing sessions folder",
   expect(await fs.readFile(join(root, "other", "keep"), "utf8")).toBe("keep");
   await fs.rm(join(root, "sessions"), { recursive: true });
   await store.clear(); expect(await store.list()).toEqual([]);
+});
+
+it("round trips notices before user text, ignores them in previews, and counts them toward the session limit", async () => {
+  const saved = await store.create(input, ["Skipped a file", "Skipped another file"]);
+  expect(saved.messages.map(({ role, text }) => ({ role, text }))).toEqual([
+    { role: "notice", text: "Skipped a file" }, { role: "notice", text: "Skipped another file" }, { role: "user", text: "Hello" },
+  ]);
+  expect(await new SessionFileStore(root).get(saved.id)).toEqual(saved);
+  expect(sessionSummary(saved).preview).toBe("Hello");
+  expect(sessionSummary({ ...saved, messages: saved.messages.slice(0, 2) }).preview).toBe("");
+  const next = await store.appendUserMessage(saved.id, "Again", ["Another skipped file"]);
+  expect(next.messages.slice(-2).map(({ role, text }) => ({ role, text }))).toEqual([
+    { role: "notice", text: "Another skipped file" }, { role: "user", text: "Again" },
+  ]);
+  expect((await store.list())[0].preview).toBe("Hello");
+  const notices = Array.from({ length: 998 }, (_, i) => ({ id: `notice-${i}`, text: "Notice", createdAt: saved.createdAt, role: "notice" as const }));
+  expect(sessionAtLimit({ ...saved, messages: notices })).toBe(false);
+  expect(sessionAtLimit({ ...saved, messages: notices }, 1)).toBe(true);
+  expect(sessionAtLimit({ ...saved, messages: [...notices, message("user")] })).toBe(true);
+});
+
+it("validates notice text and metadata and forbids the failed field", () => {
+  const notice = { ...message(), role: "notice" as const, text: "x".repeat(MAX_NOTICE_TEXT) };
+  expect(normalizeMessage(notice)).toEqual(notice);
+  for (const invalid of [{ text: "" }, { text: " " }, { text: 1 }, { text: "x".repeat(MAX_NOTICE_TEXT + 1) },
+    { id: "../unsafe" }, { createdAt: "bad" }, { failed: true }, { failed: false }]) {
+    expect(() => normalizeMessage({ ...notice, ...invalid })).toThrow("invalid");
+  }
+});
+
+it("omits repeated notices and text already in the session before appending the user", async () => {
+  const saved = await store.create(input, ["Already seen"]);
+  const next = await store.appendUserMessage(saved.id, "Again", ["Already seen", input.text, "New notice", "New notice"]);
+  expect(next.messages.slice(saved.messages.length).map(({ role, text }) => ({ role, text }))).toEqual([
+    { role: "notice", text: "New notice" }, { role: "user", text: "Again" },
+  ]);
+  expect(await store.get(saved.id)).toEqual(next);
 });

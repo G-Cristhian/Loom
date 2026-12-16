@@ -44,6 +44,7 @@ const Reply = memo(function Reply({ message, name }: { message: SessionMessage; 
   </article>;
 });
 const Message = memo(function Message({ message, name }: { message: SessionMessage; name: string }) {
+  if (message.role === "notice") return <p className="text-muted-foreground text-sm truncate" title={message.text}>{message.text}</p>;
   return message.role === "user" ? <p className="session-user profile-text">{message.text}</p> : <Reply message={message} name={name} />;
 });
 export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error }: {

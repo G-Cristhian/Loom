@@ -4,10 +4,12 @@ import { ipcFixture, savedAgent } from "./agent-fixtures.js";
 
 const input = { type: "code", name: "App" } as const;
 function fixture() {
-  const project = { ...input, id: "app", createdAt: "2026-01-01T00:00:00.000Z", additionalContext: "", agents: [] };
+  const project = { ...input, id: "app", createdAt: "2026-01-01T00:00:00.000Z", additionalContext: "", agents: [], contextFiles: [] };
   const store = { list: vi.fn(async () => [project]), create: vi.fn(async () => project),
-    update: vi.fn(async () => project), setAgents: vi.fn(async () => project), delete: vi.fn(async () => {}) };
-  const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}) };
+    update: vi.fn(async () => project), setAgents: vi.fn(async () => project), delete: vi.fn(async () => {}),
+    updateContextFiles: vi.fn(async () => project) };
+  const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}),
+    updateContextFiles: vi.fn(async () => savedAgent()) };
   return { ...ipcFixture({ store: agents, projects: store }), project, store };
 }
 

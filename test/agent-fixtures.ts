@@ -1,4 +1,5 @@
 import { registerSettingsHandlers } from "../src/settings-ipc.js";
+import { registerContextFilesHandlers } from "../src/context-files-ipc.js";
 import type { SessionFileStore } from "../src/session-files.js";
 import { sessionInput } from "../src/sessions/session.js";
 import { registerSessionHandlers } from "../src/session-ipc.js";
@@ -23,7 +24,7 @@ export function draft(name = "Ada"): AgentDraft {
 }
 
 export function savedAgent(overrides: Partial<SavedAgent> = {}): SavedAgent {
-  return { ...draft(), id: "ada", createdAt: "2026-01-01T00:00:00.000Z", hasApiKey: false,
+  return { ...draft(), id: "ada", createdAt: "2026-01-01T00:00:00.000Z", hasApiKey: false, contextFiles: [],
     updatedAt: "2026-01-01T00:00:00.000Z", folder: "agents/ada", ...overrides };
 }
 
@@ -31,7 +32,7 @@ export function agentInput(agent: Agent): Agent {
   return { ...agentDraft(agent), id: agent.id, createdAt: agent.createdAt, hasApiKey: agent.hasApiKey };
 }
 
-export const files = ["identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json"];
+export const files = ["identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json", "agent.json"];
 export async function readJson(root: string, id: string, file: string) {
   return JSON.parse(await fs.readFile(join(root, "agents", id, file), "utf8"));
 }
@@ -69,15 +70,16 @@ export function ipcFixture({ store, projects, teams, claude, codex, sessions, se
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const ipcMain = { handle: vi.fn((channel, handler) => { handlers.set(channel, handler); }) };
-  if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store);
-  if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects);
+  const window = { webContents: contents } as unknown as BrowserWindow;
+  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
+  if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog });
+  if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects, { window, dialog });
+  if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };
   if (claude) registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude, external);
   if (codex) registerCodexHandlers(ipcMain, contents as unknown as WebContents, codex, external);
-  const window = { webContents: contents } as unknown as BrowserWindow;
-  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
   if (settings) registerSettingsHandlers(ipcMain, contents as unknown as WebContents, { ...settings, shell: external, window, dialog });
   const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<StorageResult<T>> =>
     handlers.get(channel)!(event, ...args) as Promise<StorageResult<T>>;

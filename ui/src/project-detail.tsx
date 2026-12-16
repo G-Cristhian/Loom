@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./components/u
 import { AgentLabel, Breadcrumb, Hint, ProfileCard, ProfileHeader } from "./shared";
 import { projectPath } from "./lib/hash-router";
 import { useFormSubmit } from "./lib/use-form-submit";
+import { addContextFiles, removeContextFile } from "./lib/project-store";
+import { ContextFileList } from "./context-file-list";
 
 function AssignedAgents({ ids, agents, loading, loadError, saving, onChangeAgents }: {
   ids: string[]; agents: SavedAgent[]; loading: boolean; loadError: boolean; saving: boolean;
@@ -58,9 +60,9 @@ function AssignedAgents({ ids, agents, loading, loadError, saving, onChangeAgent
   </>;
 }
 
-export function ProjectDetail({ project, agents, loading, loadError, onChangeAgents, onDelete }: {
+export function ProjectDetail({ project, agents, loading, loadError, onChangeAgents, onDelete, onSaved }: {
   project: SavedProject; agents: SavedAgent[]; loading: boolean; loadError: boolean;
-  onChangeAgents: (change: (ids: string[]) => string[]) => Promise<void>; onDelete: () => void;
+  onChangeAgents: (change: (ids: string[]) => string[]) => Promise<void>; onDelete: () => void; onSaved: (saved: SavedProject) => void;
 }) {
   const fields = projectFields(project.type).filter((field) => field.key !== "name" && project[field.key]?.trim());
   const { submit, saving, error } = useFormSubmit(onChangeAgents,
@@ -74,6 +76,9 @@ export function ProjectDetail({ project, agents, loading, loadError, onChangeAge
       {fields.length ? fields.map((field) => <ProfileCard key={field.key} title={field.label}>
         <p className="profile-text">{field.options?.[project[field.key]!] ?? project[field.key]}</p>
       </ProfileCard>) : <Card className="panel profile-wide"><Hint>{S.projects.detail.empty}</Hint></Card>}
+      <ProfileCard title={S.contextFiles.title}><ContextFileList scope="project" id={project.id} paths={project.contextFiles}
+        onAdd={async () => onSaved(await addContextFiles(project.id))}
+        onRemove={async (path) => onSaved(await removeContextFile(project.id, path))} /></ProfileCard>
       <ProfileCard title={S.projects.assigned.title} wide>
         <AssignedAgents ids={project.agents} agents={agents} loading={loading} loadError={loadError}
           saving={saving} onChangeAgents={submit} />

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { SafeDirectory } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
-import { cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, sessionId, sessionSummary, sessionText,
+import { cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, sessionAtLimit, sessionId, sessionSummary, sessionText,
   type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
 
 export class SessionFileStore extends SafeDirectory {
@@ -48,15 +48,33 @@ export class SessionFileStore extends SafeDirectory {
     if (saved.id !== id) throw new StorageError("invalid");
     return saved;
   }
-  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId"> & { text: string }): Promise<Session> {
+  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId"> & { text: string }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();
     const id = randomUUID();
     const text = sessionText(input.text);
     const session = normalizeSession({ ...input, id, title: text.trim().replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").slice(0, 60), createdAt: now, updatedAt: now,
-      messages: [{ id: randomUUID(), role: "user", text, createdAt: now }] });
+      messages: [...this.notices(notices, now), { id: randomUUID(), role: "user", text, createdAt: now }] });
     return this.queued(async () => {
       await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
       this.summaries?.set(id, sessionSummary(session));
+      return session;
+    });
+  }
+  private notices(texts: string[], createdAt: string): SessionMessage[] {
+    return texts.map((text) => normalizeMessage({ id: randomUUID(), role: "notice", text, createdAt }));
+  }
+  appendUserMessage(id: unknown, text: string, notices: string[] = []): Promise<Session> {
+    const safeId = sessionId(id);
+    const now = new Date().toISOString();
+    const message: SessionMessage = { id: randomUUID(), role: "user", text: sessionText(text), createdAt: now };
+    return this.queued(async () => {
+      const saved = await this.read(safeId);
+      if (sessionAtLimit(saved)) throw new StorageError("invalid");
+      const existing = new Set(saved.messages.map((message) => message.text));
+      const fresh = [...new Set(notices)].filter((text) => !existing.has(text));
+      const added = sessionAtLimit(saved, fresh.length) ? [] : this.notices(fresh, now);
+      const session = { ...saved, updatedAt: now, messages: [...saved.messages, ...added, message] };
+      await this.write(session);
       return session;
     });
   }

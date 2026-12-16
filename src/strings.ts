@@ -1,5 +1,18 @@
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  contextFiles: {
+    title: "Context files", add: "Add file", remove: "Remove file",
+    empty: "No context files yet. Files added here are sent with the first message of every session.",
+    notFound: "Not found", unreadable: "Can't be read", large: "Large file",
+    limitError: "You can pin up to 100 files.",
+    addError: "The files could not be added. Try again.",
+    removeError: "The file could not be removed. Try again.",
+    loadError: "Context files could not be loaded. Try again.",
+    skippedMissing: (path: string) => `Skipped ${path}: not found`,
+    skippedUnreadable: (path: string) => `Skipped ${path}: couldn't be read`,
+    skippedBinary: (path: string) => `Skipped ${path}: not a text file`,
+    skippedLimit: (path: string) => `Skipped ${path}: context files are over the 500 KB limit`,
+  },
   settings: {
     title: "Settings", general: "General", storage: "Storage", providers: "Provider connections", advanced: "Advanced",
     theme: "Theme", auto: "Auto", light: "Light", dark: "Dark", versionLabel: (version: string) => `App version: ${version}`, releases: "Releases on GitHub",

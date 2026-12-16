@@ -5,6 +5,8 @@ import { isAbsolute } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { AgentFileStore } from "./agent-files.js";
 import type { SavedAgent } from "./agents/agent.js";
+import type { SavedProject } from "./projects/project.js";
+import { readContextFiles } from "./context-file-reader.js";
 import type { ProjectFileStore } from "./project-files.js";
 import type { SessionFileStore } from "./session-files.js";
 import type { ClaudeCli } from "./claude-cli.js";
@@ -136,20 +138,19 @@ export function createSessionRunner(options: {
     child.stdin?.on("error", failed);
     child.stdout?.on("error", failed);
   }
-  async function context(session: Session, agent: SavedAgent) {
-    const project = session.projectId ? (await options.projects.list()).find((item) => item.id === session.projectId) : undefined;
+  async function context(session: Session, agent: SavedAgent, project?: SavedProject) {
     const prompt = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "");
     const cwd = project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()
       ? project.localPath : options.workspace;
     return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId };
   }
-  async function run(turn: Turn, session: Session, agent: SavedAgent, text: string) {
+  async function run(turn: Turn, session: Session, agent: SavedAgent, text: string, project?: SavedProject) {
     try {
       if (!isSessionBackend(agent.backend.id) || agent.backend.id !== session.agentBackend) { await finish(turn, "unsupported"); return; }
       const adapter = adapters[agent.backend.id];
       turn.adapter = adapter;
       turn.cliId = turn.savedCliId = session.cliSessionId;
-      const [status, config] = await Promise.all([adapter.status(), context(session, agent)]);
+      const [status, config] = await Promise.all([adapter.status(), context(session, agent, project)]);
       if (turn.ended) return;
       if (!status.installed) { await finish(turn, "notInstalled"); return; }
       if (!status.ready) { await finish(turn, "notConnected"); return; }
@@ -184,17 +185,21 @@ export function createSessionRunner(options: {
         }
         const agent = (await options.agents.list()).find((item) => item.id === request.agentId);
         if (!agent) throw new StorageError("invalid");
+        const backend = session?.agentBackend ?? agent.backend.id;
+        if (!isSessionBackend(backend)) { active.delete(turn.id); return { error: "unsupported" }; }
+        const project = request.projectId ? (await options.projects.list()).find((item) => item.id === request.projectId) : undefined;
+        const contextFiles = session?.cliSessionId ? { prefix: "", notices: [] }
+          : await readContextFiles([...(project?.contextFiles ?? []), ...agent.contextFiles]);
         if (session) {
-          session = await options.sessions.appendMessage(session.id, { id: randomUUID(), role: "user", text: request.text, createdAt: new Date().toISOString() });
+          session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices);
         } else {
-          if (!isSessionBackend(agent.backend.id)) { active.delete(turn.id); return { error: "unsupported" }; }
-          session = await options.sessions.create({ ...request, agentName: agent.identity.name, agentBackend: agent.backend.id });
+          session = await options.sessions.create({ ...request, agentName: agent.identity.name, agentBackend: backend }, contextFiles.notices);
           active.delete(turn.id); turn.id = session.id; active.set(turn.id, turn);
         }
         if (stopped || turn.ended) { active.delete(turn.id); return { sessionId: session.id }; }
         emit(turn, { sessionId: turn.id, type: "started" });
         turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, options.timeoutMs ?? 10 * 60_000);
-        void run(turn, session, agent, request.text);
+        void run(turn, session, agent, contextFiles.prefix + request.text, project);
         return { sessionId: session.id };
       } catch (error) { active.delete(turn.id); throw error instanceof StorageError ? error : new StorageError("storage"); }
     },

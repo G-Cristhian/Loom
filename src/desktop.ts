@@ -9,6 +9,7 @@ import { AgentFileStore } from "./agent-files.js";
 import { registerAgentHandlers } from "./agent-ipc.js";
 import { ProjectFileStore } from "./project-files.js";
 import { registerProjectHandlers } from "./project-ipc.js";
+import { registerContextFilesHandlers } from "./context-files-ipc.js";
 import { TeamFileStore } from "./team-files.js";
 import { registerTeamHandlers } from "./team-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
@@ -75,8 +76,9 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       },
     });
     const page = new URL("./ui/index.html", import.meta.url);
-    registerAgentHandlers(ipcMain, window.webContents, store);
-    registerProjectHandlers(ipcMain, window.webContents, projects);
+    registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog });
+    registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
+    registerContextFilesHandlers(ipcMain, window.webContents, { agent: store, project: projects });
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);

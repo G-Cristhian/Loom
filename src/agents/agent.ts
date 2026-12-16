@@ -25,8 +25,9 @@ export type AgentDraft = Omit<Agent, "id" | "createdAt" | "hasApiKey">;
 
 export type AgentInput = AgentDraft | Agent;
 
-/** File metadata for display only; never part of an agent's saved configuration. */
+/** Saved context paths and file metadata for display. */
 export interface SavedAgent extends Agent {
+  contextFiles: string[];
   readonly updatedAt: string;
   readonly folder: string;
 }

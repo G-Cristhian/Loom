@@ -1,4 +1,5 @@
-import type { BrowserWindow, dialog, IpcMain, WebContents, shell } from "electron";
+import type { IpcMain, WebContents, shell } from "electron";
+import type { FilePicker } from "./file-picker.js";
 import type { SettingsFileStore } from "./settings-files.js";
 import type { CliBackend, CliPathInfo, SettingsInfo } from "./settings/settings.js";
 import { validExecutable } from "./command-path.js";
@@ -12,8 +13,8 @@ function cliBackend(value: unknown): CliBackend {
   return value;
 }
 
-export function registerSettingsHandlers(ipcMain: Pick<IpcMain, "handle">, contents: WebContents, options: {
-  settings: SettingsFileStore; window: BrowserWindow; dialog: Pick<typeof dialog, "showOpenDialog">;
+export function registerSettingsHandlers(ipcMain: Pick<IpcMain, "handle">, contents: WebContents, options: FilePicker & {
+  settings: SettingsFileStore;
   root: string; version: string; platform: string;
   claude: { detected(): string | undefined }; codex: { detected(): string | undefined };
   shell: Pick<typeof shell, "openPath" | "openExternal">;

@@ -265,3 +265,22 @@ it.each(["#/sessions/new", "#/agents/ada/edit", "#/projects/example", "#/teams/e
   const section = path.split("/")[1] as "sessions" | "agents" | "projects" | "teams";
   expect(screen.getByRole("link", { name: S.nav[section === "agents" ? "agentLibrary" : section] }).getAttribute("aria-current")).toBe("page");
 });
+
+it("renders saved notices as muted single lines without agent labels or Copy buttons", async () => {
+  const f = await fixture();
+  const notice = S.contextFiles.skippedMissing("/fixture/missing.md");
+  const saved = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "My question" }, [notice]);
+  f.open(sessionPath(saved.id));
+  const feed = within(await screen.findByRole("log", { name: S.sessions.feed }));
+  const line = await feed.findByText(notice);
+  expect(line.tagName).toBe("P");
+  expect(line.classList.contains("text-muted-foreground")).toBe(true);
+  expect(line.classList.contains("text-sm")).toBe(true);
+  expect(line.classList.contains("truncate")).toBe(true);
+  expect(feed.queryByText("Ada")).toBeNull();
+  expect(feed.queryByRole("button", { name: S.sessions.copy })).toBeNull();
+  expect(feed.getByText("My question")).toBeTruthy();
+  const rows = within(screen.getByRole("complementary", { name: S.sessions.list }));
+  expect(await rows.findByRole("link", { name: "Ada My question" })).toBeTruthy();
+  expect(rows.queryByText(notice)).toBeNull();
+});

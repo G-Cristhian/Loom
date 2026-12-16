@@ -7,6 +7,7 @@ function fixture() {
   const agent = savedAgent();
   const store = {
     list: vi.fn(async () => [agent]), save: vi.fn(async () => agent), delete: vi.fn(async () => {}),
+    updateContextFiles: vi.fn(async () => agent),
   };
   return { ...ipcFixture({ store }), agent, store };
 }

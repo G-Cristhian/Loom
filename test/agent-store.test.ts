@@ -36,7 +36,7 @@ it("checks library membership and rejects invalid ids without reading files", as
   await expect(store.has(agent.id)).resolves.toBe(true);
 });
 
-it("returns the newest of the six file mtimes without writing display metadata", async () => {
+it("returns the newest of the configuration file mtimes without writing display metadata", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-11T12:00:00.000Z"));
   const agent = await store.save(draft());
@@ -46,7 +46,7 @@ it("returns the newest of the six file mtimes without writing display metadata",
     const date = new Date(Date.UTC(2025, 0, index + 1));
     await fs.utimes(path(agent.id, file), date, date);
   }
-  const expected = { ...agent, updatedAt: "2025-01-06T00:00:00.000Z" };
+  const expected = { ...agent, updatedAt: "2025-01-07T00:00:00.000Z" };
   expect(await store.list()).toEqual([expected]);
   const write = vi.spyOn(fs, "writeFile");
   expect(await store.save(agentInput(agent))).toEqual(expected);
@@ -242,7 +242,7 @@ it("recovers fields independently with the existing recovery rules", async () =>
   for (const file of files) await fs.utimes(path(partial.id, file), date, date);
   const recovered = (await store.list())[0];
   expect(recovered).toEqual({
-    ...createAgentDraft(), folder: path(partial.id), updatedAt: "2025-01-01T00:00:00.000Z", id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
+    ...createAgentDraft(), contextFiles: [], folder: path(partial.id), updatedAt: "2025-01-01T00:00:00.000Z", id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
     identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "gpt-5-codex", authMethod: "cli" },
     skills: ["debug", "testing"],
     memory: { ...createAgentDraft().memory, categories: { ...createAgentDraft().memory.categories, domain: true } },
@@ -270,7 +270,7 @@ it("updates only changed files via temp-file renames and keeps the folder and cr
   expect(write).not.toHaveBeenCalled();
   const updated = { ...agentInput(agent), identity: { ...agent.identity, name: "New name" }, createdAt: "2020-01-01" };
   const result = await store.save(updated);
-  expect(result).toEqual({ ...updated, createdAt: agent.createdAt, updatedAt: expect.any(String), folder: path(agent.id) });
+  expect(result).toEqual({ ...updated, contextFiles: agent.contextFiles, createdAt: agent.createdAt, updatedAt: expect.any(String), folder: path(agent.id) });
   expect(write).toHaveBeenCalledTimes(1);
   expect(rename).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(".tmp-"), path(agent.id, "identity.json"));
   expect(await fs.readdir(join(root, "agents"))).toEqual([agent.id]);

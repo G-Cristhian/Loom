@@ -55,7 +55,7 @@ it.each(ITEM_TYPE_IDS)("creates all four %s outputs with ordered fields, trimmin
   const saved = await store.create({ type, name: "  Sample project  ", ...example.fields, additionalContext: "  More context\nSecond line  " });
   const folder = join(root, "projects", saved.id);
   expect(await fs.readdir(folder)).toEqual(["agents.json", "context.md", "project.json", "sessions"]);
-  const expected = { type, name: "Sample project", createdAt: saved.createdAt, ...example.fields, additionalContext: "More context\nSecond line", agents: [] };
+  const expected = { type, name: "Sample project", createdAt: saved.createdAt, ...example.fields, additionalContext: "More context\nSecond line", agents: [], contextFiles: [] };
   expect(new Date(saved.createdAt).toISOString()).toBe(saved.createdAt);
   expect(saved).toEqual({ ...expected, id: "sample-project" });
   expect(await fs.readFile(join(folder, "project.json"), "utf8")).toBe(JSON.stringify(expected, null, 2) + "\n");
@@ -68,7 +68,7 @@ it.each(ITEM_TYPE_IDS)("creates all four %s outputs with ordered fields, trimmin
 it("fills missing optional fields, accepts blank dates and writing types, and skips empty context sections", async () => {
   for (const type of ITEM_TYPE_IDS) {
     const saved = await store.create({ type, name: type });
-    expect(Object.entries(saved).filter(([key]) => !["id", "type", "name", "createdAt", "agents"].includes(key)).every(([, value]) => value === "")).toBe(true);
+    expect(Object.entries(saved).filter(([key]) => !["id", "type", "name", "createdAt", "agents", "contextFiles"].includes(key)).every(([, value]) => value === "")).toBe(true);
     expect(await fs.readFile(join(root, "projects", saved.id, "context.md"), "utf8")).not.toContain("## ");
   }
 });
@@ -162,7 +162,7 @@ it("strips extra and other-type keys, trims every field and ignores renderer met
     additionalContext: "  More  ", dueDate: "invalid", course: 42, id: "../escape", createdAt: "yesterday", extra: true,
   });
   expect(saved).toEqual({ type: "code", name: "App", description: "Notes", framework: "Rust", localPath: "not/a/validated/path", repoUrl: "any text",
-    additionalContext: "More", id: "app", createdAt: expect.any(String), agents: [] });
+    additionalContext: "More", id: "app", createdAt: expect.any(String), agents: [], contextFiles: [] });
   const raw = await fs.readFile(join(root, "projects", "app", "project.json"), "utf8");
   expect(JSON.parse(raw)).not.toHaveProperty("id");
   expect(raw).not.toMatch(/dueDate|course|extra|yesterday/);
@@ -297,7 +297,7 @@ it("updates both files, preserving the folder id, creation date, agent assignmen
     id: "ignored", createdAt: "ignored", updatedAt: "ignored", framework: "ignored",
   });
   expect(updated).toEqual({ type: "writing", name: "Renamed", id: saved.id, createdAt: saved.createdAt,
-    updatedAt: "2026-02-01T12:00:00.000Z", writingType: "blog", audience: "Readers", description: "", additionalContext: "Line one\nLine two", agents: [] });
+    updatedAt: "2026-02-01T12:00:00.000Z", writingType: "blog", audience: "Readers", description: "", additionalContext: "Line one\nLine two", agents: [], contextFiles: [] });
   const { id, ...project } = updated;
   expect(await fs.readFile(join(folder, "project.json"), "utf8")).toBe(JSON.stringify(project, null, 2) + "\n");
   expect(await fs.readFile(join(folder, "context.md"), "utf8")).toBe(

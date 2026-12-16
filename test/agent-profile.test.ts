@@ -93,7 +93,9 @@ it("shows the complete profile, read-only memory states, ordered skills, permiss
   const time = screen.getByRole("main").querySelector("time")!;
   expect(time.dateTime).toBe(agent.updatedAt);
   expect(time.textContent).toBe(new Date(agent.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
-  for (const title of [S.builder.sections.harness, S.builder.sections.memory, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo]) {
+  const titles = [S.builder.sections.harness, S.builder.sections.memory, S.contextFiles.title, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo];
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(titles);
+  for (const title of titles) {
     expect(main().getByRole("region", { name: title })).toBeTruthy();
   }
   const memory = within(main().getByRole("region", { name: S.builder.sections.memory }));
@@ -246,7 +248,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(bridge.save).toHaveBeenCalledTimes(1);
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("updatedAt");
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("folder");
-  expect(bridge.list).toHaveBeenCalledTimes(1);
+  expect(bridge.list).toHaveBeenCalledOnce();
   expect(main().getByText(S.backend.models.codex51)).toBeTruthy();
   expect(screen.getByRole("link", { name: /Grace/ }).getAttribute("aria-current")).toBe("page");
   const updated = (await bridge.store.list())[0];
