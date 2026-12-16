@@ -8,12 +8,14 @@ export function initials(name?: string): string {
   return letters.toUpperCase().slice(0, 2);
 }
 
-export function TopbarAvatar({ name, active }: { name?: string; active: boolean }) {
+export function Avatar({ name }: { name?: string }) {
   const label = initials(name);
+  return <span className="avatar" aria-hidden="true">{label || <User size={16} />}</span>;
+}
+
+export function TopbarAvatar({ name, active }: { name?: string; active: boolean }) {
   return <a href="#/profile" className="topbar-avatar" aria-label={S.profile.open}
     title={S.profile.open} aria-current={active ? "page" : undefined}>
-    <span className="avatar" aria-hidden="true">
-      {label || <User size={16} />}
-    </span>
+    <Avatar name={name} />
   </a>;
 }

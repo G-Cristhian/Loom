@@ -14,6 +14,8 @@ import { TeamCreator } from "./team-creator";
 import { TeamDetail } from "./team-detail";
 import { FilesScreen } from "./files-screen";
 import { SettingsScreen } from "./settings-screen";
+import { getProfile, saveProfile } from "./lib/profile-store";
+import type { SavedProfile } from "../../src/profile/profile";
 import { ProfilePage } from "./profile-page";
 import { TopbarAvatar } from "./topbar-avatar";
 import { SessionsScreen } from "./sessions/sessions-screen";
@@ -72,6 +74,13 @@ function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: 
 
 export function App() {
   const router = useHashRouter();
+  const [profile, setProfile] = useState<SavedProfile>();
+  useEffect(() => {
+    let canceled = false;
+    void getProfile().then((saved) => { if (!canceled) setProfile(saved); })
+      .catch(() => { if (!canceled) setProfile({ loadFailed: true }); });
+    return () => { canceled = true; };
+  }, []);
   const sessionTurns = useSessionEvents();
   const sessionRoute = parseSessionRoute(router.route);
   const [agents, setAgents] = useState<SavedAgent[]>([]);
@@ -183,7 +192,8 @@ export function App() {
   if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
   } else if (router.route === "#/profile") {
-    content = <ProfilePage />;
+    content = <ProfilePage profile={profile} agents={agents} projects={projects} loadingResources={loading || projectLoading || loadError || projectLoadError}
+      onSave={async (changes) => setProfile(await saveProfile(changes))} />;
   } else if (router.route === "#/files") {
     content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}
       onRetry={reloadTemplates}
@@ -196,7 +206,7 @@ export function App() {
   } else if (sessionRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
-    content = <SessionsScreen id={sessionRoute.id} agents={agents} projects={projects} templates={templates}
+    content = <SessionsScreen profile={profile} id={sessionRoute.id} agents={agents} projects={projects} templates={templates}
       loadingResources={loading || projectLoading} resourcesError={loadError || projectLoadError}
       turns={sessionTurns} navigate={router.leave} />;
   } else if (router.route === NEW_AGENT_ROUTE) {
@@ -268,7 +278,7 @@ export function App() {
               <Settings size={18} className="size-[18px]" aria-hidden="true" />
             </a>
           </Button>
-          <TopbarAvatar active={router.route === "#/profile"} />
+          <TopbarAvatar name={profile?.displayName} active={router.route === "#/profile"} />
         </div>
       </header>
       <aside className="app-sidebar">

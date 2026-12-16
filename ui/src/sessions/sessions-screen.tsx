@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Profile } from "../../../src/profile/profile";
 import { S } from "../../../src/strings";
 import { sessionSummary, type Session, type SessionInput, type SessionMessage, type SessionSummary } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
@@ -20,8 +21,8 @@ function withReply(session: Session, message?: SessionMessage): Session {
 function sortItems(items: SessionSummary[]) {
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
 }
-export function SessionsScreen({ id, agents, projects, templates, loadingResources, resourcesError, turns, navigate }: {
-  id: string; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loadingResources: boolean; resourcesError: boolean;
+export function SessionsScreen({ profile, id, agents, projects, templates, loadingResources, resourcesError, turns, navigate }: {
+  profile?: Profile; id: string; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loadingResources: boolean; resourcesError: boolean;
   turns: Record<string, SessionTurn>; navigate: (path: string) => void;
 }) {
   const [items, setItems] = useState<SessionSummary[]>([]);
@@ -101,7 +102,7 @@ export function SessionsScreen({ id, agents, projects, templates, loadingResourc
   }
   const newButton = <Button asChild><a href={NEW_SESSION_ROUTE}>{S.sessions.newSession}</a></Button>;
   let pane;
-  if (isNew) pane = <SessionLauncher agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
+  if (isNew) pane = <SessionLauncher profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
     sending={sending} error={sendError} onSend={send} />;
   else if (!id) pane = <div className="session-center"><EmptyState>
     {!loading && !listError && !items.length && <><h1>{S.sessions.empty}</h1><p>{S.sessions.emptyHint}</p>{newButton}</>}

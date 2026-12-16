@@ -21,6 +21,12 @@ function validSessionEvent(input: unknown): input is import("./sessions/session.
     && (m.failed === undefined || m.failed === true);
 }
 const bridge: LoomBridge = {
+  profile: {
+    get: () => ipcRenderer.invoke("profile:get"),
+    save: (changes) => ipcRenderer.invoke("profile:save", changes),
+    storage: () => ipcRenderer.invoke("profile:storage"),
+    export: () => ipcRenderer.invoke("profile:export"),
+  },
   settings: {
     get: () => ipcRenderer.invoke("settings:get"),
     setTheme: (theme) => ipcRenderer.invoke("settings:setTheme", theme),

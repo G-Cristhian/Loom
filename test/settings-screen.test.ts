@@ -16,24 +16,27 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); location.hash = ""; localStor
 async function open() {
   const f = await installFakeBridge(); location.hash = "#/settings";
   render(createElement(App));
-  await screen.findByRole("region", { name: text.general });
+  await screen.findByRole("region", { name: text.storage });
   await screen.findAllByText(S.backend.cli.disconnected);
   return { ...f, user: userEvent.setup() };
 }
 const clearButton = () => screen.getByRole("button", { name: text.clear });
 const pathForm = (backend: "claude" | "codex") => within(screen.getByRole("region", { name: text[backend === "claude" ? "claudePath" : "codexPath"] }));
 
-it("renders all sections, app version, connections and Gemini coming soon", async () => {
+it("renders all sections, connections and Gemini coming soon", async () => {
   await open();
-  for (const name of [text.general, text.storage, text.providers, text.advanced]) expect(screen.getByRole("heading", { name })).toBeTruthy();
-  expect(screen.getByText(text.versionLabel("0.1.0"))).toBeTruthy();
+  for (const name of [text.storage, text.providers, text.advanced]) expect(screen.getByRole("heading", { name })).toBeTruthy();
+  expect(screen.queryByText(S.theme.label)).toBeNull();
+  expect(screen.queryByText(S.profile.version)).toBeNull();
+  expect(screen.queryByText("0.1.0")).toBeNull();
+  expect(screen.queryByRole("button", { name: S.profile.releasesLink })).toBeNull();
   expect(within(screen.getByRole("region", { name: text.claude })).getByRole("button", { name: S.backend.claude.login })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: text.chatgpt })).getByRole("button", { name: S.backend.codex.login })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: text.gemini })).getByText(text.comingSoon)).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Backend/ })).toBeNull();
 });
 
-it.each([["darwin", text.finder], ["win32", text.explorer], ["linux", text.openFolder]])("opens the data folder on %s and the releases page", async (platform, label) => {
+it.each([["darwin", text.finder], ["win32", text.explorer], ["linux", text.openFolder]])("opens the data folder on %s", async (platform, label) => {
   const f = await installFakeBridge();
   f.settings.info.mockResolvedValue({ ok: true, value: { version: "2.3.4", dataFolder: f.root, platform, cli: { claude: {}, codex: {} } } });
   location.hash = "#/settings"; render(createElement(App)); const user = userEvent.setup();
@@ -41,9 +44,6 @@ it.each([["darwin", text.finder], ["win32", text.explorer], ["linux", text.openF
   expect(f.settings.openDataFolder).toHaveBeenCalledExactlyOnceWith();
   expect(f.external.openPath).toHaveBeenCalledWith(f.root);
   expect(screen.getByText(f.root).className).toContain("select-text");
-  await user.click(screen.getByRole("button", { name: text.releases }));
-  expect(f.settings.openReleases).toHaveBeenCalledExactlyOnceWith();
-  expect(screen.getByText(text.versionLabel("2.3.4"))).toBeTruthy();
   expect(screen.getAllByText(text.notFound)).toHaveLength(2);
 });
 
@@ -218,8 +218,6 @@ it("reports loading and opening failures with safe UI strings", async () => {
   await screen.findByText(text.loadError); await user.click(screen.getByRole("button", { name: text.retry }));
   f.settings.openDataFolder.mockResolvedValueOnce({ ok: false, code: "storage" });
   await user.click(await screen.findByRole("button", { name: text.openFolder })); await screen.findByText(text.folderError);
-  f.settings.openReleases.mockResolvedValueOnce({ ok: false, code: "storage" });
-  await user.click(screen.getByRole("button", { name: text.releases })); await screen.findByText(text.releasesError);
 });
 
 it("keeps running state when navigating from a session to Settings", async () => {

@@ -1,3 +1,6 @@
+import { ProfileFileStore } from "../src/profile-files.js";
+import type { Profile, SavedProfile, StorageUsage, ExportResult } from "../src/profile/profile.js";
+import type { ProfileBridge } from "../src/profile/bridge.js";
 import { TemplateFileStore } from "../src/template-files.js";
 import type { TemplateBridge } from "../src/templates/bridge.js";
 import type { SavedTemplate, TemplateInput } from "../src/templates/template.js";
@@ -55,6 +58,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const teamStore = new TeamFileStore(root, (id) => store.has(id));
   await teamStore.initialize();
   for (const team of initialTeams) await teamStore.create(team);
+  const profileStore = new ProfileFileStore(root);
+  await profileStore.initialize();
   const settingsStore = new SettingsFileStore(root);
   await settingsStore.initialize();
   const claudeFake = claudeFixture(() => settingsStore.loadFailed ? null : settingsStore.current.claudePath);
@@ -70,12 +75,18 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
     claudeCli: claudeFake.cli, codexCli: codexFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
-  const { invoke, external, contents, dialog } = ipcFixture({ store, templates: templateStore, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
+  const { invoke, external, contents, dialog } = ipcFixture({ profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
     sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli } });
   const listeners = new Set<(event: SessionEvent) => void>();
   const emitSession = (event: SessionEvent) => listeners.forEach((callback) => callback(event));
   contents.send.mockImplementation((_channel, event) => emitSession(event));
+  const profile = {
+    get: vi.fn(() => invoke<SavedProfile>("profile:get")),
+    save: vi.fn((changes: Profile) => invoke<SavedProfile>("profile:save", changes)),
+    storage: vi.fn(() => invoke<StorageUsage>("profile:storage")),
+    export: vi.fn(() => invoke<ExportResult>("profile:export")),
+  } satisfies ProfileBridge;
   const settings = {
     get: vi.fn(() => invoke<SavedSettings>("settings:get")),
     setTheme: vi.fn((theme: Theme) => invoke<SavedSettings>("settings:setTheme", theme)),
@@ -135,9 +146,9 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     delete: vi.fn((id: string) => invoke<void>("teams:delete", id)),
   } satisfies TeamBridge;
   const contextFiles = { status: vi.fn((scope: ContextFileScope, id: string) => invoke<ContextFileStatus[]>("contextFiles:status", scope, id)) };
-  window.loom = { templates, contextFiles, settings, agents: bridge, projects, teams, claude, codex, sessions };
+  window.loom = { profile, templates, contextFiles, settings, agents: bridge, projects, teams, claude, codex, sessions };
   await loadTheme();
-  return { ...bridge, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

@@ -1,4 +1,6 @@
 import { TemplateFileStore } from "./template-files.js";
+import { ProfileFileStore } from "./profile-files.js";
+import { registerProfileHandlers } from "./profile-ipc.js";
 import { registerTemplateHandlers } from "./template-ipc.js";
 import { SettingsFileStore } from "./settings-files.js";
 import { registerSettingsHandlers } from "./settings-ipc.js";
@@ -46,6 +48,8 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const root = app.getPath("userData");
     const settings = new SettingsFileStore(root);
     await settings.initialize();
+    const profile = new ProfileFileStore(root);
+    await profile.initialize();
     const keychain = createSystemKeychain();
     const store = new AgentFileStore(root, keychain);
     const claude = createClaudeCli({ keychain, override: () => settings.loadFailed ? null : settings.current.claudePath });
@@ -83,6 +87,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
     registerContextFilesHandlers(ipcMain, window.webContents, { agent: store, project: projects });
     registerTemplateHandlers(ipcMain, window.webContents, templates);
+    registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);

@@ -107,6 +107,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
     "agents:list", "agents:save", "agents:delete", "agents:addContextFiles", "agents:removeContextFile", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete", "projects:addContextFiles", "projects:removeContextFile", "contextFiles:status",
     "templates:list", "templates:save", "templates:delete",
+    "profile:get", "profile:save", "profile:storage", "profile:export",
     "teams:list", "teams:create", "teams:update", "teams:delete",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
@@ -241,4 +242,21 @@ it.each(["EACCES", "directory", "symlink"])("opens with a light theme and blocks
     expect(runner.resolve()).toBeUndefined();
     expect(cli.onPath).not.toHaveBeenCalled();
   }
+});
+
+it.each(["broken", "unreadable"])("starts normally when profile.json is %s and returns the load hint flag", async (kind) => {
+  const data = join(root, "Loom"); await fs.mkdir(data);
+  const profilePath = join(data, "profile.json"); await fs.writeFile(profilePath, kind === "broken" ? "broken JSON" : "{}");
+  if (kind === "unreadable") {
+    const read = fs.readFile.bind(fs);
+    vi.spyOn(fs, "readFile").mockImplementation((...args) => {
+      if (args[0] === profilePath) return Promise.reject(Object.assign(new Error("private failure"), { code: "EACCES" }));
+      return read(...args);
+    });
+  }
+  const f = fixture(); await runDesktop(f.electron);
+  expect(f.Window.instances[0].show).toHaveBeenCalledOnce(); expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
+  const contents = f.Window.instances[0].webContents;
+  const get = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "profile:get")![1];
+  expect(await get({ sender: contents, senderFrame: contents.mainFrame })).toEqual({ ok: true, value: { loadFailed: true } });
 });

@@ -1,3 +1,4 @@
+import { registerProfileHandlers } from "../src/profile-ipc.js";
 import { registerTemplateHandlers } from "../src/template-ipc.js";
 import { registerSettingsHandlers } from "../src/settings-ipc.js";
 import { registerContextFilesHandlers } from "../src/context-files-ipc.js";
@@ -55,7 +56,8 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, templates, teams, claude, codex, sessions, sessionRunner, settings }: {
+export function ipcFixture({ store, projects, templates, teams, claude, codex, sessions, sessionRunner, settings, profile }: {
+  profile?: Omit<Parameters<typeof registerProfileHandlers>[2], "window" | "dialog">;
   settings?: Omit<Parameters<typeof registerSettingsHandlers>[2], "shell" | "window" | "dialog">;
   sessions?: Parameters<typeof registerSessionHandlers>[2];
   sessionRunner?: Parameters<typeof registerSessionHandlers>[3];
@@ -73,7 +75,7 @@ export function ipcFixture({ store, projects, templates, teams, claude, codex, s
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const ipcMain = { handle: vi.fn((channel, handler) => { handlers.set(channel, handler); }) };
   const window = { webContents: contents } as unknown as BrowserWindow;
-  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
+  const dialog = { showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })), showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
   if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog });
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects, { window, dialog });
   if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });
@@ -83,6 +85,7 @@ export function ipcFixture({ store, projects, templates, teams, claude, codex, s
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };
   if (claude) registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude, external);
   if (codex) registerCodexHandlers(ipcMain, contents as unknown as WebContents, codex, external);
+  if (profile) registerProfileHandlers(ipcMain, contents as unknown as WebContents, { ...profile, window, dialog });
   if (settings) registerSettingsHandlers(ipcMain, contents as unknown as WebContents, { ...settings, shell: external, window, dialog });
   const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<StorageResult<T>> =>
     handlers.get(channel)!(event, ...args) as Promise<StorageResult<T>>;

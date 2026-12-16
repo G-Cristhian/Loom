@@ -48,7 +48,7 @@ it.each([
   expect(screen.getByRole("main").textContent).toBe("");
 });
 
-it("opens the profile placeholder and its Theme card from the banner avatar", async () => {
+it("opens the profile page and its Theme card from the banner avatar", async () => {
   const user = userEvent.setup(); render(createElement(App));
   const profile = within(screen.getByRole("banner")).getByRole("link", { name: S.profile.open });
   expect(profile.getAttribute("title")).toBe(S.profile.open);
@@ -58,7 +58,7 @@ it("opens the profile placeholder and its Theme card from the banner avatar", as
   expect(location.hash).toBe("#/profile");
   const main = within(screen.getByRole("main"));
   expect(await main.findByRole("heading", { name: S.profile.open, level: 1 })).toBeTruthy();
-  expect(main.getByText(S.profile.comingSoon)).toBeTruthy();
+  expect(main.getByRole("heading", { name: S.profile.identity })).toBeTruthy();
   const heading = main.getByRole("heading", { name: S.theme.label, level: 2 });
   const card = within(heading.closest('[data-slot="card"]')! as HTMLElement);
   const toggle = within(card.getByRole("radiogroup", { name: S.theme.label }));
