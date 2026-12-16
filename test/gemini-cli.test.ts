@@ -41,17 +41,19 @@ it("uses a live override and refuses invalid or blocked overrides without fallin
 it("strips inherited provider settings and foreign tokens before injecting only Loom's Gemini environment", async () => {
   const f = geminiFixture();
   const names = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT",
-    "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_SYSTEM_MD", "GEMINI_MODEL", "GEMINI_CLI_HOME", "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
+    "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL", "GEMINI_SYSTEM_MD", "GEMINI_MODEL",
+    "GEMINI_CLI_HOME", "GEMINI_CLI_SYSTEM_SETTINGS_PATH", "GEMINI_CLI_TRUST_WORKSPACE",
     "GEMINI_TELEMETRY_ENABLED", "GOOGLE_UNKNOWN", "GEMINI_UNKNOWN", "gemini_api_key", "google_api_key",
     "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"];
   for (const name of names) f.env[name] = "test-inherited-value";
+  f.env.GEMINI_CLI_TRUST_WORKSPACE = "true";
   const inherited = { ...f.env };
   await f.key.save(fakeKey);
   const resolved = await f.cli.resolve();
   expect(resolved && "env" in resolved).toBe(true);
   if (!resolved || !("env" in resolved)) throw new Error("Expected a resolved CLI");
   const added = { GEMINI_API_KEY: fakeKey, GEMINI_CLI_HOME: f.cliHome,
-    GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(f.cliHome, "loom-system-settings.json") };
+    GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(f.cliHome, "loom-system-settings.json"), GEMINI_CLI_TRUST_WORKSPACE: "false" };
   expect(resolved.env).toMatchObject({ ...added, KEEP: "kept", PATH: expect.stringContaining("/fake/bin") });
   for (const name of names.filter((name) => !(name in added))) expect(resolved.env).not.toHaveProperty(name);
   expect(f.env).toEqual(inherited);
@@ -76,9 +78,16 @@ it("atomically pins the exact read-only settings before every resolve, without a
   const content = await fs.readFile(path, "utf8");
   expect(JSON.parse(content)).toEqual({
     general: { plan: { enabled: true }, checkpointing: { enabled: false } },
-    security: { auth: { selectedType: "gemini-api-key", enforcedType: "gemini-api-key" }, folderTrust: { enabled: false } },
+    security: { auth: { selectedType: "gemini-api-key", enforcedType: "gemini-api-key" }, folderTrust: { enabled: true } },
     admin: { secureModeEnabled: true, extensions: { enabled: false }, mcp: { enabled: false }, skills: { enabled: false } },
-    tools: { exclude: ["run_shell_command", "write_file", "replace"] },
+    tools: {
+      core: ["read_file", "read_many_files", "glob", "grep_search", "list_directory"],
+      exclude: ["run_shell_command", "write_file", "replace", "web_fetch", "google_web_search", "save_memory", "invoke_agent", "exit_plan_mode"],
+    },
+    advanced: { excludedEnvVars: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL",
+      "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID", "GOOGLE_CLOUD_LOCATION",
+      "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_CLI_TRUST_WORKSPACE", "GEMINI_CLI_SYSTEM_SETTINGS_PATH", "GEMINI_CLI_HOME",
+      "GEMINI_SYSTEM_MD", "DEBUG", "DEBUG_MODE"] },
   });
   expect(content).not.toContain(fakeKey);
   if (process.platform !== "win32") {
@@ -109,15 +118,6 @@ it("returns a distinct no-key result when the saved key disappears, without writ
   expect(await fs.readdir(f.home)).toEqual([]);
 });
 
-it("requires an available keychain even if a fake status claims a saved key", async () => {
-  const f = geminiFixture();
-  vi.spyOn(f.key, "status").mockResolvedValue({ keychainAvailable: false, connected: true });
-  f.keychain.available.mockResolvedValue(false);
-  expect(await f.cli.status()).toEqual({ installed: true, ready: false });
-  expect(await f.cli.resolve()).toEqual({ error: "notConnected" });
-  expect(f.keychain.get).not.toHaveBeenCalled();
-});
-
 it.each(["get", "available"] as const)("does not leak a keychain %s failure", async (method) => {
   const f = geminiFixture();
   f.keychain[method].mockRejectedValue(new Error(`private keychain output ${fakeKey}`));
@@ -125,4 +125,5 @@ it.each(["get", "available"] as const)("does not leak a keychain %s failure", as
   expect(error).toMatchObject({ code: "storage", message: "storage" });
   expect(String(error)).not.toContain(fakeKey);
   expect(error).not.toHaveProperty("cause");
+  if (method === "available") expect(f.keychain.get).not.toHaveBeenCalled();
 });

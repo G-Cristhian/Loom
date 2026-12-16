@@ -13,7 +13,7 @@ export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): Sessi
       if (!value || typeof value !== "object") return [];
       if (value.type === "init") return [{ type: "cliId", id: value.session_id }];
       if (value.type === "message" && value.role === "assistant" && typeof value.content === "string") {
-        return [{ type: "delta", text: value.content }];
+        return [{ type: "delta", text: value.content, ...(value.delta === true ? {} : { replace: true }) }];
       }
       if (value.type === "result" && value.status === "success") return [{ type: "done" }];
       if (value.type === "result" && value.status === "error") return [{ type: "failed" }];

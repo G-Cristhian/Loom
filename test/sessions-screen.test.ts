@@ -301,6 +301,37 @@ it.each(["new", "saved"])("blocks a %s Gemini session without a saved key and li
   expect(f.sessions.send).not.toHaveBeenCalled(); expect(f.sessionSpawn.start).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["new", "rejected"], ["saved", "rejected"], ["new", "failed"], ["saved", "failed"],
+])("retries a %s Gemini session's %s connection check before enabling its composer", async (kind, failure) => {
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  await f.gemini.save("test-key-123");
+  let path = NEW_SESSION_ROUTE;
+  if (kind === "saved") {
+    const session = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "gemini", text: "Question" });
+    path = sessionPath(session.id);
+  }
+  if (failure === "rejected") f.gemini.status.mockRejectedValueOnce(new Error("fake status failure"));
+  else f.gemini.status.mockResolvedValueOnce({ ok: false, code: "storage" });
+  const pending = deferred<Awaited<ReturnType<typeof f.gemini.status>>>();
+  f.gemini.status.mockReturnValueOnce(pending.promise);
+  f.open(path); const user = userEvent.setup();
+  if (kind === "new") await user.selectOptions(await screen.findByRole("combobox", { name: S.sessions.agent }), "ada");
+  expect(await screen.findByText(S.settings.geminiKey.loadError)).toBeTruthy();
+  expect(textbox(S.sessions.message).disabled).toBe(true);
+  expect(button(S.sessions.send).disabled).toBe(true);
+  await user.click(button(S.common.retry));
+  await waitFor(() => expect(f.gemini.status).toHaveBeenCalledTimes(2));
+  expect(textbox(S.sessions.message).disabled).toBe(true);
+  await act(async () => pending.resolve({ ok: true, value: { keychainAvailable: true, connected: true } }));
+  await waitFor(() => expect(textbox(S.sessions.message).disabled).toBe(false));
+  expect(screen.queryByText(S.settings.geminiKey.loadError)).toBeNull();
+  expect(screen.queryByRole("button", { name: S.common.retry })).toBeNull();
+  await user.type(textbox(S.sessions.message), "Try again");
+  expect(button(S.sessions.send).disabled).toBe(false);
+  expect(f.sessions.send).not.toHaveBeenCalled();
+});
+
 it("shows the Gemini install message and opens only the main-process install guide", async () => {
   const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
   await f.gemini.save("test-key-123");
@@ -310,6 +341,8 @@ it("shows the Gemini install message and opens only the main-process install gui
   await waitFor(() => expect(textbox(S.sessions.message).disabled).toBe(false));
   await user.type(textbox(S.sessions.message), "Question"); await user.click(button(S.sessions.send));
   expect(await screen.findByText(S.sessions.gemini.notInstalled)).toBeTruthy();
+  expect(textbox(S.sessions.message).disabled).toBe(true);
+  expect(button(S.sessions.send).disabled).toBe(true);
   const link = screen.getByRole("link", { name: S.sessions.gemini.install });
   expect(link.getAttribute("href")).toBe("https://github.com/google-gemini/gemini-cli");
   await user.click(link);

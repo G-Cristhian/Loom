@@ -271,7 +271,6 @@ export const S = {
       loginError: "Sign-in failed. Try again.",
       logoutError: "Codex could not be signed out. Try again.",
     },
-    gemini: { hint: "Connect Gemini with an API key to chat with agents in Sessions." },
     picker: "AI backend",
     model: "Model",
     apiKey: "API key",

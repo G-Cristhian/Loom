@@ -45,7 +45,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
   const [retry, setRetry] = useState(0);
   const [infoError, setInfoError] = useState(false);
   const [folderError, setFolderError] = useState(false);
-  const [connections, setConnections] = useState({ claude: 0, codex: 0, gemini: 0 });
+  const [connections, setConnections] = useState({ claude: 0, codex: 0 });
   const [claudeBusy, setClaudeBusy] = useState(true);
   const [codexBusy, setCodexBusy] = useState(true);
   const [confirm, setConfirm] = useState(false);
@@ -63,7 +63,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
 
   async function refresh(backend: CliBackend, settings: SavedSettings) {
     setData((current) => current && { ...current, settings });
-    setConnections((current) => ({ ...current, [backend]: current[backend] + 1 }));
+    if (backend !== "gemini") setConnections((current) => ({ ...current, [backend]: current[backend] + 1 }));
     setInfoError(false);
     try {
       const info = await request(() => window.loom.settings.info());
@@ -107,16 +107,15 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
     <ProfileCard title={text.providers}>
       <section aria-label={text.claude} className="form"><h3>{text.claude}</h3><ClaudeConnection refreshKey={connections.claude} onBusyChange={setClaudeBusy} /></section>
       <section aria-label={text.chatgpt} className="form"><h3>{text.chatgpt}</h3><CodexConnection refreshKey={connections.codex} onBusyChange={setCodexBusy} /></section>
-      <section aria-label={text.gemini} className="form"><h3>{text.gemini}</h3><GeminiConnection />
-        <CliPath backend="gemini" override={settings.geminiPath} info={info.cli.gemini} busy={sessionBusy} loadFailed={settings.loadFailed}
-          onSaved={(settings) => refresh("gemini", settings)} />
-      </section>
+      <section aria-label={text.gemini} className="form"><h3>{text.gemini}</h3><GeminiConnection /></section>
     </ProfileCard>
     <ProfileCard title={text.advanced}>
       <CliPath backend="claude" override={settings.claudePath} info={info.cli.claude} busy={claudeBusy} loadFailed={settings.loadFailed}
         onSaved={(settings) => refresh("claude", settings)} />
       <CliPath backend="codex" override={settings.codexPath} info={info.cli.codex} busy={codexBusy} loadFailed={settings.loadFailed}
         onSaved={(settings) => refresh("codex", settings)} />
+      <CliPath backend="gemini" override={settings.geminiPath} info={info.cli.gemini} busy={sessionBusy} loadFailed={settings.loadFailed}
+        onSaved={(settings) => refresh("gemini", settings)} />
       {infoError && <Hint error>{text.infoError}</Hint>}
     </ProfileCard>
     <ConfirmDialog open={confirm} title={text.clearTitle} description={text.clearDescription}

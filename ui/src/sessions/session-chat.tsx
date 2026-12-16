@@ -5,24 +5,12 @@ import type { SavedAgent } from "../../../src/agents/agent";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Textarea } from "../components/ui/textarea";
-import { AgentLabel, Hint } from "../shared";
+import { AgentLabel, Hint, RetryHint } from "../shared";
 import { agentPath } from "../lib/hash-router";
 import { request } from "../lib/bridge-request";
 import { GEMINI_INSTALL_URL } from "../../../src/gemini-bridge";
 import type { SessionTurn } from "./use-session-events";
-
-export function useGeminiConnection(enabled: boolean, turnError?: SessionErrorCode) {
-  const [status, setStatus] = useState<{ error?: SessionErrorCode }>();
-  useEffect(() => {
-    let cancelled = false;
-    setStatus(undefined);
-    if (enabled) void request(() => window.loom.gemini.status()).then((value) => {
-      if (!cancelled) setStatus(value.keychainAvailable && value.connected ? {} : { error: "notConnected" });
-    }).catch(() => { if (!cancelled) setStatus({ error: "failed" }); });
-    return () => { cancelled = true; };
-  }, [enabled, turnError]);
-  return { checking: enabled && !status, error: enabled ? status?.error : undefined };
-}
+import { useGeminiConnection } from "./use-gemini-connection";
 
 export function SessionError({ code, agentId, backend }: { code: SessionErrorCode; agentId: string; backend?: string }) {
   const [installError, setInstallError] = useState(false);
@@ -92,7 +80,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
   }, [session.messages, streaming, turn?.running]);
   const atLimit = sessionAtLimit(session);
   const isGemini = session.agentBackend === "gemini";
-  const gemini = useGeminiConnection(isGemini, isGemini ? turn?.error : undefined);
+  const gemini = useGeminiConnection(isGemini, turn?.error);
   const connectionError = gemini.error ?? (isGemini && turn?.error === "notConnected" ? undefined : turn?.error);
   return <div className="session-chat">
     <header className="session-header"><h1>{session.title}</h1>
@@ -110,9 +98,11 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
     <div className="session-footer">
       {agentsReady && !agent && <Hint>{S.sessions.deletedAgent}</Hint>}
       {atLimit && <Hint>{S.sessions.limit}</Hint>}
-      {connectionError && <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />}
+      {gemini.error === "failed" ? <RetryHint onRetry={gemini.retry}>{S.settings.geminiKey.loadError}</RetryHint>
+        : connectionError && <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />}
       {error && <Hint error>{S.sessions.errors.failed}</Hint>}
-      <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || atLimit || gemini.checking || !!gemini.error} onSend={onSend} />
+      <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || atLimit || gemini.checking || !!gemini.error
+        || (isGemini && connectionError === "notInstalled")} onSend={onSend} />
     </div>
   </div>;
 }

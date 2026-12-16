@@ -4,9 +4,10 @@ export type RunnerEvent =
   | { type: "done"; text?: string }
   | { type: "failed" };
 export interface TurnConfig { prompt: string; model: string; cwd: string; cliSessionId?: string }
+export type CliResolution = { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
 export interface SessionAdapter {
   status(): Promise<{ installed: boolean; ready: boolean }>;
-  resolve(): Promise<{ command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined>;
+  resolve(): Promise<CliResolution>;
   args(config: TurnConfig): string[];
   input(text: string, config: TurnConfig): string;
   parse(line: string): RunnerEvent[];

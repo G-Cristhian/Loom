@@ -237,10 +237,11 @@ it("keeps running state when navigating from a session to Settings", async () =>
   await waitFor(() => expect((clearButton() as HTMLButtonElement).disabled).toBe(false));
 });
 
-it("chooses, validates and resets the Gemini CLI path inside the Gemini section", async () => {
+it("chooses, validates and resets the Gemini CLI path alongside the other paths in Advanced", async () => {
   const f = await open();
-  const section = within(screen.getByRole("region", { name: text.gemini }));
-  expect(section.getByRole("region", { name: text.geminiPath })).toBeTruthy();
+  const section = within(screen.getByRole("region", { name: text.advanced }));
+  for (const name of [text.claudePath, text.codexPath, text.geminiPath]) expect(section.getByRole("region", { name })).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: text.gemini })).queryByRole("region", { name: text.geminiPath })).toBeNull();
   const form = pathForm("gemini");
   expect(form.getByText(text.detected("/fake/bin/gemini"))).toBeTruthy();
   const command = join(f.root, "fixture.exe"); await fs.writeFile(command, "fake", { mode: 0o700 });

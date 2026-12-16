@@ -47,7 +47,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
       </ToggleGroup.Root>
     </>;
     case "backend": return <>
-      <Hint>{cliId ? S.backend[cliId].hint : S.backend.hint}</Hint>
+      {cliId !== "gemini" && <Hint>{cliId ? S.backend[cliId].hint : S.backend.hint}</Hint>}
       <Field label={S.backend.picker}>
         <NativeSelect value={draft.backend.id} onChange={(event) => {
           const id = event.target.value as BackendId;

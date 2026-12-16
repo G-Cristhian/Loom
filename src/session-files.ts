@@ -27,6 +27,7 @@ export class SessionFileStore extends SafeDirectory {
   clear(): Promise<void> {
     return this.queued(async () => {
       try {
+        await this.remove(join(this.root, "gemini-home", ".gemini", "tmp"));
         if (!(await this.stat(this.directory))) return;
         const entries = await fs.readdir(this.directory, { withFileTypes: true });
         const removals = await Promise.allSettled(entries.map((entry) => {

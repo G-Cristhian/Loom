@@ -514,7 +514,7 @@ it("runs and resumes Gemini through fake spawns, saves its init ID, and sends in
   expect(f.start.mock.calls[0]).toEqual(["/fake/bin/gemini", args, {
     cwd: f.workspace, detached: true, shell: false, stdio: ["pipe", "pipe", "ignore"],
     env: expect.objectContaining({ GEMINI_API_KEY: "test-key-123", GEMINI_CLI_HOME: f.gemini.cliHome,
-      GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(f.gemini.cliHome, "loom-system-settings.json") }),
+      GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(f.gemini.cliHome, "loom-system-settings.json"), GEMINI_CLI_TRUST_WORKSPACE: "false" }),
   }]);
   expect((f.children[0].stdin as PassThrough).read()?.toString())
     .toBe(`<agent_instructions>\n${harnessToConfig(f.agent.harness)}\n</agent_instructions>\n\nFirst question`);
@@ -524,12 +524,14 @@ it("runs and resumes Gemini through fake spawns, saves its init ID, and sends in
   f.line({ type: "tool_use" }); f.line({ type: "tool_result" });
   f.line({ type: "error", severity: "error", message: "Non-fatal fixture error" });
   f.line({ type: "message", role: "assistant", content: "Hello ", delta: true });
-  f.line({ type: "message", role: "assistant", content: "there" });
+  f.line({ type: "message", role: "assistant", content: "there", delta: true });
+  f.line({ type: "message", role: "assistant", content: "Hello there" });
   f.line({ type: "result", status: "success" }); await f.done();
   f.children[0].emit("close", 0);
-  expect(f.events).toEqual([{ sessionId, type: "started" }, { sessionId, type: "delta", text: "Hello there" },
+  expect(f.events).toEqual([{ sessionId, type: "started" }, { sessionId, type: "delta", text: "Hello there", replace: true },
     { sessionId, type: "done", message: expect.objectContaining({ role: "agent", text: "Hello there" }) }]);
-  expect(await f.sessions.get(sessionId)).toMatchObject({ agentBackend: "gemini", cliSessionId: cliId });
+  expect(await f.sessions.get(sessionId)).toMatchObject({ agentBackend: "gemini", cliSessionId: cliId,
+    messages: [expect.objectContaining({ role: "user" }), expect.objectContaining({ role: "agent", text: "Hello there" })] });
   expect(JSON.stringify(f.events)).not.toContain("test-key-123");
   await f.send(sessionId, "Next question"); await f.spawned(2);
   expect(f.start.mock.calls[1][1]).toEqual([...args, "--resume", cliId]);
