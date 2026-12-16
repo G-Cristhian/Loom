@@ -11,7 +11,7 @@ import { documentKey, EditorDocument, pendingDocument } from "./editor-document"
 import { EmptyState, Hint, LoadingSkeleton, RetryHint } from "../shared";
 import { FileTree } from "./file-tree";
 import { useEditorTheme } from "./use-editor-theme";
-import { languageForFile } from "./monaco";
+import { editorUri, languageForFile } from "./monaco";
 
 const editorOptions = { minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, automaticLayout: true };
 const statusText: Record<ReturnType<EditorDocument["getSnapshot"]>["status"], string> = {
@@ -94,7 +94,7 @@ export default function EditorPane({ project, root, onUnavailable }: {
       {file?.loading && <LoadingSkeleton />}
       {file?.notice && <EmptyState className="empty-state-fill"><Hint>{file.notice === "binary" ? S.editor.binaryFile : S.editor.tooLarge}</Hint></EmptyState>}
       {doc && <div className="monaco-editor-fill"><Editor key={doc.path}
-        path={`loom-editor://${project.id}/${encodeURIComponent(project.localPath!)}/${doc.path.split("/").map(encodeURIComponent).join("/")}`}
+        path={editorUri(project.localPath!, doc.path)}
         value={snapshot.content} language={language} theme={theme} loading={<LoadingSkeleton />}
         onChange={(value) => doc.edit(value ?? "")} options={options} /></div>}
     </Panel>

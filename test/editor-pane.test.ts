@@ -9,7 +9,7 @@ import { installFakeBridge } from "./fake-bridge.js";
 import { deferred } from "./agent-fixtures.js";
 import { loadTheme } from "../ui/src/lib/theme";
 
-vi.mock("../ui/src/editor/monaco", () => ({ languageForFile: (path: string) => path.endsWith(".ts") ? "typescript" : "plaintext" }));
+vi.mock("../ui/src/editor/monaco", () => ({ editorUri: (root: string, path: string) => `file://${root}/${path}`, languageForFile:(path: string) => path.endsWith(".ts") ? "typescript" : "plaintext" }));
 vi.mock("@monaco-editor/react", () => ({ default: ({ value, onChange, theme, language, path, options }: {
   value: string; onChange: (value: string) => void; theme: string; language: string; path: string; options: unknown;
 }) => createElement("textarea", { "aria-label": "Monaco fixture", value, "data-theme": theme, "data-language": language,
