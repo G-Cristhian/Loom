@@ -95,5 +95,11 @@ const bridge: LoomBridge = {
     logout: () => ipcRenderer.invoke("codex:logout"),
     openInstallGuide: () => ipcRenderer.invoke("codex:openInstallGuide"),
   },
+  gemini: {
+    status: () => ipcRenderer.invoke("gemini:status"),
+    save: (value) => ipcRenderer.invoke("gemini:save", value),
+    remove: () => ipcRenderer.invoke("gemini:remove"),
+    openKeyPage: () => ipcRenderer.invoke("gemini:openKeyPage"),
+  },
 };
 contextBridge.exposeInMainWorld("loom", bridge);

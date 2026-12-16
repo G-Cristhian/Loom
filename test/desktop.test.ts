@@ -111,6 +111,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "teams:list", "teams:create", "teams:update", "teams:delete",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
+    "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage",
     "sessions:clear", "sessions:list", "sessions:get", "sessions:send",
     "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
   ]);

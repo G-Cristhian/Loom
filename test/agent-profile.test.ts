@@ -319,7 +319,7 @@ it("leaves clean edits and reverted edits without an unsaved changes prompt", as
   fireEvent.change(textbox(S.identity.name), { target: { value: "Changed" } });
   fireEvent.change(textbox(S.identity.name), { target: { value: agent.identity.name } });
   await user.click(screen.getByRole("link", { name: S.nav.settings }));
-  await main().findByText(S.settings.comingSoon);
+  await main().findByText(S.settings.geminiKey.hint);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -432,7 +432,7 @@ it("keeps the profile and folder when delete fails, shows the safe error, and al
 
 it.each([
   ["files", S.templates.title, S.templates.emptyAdd],
-  ["settings", S.settings.title, S.settings.comingSoon],
+  ["settings", S.settings.title, S.settings.geminiKey.hint],
 ] as const)("opens the %s screen from the shell", async (key, title, content) => {
   const user = await openProfile(agent.identity.name);
   await user.click(screen.getByRole("link", { name: S.nav[key] }));

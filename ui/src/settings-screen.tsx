@@ -4,6 +4,7 @@ import { StorageError } from "../../src/storage-result";
 import type { CliBackend, CliPathInfo, SavedSettings, SettingsInfo } from "../../src/settings/settings";
 import { ClaudeConnection } from "./builder/claude-connection";
 import { CodexConnection } from "./builder/codex-connection";
+import { GeminiConnection } from "./settings/gemini-connection";
 import { Button } from "./components/ui/button";
 import { ConfirmDialog } from "./delete-confirmation";
 import { Hint, ProfileCard } from "./shared";
@@ -106,7 +107,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
     <ProfileCard title={text.providers}>
       <section aria-label={text.claude} className="form"><h3>{text.claude}</h3><ClaudeConnection refreshKey={connections.claude} onBusyChange={setClaudeBusy} /></section>
       <section aria-label={text.chatgpt} className="form"><h3>{text.chatgpt}</h3><CodexConnection refreshKey={connections.codex} onBusyChange={setCodexBusy} /></section>
-      <section aria-label={text.gemini}><h3>{text.gemini}</h3><Hint>{text.comingSoon}</Hint></section>
+      <section aria-label={text.gemini} className="form"><h3>{text.gemini}</h3><GeminiConnection /></section>
     </ProfileCard>
     <ProfileCard title={text.advanced}>
       <CliPath backend="claude" override={settings.claudePath} info={info.cli.claude} busy={claudeBusy} loadFailed={settings.loadFailed}

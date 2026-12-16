@@ -1,3 +1,7 @@
+import type { GeminiBridge, GeminiStatus } from "../src/bridge.js";
+import type { WebContents } from "electron";
+import { createGeminiKey } from "../src/gemini-key.js";
+import { registerGeminiHandlers } from "../src/gemini-ipc.js";
 import { ProfileFileStore } from "../src/profile-files.js";
 import type { Profile, SavedProfile, StorageUsage, ExportResult } from "../src/profile/profile.js";
 import type { ProfileBridge } from "../src/profile/bridge.js";
@@ -76,9 +80,10 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
     claudeCli: claudeFake.cli, codexCli: codexFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
-  const { invoke, external, contents, dialog } = ipcFixture({ profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
+  const { invoke, external, contents, dialog, ipcMain } = ipcFixture({ profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
     sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli } });
+  registerGeminiHandlers(ipcMain, contents as unknown as WebContents, createGeminiKey({ keychain }), external);
   const listeners = new Set<(event: SessionEvent) => void>();
   const emitSession = (event: SessionEvent) => listeners.forEach((callback) => callback(event));
   contents.send.mockImplementation((_channel, event) => emitSession(event));
@@ -111,6 +116,12 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     logout: vi.fn(() => invoke<void>("codex:logout")),
     openInstallGuide: vi.fn(() => invoke<void>("codex:openInstallGuide")),
   } satisfies CodexBridge;
+  const gemini = {
+    status: vi.fn(() => invoke<GeminiStatus>("gemini:status")),
+    save: vi.fn((value: string) => invoke<void>("gemini:save", value)),
+    remove: vi.fn(() => invoke<void>("gemini:remove")),
+    openKeyPage: vi.fn(() => invoke<void>("gemini:openKeyPage")),
+  } satisfies GeminiBridge;
   const claude = {
     status: vi.fn(() => invoke<ClaudeStatus>("claude:status")),
     login: vi.fn(() => invoke<void>("claude:login")),
@@ -152,9 +163,9 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     read: vi.fn((id: string, path: string) => invoke<EditorRead>("editor:read", id, path)),
     write: vi.fn((id: string, path: string, content: string, version: string, force = false) => invoke<EditorWrite>("editor:write", id, path, content, version, force)),
   } satisfies EditorBridge;
-  window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, claude, codex, sessions };
+  window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, claude, codex, gemini, sessions };
   await loadTheme();
-  return { ...bridge, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

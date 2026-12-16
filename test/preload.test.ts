@@ -1,3 +1,6 @@
+import type { WebContents } from "electron";
+import { createGeminiKey } from "../src/gemini-key.js";
+import { registerGeminiHandlers } from "../src/gemini-ipc.js";
 import { ProfileFileStore } from "../src/profile-files.js";
 import { TemplateFileStore } from "../src/template-files.js";
 import { SettingsFileStore } from "../src/settings-files.js";
@@ -54,8 +57,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await profile.initialize();
     const settings = new SettingsFileStore(root);
     await settings.initialize();
-    const { invoke, external, contents, dialog } = ipcFixture({ profile: { profile, root }, store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+    const { invoke, external, contents, dialog, ipcMain } = ipcFixture({ profile: { profile, root }, store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli } });
+    registerGeminiHandlers(ipcMain, contents as unknown as WebContents, createGeminiKey({ keychain }), external);
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
@@ -72,7 +76,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["editor", "profile", "settings", "agents", "projects", "templates", "teams", "contextFiles", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge)).toEqual(["editor", "profile", "settings", "agents", "projects", "templates", "teams", "contextFiles", "claude", "sessions", "codex", "gemini"]);
     expect(Object.keys(bridge.editor)).toEqual(["list", "read", "write"]);
     const folder = join(root, "editor-fixture"); await fs.mkdir(folder);
     await fs.writeFile(join(folder, "hello.txt"), "Hello");
@@ -160,6 +164,15 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await login).toEqual({ ok: false, code: "storage" });
     expect(await bridge.claude.openInstallGuide()).toEqual({ ok: true, value: undefined });
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_INSTALL_URL);
+    expect(Object.keys(bridge.gemini)).toEqual(["status", "save", "remove", "openKeyPage"]);
+    expect(await bridge.gemini.status()).toEqual({ ok: true, value: { keychainAvailable: true, connected: false } });
+    expect(await bridge.gemini.save("test-key-123")).toEqual({ ok: true, value: undefined });
+    expect(keychain.set).toHaveBeenCalledWith("gemini:api-key", "test-key-123");
+    expect(await bridge.gemini.status()).toEqual({ ok: true, value: { keychainAvailable: true, connected: true } });
+    expect(await bridge.gemini.remove()).toEqual({ ok: true, value: undefined });
+    expect(await bridge.gemini.status()).toEqual({ ok: true, value: { keychainAvailable: true, connected: false } });
+    expect(await bridge.gemini.openKeyPage()).toEqual({ ok: true, value: undefined });
+    expect(external.openExternal).toHaveBeenLastCalledWith("https://aistudio.google.com");
     expect(Object.keys(bridge.codex)).toEqual(["status", "login", "cancelLogin", "logout", "openInstallGuide"]);
     expect(await bridge.codex.status()).toEqual({ ok: true, value: { installed: true, signedIn: false } });
     const codexLogin = bridge.codex.login();
