@@ -210,3 +210,27 @@ it("sanitizes a timeout kill failure and releases the login lock", async () => {
   f.child.emit("close", 0);
   await next;
 });
+
+it("uses a valid override for commands and login, revalidates it and detects independently", async () => {
+  const f = cliFixture();
+  let override: string | undefined = join(f.home, "override-cli");
+  await fs.writeFile(override, "fake", { mode: 0o700 });
+  const cli = createCliRunner({ ...f.options, command: "fixture-cli", loginArgs: ["login"], override: () => override });
+  expect(cli.resolve()?.command).toBe(override);
+  await cli.run(["status"]);
+  expect(f.execute.mock.calls[0][0]).toBe(override);
+  expect(f.execute.mock.calls[0][2].env?.PATH?.split(delimiter)).toContain(f.home);
+  const login = cli.login();
+  expect(f.start.mock.calls[0][0]).toBe(override);
+  f.child.emit("close", 0); await login;
+  expect(f.onPath).not.toHaveBeenCalled();
+  expect(cli.detected()).toBe("/fake/bin/fixture-cli");
+  f.onPath.mockClear(); f.execute.mockClear(); f.start.mockClear();
+  await fs.rm(override);
+  expect(cli.resolve()).toBeUndefined();
+  expect(await cli.run(["status"])).toEqual({ installed: false, ok: false, output: "" });
+  await expect(cli.login()).rejects.toMatchObject({ code: "storage" });
+  expect(f.onPath).not.toHaveBeenCalled(); expect(f.execute).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
+  override = undefined;
+  expect(cli.resolve()?.command).toBe("/fake/bin/fixture-cli");
+});

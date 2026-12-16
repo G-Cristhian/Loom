@@ -1,3 +1,4 @@
+import { registerSettingsHandlers } from "../src/settings-ipc.js";
 import type { SessionFileStore } from "../src/session-files.js";
 import { sessionInput } from "../src/sessions/session.js";
 import { registerSessionHandlers } from "../src/session-ipc.js";
@@ -52,7 +53,8 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, teams, claude, codex, sessions, sessionRunner }: {
+export function ipcFixture({ store, projects, teams, claude, codex, sessions, sessionRunner, settings }: {
+  settings?: Omit<Parameters<typeof registerSettingsHandlers>[2], "shell">;
   sessions?: Parameters<typeof registerSessionHandlers>[2];
   sessionRunner?: Parameters<typeof registerSessionHandlers>[3];
   store?: Parameters<typeof registerAgentHandlers>[2];
@@ -71,9 +73,10 @@ export function ipcFixture({ store, projects, teams, claude, codex, sessions, se
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects);
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
-  const external = { openExternal: vi.fn(async (_url: string) => {}) };
+  const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };
   if (claude) registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude, external);
   if (codex) registerCodexHandlers(ipcMain, contents as unknown as WebContents, codex, external);
+  if (settings) registerSettingsHandlers(ipcMain, contents as unknown as WebContents, { ...settings, shell: external });
   const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<StorageResult<T>> =>
     handlers.get(channel)!(event, ...args) as Promise<StorageResult<T>>;
   return { page, frame, contents, event, handlers, ipcMain, invoke, external };

@@ -135,3 +135,50 @@ it("creates the workspace safely at startup and refuses a symlink", async () => 
   await fs.rmdir(workspace); await fs.mkdir(join(root, "target")); await fs.symlink(join(root, "target"), workspace);
   await expect(store.ensureWorkspace()).rejects.toMatchObject({ code: "storage" });
 });
+
+it("clears every session folder, including malformed ones, and leaves workspace and other data alone", async () => {
+  await store.create(input); await store.create(input);
+  expect(await store.list()).toHaveLength(2);
+  await fs.mkdir(join(root, "sessions", "not a valid id"));
+  await fs.writeFile(join(root, "sessions", "not a valid id", "broken.json"), "broken");
+  for (const name of ["session-workspace", "agents", "projects", "teams"]) {
+    await fs.mkdir(join(root, name), { recursive: true });
+    await fs.writeFile(join(root, name, "keep"), name);
+  }
+  await fs.writeFile(join(root, "settings.json"), "{}");
+  await store.clear();
+  expect(await fs.readdir(join(root, "sessions"))).toEqual([]);
+  expect(await store.list()).toEqual([]);
+  expect(await new SessionFileStore(root).list()).toEqual([]);
+  for (const name of ["session-workspace", "agents", "projects", "teams"]) expect(await fs.readFile(join(root, name, "keep"), "utf8")).toBe(name);
+  expect(await fs.readFile(join(root, "settings.json"), "utf8")).toBe("{}");
+  await store.clear();
+  const created = store.create(input);
+  const clearing = store.clear();
+  await Promise.all([created, clearing]);
+  expect(await store.list()).toEqual([]);
+});
+
+it("reports partial clearing failure and invalidates cached summaries so a retry can finish", async () => {
+  const first = await store.create(input); await store.create(input);
+  await store.list();
+  const remove = fs.rm.bind(fs);
+  const spy = vi.spyOn(fs, "rm").mockImplementation(async (path, options) => {
+    if (path === join(root, "sessions", first.id)) throw new Error("private failure");
+    return remove(path, options);
+  });
+  try {
+    await expect(store.clear()).rejects.toMatchObject({ code: "storage", message: "storage" });
+    expect((await store.list()).map((item) => item.id)).toEqual([first.id]);
+  } finally { spy.mockRestore(); }
+  await store.clear(); expect(await store.list()).toEqual([]);
+});
+
+it("does not follow links while clearing and accepts a missing sessions folder", async () => {
+  await fs.mkdir(join(root, "other")); await fs.writeFile(join(root, "other", "keep"), "keep");
+  await fs.symlink(join(root, "other"), join(root, "sessions", "linked"));
+  await expect(store.clear()).rejects.toMatchObject({ code: "storage" });
+  expect(await fs.readFile(join(root, "other", "keep"), "utf8")).toBe("keep");
+  await fs.rm(join(root, "sessions"), { recursive: true });
+  await store.clear(); expect(await store.list()).toEqual([]);
+});

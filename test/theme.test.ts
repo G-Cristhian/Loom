@@ -1,88 +1,95 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
 import { installFakeBridge } from "./fake-bridge.js";
-
 import { THEME_KEY } from "../ui/src/lib/storage-keys";
-
-beforeEach(async () => { await installFakeBridge(); });
-
-const html = readFileSync(join(import.meta.dirname, "../ui/index.html"), "utf8");
-const boot = readFileSync(join(import.meta.dirname, "../ui/public/theme-boot.js"), "utf8");
+import { loadTheme } from "../ui/src/lib/theme";
+import { deferred } from "./agent-fixtures.js";
+import type { StorageResult } from "../src/storage-result.js";
+import type { SavedSettings } from "../src/settings/settings.js";
 
 afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  localStorage.clear();
+  cleanup(); vi.restoreAllMocks(); localStorage.clear(); location.hash = "";
   document.documentElement.removeAttribute("data-theme");
 });
 
-it.each([
-  [null, "light"],
-  ["invalid", "light"],
-  ["light", "light"],
-  ["dark", "dark"],
-  ["auto", null],
-])("boots and renders saved theme %s as %s", (saved, expected) => {
-  if (saved) localStorage.setItem(THEME_KEY, saved);
-  new Function(boot)();
-  expect(document.documentElement.getAttribute("data-theme")).toBe(expected);
+it.each(["light", "dark", "auto"] as const)("loads saved %s before rendering", async (theme) => {
+  const f = await installFakeBridge(); await f.settingsStore.update({ theme });
+  await loadTheme();
+  expect(document.documentElement.getAttribute("data-theme")).toBe(theme === "auto" ? null : theme);
   render(createElement(App));
-  expect(document.documentElement.getAttribute("data-theme")).toBe(expected);
+  expect(screen.getByRole("radio", { name: S.theme[theme] }).getAttribute("aria-checked")).toBe("true");
 });
 
-it("keeps the theme boot before the renderer and permitted by the content policy", () => {
-  const script = '<script src="/theme-boot.js"></script>';
-  expect(html).toContain(script);
-  expect(html.indexOf(script)).toBeLessThan(html.indexOf("</head>"));
-  expect(html).toContain("script-src 'self';");
-  expect(boot).toContain(JSON.stringify(THEME_KEY));
+it.each(["light", "dark", "auto"] as const)("copies legacy %s to settings, then removes it exactly once", async (theme) => {
+  const f = await installFakeBridge();
+  localStorage.setItem(THEME_KEY, theme);
+  const remove = vi.spyOn(Storage.prototype, "removeItem");
+  const pending = deferred<StorageResult<SavedSettings>>();
+  f.settings.setTheme.mockReturnValueOnce(pending.promise);
+  const loading = loadTheme();
+  await waitFor(() => expect(f.settings.setTheme).toHaveBeenCalledWith(theme));
+  expect(remove).not.toHaveBeenCalled();
+  const saved = await f.settingsStore.update({ theme }); pending.resolve({ ok: true, value: saved }); await loading;
+  expect(localStorage.getItem(THEME_KEY)).toBeNull();
+  expect(remove).toHaveBeenCalledWith(THEME_KEY);
+  await loadTheme(); expect(f.settings.setTheme).toHaveBeenCalledOnce();
 });
 
-it("switches themes, persists the choice, and clears the default", async () => {
-  const user = userEvent.setup();
-  render(createElement(App));
-  for (const theme of ["dark", "auto", "light"] as const) {
-    await user.click(screen.getByRole("radio", { name: S.theme[theme] }));
-    expect(document.documentElement.getAttribute("data-theme")).toBe(theme === "auto" ? null : theme);
-    expect(localStorage.getItem(THEME_KEY)).toBe(theme === "light" ? null : theme);
-    expect(screen.getByRole("radio", { name: S.theme[theme] }).getAttribute("aria-checked")).toBe("true");
-  }
+it("prefers saved settings over a legacy value and ignores invalid legacy values", async () => {
+  const f = await installFakeBridge();
+  localStorage.setItem(THEME_KEY, "bad"); await loadTheme();
+  expect(f.settings.setTheme).not.toHaveBeenCalled();
+  await f.settingsStore.update({ theme: "dark" }); localStorage.setItem(THEME_KEY, "auto");
+  await loadTheme();
+  expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  expect(f.settings.setTheme).not.toHaveBeenCalled(); expect(localStorage.getItem(THEME_KEY)).toBeNull();
 });
 
-it("keeps the current choice when the selected toggle is clicked again", async () => {
-  const user = userEvent.setup();
-  render(createElement(App));
-  await user.click(screen.getByRole("radio", { name: S.theme.light }));
-  expect(screen.getByRole("radio", { name: S.theme.light }).getAttribute("aria-checked")).toBe("true");
+it("retains the legacy key when migration cannot be saved and retries on the next load", async () => {
+  const f = await installFakeBridge(); localStorage.setItem(THEME_KEY, "dark");
+  f.settings.setTheme.mockResolvedValueOnce({ ok: false, code: "storage" });
+  await loadTheme();
+  expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  expect(localStorage.getItem(THEME_KEY)).toBe("dark");
+  await loadTheme(); expect(localStorage.getItem(THEME_KEY)).toBeNull();
+  expect(f.settingsStore.current.theme).toBe("dark");
+});
+
+it("falls back to light on a settings error and tolerates inaccessible local storage", async () => {
+  const f = await installFakeBridge(); await f.settingsStore.update({ theme: "dark" });
+  f.settings.get.mockRejectedValueOnce(new Error("unavailable")); await loadTheme();
   expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("unavailable"); });
+  await loadTheme(); expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
 });
 
-it("keeps each session choice when storage writes and removal throw", async () => {
-  localStorage.setItem(THEME_KEY, "dark");
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage unavailable"); });
-  vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("Storage unavailable"); });
-  const user = userEvent.setup();
-  const { rerender } = render(createElement(App));
+it("keeps the General picker and sidebar in sync and persists every choice", async () => {
+  const f = await installFakeBridge(); location.hash = "#/settings";
+  render(createElement(App)); const user = userEvent.setup();
+  const picker = await screen.findByRole("combobox", { name: S.settings.theme });
+  await user.selectOptions(picker, "dark");
+  expect(screen.getByRole("radio", { name: S.theme.dark }).getAttribute("aria-checked")).toBe("true");
   for (const theme of ["auto", "light", "dark"] as const) {
     await user.click(screen.getByRole("radio", { name: S.theme[theme] }));
-    rerender(createElement(App));
+    expect((picker as HTMLSelectElement).value).toBe(theme);
     expect(document.documentElement.getAttribute("data-theme")).toBe(theme === "auto" ? null : theme);
-    expect(screen.getByRole("radio", { name: S.theme[theme] }).getAttribute("aria-checked")).toBe("true");
-    expect(localStorage.getItem(THEME_KEY)).toBe("dark");
+    await waitFor(() => expect(f.settingsStore.current.theme).toBe(theme));
   }
+  const calls = f.settings.setTheme.mock.calls.length;
+  await user.click(screen.getByRole("radio", { name: S.theme.dark }));
+  expect(f.settings.setTheme).toHaveBeenCalledTimes(calls);
 });
 
-it("boots and renders light when storage reads throw", () => {
-  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage unavailable"); });
-  new Function(boot)();
-  expect(document.documentElement.getAttribute("data-theme")).toBe("light");
-  render(createElement(App));
-  expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+it("keeps an unsaved choice for this run without an alarming error", async () => {
+  const f = await installFakeBridge(); f.settings.setTheme.mockResolvedValue({ ok: false, code: "storage" });
+  const user = userEvent.setup(); const { rerender } = render(createElement(App));
+  await user.click(screen.getByRole("radio", { name: S.theme.dark }));
+  await act(async () => { rerender(createElement(App)); });
+  expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  expect(screen.queryByRole("alert")).toBeNull();
 });

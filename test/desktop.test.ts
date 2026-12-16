@@ -18,6 +18,7 @@ function fixture() {
   const paths = new Map([["userData", join(root, "Loom")]]);
   const app = Object.assign(new EventEmitter(), {
     setName: vi.fn(),
+    getVersion: vi.fn(() => "0.1.0"),
     getPath: vi.fn((name: string) => {
       const path = paths.get(name);
       if (!path) throw new Error("Unexpected path lookup");
@@ -107,6 +108,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "sessions:list", "sessions:get", "sessions:send",
+    "settings:get", "settings:setTheme", "settings:setCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases", "sessions:clear",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({
@@ -179,4 +181,26 @@ it("reports a data-directory startup failure without opening a window", async ()
   expect(f.Window.instances).toHaveLength(0);
   expect(f.dialog.showErrorBox).toHaveBeenCalledExactlyOnceWith(S.app.name, S.app.openFailed);
   expect(f.app.exit).toHaveBeenCalledWith(1);
+});
+
+it("loads persisted overrides before constructing CLIs and keeps their callbacks current after IPC saves", async () => {
+  const data = join(root, "Loom");
+  await fs.mkdir(data);
+  const command = join(root, "fixture-cli");
+  await fs.writeFile(command, "fake", { mode: 0o700 });
+  await fs.writeFile(join(data, "settings.json"), JSON.stringify({ theme: "dark", claudePath: command }));
+  const f = fixture();
+  await runDesktop(f.electron);
+  const claudeOptions = vi.mocked(claudeModule.createClaudeCli).mock.calls.at(-1)![0];
+  const codexOptions = vi.mocked(codexModule.createCodexCli).mock.calls.at(-1)![0];
+  expect(claudeOptions.override?.()).toBe(command);
+  expect(codexOptions?.override?.()).toBeUndefined();
+  const contents = f.Window.instances[0].webContents;
+  const event = { sender: contents, senderFrame: contents.mainFrame };
+  const handler = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "settings:setCliPath")![1];
+  expect(await handler(event, "codex", command)).toMatchObject({ ok: true });
+  expect(codexOptions?.override?.()).toBe(command);
+  expect(await handler(event, "claude", "")).toMatchObject({ ok: true });
+  expect(claudeOptions.override?.()).toBeUndefined();
+  expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
 });

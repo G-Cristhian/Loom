@@ -35,20 +35,20 @@ export function cliFixture(command = "fixture-cli", response: { stdout?: string;
   return { options, execute, start, child, stdin, onPath, env, home };
 }
 
-export function claudeFixture() {
+export function claudeFixture(override?: CliOptions["override"]) {
   const f = cliFixture("claude", { stdout: '{"loggedIn":false}' });
   const keychain = fakeKeychain();
-  return { ...f, keychain, cli: createClaudeCli({ ...f.options, keychain }) };
+  return { ...f, keychain, cli: createClaudeCli({ ...f.options, keychain, override }) };
 }
 
-export function codexFixture() {
+export function codexFixture(override?: CliOptions["override"]) {
   const f = cliFixture("codex", {
     error: Object.assign(new Error("Not logged in"), { code: 1 }), stderr: "Not logged in",
   });
   Object.assign(f.env, {
     CODEX_HOME: join(f.home, "custom-codex"), OPENAI_API_KEY: "fixture-openai-key", CODEX_API_KEY: "fixture-codex-key",
   });
-  return { ...f, cli: createCodexCli(f.options) };
+  return { ...f, cli: createCodexCli({ ...f.options, override }) };
 }
 
 export function sessionSpawnFixture() {

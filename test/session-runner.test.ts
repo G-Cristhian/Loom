@@ -378,3 +378,36 @@ it("batches independently per session and preserves Codex replacement deltas", a
   ]);
   f.line({ type: "turn.completed" }, 0); f.line({ type: "turn.completed" }, 1); await f.done(2);
 });
+
+it("stays busy from request setup through final persistence while any turn is active", async () => {
+  const f = await fixture();
+  const pending = deferred<ReturnType<typeof savedAgent>[]>();
+  f.agents.list.mockReturnValueOnce(pending.promise);
+  expect(f.runner.busy()).toBe(false);
+  const sending = f.send();
+  expect(f.runner.busy()).toBe(true);
+  pending.resolve([f.agent]); await sending; await f.spawned();
+  await f.send(); await f.spawned(2);
+  const write = deferred();
+  const append = f.sessions.appendMessage.bind(f.sessions);
+  vi.spyOn(f.sessions, "appendMessage").mockImplementationOnce(async (...args) => { await write.promise; return append(...args); });
+  f.line({ type: "result", subtype: "success", result: "Answer", is_error: false }, 0);
+  expect(f.runner.busy()).toBe(true);
+  write.resolve(); await f.done();
+  expect(f.runner.busy()).toBe(true);
+  f.result(); await f.done(2);
+  expect(f.runner.busy()).toBe(false);
+});
+
+it.each(["claude", "codex"] as const)("uses the %s override for sessions and preserves token delivery", async (backend) => {
+  const command = join(root, "override-cli");
+  await fs.writeFile(command, "fake", { mode: 0o700 });
+  const f = await fixture(backend);
+  const cli = backend === "claude" ? claudeFixture(() => command) : codexFixture(() => command);
+  if ("saveToken" in cli.cli) await cli.cli.saveToken(fakeToken);
+  vi.spyOn(f[backend].cli, "resolve").mockImplementation(() => cli.cli.resolve());
+  await f.send(); await f.spawned();
+  expect(f.start.mock.calls[0][0]).toBe(command);
+  if (backend === "claude") expect(f.start.mock.calls[0][2].env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(fakeToken);
+  f.children[0].emit("close", 0); await f.done();
+});

@@ -1,32 +1,40 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+import { isTheme, type Theme } from "../../../src/settings/settings";
+import { request } from "./bridge-request";
 import { THEME_KEY } from "./storage-keys";
-export type Theme = "auto" | "light" | "dark";
-function readTheme(): Theme {
-  try {
-    const t = localStorage.getItem(THEME_KEY);
-    if (t === "auto" || t === "dark") return t;
-  } catch {
-    /* Light is the default. */
-  }
-  return "light";
+export type { Theme } from "../../../src/settings/settings";
+
+let theme: Theme = "light";
+const listeners = new Set<() => void>();
+function applyTheme(value: Theme) {
+  theme = value;
+  if (value === "auto") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", value);
+  listeners.forEach((listener) => listener());
 }
-export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(readTheme);
-  useEffect(() => {
-    if (theme === "auto")
-      document.documentElement.removeAttribute("data-theme");
-    else document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
-  return [
-    theme,
-    (value: Theme) => {
-      try {
-        if (value === "light") localStorage.removeItem(THEME_KEY);
-        else localStorage.setItem(THEME_KEY, value);
-      } catch {
-        /* Keep this page's choice. */
+
+export async function loadTheme(): Promise<void> {
+  let value: Theme = "light";
+  try {
+    const settings = await request(() => window.loom.settings.get());
+    value = settings.theme;
+    try {
+      const legacy = localStorage.getItem(THEME_KEY);
+      if (!settings.themeSaved && isTheme(legacy)) {
+        value = legacy;
+        await request(() => window.loom.settings.setTheme(legacy));
       }
-      setTheme(value);
-    },
-  ] as const;
+      localStorage.removeItem(THEME_KEY);
+    } catch { /* Keep the choice for this run and retry an unsaved migration next time. */ }
+  } catch { /* Light is the default when settings are unavailable. */ }
+  applyTheme(value);
+}
+
+function setTheme(value: Theme) {
+  applyTheme(value);
+  void request(() => window.loom.settings.setTheme(value)).catch(() => {});
+}
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export function useTheme() {
+  return [useSyncExternalStore(subscribe, () => theme), setTheme] as const;
 }

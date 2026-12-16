@@ -1,4 +1,4 @@
-export type StorageErrorCode = "storage" | "keychain" | "invalid";
+export type StorageErrorCode = "storage" | "keychain" | "invalid" | "busy";
 
 export class StorageError extends Error {
   constructor(public readonly code: StorageErrorCode) {

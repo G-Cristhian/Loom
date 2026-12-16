@@ -1,6 +1,6 @@
 import type { ChildProcess, ExecFileException, ExecFileOptionsWithStringEncoding } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, resolve } from "node:path";
+import { delimiter, isAbsolute, resolve } from "node:path";
 
 export type Exec = (command: string, args: string[], options: ExecFileOptionsWithStringEncoding,
   callback: (error: ExecFileException | null, stdout: string, stderr: string) => void) => Pick<ChildProcess, "stdin">;
@@ -13,4 +13,13 @@ export function onPath(command: string, env: NodeJS.ProcessEnv = process.env): s
       if (statSync(file).isFile()) return file;
     } catch { /* Try the next PATH entry. */ }
   }
+}
+
+export function validExecutable(path: string): boolean {
+  if (!isAbsolute(path)) return false;
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+    return true;
+  } catch { return false; }
 }
