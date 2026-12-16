@@ -61,7 +61,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       sessionRunner.stopAll();
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
     });
-    await Promise.all([store.initialize(), projects.initialize(), teams.initialize(), sessions.initialize()]);
+    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), sessions.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,

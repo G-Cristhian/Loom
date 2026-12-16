@@ -51,6 +51,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   await projectStore.initialize();
   for (const project of initialProjects) await projectStore.create(project);
   const templateStore = new TemplateFileStore(root);
+  await templateStore.initialize();
   const teamStore = new TeamFileStore(root, (id) => store.has(id));
   await teamStore.initialize();
   for (const team of initialTeams) await teamStore.create(team);

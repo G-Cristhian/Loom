@@ -1,17 +1,17 @@
-import type { SavedTemplate } from "../../../src/templates/template";
-import { ConfirmDialog } from "../delete-confirmation";
 import { useState } from "react";
 import { S } from "../../../src/strings";
 import { isSessionBackend, type SessionInput } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
 import type { SavedProject } from "../../../src/projects/project";
+import type { SavedTemplate } from "../../../src/templates/template";
+import { ConfirmDialog } from "../delete-confirmation";
 import { Card } from "../components/ui/card";
 import { Field, Hint, NativeSelect } from "../shared";
 import { NEW_AGENT_ROUTE } from "../lib/hash-router";
 import { Composer } from "./session-chat";
 
-export function SessionLauncher({ agents, projects, templates = [], loading, resourcesError, sending, error, onSend }: {
-  templates?: SavedTemplate[]; agents: SavedAgent[]; projects: SavedProject[]; loading: boolean; resourcesError: boolean;
+export function SessionLauncher({ agents, projects, templates, loading, resourcesError, sending, error, onSend }: {
+  agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loading: boolean; resourcesError: boolean;
   sending: boolean; error?: string; onSend: (input: SessionInput) => Promise<boolean>;
 }) {
   const [agentId, setAgentId] = useState("");
@@ -27,13 +27,13 @@ export function SessionLauncher({ agents, projects, templates = [], loading, res
     if (!id) { setTemplateId(""); return; }
     const template = templates.find((item) => item.id === id);
     if (!template) return;
-    if (!text || text === lastFill) fill(template);
+    if (!text.trim() || text === lastFill) fill(template);
     else setPendingTemplate(template);
   }
   function changeText(value: string) {
     setText(value);
     // Reset the selection when cleared so choosing that same option emits a change.
-    if (!value) setTemplateId("");
+    if (!value.trim()) setTemplateId("");
   }
   let content;
   if (loading) content = <Hint>{S.sessions.resourcesLoading}</Hint>;

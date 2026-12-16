@@ -4,7 +4,7 @@ import { ipcFixture } from "./agent-fixtures.js";
 
 const input = { name: "Research", text: "Research this" };
 function fixture() {
-  const saved = { ...input, id: "research", updatedAt: "2026-01-01T00:00:00.000Z" };
+  const saved = { ...input, id: "research.md", updatedAt: "2026-01-01T00:00:00.000Z" };
   const store = { list: vi.fn(async () => [saved]), save: vi.fn(async () => saved), delete: vi.fn(async () => {}) };
   return { ...ipcFixture({ templates: store }), store, saved };
 }
@@ -26,7 +26,7 @@ it.each(["unknown", "subframe", "missing", "destroyed"])("rejects template calls
   if (kind === "subframe") Object.assign(f.event, { senderFrame: { ...f.frame } });
   if (kind === "missing") Object.assign(f.event, { senderFrame: null });
   if (kind === "destroyed") f.contents.isDestroyed.mockReturnValue(true);
-  for (const [channel, args] of [["list", []], ["save", [input]], ["delete", ["research"]]] as const) {
+  for (const [channel, args] of [["list", []], ["save", [input]], ["delete", ["research.md"]]] as const) {
     expect(await f.invoke(`templates:${channel}`, ...args)).toEqual({ ok: false, code: "invalid" });
     expect(f.store[channel]).not.toHaveBeenCalled();
   }
@@ -34,7 +34,7 @@ it.each(["unknown", "subframe", "missing", "destroyed"])("rejects template calls
 
 it("rejects wrong argument counts before accessing the store", async () => {
   const f = fixture();
-  for (const [channel, args] of [["list", [1]], ["save", []], ["save", [input, "research", "extra"]], ["delete", []], ["delete", ["research", "extra"]]] as const) {
+  for (const [channel, args] of [["list", [1]], ["save", []], ["save", [input, "research.md", "extra"]], ["delete", []], ["delete", ["research.md", "extra"]]] as const) {
     expect(await f.invoke(`templates:${channel}`, ...args)).toEqual({ ok: false, code: "invalid" });
     expect(f.store[channel]).not.toHaveBeenCalled();
   }
@@ -44,7 +44,7 @@ it.each(["invalid", "storage", "unexpected"])("returns safe errors for %s failur
   const f = fixture();
   const error = code === "unexpected" ? new Error("private path") : new StorageError(code as "invalid" | "storage");
   for (const fn of Object.values(f.store)) fn.mockRejectedValue(error);
-  for (const [channel, args] of [["list", []], ["save", [input]], ["delete", ["research"]]] as const) {
+  for (const [channel, args] of [["list", []], ["save", [input]], ["delete", ["research.md"]]] as const) {
     expect(await f.invoke(`templates:${channel}`, ...args)).toEqual({ ok: false, code: code === "unexpected" ? "storage" : code });
   }
 });

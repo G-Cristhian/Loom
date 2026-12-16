@@ -41,6 +41,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const projects = new ProjectFileStore(root, (id) => store.has(id));
     await projects.initialize();
     const templates = new TemplateFileStore(root);
+    await templates.initialize();
     const teams = new TeamFileStore(root, (id) => store.has(id));
     await teams.initialize();
     const claude = claudeFixture();
@@ -75,10 +76,10 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     if (!template.ok) throw new Error("Save failed");
     expect(await bridge.templates.list()).toEqual({ ok: true, value: [template.value] });
     const edited = await bridge.templates.save({ name: "Renamed", text: "Updated" }, template.value.id);
-    expect(edited).toMatchObject({ ok: true, value: { id: "renamed", name: "Renamed", text: "Updated" } });
+    expect(edited).toMatchObject({ ok: true, value: { id: "renamed.md", name: "Renamed", text: "Updated" } });
     expect(await bridge.templates.save({ name: "", text: "Blank name" })).toEqual({ ok: false, code: "invalid" });
     expect(await bridge.templates.delete("../bad")).toEqual({ ok: false, code: "invalid" });
-    expect(await bridge.templates.delete("renamed")).toEqual({ ok: true, value: undefined });
+    expect(await bridge.templates.delete("renamed.md")).toEqual({ ok: true, value: undefined });
     expect(await bridge.templates.list()).toEqual({ ok: true, value: [] });
     expect(Object.keys(bridge.settings)).toEqual(["get", "setTheme", "chooseCliPath", "resetCliPath", "info", "openDataFolder", "openReleases"]);
     expect(await bridge.settings.get()).toEqual({ ok: true, value: {} });

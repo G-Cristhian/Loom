@@ -302,7 +302,7 @@ it.each([
   dialog = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
   await user.click(within(dialog).getByRole("button", { name: "Discard changes" }));
   expect(location.hash).toBe("#/files");
-  expect(main().getByText(S.templates.emptyAdd)).toBeTruthy();
+  expect(await main().findByText(S.templates.emptyAdd)).toBeTruthy();
   expect(await fileSnapshot()).toEqual(before);
   expect(bridge.save).not.toHaveBeenCalled();
 });
@@ -319,7 +319,7 @@ it("leaves clean edits and reverted edits without an unsaved changes prompt", as
   fireEvent.change(textbox(S.identity.name), { target: { value: "Changed" } });
   fireEvent.change(textbox(S.identity.name), { target: { value: agent.identity.name } });
   await user.click(screen.getByRole("link", { name: S.nav.settings }));
-  await main().findByText(S.placeholder.comingSoon);
+  await main().findByText(S.settings.comingSoon);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -430,12 +430,15 @@ it("keeps the profile and folder when delete fails, shows the safe error, and al
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual([]);
 });
 
-it.each(["files", "settings"] as const)("opens the %s screen from the sidebar", async (key) => {
+it.each([
+  ["files", S.templates.title, S.templates.emptyAdd],
+  ["settings", S.settings.title, S.settings.comingSoon],
+] as const)("opens the %s screen from the sidebar", async (key, title, content) => {
   const user = await openProfile(agent.identity.name);
   await user.click(screen.getByRole("link", { name: S.nav[key] }));
-  await main().findByRole("heading", { name: key === "files" ? S.templates.title : S.nav[key] });
+  await main().findByRole("heading", { name: title });
   expect(location.hash).toBe(`#/${key}`);
-  expect(main().getByText(key === "files" ? S.templates.emptyAdd : S.placeholder.comingSoon)).toBeTruthy();
+  expect(await main().findByText(content)).toBeTruthy();
   expect(screen.getByRole("link", { name: /Ada/ }).getAttribute("aria-current")).toBeNull();
 });
 

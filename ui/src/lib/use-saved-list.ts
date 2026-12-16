@@ -8,6 +8,12 @@ export function useSavedList<T extends { id: string }>(list: () => Promise<T[]>,
   const [items, setItems] = useState<T[]>([]);
   const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [reloadCount, setReloadCount] = useState(0);
+  const reload = useCallback(() => {
+    setLoading(true);
+    setLoadError(false);
+    setReloadCount((count) => count + 1);
+  }, []);
   const add = useCallback((incoming: T[]) => {
     setItems((current) => mergeById(current, incoming, compare));
   }, [compare]);
@@ -17,13 +23,22 @@ export function useSavedList<T extends { id: string }>(list: () => Promise<T[]>,
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setLoadError(false);
     void list().then((saved) => {
-      if (!cancelled) add(saved);
+      if (!cancelled) {
+        // Preserve local saves during initial loading; reloads replace the snapshot.
+        if (reloadCount === 0) add(saved);
+        else setItems(mergeById([], saved, compare));
+      }
     }).catch(() => {
-      if (!cancelled) setLoadError(true);
+      if (!cancelled) {
+        setLoadError(true);
+        if (reloadCount > 0) setItems([]);
+      }
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [list, add]);
+  }, [list, add, compare, reloadCount]);
 
-  return { items, add, remove, loading, loadError };
+  return { items, add, remove, reload, loading, loadError };
 }

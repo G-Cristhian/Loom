@@ -41,7 +41,7 @@ it("shows list loading, a safe error and a working retry", async () => {
   expect(screen.getByText(S.sessions.loading)).toBeTruthy();
   await act(async () => pending.resolve({ ok: false, code: "storage" }));
   expect(await screen.findByText(S.sessions.listError)).toBeTruthy();
-  await userEvent.setup().click(button(S.sessions.retry));
+  await userEvent.setup().click(button(S.common.retry));
   expect(await screen.findByRole("heading", { name: S.sessions.empty })).toBeTruthy();
   expect(f.sessions.list).toHaveBeenCalledTimes(2);
 });
@@ -134,7 +134,7 @@ it("retries a session load failure", async () => {
   const f = await fixture(); const session = await f.saved();
   f.sessions.get.mockResolvedValueOnce({ ok: false, code: "storage" }); f.open(sessionPath(session.id));
   expect(await screen.findByText(S.sessions.loadError)).toBeTruthy();
-  await userEvent.setup().click(button(S.sessions.retry));
+  await userEvent.setup().click(button(S.common.retry));
   expect(await screen.findByRole("heading", { name: session.title })).toBeTruthy();
 });
 it("Enter sends, Shift+Enter inserts a newline, and failed saves preserve the draft", async () => {
