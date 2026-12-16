@@ -1,4 +1,4 @@
-import { GEMINI_KEY_URL } from "../src/gemini-bridge.js";
+import { GEMINI_KEY_URL, GEMINI_INSTALL_URL } from "../src/gemini-bridge.js";
 import { createGeminiKey } from "../src/gemini-key.js";
 import { ProfileFileStore } from "../src/profile-files.js";
 import { TemplateFileStore } from "../src/template-files.js";
@@ -57,7 +57,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const settings = new SettingsFileStore(root);
     await settings.initialize();
     const { invoke, external, contents, dialog } = ipcFixture({ gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
-      settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli } });
+      settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli, gemini: { detected: () => "/fake/gemini" } } });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
@@ -162,13 +162,15 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await login).toEqual({ ok: false, code: "storage" });
     expect(await bridge.claude.openInstallGuide()).toEqual({ ok: true, value: undefined });
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_INSTALL_URL);
-    expect(Object.keys(bridge.gemini)).toEqual(["status", "save", "remove", "openKeyPage"]);
+    expect(Object.keys(bridge.gemini)).toEqual(["status", "save", "remove", "openKeyPage", "openInstallGuide"]);
     expect(await bridge.gemini.status()).toEqual({ ok: true, value: { keychainAvailable: true, connected: false } });
     expect(await bridge.gemini.save("test-key-123")).toEqual({ ok: true, value: undefined });
     expect(keychain.set).toHaveBeenCalledWith("gemini:api-key", "test-key-123");
     expect(await bridge.gemini.status()).toEqual({ ok: true, value: { keychainAvailable: true, connected: true } });
     expect(await bridge.gemini.remove()).toEqual({ ok: true, value: undefined });
     expect(await bridge.gemini.status()).toEqual({ ok: true, value: { keychainAvailable: true, connected: false } });
+    expect(await bridge.gemini.openInstallGuide()).toEqual({ ok: true, value: undefined });
+    expect(external.openExternal).toHaveBeenLastCalledWith(GEMINI_INSTALL_URL);
     expect(await bridge.gemini.openKeyPage()).toEqual({ ok: true, value: undefined });
     expect(external.openExternal).toHaveBeenLastCalledWith(GEMINI_KEY_URL);
     expect(Object.keys(bridge.codex)).toEqual(["status", "login", "cancelLogin", "logout", "openInstallGuide"]);

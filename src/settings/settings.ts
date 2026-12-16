@@ -1,8 +1,8 @@
 import { hasControlCharacters } from "../text-validation.js";
 
 export type Theme = "auto" | "light" | "dark";
-export type CliBackend = "claude" | "codex";
-export interface SavedSettings { theme?: Theme; claudePath?: string; codexPath?: string; loadFailed?: true }
+export type CliBackend = "claude" | "codex" | "gemini";
+export interface SavedSettings { theme?: Theme; claudePath?: string; codexPath?: string; geminiPath?: string; loadFailed?: true }
 export interface CliPathInfo { override?: string; overrideValid?: boolean; detected?: string }
 export interface SettingsInfo {
   version: string; dataFolder: string; platform: string;
@@ -18,5 +18,6 @@ export function normalizeSettings(raw: unknown): SavedSettings {
     ...(isTheme(value.theme) ? { theme: value.theme } : {}),
     ...(validPathString(value.claudePath) && value.claudePath ? { claudePath: value.claudePath } : {}),
     ...(validPathString(value.codexPath) && value.codexPath ? { codexPath: value.codexPath } : {}),
+    ...(validPathString(value.geminiPath) && value.geminiPath ? { geminiPath: value.geminiPath } : {}),
   };
 }

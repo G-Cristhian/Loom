@@ -15,6 +15,10 @@ export const BACKENDS = {
     { id: "gpt-5-codex", label: S.backend.models.codex },
     { id: "gpt-5.1-codex", label: S.backend.models.codex51 },
   ] },
+  gemini: { label: S.backend.names.gemini, authMethod: "cli", models: [
+    { id: "gemini-2.5-pro", label: S.backend.models.geminiPro },
+    { id: "gemini-2.5-flash", label: S.backend.models.geminiFlash },
+  ] },
   gpt: { label: S.backend.names.gpt, models: [
     { id: "gpt-4.1", label: S.backend.models.gpt41 },
     { id: "gpt-4.1-mini", label: S.backend.models.gpt41mini },

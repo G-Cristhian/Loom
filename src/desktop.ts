@@ -9,6 +9,7 @@ import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
 import type * as Electron from "electron";
 import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { AgentFileStore } from "./agent-files.js";
 import { registerAgentHandlers } from "./agent-ipc.js";
 import { ProjectFileStore } from "./project-files.js";
@@ -24,6 +25,7 @@ import { registerClaudeHandlers } from "./claude-ipc.js";
 import { createCodexCli } from "./codex-cli.js";
 import { registerCodexHandlers } from "./codex-ipc.js";
 import { createGeminiKey } from "./gemini-key.js";
+import { createGeminiCli } from "./gemini-cli.js";
 import { registerGeminiHandlers } from "./gemini-ipc.js";
 import { S } from "./strings.js";
 
@@ -58,12 +60,15 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const store = new AgentFileStore(root, keychain);
     const claude = createClaudeCli({ keychain, override: () => settings.loadFailed ? null : settings.current.claudePath });
     const codex = createCodexCli({ override: () => settings.loadFailed ? null : settings.current.codexPath });
+    const geminiKey = createGeminiKey({ keychain });
+    const gemini = createGeminiCli({ key: geminiKey, home: join(root, "gemini-home"),
+      override: () => settings.loadFailed ? null : settings.current.geminiPath });
     const agentExists = (id: string) => store.has(id);
     const projects = new ProjectFileStore(root, agentExists);
     const templates = new TemplateFileStore(root);
     const teams = new TeamFileStore(root, agentExists);
     const sessions = new SessionFileStore(root);
-    const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, agents: store, projects, sessions,
+    const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
       workspace: await sessions.ensureWorkspace() });
     app.on("before-quit", () => {
       sessionRunner.stopAll();
@@ -96,10 +101,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
-    registerGeminiHandlers(ipcMain, window.webContents, createGeminiKey({ keychain }), shell);
+    registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);
     registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner);
     registerSettingsHandlers(ipcMain, window.webContents, { settings, window, dialog, root,
-      version: app.getVersion(), platform: process.platform, claude, codex, shell });
+      version: app.getVersion(), platform: process.platform, claude, codex, gemini, shell });
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

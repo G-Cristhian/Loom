@@ -11,10 +11,12 @@ import { ToolsEditor } from "./tools-editor";
 import type { AgentForm } from "./use-agent-form";
 import { ClaudeConnection } from "./claude-connection";
 import { CodexConnection } from "./codex-connection";
+import { GeminiConnection } from "./gemini-connection";
 
 const connections: Record<CliBackendId, ComponentType> = {
   claude: ClaudeConnection,
   codex: CodexConnection,
+  gemini: GeminiConnection,
 };
 
 export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools"] as const;

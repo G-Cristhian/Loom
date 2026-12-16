@@ -10,7 +10,7 @@ import { Card } from "../components/ui/card";
 import { Field, Hint, NativeSelect } from "../shared";
 import { NEW_AGENT_ROUTE } from "../lib/hash-router";
 import { sessionAgent } from "../lib/session-agent";
-import { Composer } from "./session-chat";
+import { Composer, SessionError, useGeminiConnection } from "./session-chat";
 
 export function SessionLauncher({ profile, agents, projects, templates, loading, resourcesError, sending, error, onSend }: {
   profile?: Profile; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loading: boolean; resourcesError: boolean;
@@ -18,6 +18,8 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
 }) {
   const [agentId, setAgentId] = useState("");
   const [projectId, setProjectId] = useState("");
+  const agent = sessionAgent(agents, agentId);
+  const gemini = useGeminiConnection(agent?.backend.id === "gemini");
   const picked = useRef({ agent: false, project: false });
   useEffect(() => {
     if (!profile || loading || resourcesError) return;
@@ -70,7 +72,8 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
     {!!projects.length && <Field label={S.sessions.project}><NativeSelect value={projectId} disabled={sending} onChange={(event) => { picked.current.project = true; setProjectId(event.target.value); }}>
       <option value="">{S.sessions.noProject}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
     </NativeSelect></Field>}
-    <Composer value={text} onChange={changeText} disabled={sending} canSend={!!sessionAgent(agents, agentId)}
+    {gemini.error && <SessionError code={gemini.error} agentId={agentId} backend="gemini" />}
+    <Composer value={text} onChange={changeText} disabled={sending || gemini.checking || !!gemini.error} canSend={!!agent}
       onSend={(text) => onSend({ agentId, ...(projectId ? { projectId } : {}), text })} />
   </>;
   return <div className="session-center"><Card className="panel session-launcher"><h1>{S.sessions.launcher}</h1>

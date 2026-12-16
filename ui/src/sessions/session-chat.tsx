@@ -7,9 +7,34 @@ import { Badge } from "../components/ui/badge";
 import { Textarea } from "../components/ui/textarea";
 import { AgentLabel, Hint } from "../shared";
 import { agentPath } from "../lib/hash-router";
+import { request } from "../lib/bridge-request";
+import { GEMINI_INSTALL_URL } from "../../../src/gemini-bridge";
 import type { SessionTurn } from "./use-session-events";
 
-export function SessionError({ code, agentId }: { code: SessionErrorCode; agentId: string }) {
+export function useGeminiConnection(enabled: boolean, turnError?: SessionErrorCode) {
+  const [status, setStatus] = useState<{ error?: SessionErrorCode }>();
+  useEffect(() => {
+    let cancelled = false;
+    setStatus(undefined);
+    if (enabled) void request(() => window.loom.gemini.status()).then((value) => {
+      if (!cancelled) setStatus(value.keychainAvailable && value.connected ? {} : { error: "notConnected" });
+    }).catch(() => { if (!cancelled) setStatus({ error: "failed" }); });
+    return () => { cancelled = true; };
+  }, [enabled, turnError]);
+  return { checking: enabled && !status, error: enabled ? status?.error : undefined };
+}
+
+export function SessionError({ code, agentId, backend }: { code: SessionErrorCode; agentId: string; backend?: string }) {
+  const [installError, setInstallError] = useState(false);
+  if (backend === "gemini" && (code === "notInstalled" || code === "notConnected")) return <div>
+    <Hint error>{S.sessions.gemini[code]}</Hint>
+    {code === "notConnected" ? <a className="underline" href="#/settings">{S.sessions.gemini.settings}</a>
+      : <a className="underline" href={GEMINI_INSTALL_URL} onClick={(event) => {
+        event.preventDefault(); setInstallError(false);
+        void request(() => window.loom.gemini.openInstallGuide()).catch(() => setInstallError(true));
+      }}>{S.sessions.gemini.install}</a>}
+    {installError && <Hint error>{S.backend.cli.installError}</Hint>}
+  </div>;
   return <div><Hint error>{S.sessions.errors[code]}</Hint>
     {(code === "notInstalled" || code === "notConnected") && <a className="underline" href={agentPath(agentId, true)}>{S.sessions.backend}</a>}
   </div>;
@@ -66,6 +91,9 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
     return () => cancelAnimationFrame(frame);
   }, [session.messages, streaming, turn?.running]);
   const atLimit = sessionAtLimit(session);
+  const isGemini = session.agentBackend === "gemini";
+  const gemini = useGeminiConnection(isGemini, isGemini ? turn?.error : undefined);
+  const connectionError = gemini.error ?? (isGemini && turn?.error === "notConnected" ? undefined : turn?.error);
   return <div className="session-chat">
     <header className="session-header"><h1>{session.title}</h1>
       <Badge className="gap-2">{agent ? <AgentLabel agent={{ ...agent, identity: { ...agent.identity, name: session.agentName } }} /> : session.agentName}</Badge>
@@ -82,9 +110,9 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
     <div className="session-footer">
       {agentsReady && !agent && <Hint>{S.sessions.deletedAgent}</Hint>}
       {atLimit && <Hint>{S.sessions.limit}</Hint>}
-      {turn?.error && <SessionError code={turn.error} agentId={session.agentId} />}
+      {connectionError && <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />}
       {error && <Hint error>{S.sessions.errors.failed}</Hint>}
-      <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || atLimit} onSend={onSend} />
+      <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || atLimit || gemini.checking || !!gemini.error} onSend={onSend} />
     </div>
   </div>;
 }

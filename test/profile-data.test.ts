@@ -269,3 +269,12 @@ it.each(["storage", "export"])("skips a folder removed before readdir during %s"
     expect(unzip(await fs.readFile(target))).toEqual({ "settings.json": Buffer.from("{}") });
   }
 });
+
+it("excludes Gemini's home, settings and session history from profile exports", async () => {
+  const entries = await fixture();
+  await put("gemini-home/loom-system-settings.json", '{"general":{"plan":{"enabled":true}}}');
+  await put("gemini-home/tmp/project/chats/session.json", "Private Gemini history");
+  const target = join(root, "export.zip");
+  await exportProfileData(data, target);
+  expect(unzip(await fs.readFile(target))).toEqual(entries);
+});

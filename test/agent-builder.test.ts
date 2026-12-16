@@ -534,3 +534,24 @@ it("uses the saved result without another library load", async () => {
   expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
   expect(bridge.save).toHaveBeenCalledTimes(1);
 });
+
+it("offers Gemini's two stable models and shared connection panel without a per-agent key", async () => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Gemini helper");
+  await user.click(section("backend"));
+  expect(screen.getByRole("option", { name: S.backend.names.gemini }).getAttribute("value")).toBe("gemini");
+  await user.selectOptions(select(S.backend.picker), "gemini");
+  expect(select(S.backend.model).value).toBe("gemini-2.5-pro");
+  expect([...select(S.backend.model).options].map((option) => option.value)).toEqual(["gemini-2.5-pro", "gemini-2.5-flash"]);
+  await screen.findByText(S.settings.geminiKey.disconnected);
+  expect(screen.getByRole("button", { name: S.settings.geminiKey.save })).toBeTruthy();
+  expect(screen.getByRole("link", { name: S.settings.geminiKey.keyPage })).toBeTruthy();
+  expect(screen.queryByText(S.backend.apiKeyHint)).toBeNull();
+  await user.selectOptions(select(S.backend.model), "gemini-2.5-flash");
+  await user.click(button(S.builder.save));
+  await screen.findByRole("heading", { name: "Gemini helper" });
+  expect(bridge.save).toHaveBeenCalledOnce();
+  expect(bridge.save.mock.calls[0][0].backend).toEqual({ id: "gemini", model: "gemini-2.5-flash", authMethod: "cli" });
+  expect(bridge.save.mock.calls[0][1]).toBeUndefined();
+  expect(bridge.keychain.set).not.toHaveBeenCalled();
+});

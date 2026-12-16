@@ -16,7 +16,7 @@ export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): Session
         "-c", `developer_instructions=${tomlString(prompt)}`, cliSessionId, "-"]
       : ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "-C", cwd, "-m", model,
         "-c", `developer_instructions=${tomlString(prompt)}`, "-"],
-    input: (text) => text,
+    input: (text, _config) => text,
     parse(line) {
       const value = JSON.parse(line);
       if (!value || typeof value !== "object") return [];

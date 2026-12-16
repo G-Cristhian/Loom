@@ -24,7 +24,7 @@ function CliPath({ backend, override, info, busy, loadFailed, onSaved }: {
       ? window.loom.settings.chooseCliPath(backend) : window.loom.settings.resetCliPath(backend));
     await onSaved(settings);
   }, { invalid: text.invalidPath, storage: text.pathError });
-  const label = backend === "claude" ? text.claudePath : text.codexPath;
+  const label = text[`${backend}Path`];
   return <section className="form" aria-label={label}>
     <h3>{label}</h3>
     <p className="select-text break-all">{override ?? text.autoDetect}</p>
@@ -45,7 +45,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
   const [retry, setRetry] = useState(0);
   const [infoError, setInfoError] = useState(false);
   const [folderError, setFolderError] = useState(false);
-  const [connections, setConnections] = useState({ claude: 0, codex: 0 });
+  const [connections, setConnections] = useState({ claude: 0, codex: 0, gemini: 0 });
   const [claudeBusy, setClaudeBusy] = useState(true);
   const [codexBusy, setCodexBusy] = useState(true);
   const [confirm, setConfirm] = useState(false);
@@ -107,7 +107,10 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
     <ProfileCard title={text.providers}>
       <section aria-label={text.claude} className="form"><h3>{text.claude}</h3><ClaudeConnection refreshKey={connections.claude} onBusyChange={setClaudeBusy} /></section>
       <section aria-label={text.chatgpt} className="form"><h3>{text.chatgpt}</h3><CodexConnection refreshKey={connections.codex} onBusyChange={setCodexBusy} /></section>
-      <section aria-label={text.gemini} className="form"><h3>{text.gemini}</h3><GeminiConnection /></section>
+      <section aria-label={text.gemini} className="form"><h3>{text.gemini}</h3><GeminiConnection />
+        <CliPath backend="gemini" override={settings.geminiPath} info={info.cli.gemini} busy={sessionBusy} loadFailed={settings.loadFailed}
+          onSaved={(settings) => refresh("gemini", settings)} />
+      </section>
     </ProfileCard>
     <ProfileCard title={text.advanced}>
       <CliPath backend="claude" override={settings.claudePath} info={info.cli.claude} busy={claudeBusy} loadFailed={settings.loadFailed}

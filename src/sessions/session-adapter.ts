@@ -6,8 +6,8 @@ export type RunnerEvent =
 export interface TurnConfig { prompt: string; model: string; cwd: string; cliSessionId?: string }
 export interface SessionAdapter {
   status(): Promise<{ installed: boolean; ready: boolean }>;
-  resolve(): Promise<{ command: string; env: NodeJS.ProcessEnv } | undefined>;
+  resolve(): Promise<{ command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined>;
   args(config: TurnConfig): string[];
-  input(text: string): string;
+  input(text: string, config: TurnConfig): string;
   parse(line: string): RunnerEvent[];
 }

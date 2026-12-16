@@ -11,7 +11,7 @@ export function claudeSession(cli: Pick<ClaudeCli, "status" | "resolve">): Sessi
     args: ({ prompt, model, cliSessionId }) => ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--include-partial-messages", "--system-prompt", prompt, "--model", model, "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep",
       ...(cliSessionId ? ["--resume", cliSessionId] : [])],
-    input: (text) => JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n",
+    input: (text, _config) => JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n",
     parse(line) {
       const value = JSON.parse(line);
       const events: RunnerEvent[] = [];

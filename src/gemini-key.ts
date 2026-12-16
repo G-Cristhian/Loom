@@ -8,6 +8,11 @@ export type GeminiKey = ReturnType<typeof createGeminiKey>;
 
 export function createGeminiKey({ keychain }: { keychain: Keychain }) {
   return {
+    async key(): Promise<string | undefined> {
+      try {
+        return await keychain.available() ? await keychain.get(GEMINI_KEY_ACCOUNT) : undefined;
+      } catch { throw new StorageError("storage"); }
+    },
     async status(): Promise<GeminiStatus> {
       let keychainAvailable = false;
       try {

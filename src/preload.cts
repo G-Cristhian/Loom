@@ -100,6 +100,7 @@ const bridge: LoomBridge = {
     save: (value) => ipcRenderer.invoke("gemini:save", value),
     remove: () => ipcRenderer.invoke("gemini:remove"),
     openKeyPage: () => ipcRenderer.invoke("gemini:openKeyPage"),
+    openInstallGuide: () => ipcRenderer.invoke("gemini:openInstallGuide"),
   },
 };
 contextBridge.exposeInMainWorld("loom", bridge);
