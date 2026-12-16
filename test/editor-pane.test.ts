@@ -26,13 +26,13 @@ const root: EditorDirectory = { kind: "directory", name: "fixture-folder", trunc
   { name: "src", kind: "dir", pinned: false }, { name: ".hidden", kind: "file", pinned: false },
   { name: "a.ts", kind: "file", pinned: true }, { name: "b.txt", kind: "file", pinned: false },
 ] };
-const button = (name: string) => screen.getByRole("button", { name });
+const button = (name: string) => screen.getByRole("button", { name: name === "a.ts" ? `a.ts ${S.editor.pinned}` : name });
 const editor = () => screen.getByRole("textbox", { name: "Monaco fixture" }) as HTMLTextAreaElement;
 async function fixture(listing = root) {
   const f = await installFakeBridge([], [{ type: "code", name: "App" }]);
   const project = { ...(await f.projectStore.list())[0], localPath: f.root };
   f.editor.list.mockResolvedValue({ ok: true, value: { kind: "directory", name: "src", truncated: false, entries: [{ name: "nested.ts", kind: "file", pinned: false }] } });
-  f.editor.read.mockImplementation(async (_id, path) => ({ ok: true, value: { kind: "text", content: `text of ${path}`, version: `version of ${path}` } }));
+  f.editor.read.mockImplementation(async (_id, path) => ({ ok: true, value: { kind: "text", writable: true, content: `text of ${path}`, version: `version of ${path}` } }));
   f.editor.write.mockResolvedValue({ ok: true, value: { ok: true, version: "saved-version" } });
   const unavailable = vi.fn();
   const props = { project, root: listing, onUnavailable: unavailable };
@@ -68,9 +68,9 @@ it("starts empty, lazily expands folders once, toggles hidden files and marks pi
 it("shows folder loading and retry after a folder read fails", async () => {
   const f = await fixture(); const waiting = deferred<Awaited<ReturnType<typeof f.editor.list>>>();
   f.editor.list.mockReturnValueOnce(waiting.promise);
-  await f.open("src"); expect(screen.getByLabelText(S.editor.loadingEditor)).toBeTruthy();
+  await f.open("src"); expect(screen.getByRole("status", { name: S.editor.loadingEditor })).toBeTruthy();
   await act(async () => waiting.resolve({ ok: false, code: "storage" }));
-  expect(screen.getByText(S.editor.treeError)).toBeTruthy(); await f.open(S.common.retry);
+  expect(within(screen.getByRole("alert")).getByText(S.editor.treeError)).toBeTruthy(); await f.open(S.common.retry);
   expect(button("nested.ts")).toBeTruthy();
 });
 it("shows a file read error with retry and never pairs old text with a new path", async () => {
@@ -85,7 +85,7 @@ it("shows a file read error with retry and never pairs old text with a new path"
 it("ignores stale reads when another file is selected", async () => {
   const f = await fixture(); const waiting = deferred<Awaited<ReturnType<typeof f.editor.read>>>();
   f.editor.read.mockReturnValueOnce(waiting.promise); await f.open(); await f.open("b.txt");
-  await act(async () => waiting.resolve({ ok: true, value: { kind: "text", content: "stale", version: "stale" } }));
+  await act(async () => waiting.resolve({ ok: true, value: { kind: "text", writable: true, content: "stale", version: "stale" } }));
   expect(editor().value).toBe("text of b.txt"); expect(editor().dataset.path).toContain("b.txt");
 });
 it("debounces 500 ms after the last edit and saves only the newest pending text", async () => {
@@ -125,14 +125,17 @@ it("flushes on unmount and retains a failed draft when the pane is reopened", as
   expect(editor().value).toBe("unsaved draft"); expect(within(screen.getByRole("alert")).getByText(S.editor.saveError)).toBeTruthy();
   await f.open(S.common.retry); expect(screen.getByText(S.editor.saved)).toBeTruthy();
 });
-it("pauses on conflict, keeps edits during a blocked switch, and Reload drops them", async () => {
+it("pauses on conflict, restores the draft after switching files, and Reload drops it", async () => {
   const f = await fixture(); await f.open(); vi.useFakeTimers();
   f.editor.write.mockResolvedValueOnce({ ok: true, value: { conflict: true, version: "external" } });
   edit("mine"); await tick();
   expect(within(screen.getByRole("alert")).getByText(S.editor.conflict)).toBeTruthy();
   edit("more mine"); await tick(1000); expect(f.editor.write).toHaveBeenCalledOnce();
-  await f.open("b.txt"); expect(editor().value).toBe("more mine");
-  f.editor.read.mockResolvedValueOnce({ ok: true, value: { kind: "text", content: "disk text", version: "external" } });
+  await f.open("b.txt"); expect(editor().value).toBe("text of b.txt");
+  await f.open(); expect(editor().value).toBe("more mine");
+  expect(within(screen.getByRole("alert")).getByText(S.editor.conflict)).toBeTruthy();
+  expect(f.editor.write).toHaveBeenCalledOnce();
+  f.editor.read.mockResolvedValueOnce({ ok: true, value: { kind: "text", writable: true, content: "disk text", version: "external" } });
   await f.open(S.editor.reload); expect(editor().value).toBe("disk text");
   expect(screen.queryByRole("alert")).toBeNull();
   edit("after reload"); await tick();
@@ -182,4 +185,70 @@ it.each(["list", "read", "write"] as const)("reports a root that becomes unavail
   if (method === "list") await f.open("src");
   else { await f.open(); if (method === "write") { vi.useFakeTimers(); edit("mine"); await tick(); } }
   expect(f.unavailable).toHaveBeenCalledOnce();
+});
+
+it("switches away from a failed save and restores its draft and error without an automatic write", async () => {
+  const f = await fixture(); await f.open(); vi.useFakeTimers();
+  f.editor.write.mockResolvedValueOnce({ ok: false, code: "storage" });
+  edit("unsaved draft"); await f.open("b.txt");
+  expect(editor().value).toBe("text of b.txt");
+  await f.open(); expect(editor().value).toBe("unsaved draft");
+  expect(within(screen.getByRole("alert")).getByText(S.editor.saveError)).toBeTruthy();
+  await tick(1000); expect(f.editor.write).toHaveBeenCalledOnce();
+  await f.open(S.common.retry); expect(screen.getByText(S.editor.saved)).toBeTruthy();
+});
+
+it("Reload after a save error reads disk and drops the draft", async () => {
+  const f = await fixture(); await f.open(); vi.useFakeTimers();
+  f.editor.write.mockResolvedValueOnce({ ok: false, code: "storage" });
+  edit("unsaved draft"); await tick();
+  await f.open(S.editor.reload);
+  expect(editor().value).toBe("text of a.ts");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await f.open("b.txt"); await f.open();
+  expect(editor().value).toBe("text of a.ts"); expect(f.editor.write).toHaveBeenCalledOnce();
+});
+
+it.each(["deleted", "tooLarge", "binary"] as const)("offers Reload after a save finds the file %s, preserving the draft across switches", async (kind) => {
+  const f = await fixture(); await f.open(); vi.useFakeTimers();
+  f.editor.write.mockResolvedValueOnce({ ok: true, value: { kind: "notEditable" } });
+  edit("unsaved draft"); await tick();
+  expect(within(screen.getByRole("alert")).getByText(S.editor.notEditable)).toBeTruthy();
+  await f.open("b.txt"); expect(editor().value).toBe("text of b.txt");
+  await f.open(); expect(editor().value).toBe("unsaved draft");
+  expect(within(screen.getByRole("alert")).getByText(S.editor.notEditable)).toBeTruthy();
+  await tick(1000); expect(f.editor.write).toHaveBeenCalledOnce();
+  f.editor.read.mockResolvedValueOnce(kind === "deleted" ? { ok: false, code: "storage" } : { ok: true, value: { kind } });
+  await f.open(S.editor.reload);
+  if (kind === "deleted") expect(screen.getByText(S.editor.fileError)).toBeTruthy();
+  else {
+    expect(screen.getByText(kind === "binary" ? S.editor.binaryFile : S.editor.tooLarge)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  }
+  expect(f.editor.write).toHaveBeenCalledOnce();
+});
+
+it("retries the preserved draft after an unavailable folder returns and the pane reopens", async () => {
+  const f = await fixture(); await f.open(); vi.useFakeTimers();
+  f.editor.write.mockResolvedValueOnce({ ok: true, value: { kind: "unavailable" } });
+  edit("unsaved draft"); await tick(); expect(f.unavailable).toHaveBeenCalledOnce();
+  f.unmount(); render(createElement(EditorPane, f.props)); await f.open();
+  expect(editor().value).toBe("unsaved draft");
+  expect(within(screen.getByRole("alert")).getByText(S.editor.saveError)).toBeTruthy();
+  expect(f.unavailable).toHaveBeenCalledOnce(); expect(f.editor.write).toHaveBeenCalledOnce();
+  await f.open(S.common.retry);
+  expect(f.editor.write).toHaveBeenLastCalledWith("app", "a.ts", "unsaved draft", "version of a.ts", false);
+  expect(screen.getByText(S.editor.saved)).toBeTruthy(); expect(f.unavailable).toHaveBeenCalledOnce();
+});
+
+it("sets Monaco readOnly and never changes or saves a non-writable document", async () => {
+  const f = await fixture();
+  f.editor.read.mockResolvedValueOnce({ ok: true, value: { kind: "text", content: "read-only text", version: "v1", writable: false } });
+  await f.open(); vi.useFakeTimers();
+  expect(JSON.parse(editor().dataset.options!).readOnly).toBe(true);
+  expect(screen.getByText(S.editor.readOnly)).toBeTruthy();
+  edit("attempted edit"); await tick(1000);
+  expect(editor().value).toBe("read-only text");
+  await f.open("b.txt"); f.unmount();
+  expect(f.editor.write).not.toHaveBeenCalled();
 });

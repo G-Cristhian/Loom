@@ -62,12 +62,26 @@ export function ProfileCard({ title, children, wide = false }: { title: string; 
   </section>;
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
-  return <div className="empty-state">{children}</div>;
+export function EmptyState({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("empty-state", className)}>{children}</div>;
 }
 
 export function Hint({ children, error = false, className, ...props }: ComponentProps<"p"> & { error?: boolean }) {
   return <p {...props} className={cn(error ? "error" : "hint", className)} role={error ? "alert" : undefined}>{children}</p>;
+}
+
+export function RetryHint({ children, onRetry, size }: {
+  children: ReactNode; onRetry: () => unknown; size?: ComponentProps<typeof Button>["size"];
+}) {
+  return <><Hint error>{children}</Hint>
+    <Button className="self-start" variant="outline" size={size} onClick={() => void onRetry()}>{S.common.retry}</Button>
+  </>;
+}
+
+export function LoadingSkeleton() {
+  return <div className="filetree-loading" role="status" aria-label={S.editor.loadingEditor}>
+    <div className="skeleton" /><div className="skeleton" /><div className="skeleton" />
+  </div>;
 }
 
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactElement }) {

@@ -1,15 +1,22 @@
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
-import { basename, isAbsolute, join, win32 } from "node:path";
+import { basename, dirname, isAbsolute, join, win32 } from "node:path";
+import { isUtf8 } from "node:buffer";
+import { looksBinary, readBounded } from "./bounded-file-reader.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { ProjectFileStore } from "./project-files.js";
 import { StorageError } from "./storage-result.js";
 import { validSlugId } from "./text-validation.js";
 import { MAX_EDITOR_BYTES, MAX_EDITOR_ENTRIES, type EditorEntry, type EditorListing, type EditorRead, type EditorWrite } from "./projects/editor.js";
 
+const DISALLOWED_NAME = /[\\\0:]/;
+const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+// Unlike TEMP_PREFIX, these temporary files live in the user's project, not Loom's data folder.
+const EDITOR_TEMP_PREFIX = ".loom-tmp-";
+
 function relativePath(input: unknown, rootAllowed = false): string {
   if (rootAllowed && input === "") return "";
-  if (typeof input !== "string" || !input || input.length > 4096 || /[\\\0:]/.test(input)
+  if (typeof input !== "string" || !input || input.length > 4096 || DISALLOWED_NAME.test(input)
     || isAbsolute(input) || win32.isAbsolute(input) || input.split("/").some((part) => !part || part === "." || part === "..")) {
     throw new StorageError("invalid");
   }
@@ -17,19 +24,19 @@ function relativePath(input: unknown, rootAllowed = false): string {
 }
 
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-function textContent(bytes: Buffer): string | undefined {
-  if (bytes.subarray(0, 8192).includes(0)) return undefined;
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-  catch { return undefined; }
-}
+const writable = (target: string) => fs.access(target, constants.W_OK).then(() => true, () => false);
+const targetGone = (error: unknown) => ["ENOENT", "ENOTDIR", "ELOOP", "EISDIR"].includes((error as NodeJS.ErrnoException)?.code ?? "");
+const sameIdentity = (a: { dev: number; ino: number }, b: { dev: number; ino: number }) => a.dev === b.dev && a.ino === b.ino;
 
 /** Validate every component, including a root that might have been replaced since realpath. */
 async function walk(root: string, path: string, directory = false) {
   let target = root;
   let info = await fs.lstat(root);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new StorageError("invalid");
+  let parent = info;
   const parts = path ? path.split("/") : [];
   for (let i = 0; i < parts.length; i++) {
+    parent = info;
     target = join(target, parts[i]);
     info = await fs.lstat(target);
     if (info.isSymbolicLink() || ((directory || i < parts.length - 1) ? !info.isDirectory() : !info.isFile())) {
@@ -38,11 +45,11 @@ async function walk(root: string, path: string, directory = false) {
   }
   // Also detect replacement of an ancestor of the canonical root.
   if (await fs.realpath(target) !== target) throw new StorageError("invalid");
-  return { target, info };
+  return { target, info, parent };
 }
 
 async function snapshot(root: string, path: string) {
-  const { target, info } = await walk(root, path);
+  const { target, info, parent } = await walk(root, path);
   if (info.size > MAX_EDITOR_BYTES) return { kind: "tooLarge" } as const;
   const file = await fs.open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -50,21 +57,25 @@ async function snapshot(root: string, path: string) {
     if (!opened.isFile()) throw new StorageError("invalid");
     if (opened.size > MAX_EDITOR_BYTES) return { kind: "tooLarge" } as const;
     const checked = await walk(root, path);
-    if (opened.dev !== checked.info.dev || opened.ino !== checked.info.ino) throw new StorageError("invalid");
-    // A growing file can never make us read more than the limit plus one byte.
-    const buffer = Buffer.alloc(MAX_EDITOR_BYTES + 1);
-    let length = 0;
-    while (length < buffer.length) {
-      const { bytesRead } = await file.read(buffer, length, Math.min(8192, buffer.length - length), null);
-      if (!bytesRead) break;
-      length += bytesRead;
-    }
-    if (length > MAX_EDITOR_BYTES) return { kind: "tooLarge" } as const;
-    const bytes = buffer.subarray(0, length);
-    const content = textContent(bytes);
-    if (content === undefined) return { kind: "binary" } as const;
-    return { kind: "text", bytes, content, version: hash(bytes), mode: opened.mode, target } as const;
+    if (!sameIdentity(opened, checked.info) || !sameIdentity(parent, checked.parent)) throw new StorageError("invalid");
+    const bytes = await readBounded(file, MAX_EDITOR_BYTES, opened.size);
+    if (bytes.length > MAX_EDITOR_BYTES) return { kind: "tooLarge" } as const;
+    if (looksBinary(bytes) || !isUtf8(bytes)) return { kind: "binary" } as const;
+    return { kind: "text", bytes, version: hash(bytes), mode: opened.mode, target, parent } as const;
   } finally { await file.close(); }
+}
+
+async function editableSnapshot(root: string, path: string) {
+  try {
+    const result = await snapshot(root, path);
+    if (result.kind !== "text" || !await writable(result.target)) return undefined;
+    return result;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (targetGone(error) || code === "EACCES" || code === "EPERM"
+      || (error instanceof StorageError && error.code === "invalid")) return undefined;
+    throw error;
+  }
 }
 
 export class ProjectEditorStore {
@@ -87,14 +98,15 @@ export class ProjectEditorStore {
     const context = await this.root(projectId);
     if (!context) return { kind: "unavailable" };
     const { target } = await walk(context.root, path, true);
-    const pinned = new Set(context.project.contextFiles);
+    const resolved = await Promise.all(context.project.contextFiles.map((file) => fs.realpath(file).catch(() => undefined)));
+    const pinned = new Set(resolved.filter((file) => file !== undefined));
     const entries: EditorEntry[] = [];
     let truncated = false;
     const directory = await fs.opendir(target);
     for await (const entry of directory) {
       if (!entry.isDirectory() && !entry.isFile()) continue;
       // Omit names that cannot be represented by the portable relative-path API.
-      if (/[\\\0:]/.test(entry.name)) continue;
+      if (DISALLOWED_NAME.test(entry.name)) continue;
       if (entries.length === MAX_EDITOR_ENTRIES) { truncated = true; break; }
       entries.push({ name: entry.name, kind: entry.isDirectory() ? "dir" : "file",
         pinned: entry.isFile() && pinned.has(join(target, entry.name)) });
@@ -110,7 +122,9 @@ export class ProjectEditorStore {
     const context = await this.root(projectId);
     if (!context) return { kind: "unavailable" };
     const result = await snapshot(context.root, path);
-    return result.kind === "text" ? { kind: "text", content: result.content, version: result.version } : result;
+    if (result.kind !== "text") return result;
+    return { kind: "text", content: new TextDecoder("utf-8", { fatal: true }).decode(result.bytes),
+      version: result.version, writable: await writable(result.target) };
   }
 
   async write(projectId: unknown, input: unknown, content: unknown, baseVersion: unknown, force: unknown = false): Promise<EditorWrite> {
@@ -118,38 +132,40 @@ export class ProjectEditorStore {
     if (typeof content !== "string" || Buffer.byteLength(content, "utf8") > MAX_EDITOR_BYTES
       || typeof baseVersion !== "string" || !/^[a-f0-9]{64}$/.test(baseVersion) || typeof force !== "boolean") throw new StorageError("invalid");
     const encoded = Buffer.from(content, "utf8");
-    if (textContent(encoded) === undefined) throw new StorageError("invalid");
-    const context = await this.root(projectId);
-    if (!context) return { kind: "unavailable" };
-    const key = join(context.root, path);
+    if (looksBinary(encoded)) throw new StorageError("invalid");
+    if (!validSlugId(projectId)) throw new StorageError("invalid");
+    const key = JSON.stringify([projectId, path]);
     const previous = this.queues.get(key) ?? Promise.resolve();
     const operation = previous.catch(() => {}).then(async (): Promise<EditorWrite> => {
-      const currentRoot = await this.root(projectId);
-      if (!currentRoot || currentRoot.root !== context.root) return { kind: "unavailable" };
-      const disk = await snapshot(context.root, path);
-      if (disk.kind !== "text") throw new StorageError("invalid");
+      const context = await this.root(projectId);
+      if (!context) return { kind: "unavailable" };
+      const disk = await editableSnapshot(context.root, path);
+      if (!disk) return { kind: "notEditable" };
       if (!force && disk.version !== baseVersion) return { conflict: true, version: disk.version };
-      const bom = disk.bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]));
-      const bytes = bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), encoded]) : encoded;
+      const bom = disk.bytes.subarray(0, BOM.length).equals(BOM);
+      const bytes = bom ? Buffer.concat([BOM, encoded]) : encoded;
       if (bytes.length > MAX_EDITOR_BYTES) throw new StorageError("invalid");
-      const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-      const temporary = `${parent ? parent + "/" : ""}.loom-tmp-${randomUUID()}`;
-      const tempPath = join(context.root, temporary);
+      const tempPath = join(dirname(disk.target), EDITOR_TEMP_PREFIX + randomUUID());
       let created = false;
       try {
-        await walk(context.root, path);
         const file = await fs.open(tempPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
         created = true;
         try { await file.writeFile(bytes); await file.chmod(disk.mode & 0o7777); }
         finally { await file.close(); }
         // Check again after staging so an intervening edit is not silently lost.
-        const latest = await snapshot(context.root, path);
-        if (latest.kind !== "text") throw new StorageError("invalid");
+        const latest = await editableSnapshot(context.root, path);
+        if (!latest || !sameIdentity(latest.parent, disk.parent)) return { kind: "notEditable" };
         if (latest.version !== disk.version) return { conflict: true, version: latest.version };
+        const parent = await fs.lstat(dirname(disk.target));
+        if (!parent.isDirectory() || !sameIdentity(parent, disk.parent)) return { kind: "notEditable" };
+        // Node's path APIs cannot close the small window between this check and rename.
         await fs.rename(tempPath, disk.target);
         created = false;
         return { ok: true, version: hash(bytes) };
-      } finally { if (created) await fs.unlink(tempPath); }
+      } catch (error) {
+        if (targetGone(error)) return { kind: "notEditable" };
+        throw error;
+      } finally { if (created) await fs.unlink(tempPath).catch((error) => { if (!targetGone(error)) throw error; }); }
     });
     this.queues.set(key, operation);
     try { return await operation; }

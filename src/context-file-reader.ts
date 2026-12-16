@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { MAX_CONTEXT_BYTES, validContextPath, type ContextFileStatus } from "./context-files.js";
 import { S } from "./strings.js";
+import { looksBinary, readBounded } from "./bounded-file-reader.js";
 
 function missing(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException)?.code;
@@ -68,15 +69,7 @@ async function readSnapshot(path: string, remaining: number, signal: AbortSignal
     signal.throwIfAborted();
     if (!opened.isFile()) return "unreadable";
     if (opened.size > remaining) return "limit";
-    const buffer = Buffer.alloc(remaining + 1);
-    let length = 0;
-    while (length < buffer.length) {
-      const { bytesRead } = await file.read(buffer, length, Math.min(8192, buffer.length - length), null);
-      signal.throwIfAborted();
-      if (!bytesRead) break;
-      length += bytesRead;
-    }
-    return buffer.subarray(0, length);
+    return await readBounded(file, remaining, opened.size, signal);
   } finally {
     signal.removeEventListener("abort", close);
     close();
@@ -93,7 +86,7 @@ export async function readContextFiles(paths: string[]): Promise<{ prefix: strin
       const content = await withFileTimeout((signal) => readSnapshot(path, MAX_CONTEXT_BYTES - total, signal));
       if (content === "unreadable") { notices.push(S.contextFiles.skippedUnreadable(label)); continue; }
       if (content === "limit" || content.length > MAX_CONTEXT_BYTES - total) { notices.push(S.contextFiles.skippedLimit(label)); continue; }
-      if (content.subarray(0, 8192).includes(0)) { notices.push(S.contextFiles.skippedBinary(label)); continue; }
+      if (looksBinary(content)) { notices.push(S.contextFiles.skippedBinary(label)); continue; }
       total += content.length;
       blocks.push(`<context_file path="${escapePath(path)}">\n${content.toString("utf8")}\n</context_file>`);
     } catch (error) {

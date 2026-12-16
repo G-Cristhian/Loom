@@ -89,7 +89,9 @@ it("bounds the buffer and bytes read by the remaining budget plus one even if a 
   const result = await readContextFiles([first, growing, later]);
   expect(result.notices).toEqual([S.contextFiles.skippedLimit(growing)]);
   expect(result.prefix).toContain(`<context_file path="${later}">\n!\n</context_file>`);
-  expect(read).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ length: 2 }), 0, 2, null);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenNthCalledWith(1, expect.objectContaining({ length: 1 }), 0, 1, null);
+  expect(read).toHaveBeenNthCalledWith(2, expect.objectContaining({ length: 2 }), 1, 1, null);
 });
 
 it.each(["stat", "open", "handle stat", "read"])("moves on after five seconds when %s is stuck", async (stage) => {

@@ -558,7 +558,7 @@ input:focus-visible {
 .editor-filename { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editor-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; font-size: 12px; color: var(--muted-foreground); }
 .editor-notice p { width: 100%; }
-.monaco-empty { display: flex; flex: 1; min-height: 0; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 20px; text-align: center; color: var(--muted-foreground); font-size: 13px; }
+.empty-state-fill { flex: 1; min-height: 0; justify-content: center; padding: 20px; }
 .monaco-editor-fill { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .filetree-loading { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .skeleton { height: 12px; min-width: 40px; width: 80%; border-radius: 3px; background: var(--muted); animation: skeleton-pulse 1.2s ease-in-out infinite; }

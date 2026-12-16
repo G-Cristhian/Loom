@@ -1,9 +1,9 @@
 import fs from "node:fs/promises";
-import { constants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
+import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectEditorStore } from "../src/project-editor.js";
 import { MAX_EDITOR_BYTES, MAX_EDITOR_ENTRIES } from "../src/projects/editor.js";
@@ -41,7 +41,7 @@ it("skips symlinks and refuses a symlinked ancestor for every operation", async 
   expect(await store.list("app", "")).toMatchObject({ entries: [{ name: "dir" }] });
   await expect(store.list("app", "link")).rejects.toMatchObject({ code: "invalid" });
   await expect(store.read("app", "link/file")).rejects.toMatchObject({ code: "invalid" });
-  await expect(store.write("app", "link/file", "edit", digest("text"))).rejects.toMatchObject({ code: "invalid" });
+  expect(await store.write("app", "link/file", "edit", digest("text"))).toEqual({ kind: "notEditable" });
   expect(await fs.readFile(join(root, "dir", "file"), "utf8")).toBe("text");
 });
 
@@ -51,7 +51,7 @@ it("omits special files and refuses to open or overwrite them", async () => {
   try {
     expect(await store.list("app", "")).toMatchObject({ entries: [] });
     await expect(store.read("app", "socket")).rejects.toMatchObject({ code: "invalid" });
-    await expect(store.write("app", "socket", "edit", digest("text"), true)).rejects.toMatchObject({ code: "invalid" });
+    expect(await store.write("app", "socket", "edit", digest("text"), true)).toEqual({ kind: "notEditable" });
   } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 });
 
@@ -97,7 +97,7 @@ it("canonicalizes the configured root before resolving relative paths", async ()
   const actual = join(root, "actual"); await fs.mkdir(actual);
   await fs.symlink(actual, join(root, "alias")); project.localPath = join(root, "alias");
   await fs.writeFile(join(actual, "file"), "text");
-  expect(await store.read("app", "file")).toEqual({ kind: "text", content: "text", version: digest("text") });
+  expect(await store.read("app", "file")).toEqual({ kind: "text", writable: true, content: "text", version: digest("text") });
 });
 it("caps directory entries and reports truncation only past the cap", async () => {
   for (let start = 0; start < MAX_EDITOR_ENTRIES; start += 100) {
@@ -115,7 +115,7 @@ it("caps directory entries and reports truncation only past the cap", async () =
 });
 it.each(["hello\nworld", "", "\ufeffhello", "café 🌲"])("reads UTF-8 text and hashes raw bytes: %j", async (content) => {
   await fs.writeFile(join(root, "file"), content);
-  expect(await store.read("app", "file")).toEqual({ kind: "text", content: content.replace(/^\ufeff/, ""), version: digest(content) });
+  expect(await store.read("app", "file")).toEqual({ kind: "text", writable: true, content: content.replace(/^\ufeff/, ""), version: digest(content) });
 });
 it.each([Buffer.from("text\0binary"), Buffer.from([0xc3, 0x28]), Buffer.from([0xff])])("detects binary bytes %j", async (bytes) => {
   await fs.writeFile(join(root, "file"), bytes);
@@ -127,7 +127,6 @@ it("does not open a file over 2 MB and accepts text at exactly the limit", async
   expect(await store.read("app", "file")).toEqual({ kind: "tooLarge" }); expect(open).not.toHaveBeenCalled();
   await fs.truncate(join(root, "file"), MAX_EDITOR_BYTES);
   expect(await store.read("app", "file")).toMatchObject({ kind: "text", version: digest("a".repeat(MAX_EDITOR_BYTES)) });
-  expect(open).toHaveBeenCalledWith(join(root, "file"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 });
 it("checks the opened handle's type before reading", async () => {
   await fs.writeFile(join(root, "file"), "text");
@@ -162,13 +161,14 @@ it("removes a staged temp file when rename fails and permits the next queued sav
   expect(await fs.readFile(join(root, "file"), "utf8")).toBe("old");
   expect(await store.write("app", "file", "retry", digest("old"))).toEqual({ ok: true, version: digest("retry") });
 });
-it.each(["binary", "tooLarge", "missing", "symlink", "directory"])("refuses %s write targets even with force", async (kind) => {
+it.each(["binary", "invalidUtf8", "tooLarge", "missing", "symlink", "directory"])("refuses %s write targets even with force", async (kind) => {
   const path = join(root, "file");
   if (kind === "binary") await fs.writeFile(path, "\0");
+  if (kind === "invalidUtf8") await fs.writeFile(path, Buffer.from([0xff]));
   if (kind === "tooLarge") await fs.writeFile(path, "x".repeat(MAX_EDITOR_BYTES + 1));
   if (kind === "symlink") { await fs.writeFile(join(root, "target"), "text"); await fs.symlink(join(root, "target"), path); }
   if (kind === "directory") await fs.mkdir(path);
-  await expect(store.write("app", "file", "new", digest("old"), true)).rejects.toThrow();
+  expect(await store.write("app", "file", "new", digest("old"), true)).toEqual({ kind: "notEditable" });
   expect((await fs.readdir(root)).some((name) => name.startsWith(".loom-tmp-"))).toBe(false);
 });
 it.each([[12, digest("old"), false], ["new", "invalid", false], ["new", digest("old"), "yes"], ["\0", digest("old"), false], ["a".repeat(MAX_EDITOR_BYTES + 1), digest("old"), false]])("validates write arguments %#", async (...args) => {
@@ -202,4 +202,107 @@ it("detects an external edit while the temp file is being staged and removes it"
   });
   expect(await store.write("app", "file", "mine", digest("old"))).toEqual({ conflict: true, version: digest("external") });
   expect(await fs.readdir(root)).toEqual(["file"]);
+});
+
+it("pins resolved context paths when the configured root is a symlink and skips missing pins", async () => {
+  const actual = join(root, "actual"); await fs.mkdir(actual);
+  const alias = join(root, "alias"); await fs.symlink(actual, alias);
+  await fs.writeFile(join(actual, "file"), "text");
+  project.localPath = alias;
+  project.contextFiles = [join(alias, "file"), join(alias, "missing")];
+  expect(await store.list("app", "")).toMatchObject({ entries: [{ name: "file", kind: "file", pinned: true }] });
+});
+
+it.each(["deleted", "tooLarge", "binary", "invalidUtf8", "directory"])("returns notEditable when an open file becomes %s, including forced saves", async (kind) => {
+  const path = join(root, "file"); await fs.writeFile(path, "old");
+  const opened = await store.read("app", "file");
+  if (opened.kind !== "text") throw new Error("Expected text");
+  if (kind === "deleted" || kind === "directory") await fs.unlink(path);
+  if (kind === "directory") await fs.mkdir(path);
+  if (kind === "tooLarge") await fs.writeFile(path, "x".repeat(MAX_EDITOR_BYTES + 1));
+  if (kind === "binary") await fs.writeFile(path, "binary\0");
+  if (kind === "invalidUtf8") await fs.writeFile(path, Buffer.from([0xff]));
+  for (const force of [false, true]) {
+    expect(await store.write("app", "file", "mine", opened.version, force)).toEqual({ kind: "notEditable" });
+  }
+  if (kind === "deleted") await expect(fs.stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+  else if (kind === "directory") expect((await fs.stat(path)).isDirectory()).toBe(true);
+  else expect(await store.read("app", "file")).toEqual({ kind: kind === "invalidUtf8" ? "binary" : kind });
+  expect((await fs.readdir(root)).some((name) => name.startsWith(".loom-tmp-"))).toBe(false);
+});
+
+it("opens a 0444 file as read-only and refuses to replace it or change its mode", async () => {
+  const path = join(root, "file"); await fs.writeFile(path, "original", { mode: 0o444 });
+  expect(await store.read("app", "file")).toEqual({ kind: "text", content: "original", version: digest("original"), writable: false });
+  expect(await store.write("app", "file", "mine", digest("original"), true)).toEqual({ kind: "notEditable" });
+  expect(await fs.readFile(path, "utf8")).toBe("original");
+  expect((await fs.stat(path)).mode & 0o777).toBe(0o444);
+  expect(await fs.readdir(root)).toEqual(["file"]);
+});
+
+it("refuses a file made read-only during staging and removes the staged file", async () => {
+  const path = join(root, "file"); await fs.writeFile(path, "original");
+  const open = fs.open.bind(fs);
+  vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+    const handle = await open(...args);
+    if (String(args[0]).includes(".loom-tmp-")) await fs.chmod(path, 0o444);
+    return handle;
+  });
+  expect(await store.write("app", "file", "mine", digest("original"))).toEqual({ kind: "notEditable" });
+  expect(await fs.readFile(path, "utf8")).toBe("original");
+  expect((await fs.stat(path)).mode & 0o777).toBe(0o444);
+  expect(await fs.readdir(root)).toEqual(["file"]);
+});
+
+it.each(["dev", "ino"] as const)("checks the parent %s immediately before rename and aborts without a conflict", async (field) => {
+  const dir = join(root, "dir"); await fs.mkdir(dir);
+  await fs.writeFile(join(dir, "file"), "old");
+  const access = fs.access.bind(fs); const lstat = fs.lstat.bind(fs);
+  let accessCount = 0;
+  vi.spyOn(fs, "access").mockImplementation(async (...args) => { await access(...args); accessCount++; });
+  vi.spyOn(fs, "lstat").mockImplementation(async (...args) => {
+    const info = await lstat(...args);
+    if (args[0] === dir && accessCount === 2) Object.assign(info, { [field]: Number(info[field]) + 1 });
+    return info;
+  });
+  const rename = vi.spyOn(fs, "rename");
+  expect(await store.write("app", "dir/file", "mine", digest("old"))).toEqual({ kind: "notEditable" });
+  expect(rename).not.toHaveBeenCalled();
+  expect(await fs.readFile(join(dir, "file"), "utf8")).toBe("old");
+  expect(await fs.readdir(dir)).toEqual(["file"]);
+});
+
+it.skipIf(process.platform === "win32")("refuses a FIFO substituted just before open without waiting for a writer", async () => {
+  const path = join(root, "file"); await fs.writeFile(path, "old");
+  const open = fs.open.bind(fs);
+  vi.spyOn(fs, "open").mockImplementationOnce(async (...args) => {
+    await fs.unlink(path); execFileSync("mkfifo", [path]);
+    return open(...args);
+  });
+  expect(await store.write("app", "file", "mine", digest("old"))).toEqual({ kind: "notEditable" });
+  expect((await fs.lstat(path)).isFIFO()).toBe(true);
+});
+
+it("reads small files into a buffer sized from the opened handle", async () => {
+  const path = join(root, "file"); await fs.writeFile(path, "hello");
+  const handle = await fs.open(path, "r");
+  const read = vi.spyOn(handle, "read"); vi.spyOn(fs, "open").mockResolvedValueOnce(handle);
+  expect(await store.read("app", "file")).toMatchObject({ kind: "text", content: "hello" });
+  expect(read.mock.calls.every(([buffer]) => buffer?.length === 6)).toBe(true);
+});
+
+it("bounds a growing file to the byte limit plus one after an initially small stat", async () => {
+  const path = join(root, "file"); await fs.writeFile(path, "x");
+  const handle = await fs.open(path, "r");
+  const info = await handle.stat();
+  vi.spyOn(handle, "stat").mockImplementationOnce(async () => {
+    await fs.writeFile(path, "x".repeat(MAX_EDITOR_BYTES + 100));
+    return info;
+  });
+  const read = vi.spyOn(handle, "read"); vi.spyOn(fs, "open").mockResolvedValueOnce(handle);
+  expect(await store.read("app", "file")).toEqual({ kind: "tooLarge" });
+  expect(read.mock.calls[0][0]!.length).toBe(2);
+  expect(read.mock.calls.at(-1)![0]!.length).toBe(MAX_EDITOR_BYTES + 1);
+  const results = await Promise.all(read.mock.results.map((result) => result.value));
+  expect(results.reduce((total, result) => total + result.bytesRead, 0)).toBe(MAX_EDITOR_BYTES + 1);
 });

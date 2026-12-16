@@ -5,6 +5,7 @@ export const S = {
     showHidden: "Show hidden files", hideHidden: "Hide hidden files",
     binaryFile: "Binary file. Preview not available.", tooLarge: "This file is over 2 MB, so it can't be opened here.",
     saving: "Saving...", saved: "Saved", saveError: "This file could not be saved. Your edits are still here.",
+    notEditable: "This file was removed or can no longer be edited here.", readOnly: "This file is read-only.",
     conflict: "This file changed on disk.", reload: "Reload", keepMine: "Keep mine",
     treeError: "Files could not be loaded.", fileError: "This file could not be opened.",
     pinned: "Pinned context file", moreFiles: "More files not shown", resize: "Resize panes", loadingEditor: "Loading editor...",
