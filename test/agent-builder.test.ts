@@ -355,7 +355,9 @@ it("shows and logs a generic error for failures outside storage writes", async (
   expect(await listAgents()).toHaveLength(1);
 });
 
-it.each([S.nav.agentLibrary, S.nav.projects])("confirms before a changed draft leaves for %s", async (destination) => {
+it.each([
+  [S.nav.agents, S.nav.agentLibrary], [S.nav.projects, S.nav.projects],
+])("confirms before a changed draft leaves for %s", async (destination, heading) => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Unsaved");
   const link = within(screen.getByRole("navigation")).getByRole("link", { name: destination });
@@ -369,7 +371,7 @@ it.each([S.nav.agentLibrary, S.nav.projects])("confirms before a changed draft l
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(button(S.builder.discard));
   expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
-  expect(within(screen.getByRole("main")).getByRole("heading", { name: destination })).toBeTruthy();
+  expect(within(screen.getByRole("main")).getByRole("heading", { name: heading })).toBeTruthy();
   expect(await listAgents()).toEqual([]);
 });
 
@@ -510,7 +512,7 @@ it("does not close a newer draft when a pending save from an earlier builder fin
   const finish = pauseNextSave();
   await user.type(textbox(S.identity.name), "Ada");
   await user.click(button(S.builder.save));
-  await user.click(screen.getByRole("link", { name: S.nav.agentLibrary }));
+  await user.click(screen.getByRole("link", { name: S.nav.agents }));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(button(S.builder.discard));
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));

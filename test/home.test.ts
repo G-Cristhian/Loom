@@ -22,7 +22,7 @@ it("shows both home sections with creation links and opens New Agent", async () 
   const user = userEvent.setup();
   render(createElement(App));
   const nav = within(screen.getByRole("navigation"));
-  expect(nav.getByRole("link", { name: S.nav.agentLibrary }).getAttribute("href")).toBe("#/agents");
+  expect(nav.getByRole("link", { name: S.nav.agents }).getAttribute("href")).toBe("#/agents");
   expect(nav.getByRole("link", { name: S.nav.projects }).getAttribute("href")).toBe("#/projects");
 
   const agents = within(screen.getByRole("region", { name: S.nav.agentLibrary }));
@@ -48,7 +48,7 @@ it("opens the builder from its hash and follows links from a clean draft without
   expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
   expect(screen.getByText(S.home.noProjects)).toBeTruthy();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  await user.click(screen.getByRole("link", { name: S.nav.agentLibrary }));
+  await user.click(screen.getByRole("link", { name: S.nav.agents }));
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
   expect(screen.queryByText(S.home.noProjects)).toBeNull();
 });

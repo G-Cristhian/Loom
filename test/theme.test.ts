@@ -21,6 +21,7 @@ it.each(["light", "dark", "auto"] as const)("loads saved %s before rendering", a
   const f = await installFakeBridge(); await f.settingsStore.setTheme(theme);
   await loadTheme();
   expect(document.documentElement.getAttribute("data-theme")).toBe(theme === "auto" ? null : theme);
+  location.hash = "#/profile";
   render(createElement(App));
   expect(screen.getByRole("radio", { name: S.theme[theme] }).getAttribute("aria-checked")).toBe("true");
 });
@@ -68,17 +69,21 @@ it("falls back to light on a settings error and tolerates inaccessible local sto
   await loadTheme(); expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
 });
 
-it("keeps the General picker and sidebar in sync and persists every choice", async () => {
+it("keeps the General picker and profile switch in sync and persists every choice", async () => {
   const f = await installFakeBridge(); location.hash = "#/settings";
   render(createElement(App)); const user = userEvent.setup();
   const picker = await screen.findByRole("combobox", { name: S.settings.theme });
   await user.selectOptions(picker, "dark");
+  await user.click(screen.getByRole("link", { name: S.profile.open }));
   expect(screen.getByRole("radio", { name: S.theme.dark }).getAttribute("aria-checked")).toBe("true");
   for (const theme of ["auto", "light", "dark"] as const) {
     await user.click(screen.getByRole("radio", { name: S.theme[theme] }));
-    expect((picker as HTMLSelectElement).value).toBe(theme);
     expect(document.documentElement.getAttribute("data-theme")).toBe(theme === "auto" ? null : theme);
     await waitFor(() => expect(f.settingsStore.current.theme).toBe(theme));
+    await user.click(screen.getByRole("link", { name: S.nav.settings }));
+    expect((await screen.findByRole("combobox", { name: S.settings.theme }) as HTMLSelectElement).value).toBe(theme);
+    await user.click(screen.getByRole("link", { name: S.profile.open }));
+    expect(screen.getByRole("radio", { name: S.theme[theme] }).getAttribute("aria-checked")).toBe("true");
   }
   const calls = f.settings.setTheme.mock.calls.length;
   await user.click(screen.getByRole("radio", { name: S.theme.dark }));
@@ -87,6 +92,7 @@ it("keeps the General picker and sidebar in sync and persists every choice", asy
 
 it("keeps an unsaved choice for this run and shows a General hint until a successful save", async () => {
   const f = await installFakeBridge(); f.settings.setTheme.mockResolvedValueOnce({ ok: false, code: "storage" });
+  location.hash = "#/profile";
   const user = userEvent.setup(); render(createElement(App));
   await user.click(screen.getByRole("radio", { name: S.theme.dark }));
   expect(document.documentElement.getAttribute("data-theme")).toBe("dark");

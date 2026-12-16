@@ -75,8 +75,9 @@ export const S = {
     edit: "Edit", delete: "Delete", editAgent: "Edit Agent", deleteAgent: "Delete Agent",
     created: "Created", description: "Description", remove: "Remove", retry: "Retry",
   },
-  nav: { agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", files: "Files", settings: "Settings" },
+  nav: { agents: "Agents", agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", files: "Files", settings: "Settings" },
   profile: {
+    open: "Profile", comingSoon: "Profile coming soon",
     agents: "Agents", breadcrumb: "Breadcrumb", breadcrumbSeparator: "/",
     lastUpdated: "Last updated", folder: "Folder",
     showPrompt: "Show full prompt", hidePrompt: "Show less",

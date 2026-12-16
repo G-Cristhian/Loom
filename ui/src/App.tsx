@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
-import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -15,6 +14,8 @@ import { TeamCreator } from "./team-creator";
 import { TeamDetail } from "./team-detail";
 import { FilesScreen } from "./files-screen";
 import { SettingsScreen } from "./settings-screen";
+import { ProfilePage } from "./profile-page";
+import { TopbarAvatar } from "./topbar-avatar";
 import { SessionsScreen } from "./sessions/sessions-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
@@ -32,7 +33,6 @@ import { useSavedList } from "./lib/use-saved-list";
 import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
-import { useTheme } from "./lib/theme";
 import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
@@ -47,12 +47,11 @@ function findRouted<T extends { id: string }>(items: T[], route: { id: string } 
 }
 
 const sections = [
-  { route: "#/agents", label: S.nav.agentLibrary, icon: BookOpen },
+  { route: "#/agents", label: S.nav.agents, icon: BookOpen },
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
   { route: "#/files", label: S.nav.files, icon: Files },
-  { route: "#/settings", label: S.nav.settings, icon: Settings },
 ];
 
 function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: Icon }: {
@@ -72,7 +71,6 @@ function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: 
 }
 
 export function App() {
-  const [theme, setTheme] = useTheme();
   const router = useHashRouter();
   const sessionTurns = useSessionEvents();
   const sessionRoute = parseSessionRoute(router.route);
@@ -184,6 +182,8 @@ export function App() {
   let showsProjectLoadError = false;
   if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
+  } else if (router.route === "#/profile") {
+    content = <ProfilePage />;
   } else if (router.route === "#/files") {
     content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}
       onRetry={reloadTemplates}
@@ -261,6 +261,15 @@ export function App() {
     <div className="app-shell">
       <header className="app-topbar">
         <span className="wordmark">{S.app.name}</span>
+        <div className="topbar-actions">
+          <Button asChild variant="ghost" size="icon-sm">
+            <a href="#/settings" aria-label={S.nav.settings} title={S.nav.settings}
+              aria-current={router.route === "#/settings" || router.route.startsWith("#/settings/") ? "page" : undefined}>
+              <Settings size={18} className="size-[18px]" aria-hidden="true" />
+            </a>
+          </Button>
+          <TopbarAvatar active={router.route === "#/profile"} />
+        </div>
       </header>
       <aside className="app-sidebar">
         <nav className="main-nav">
@@ -295,21 +304,6 @@ export function App() {
           <h2 id="sidebar-teams-title">{S.nav.teams}</h2>
           <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
         </section>}
-        <ToggleGroup.Root
-          type="single"
-          value={theme}
-          onValueChange={(value) => {
-            if (value === "auto" || value === "light" || value === "dark") setTheme(value);
-          }}
-          className="theme-switch segmented-switch"
-          aria-label={S.theme.label}
-        >
-          {(["auto", "light", "dark"] as const).map((value) => (
-            <ToggleGroup.Item key={value} value={value}>
-              {S.theme[value]}
-            </ToggleGroup.Item>
-          ))}
-        </ToggleGroup.Root>
       </aside>
       <main className={`page-content${sessionRoute ? " sessions-page" : ""}`}>
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
