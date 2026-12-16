@@ -13,6 +13,8 @@ import { AgentFileStore } from "./agent-files.js";
 import { registerAgentHandlers } from "./agent-ipc.js";
 import { ProjectFileStore } from "./project-files.js";
 import { registerProjectHandlers } from "./project-ipc.js";
+import { ProjectEditorStore } from "./project-editor.js";
+import { registerEditorHandlers } from "./project-editor-ipc.js";
 import { registerContextFilesHandlers } from "./context-files-ipc.js";
 import { TeamFileStore } from "./team-files.js";
 import { registerTeamHandlers } from "./team-ipc.js";
@@ -85,6 +87,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const page = new URL("./ui/index.html", import.meta.url);
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog });
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
+    registerEditorHandlers(ipcMain, window.webContents, new ProjectEditorStore(projects));
     registerContextFilesHandlers(ipcMain, window.webContents, { agent: store, project: projects });
     registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });

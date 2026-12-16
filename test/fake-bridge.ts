@@ -37,6 +37,7 @@ import { claudeFixture, codexFixture } from "./cli-fixtures.js";
 import type { ClaudeBridge, ClaudeStatus } from "../src/claude-bridge.js";
 
 import type { CodexBridge, CodexStatus } from "../src/codex-bridge.js";
+import type { EditorBridge, EditorListing, EditorRead, EditorWrite } from "../src/projects/editor.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -146,9 +147,14 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     delete: vi.fn((id: string) => invoke<void>("teams:delete", id)),
   } satisfies TeamBridge;
   const contextFiles = { status: vi.fn((scope: ContextFileScope, id: string) => invoke<ContextFileStatus[]>("contextFiles:status", scope, id)) };
-  window.loom = { profile, templates, contextFiles, settings, agents: bridge, projects, teams, claude, codex, sessions };
+  const editor = {
+    list: vi.fn((id: string, dir: string) => invoke<EditorListing>("editor:list", id, dir)),
+    read: vi.fn((id: string, path: string) => invoke<EditorRead>("editor:read", id, path)),
+    write: vi.fn((id: string, path: string, content: string, version: string, force = false) => invoke<EditorWrite>("editor:write", id, path, content, version, force)),
+  } satisfies EditorBridge;
+  window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, claude, codex, sessions };
   await loadTheme();
-  return { ...bridge, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

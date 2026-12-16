@@ -16,7 +16,7 @@ import { formatBytes } from "./lib/format-bytes";
 import { useFormSubmit } from "./lib/use-form-submit";
 import { useLoadOnce } from "./lib/use-load-once";
 import { sessionAgent } from "./lib/session-agent";
-import { Field, Hint, NativeSelect, ProfileCard } from "./shared";
+import { Field, Hint, NativeSelect, ProfileCard, RetryHint } from "./shared";
 import { Avatar } from "./topbar-avatar";
 
 const text = S.profile;
@@ -37,12 +37,6 @@ function SaveForm({ submit, disabled, error, children }: {
     <Button type="submit" className="self-start" disabled={disabled}>{text.save}</Button>
     {error && <Hint error>{error}</Hint>}
   </form>;
-}
-
-function RetryHint({ children, onRetry }: { children: ReactNode; onRetry: () => Promise<void> }) {
-  return <><Hint error>{children}</Hint>
-    <Button className="self-start" variant="outline" onClick={() => void onRetry()}>{S.common.retry}</Button>
-  </>;
 }
 
 function Identity({ profile, onSave }: { profile?: SavedProfile; onSave: (changes: Profile) => Promise<void> }) {

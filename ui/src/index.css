@@ -533,7 +533,37 @@ input:focus-visible {
 .sessions-list-header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .sessions-list ul { list-style: none; padding: 0; margin: 0; }
 .sessions-list li span { color: var(--muted-foreground); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.sessions-pane { min-height: 0; min-width: 0; overflow: hidden; }
+.sessions-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.sessions-pane > .session-chat { flex: 1; }
+.session-editor-layout, .editor-layout { flex: 1; height: 100%; min-height: 0; min-width: 0; }
+.session-editor-layout [data-panel], .editor-layout [data-panel] { min-height: 0; min-width: 0; }
+.editor-resize { position: relative; width: 4px; flex-shrink: 0; background: var(--border); }
+.editor-resize::after { content: ""; position: absolute; inset: 0 -4px; z-index: 5; }
+.editor-resize:hover, .editor-resize:focus-visible, .editor-resize[data-separator="active"] { background: var(--primary); }
+.editor-resize:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.filetree-pane, .editor-content { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.filetree-header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid var(--border); }
+.filetree-header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.filetree-status { width: 100%; min-height: 16px; font-size: 11px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.filetree-scroll { overflow: auto; flex: 1; min-height: 0; padding: 4px; }
+.filetree-list { list-style: none; padding: 0; margin: 0; }
+.filetree-row { display: flex; align-items: center; gap: 5px; padding: 5px 6px; width: 100%; text-align: left; font-size: 12px; border-radius: 3px; }
+.filetree-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filetree-row svg { flex-shrink: 0; }
+.filetree-row:hover { background: var(--muted); }
+.filetree-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.filetree-selected, .filetree-selected:hover { background: var(--accent); color: var(--accent-foreground); }
+.filetree-pin { color: var(--primary); }
+.filetree-children { padding-left: 10px; }
+.editor-filename { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; font-size: 12px; color: var(--muted-foreground); }
+.editor-notice p { width: 100%; }
+.empty-state-fill { flex: 1; min-height: 0; justify-content: center; padding: 20px; }
+.monaco-editor-fill { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.filetree-loading { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.skeleton { height: 12px; min-width: 40px; width: 80%; border-radius: 3px; background: var(--muted); animation: skeleton-pulse 1.2s ease-in-out infinite; }
+@keyframes skeleton-pulse { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 .session-center { height: 100%; overflow-y: auto; display: grid; align-items: center; padding: 24px; }
 .session-launcher { width: 100%; max-width: 560px; margin: auto; }
 .session-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }

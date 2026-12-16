@@ -72,7 +72,19 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["profile", "settings", "agents", "projects", "templates", "teams", "contextFiles", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge)).toEqual(["editor", "profile", "settings", "agents", "projects", "templates", "teams", "contextFiles", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge.editor)).toEqual(["list", "read", "write"]);
+    const folder = join(root, "editor-fixture"); await fs.mkdir(folder);
+    await fs.writeFile(join(folder, "hello.txt"), "Hello");
+    const editorProject = await projects.create({ type: "code", name: "Editor fixture", localPath: folder });
+    expect(await bridge.editor.list(editorProject.id, "")).toMatchObject({ ok: true, value: { kind: "directory", entries: [{ name: "hello.txt", kind: "file" }] } });
+    const read = await bridge.editor.read(editorProject.id, "hello.txt");
+    expect(read).toMatchObject({ ok: true, value: { kind: "text", content: "Hello" } });
+    if (!read.ok || read.value.kind !== "text") throw new Error("Expected text");
+    expect(await bridge.editor.write(editorProject.id, "hello.txt", "Edited", read.value.version)).toMatchObject({ ok: true, value: { ok: true } });
+    expect(await bridge.editor.write(editorProject.id, "hello.txt", "Forced", read.value.version, true)).toMatchObject({ ok: true, value: { ok: true } });
+    expect(await fs.readFile(join(folder, "hello.txt"), "utf8")).toBe("Forced");
+    await projects.delete(editorProject.id);
     expect(Object.keys(bridge.profile)).toEqual(["get", "save", "storage", "export"]);
     expect(await bridge.profile.get()).toEqual({ ok: true, value: {} });
     expect(await bridge.profile.save({ displayName: "  Ada  ", defaultAgentId: "ada" }))
