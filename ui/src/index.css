@@ -550,3 +550,15 @@ input:focus-visible {
 @keyframes session-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .session-pulse { animation: none; } }
 @media (max-width: 900px) { .sessions-layout { grid-template-columns: 170px minmax(0, 1fr); } .session-center, .session-header, .session-feed, .session-footer { padding: 16px; } }
+
+.profile-name-row { display: flex; align-items: center; gap: 16px; }
+.profile-name-row .field { flex: 1; }
+.profile-avatar { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-foreground); flex-shrink: 0; }
+.profile-summary { cursor: pointer; }
+.profile-summary h2 { display: inline; margin-left: 6px; }
+.profile-summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 2px; }
+.profile-disclosure-content { margin-top: 16px; }
+.profile-table { width: 100%; border-collapse: collapse; text-align: left; }
+.profile-table th, .profile-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.profile-table th { font-weight: 600; }
+.profile-table kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; font-family: inherit; font-size: 12px; }

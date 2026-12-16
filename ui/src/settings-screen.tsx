@@ -1,16 +1,15 @@
 import { useEffect, useState } from "react";
 import { S } from "../../src/strings";
 import { StorageError } from "../../src/storage-result";
-import { isTheme, type CliBackend, type CliPathInfo, type SavedSettings, type SettingsInfo } from "../../src/settings/settings";
+import type { CliBackend, CliPathInfo, SavedSettings, SettingsInfo } from "../../src/settings/settings";
 import { ClaudeConnection } from "./builder/claude-connection";
 import { CodexConnection } from "./builder/codex-connection";
 import { Button } from "./components/ui/button";
 import { ConfirmDialog } from "./delete-confirmation";
-import { Field, Hint, NativeSelect, ProfileCard } from "./shared";
+import { Hint, ProfileCard } from "./shared";
 import { request } from "./lib/bridge-request";
 import { clearSessions } from "./lib/session-store";
 import { useFormSubmit } from "./lib/use-form-submit";
-import { useTheme } from "./lib/theme";
 
 const text = S.settings;
 
@@ -40,13 +39,11 @@ function CliPath({ backend, override, info, busy, loadFailed, onSaved }: {
 }
 
 export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
-  const [theme, setTheme, themeSaveFailed] = useTheme();
   const [data, setData] = useState<{ settings: SavedSettings; info: SettingsInfo }>();
   const [loadError, setLoadError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [infoError, setInfoError] = useState(false);
   const [folderError, setFolderError] = useState(false);
-  const [releasesError, setReleasesError] = useState(false);
   const [connections, setConnections] = useState({ claude: 0, codex: 0 });
   const [claudeBusy, setClaudeBusy] = useState(true);
   const [codexBusy, setCodexBusy] = useState(true);
@@ -91,20 +88,6 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
   return <div className="form">
     <h1>{text.title}</h1>
     {settings.loadFailed && <Hint error>{text.readError}</Hint>}
-    <ProfileCard title={text.general}>
-      <Field label={text.theme}><NativeSelect value={theme} onChange={(event) => {
-        if (isTheme(event.target.value)) setTheme(event.target.value);
-      }}>
-        {(["auto", "light", "dark"] as const).map((value) => <option key={value} value={value}>{text[value]}</option>)}
-      </NativeSelect></Field>
-      {themeSaveFailed && <Hint error>{text.themeSaveError}</Hint>}
-      <p>{text.versionLabel(info.version)}</p>
-      <Button variant="outline" className="self-start" onClick={() => {
-        setReleasesError(false);
-        void request(() => window.loom.settings.openReleases()).catch(() => setReleasesError(true));
-      }}>{text.releases}</Button>
-      {releasesError && <Hint error>{text.releasesError}</Hint>}
-    </ProfileCard>
     <ProfileCard title={text.storage}>
       <div><h3>{text.dataFolder}</h3><p className="select-text break-all">{info.dataFolder}</p></div>
       <Button variant="outline" className="self-start" onClick={() => {

@@ -1,3 +1,4 @@
+import { ProfileFileStore } from "../src/profile-files.js";
 import { TemplateFileStore } from "../src/template-files.js";
 import { SettingsFileStore } from "../src/settings-files.js";
 import { RELEASES_URL } from "../src/settings-ipc.js";
@@ -49,9 +50,11 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const sessions = new SessionFileStore(root);
     await sessions.initialize();
     const sessionRunner = { ...fakeSessionRunner(sessions), busy: vi.fn(() => false) };
+    const profile = new ProfileFileStore(root);
+    await profile.initialize();
     const settings = new SettingsFileStore(root);
     await settings.initialize();
-    const { invoke, external, contents, dialog } = ipcFixture({ store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+    const { invoke, external, contents, dialog } = ipcFixture({ profile: { profile, root }, store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli } });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
@@ -69,7 +72,16 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["settings", "agents", "projects", "templates", "teams", "contextFiles", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge)).toEqual(["profile", "settings", "agents", "projects", "templates", "teams", "contextFiles", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge.profile)).toEqual(["get", "save", "storage", "export"]);
+    expect(await bridge.profile.get()).toEqual({ ok: true, value: {} });
+    expect(await bridge.profile.save({ displayName: "  Ada  ", defaultAgentId: "ada" }))
+      .toEqual({ ok: true, value: { displayName: "Ada", defaultAgentId: "ada" } });
+    expect(await bridge.profile.storage()).toMatchObject({ ok: true, value: { sessions: 0, agents: 0, total: expect.any(Number) } });
+    // Extra arguments cannot cross the preload into the zero-argument export handler.
+    expect(await (bridge.profile.export as (...args: unknown[]) => ReturnType<typeof bridge.profile.export>)("/untrusted.zip", ["Cookies"]))
+      .toEqual({ ok: true, value: { canceled: true } });
+    expect(dialog.showSaveDialog).toHaveBeenCalledOnce();
     expect(Object.keys(bridge.templates)).toEqual(["list", "save", "delete"]);
     expect(await bridge.templates.list()).toEqual({ ok: true, value: [] });
     const template = await bridge.templates.save({ name: "Research brief", text: "  Research this.\n" });
