@@ -156,7 +156,7 @@ it("uses the existing unsaved prompt for sidebar navigation and clears it on dis
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
   expect(location.hash).toBe("#/projects");
   expect(screen.queryByRole("textbox")).toBeNull();
-  await user.click(screen.getByRole("link", { name: S.nav.agentLibrary }));
+  await user.click(screen.getByRole("link", { name: S.nav.agents }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.create).not.toHaveBeenCalled();
 });

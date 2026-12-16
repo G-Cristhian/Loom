@@ -263,7 +263,7 @@ it("keeps a completed reply when it arrives during a pending session fetch", asy
 it.each(["#/sessions/new", "#/agents/ada/edit", "#/projects/example", "#/teams/example"])("marks the section link current for %s", async (path) => {
   const f = await fixture(); f.open(path);
   const section = path.split("/")[1] as "sessions" | "agents" | "projects" | "teams";
-  expect(screen.getByRole("link", { name: S.nav[section === "agents" ? "agentLibrary" : section] }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: S.nav[section] }).getAttribute("aria-current")).toBe("page");
 });
 
 it("renders saved notices as muted single lines without agent labels or Copy buttons", async () => {

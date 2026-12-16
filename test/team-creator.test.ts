@@ -274,7 +274,7 @@ it.each(["name", "type", "description", "member"])("prompts after changing %s, k
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
   expect(location.hash).toBe("#/teams");
   expect(screen.queryByRole("textbox")).toBeNull();
-  await user.click(screen.getByRole("link", { name: S.nav.agentLibrary }));
+  await user.click(screen.getByRole("link", { name: S.nav.agents }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.teams.create).not.toHaveBeenCalled();
 });

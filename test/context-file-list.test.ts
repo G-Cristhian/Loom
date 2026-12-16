@@ -82,9 +82,9 @@ describe.each(["agent", "project"] as const)("%s context list", (scope) => {
     await user.click(screen.getByRole("button", { name: S.contextFiles.remove }));
     expect(await screen.findByText(S.contextFiles.empty)).toBeTruthy();
     expect(f.bridge.removeContextFile).toHaveBeenCalledExactlyOnceWith(f.id, path);
-    expect(f.contextFiles.status).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(f.contextFiles.status).toHaveBeenCalledTimes(3));
     cleanup(); await f.open(); await screen.findByText(S.contextFiles.empty);
-    expect(f.contextFiles.status).toHaveBeenCalledTimes(4);
+    await waitFor(() => expect(f.contextFiles.status).toHaveBeenCalledTimes(4));
   });
 
   it.each(["add", "remove"] as const)("guards repeated %s clicks and shows a safe error with a working retry", async (action) => {

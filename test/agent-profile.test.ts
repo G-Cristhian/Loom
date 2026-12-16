@@ -384,7 +384,7 @@ it("disables duplicate saves and does not close a newer form when an older edit 
   expect((main().getByRole("button", { name: S.builder.cancel }) as HTMLButtonElement).disabled).toBe(true);
   await user.click(button);
   expect(bridge.save).toHaveBeenCalledOnce();
-  await user.click(screen.getByRole("link", { name: S.nav.agentLibrary }));
+  await user.click(screen.getByRole("link", { name: S.nav.agents }));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
   await user.click(main().getByRole("link", { name: S.home.newAgent }));
@@ -433,7 +433,7 @@ it("keeps the profile and folder when delete fails, shows the safe error, and al
 it.each([
   ["files", S.templates.title, S.templates.emptyAdd],
   ["settings", S.settings.title, S.settings.comingSoon],
-] as const)("opens the %s screen from the sidebar", async (key, title, content) => {
+] as const)("opens the %s screen from the shell", async (key, title, content) => {
   const user = await openProfile(agent.identity.name);
   await user.click(screen.getByRole("link", { name: S.nav[key] }));
   await main().findByRole("heading", { name: title });

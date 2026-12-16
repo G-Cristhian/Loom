@@ -166,7 +166,7 @@
   display: flex;
   align-items: center;
   height: var(--topbar-h);
-  padding: 0 16px;
+  padding: 0 0 0 16px;
   background: var(--card);
   border-bottom: 1px solid var(--border);
 }
@@ -174,6 +174,40 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 1;
+}
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding-right: 12px;
+}
+.topbar-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+}
+.topbar-avatar:hover,
+.topbar-avatar[aria-current="page"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.topbar-avatar:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
 }
 .app-sidebar {
   grid-column: 1;
@@ -197,10 +231,6 @@
 .main-nav a {
   justify-content: flex-start;
   gap: 8px;
-}
-.theme-switch {
-  align-self: center;
-  margin-top: auto;
 }
 .segmented-switch {
   display: flex;
