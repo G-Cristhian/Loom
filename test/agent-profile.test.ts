@@ -302,7 +302,7 @@ it.each([
   dialog = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
   await user.click(within(dialog).getByRole("button", { name: "Discard changes" }));
   expect(location.hash).toBe("#/files");
-  expect(main().getByText(S.placeholder.comingSoon)).toBeTruthy();
+  expect(main().getByText(S.templates.emptyAdd)).toBeTruthy();
   expect(await fileSnapshot()).toEqual(before);
   expect(bridge.save).not.toHaveBeenCalled();
 });
@@ -433,9 +433,9 @@ it("keeps the profile and folder when delete fails, shows the safe error, and al
 it.each(["files", "settings"] as const)("opens the %s screen from the sidebar", async (key) => {
   const user = await openProfile(agent.identity.name);
   await user.click(screen.getByRole("link", { name: S.nav[key] }));
-  await main().findByRole("heading", { name: S.nav[key] });
+  await main().findByRole("heading", { name: key === "files" ? S.templates.title : S.nav[key] });
   expect(location.hash).toBe(`#/${key}`);
-  expect(main().getByText(S.placeholder.comingSoon)).toBeTruthy();
+  expect(main().getByText(key === "files" ? S.templates.emptyAdd : S.placeholder.comingSoon)).toBeTruthy();
   expect(screen.getByRole("link", { name: /Ada/ }).getAttribute("aria-current")).toBeNull();
 });
 

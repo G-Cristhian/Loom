@@ -1,3 +1,6 @@
+import { FilesScreen } from "./files-screen";
+import { listTemplates, saveTemplate, deleteTemplate } from "./lib/template-store";
+import { compareTemplates, type SavedTemplate } from "../../src/templates/template";
 import { SettingsScreen } from "./settings-screen";
 import { SessionsScreen } from "./sessions/sessions-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
@@ -48,7 +51,7 @@ const sections = [
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
-  { route: "#/files", placeholder: true, label: S.nav.files, icon: Files },
+  { route: "#/files", label: S.nav.files, icon: Files },
   { route: "#/settings", label: S.nav.settings, icon: Settings },
 ];
 
@@ -76,6 +79,18 @@ export function App() {
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const { items: projects, add: addProjects, remove: removeProject,
     loading: projectLoading, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
+  const [templates, setTemplates] = useState<SavedTemplate[]>([]);
+  const [templateLoading, setTemplateLoading] = useState(true);
+  const [templateLoadError, setTemplateLoadError] = useState(false);
+  const [templateRetry, setTemplateRetry] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    setTemplateLoading(true); setTemplateLoadError(false);
+    void listTemplates().then((saved) => { if (!cancelled) setTemplates(saved.sort(compareTemplates)); })
+      .catch(() => { if (!cancelled) setTemplateLoadError(true); })
+      .finally(() => { if (!cancelled) setTemplateLoading(false); });
+    return () => { cancelled = true; };
+  }, [templateRetry]);
   const projectAgentSaves = useRef(new Map<string, Promise<SavedProject | undefined>>());
   const { items: teams, add: addTeams, remove: removeTeam,
     loading: teamLoading, loadError: teamLoadError } = useSavedList(listTeams, compareByCreatedAtThenName);
@@ -124,7 +139,6 @@ export function App() {
   const activeProject = findRouted(projects, projectRoute);
   const teamRoute = parseTeamRoute(router.route);
   const activeTeam = findRouted(teams, teamRoute);
-  const placeholder = sections.find((section) => section.route === router.route && section.placeholder);
   const homeResources = [
     { route: "#/agents", id: "agent-library-title", title: S.nav.agentLibrary, icon: BookOpen,
       hint: S.library.saved, empty: S.home.noAgents, newRoute: NEW_AGENT_ROUTE, newLabel: S.home.newAgent, count: agents.length },
@@ -174,10 +188,18 @@ export function App() {
   let showsProjectLoadError = false;
   if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
+  } else if (router.route === "#/files") {
+    content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}
+      onRetry={() => setTemplateRetry((value) => value + 1)}
+      onSave={async (input, id) => {
+        const saved = await saveTemplate(input, id);
+        setTemplates((current) => [...current.filter((item) => item.id !== id && item.id !== saved.id), saved].sort(compareTemplates));
+      }}
+      onDelete={async (id) => { await deleteTemplate(id); setTemplates((current) => current.filter((item) => item.id !== id)); }} />;
   } else if (sessionRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
-    content = <SessionsScreen id={sessionRoute.id} agents={agents} projects={projects}
+    content = <SessionsScreen id={sessionRoute.id} agents={agents} projects={projects} templates={templateLoadError ? [] : templates}
       loadingResources={loading || projectLoading} resourcesError={loadError || projectLoadError}
       turns={sessionTurns} navigate={router.leave} />;
   } else if (router.route === NEW_AGENT_ROUTE) {
@@ -231,10 +253,6 @@ export function App() {
           setAgents((current) => current.filter((agent) => agent.id !== activeAgent.id));
         },
       })} />;
-  } else if (placeholder) {
-    content = <Card className="panel"><h1>{placeholder.label}</h1><EmptyState>
-      <placeholder.icon aria-hidden="true" className="empty-icon" /><p>{S.placeholder.comingSoon}</p>
-    </EmptyState></Card>;
   } else {
     content = <>
       {homeResources.filter((resource) => router.route === "#/" || router.route === resource.route)

@@ -105,6 +105,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(await fs.readdir(join(root, "Loom", "teams"))).toEqual([]);
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
     "agents:list", "agents:save", "agents:delete", "agents:addContextFiles", "agents:removeContextFile", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete", "projects:addContextFiles", "projects:removeContextFile", "contextFiles:status",
+    "templates:list", "templates:save", "templates:delete",
     "teams:list", "teams:create", "teams:update", "teams:delete",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",

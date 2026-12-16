@@ -1,3 +1,4 @@
+import type { SavedTemplate } from "../../../src/templates/template";
 import { useEffect, useRef, useState } from "react";
 import { S } from "../../../src/strings";
 import { sessionSummary, type Session, type SessionInput, type SessionMessage, type SessionSummary } from "../../../src/sessions/session";
@@ -19,8 +20,8 @@ function withReply(session: Session, message?: SessionMessage): Session {
 function sortItems(items: SessionSummary[]) {
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
 }
-export function SessionsScreen({ id, agents, projects, loadingResources, resourcesError, turns, navigate }: {
-  id: string; agents: SavedAgent[]; projects: SavedProject[]; loadingResources: boolean; resourcesError: boolean;
+export function SessionsScreen({ id, agents, projects, templates = [], loadingResources, resourcesError, turns, navigate }: {
+  templates?: SavedTemplate[]; id: string; agents: SavedAgent[]; projects: SavedProject[]; loadingResources: boolean; resourcesError: boolean;
   turns: Record<string, SessionTurn>; navigate: (path: string) => void;
 }) {
   const [items, setItems] = useState<SessionSummary[]>([]);
@@ -100,7 +101,7 @@ export function SessionsScreen({ id, agents, projects, loadingResources, resourc
   }
   const newButton = <Button asChild><a href={NEW_SESSION_ROUTE}>{S.sessions.newSession}</a></Button>;
   let pane;
-  if (isNew) pane = <SessionLauncher agents={agents} projects={projects} loading={loadingResources} resourcesError={resourcesError}
+  if (isNew) pane = <SessionLauncher agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
     sending={sending} error={sendError} onSend={send} />;
   else if (!id) pane = <div className="session-center"><EmptyState>
     {!loading && !listError && !items.length && <><h1>{S.sessions.empty}</h1><p>{S.sessions.emptyHint}</p>{newButton}</>}

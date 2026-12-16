@@ -46,6 +46,11 @@ const bridge: LoomBridge = {
     addContextFiles: (id) => ipcRenderer.invoke("projects:addContextFiles", id),
     removeContextFile: (id, path) => ipcRenderer.invoke("projects:removeContextFile", id, path),
   },
+  templates: {
+    list: () => ipcRenderer.invoke("templates:list"),
+    save: (input, id) => ipcRenderer.invoke("templates:save", input, id),
+    delete: (id) => ipcRenderer.invoke("templates:delete", id),
+  },
   teams: {
     list: () => ipcRenderer.invoke("teams:list"),
     create: (input) => ipcRenderer.invoke("teams:create", input),

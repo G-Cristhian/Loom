@@ -14,8 +14,13 @@ export function SessionError({ code, agentId }: { code: SessionErrorCode; agentI
     {(code === "notInstalled" || code === "notConnected") && <a className="underline" href={agentPath(agentId, true)}>{S.sessions.backend}</a>}
   </div>;
 }
-export function Composer({ disabled, canSend = true, onSend }: { disabled: boolean; canSend?: boolean; onSend: (text: string) => Promise<boolean> }) {
-  const [text, setText] = useState("");
+export function Composer({ disabled, canSend = true, onSend, value, onChange }: {
+  disabled: boolean; canSend?: boolean; onSend: (text: string) => Promise<boolean>;
+  value?: string; onChange?: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const text = value ?? draft;
+  function setText(next: string) { if (value === undefined) setDraft(next); onChange?.(next); }
   async function send() {
     if (disabled || !canSend || !text.trim()) return;
     if (await onSend(text)) setText("");

@@ -1,5 +1,16 @@
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  templates: {
+    title: "Prompt templates", addTitle: "New template", name: "Name", content: "Template",
+    contentHint: "Write the prompt you want to reuse.", add: "Add template", save: "Save",
+    emptyAdd: "No templates yet. Add one to reuse prompts across sessions.",
+    hint: "Templates are reusable starting points. Pick one when starting a session to pre-fill the composer.",
+    none: "No template", pick: "Template", nameRequired: "Enter a name.", textRequired: "Write the template text.",
+    saveError: "The template could not be saved. Try again.", loadError: "Templates could not be loaded.",
+    deleteTitle: "Remove template?", deleteDescription: "This deletes the template file. Sessions you already started are not affected.",
+    deleteError: "The template could not be removed. Try again.", replaceTitle: "Replace your message?",
+    replaceDescription: "The template will replace what you've typed.", replace: "Replace", keep: "Keep my message",
+  },
   contextFiles: {
     title: "Context files", add: "Add file", remove: "Remove file",
     empty: "No context files yet. Files added here are sent with the first message of every session.",
