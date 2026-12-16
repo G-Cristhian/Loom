@@ -1,3 +1,6 @@
+import type { SessionFileStore } from "../src/session-files.js";
+import { sessionInput } from "../src/sessions/session.js";
+import { registerSessionHandlers } from "../src/session-ipc.js";
 import fs from "node:fs/promises";
 import { join } from "node:path";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
@@ -49,7 +52,9 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, teams, claude, codex }: {
+export function ipcFixture({ store, projects, teams, claude, codex, sessions, sessionRunner }: {
+  sessions?: Parameters<typeof registerSessionHandlers>[2];
+  sessionRunner?: Parameters<typeof registerSessionHandlers>[3];
   store?: Parameters<typeof registerAgentHandlers>[2];
   projects?: Parameters<typeof registerProjectHandlers>[2];
   teams?: Parameters<typeof registerTeamHandlers>[2];
@@ -58,17 +63,26 @@ export function ipcFixture({ store, projects, teams, claude, codex }: {
 } = {}) {
   const page = "file:///test-app/ui/index.html";
   const frame = { url: page + NEW_AGENT_ROUTE };
-  const contents = { isDestroyed: vi.fn(() => false), mainFrame: frame };
+  const contents = { send: vi.fn(), isDestroyed: vi.fn(() => false), mainFrame: frame };
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const ipcMain = { handle: vi.fn((channel, handler) => { handlers.set(channel, handler); }) };
   if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store);
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects);
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
+  if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openExternal: vi.fn(async (_url: string) => {}) };
   if (claude) registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude, external);
   if (codex) registerCodexHandlers(ipcMain, contents as unknown as WebContents, codex, external);
   const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<StorageResult<T>> =>
     handlers.get(channel)!(event, ...args) as Promise<StorageResult<T>>;
   return { page, frame, contents, event, handlers, ipcMain, invoke, external };
+}
+
+export function fakeSessionRunner(sessions?: Pick<SessionFileStore, "create">) {
+  return { send: vi.fn<Parameters<typeof registerSessionHandlers>[3]["send"]>(async (_id, input, emit) => {
+    const session = sessions ? await sessions.create({ ...sessionInput(input), agentName: "Ada", agentBackend: "claude" }) : { id: "session" };
+    emit({ sessionId: session.id, type: "started" });
+    return { sessionId: session.id };
+  }) };
 }

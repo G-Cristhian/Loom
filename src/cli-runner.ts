@@ -42,6 +42,10 @@ export function createCliRunner(options: CliOptions & {
   let login: LoginAttempt | undefined;
 
   return {
+    resolve(): { command: string; env: NodeJS.ProcessEnv } | undefined {
+      const command = lookup();
+      return command ? { command, env: childEnv(command) } : undefined;
+    },
     // Output must never reach the renderer or logs. Backends parse it in the main process.
     async run(args: string[]): Promise<{ installed: boolean; ok: boolean; output: string }> {
       try {

@@ -1,7 +1,25 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
 
+const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy"] satisfies readonly SessionErrorCode[];
+
 // Sandboxed preloads can require Electron only. All other imports must be types.
+function validSessionEvent(input: unknown): input is import("./sessions/session.js").SessionEvent {
+  if (!input || typeof input !== "object") return false;
+  const e = input as Record<string, unknown>;
+  const id = (value: unknown) => typeof value === "string" && !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
+    && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
+  if (!id(e.sessionId)) return false;
+  if (e.type === "started") return true;
+  if (e.type === "delta") return typeof e.text === "string" && e.text.length <= 200_000 && (e.replace === undefined || e.replace === true);
+  if (e.type === "error") return sessionErrorCodes.includes(e.code as SessionErrorCode);
+  if (e.type !== "done" || !e.message || typeof e.message !== "object") return false;
+  const m = e.message as Record<string, unknown>;
+  return id(m.id) && m.role === "agent" && typeof m.text === "string" && !!m.text.trim() && m.text.length <= 200_000
+    && typeof m.createdAt === "string" && Number.isFinite(Date.parse(m.createdAt))
+    && (m.failed === undefined || m.failed === true);
+}
 const bridge: LoomBridge = {
   agents: {
     list: () => ipcRenderer.invoke("agents:list"),
@@ -28,6 +46,16 @@ const bridge: LoomBridge = {
     saveToken: (token) => ipcRenderer.invoke("claude:saveToken", token),
     removeToken: () => ipcRenderer.invoke("claude:removeToken"),
     openInstallGuide: () => ipcRenderer.invoke("claude:openInstallGuide"),
+  },
+  sessions: {
+    list: () => ipcRenderer.invoke("sessions:list"),
+    get: (id) => ipcRenderer.invoke("sessions:get", id),
+    send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),
+    onEvent: (callback) => {
+      const listener = (_event: unknown, value: unknown) => { if (validSessionEvent(value)) callback(value); };
+      ipcRenderer.on("sessions:event", listener);
+      return () => { ipcRenderer.removeListener("sessions:event", listener); };
+    },
   },
   codex: {
     status: () => ipcRenderer.invoke("codex:status"),

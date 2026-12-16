@@ -1,3 +1,7 @@
+import { EventEmitter } from "node:events";
+import { SessionFileStore } from "../src/session-files.js";
+import { MAX_REPLY_TEXT, type SessionErrorCode } from "../src/sessions/session.js";
+import { validSlugId } from "../src/text-validation.js";
 import fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -10,11 +14,20 @@ import { AgentFileStore } from "../src/agent-files.js";
 import { ProjectFileStore } from "../src/project-files.js";
 import { TeamFileStore } from "../src/team-files.js";
 import type { LoomBridge } from "../src/bridge.js";
-import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
+import { agentInput, draft, fakeKeychain, fakeSessionRunner, files, ipcFixture } from "./agent-fixtures.js";
 import { CLAUDE_INSTALL_URL } from "../src/claude-ipc.js";
 import { claudeFixture, fakeToken, codexFixture } from "./cli-fixtures.js";
 
 import { CODEX_INSTALL_URL } from "../src/codex-ipc.js";
+
+async function compilePreload(root: string) {
+  const output = join(root, "compiled");
+  await promisify(execFile)(process.execPath, [
+    fileURLToPath(new URL("../node_modules/typescript/bin/tsc", import.meta.url)),
+    "--project", fileURLToPath(new URL("../tsconfig.json", import.meta.url)), "--outDir", output,
+  ], { timeout: 10_000 });
+  return output;
+}
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "loom-preload-"));
@@ -28,26 +41,55 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await teams.initialize();
     const claude = claudeFixture();
     const codex = codexFixture();
-    const { invoke, external } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli });
+    const sessions = new SessionFileStore(root);
+    await sessions.initialize();
+    const sessionRunner = fakeSessionRunner(sessions);
+    const { invoke, external, contents } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner });
+    const renderer = Object.assign(new EventEmitter(), { invoke });
+    contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
       // Electron's sandbox cannot load local files or Node builtins.
       expect(name).toBe("electron");
-      return { contextBridge: { exposeInMainWorld }, ipcRenderer: { invoke } };
+      return { contextBridge: { exposeInMainWorld }, ipcRenderer: renderer };
     });
-    const output = join(root, "compiled");
-    await promisify(execFile)(process.execPath, [
-      fileURLToPath(new URL("../node_modules/typescript/bin/tsc", import.meta.url)),
-      "--project", fileURLToPath(new URL("../tsconfig.json", import.meta.url)), "--outDir", output,
-    ], { timeout: 10_000 });
+    const output = await compilePreload(root);
     const compiled = await fs.readFile(join(output, "preload.cjs"), "utf8");
     const desktop = await fs.readFile(join(output, "desktop.js"), "utf8");
     expect(desktop).toContain('new URL("./preload.cjs", import.meta.url)');
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams", "claude", "codex"]);
+    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["list", "get", "send", "onEvent"]);
+    expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
+    const onEvent = vi.fn();
+    const unsubscribe = bridge.sessions.onEvent(onEvent);
+    const sent = await bridge.sessions.send(null, { agentId: "ada", text: "Hello" });
+    if (!sent.ok || !("sessionId" in sent.value)) throw new Error("Send failed");
+    const sessionId = sent.value.sessionId;
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith({ sessionId, type: "started" });
+    expect(await bridge.sessions.get(sessionId)).toMatchObject({ ok: true, value: { id: sessionId, messages: [{ role: "user", text: "Hello" }] } });
+    expect(await bridge.sessions.list()).toMatchObject({ ok: true, value: [{ id: sessionId, preview: "Hello" }] });
+    const message = { id: "reply", role: "agent", text: "Answer", createdAt: "2026-01-01T00:00:00.000Z" };
+    for (const event of [{ sessionId, type: "delta", text: "Answer" }, { sessionId, type: "done", message }, { sessionId, type: "error", code: "failed" }]) {
+      renderer.emit("sessions:event", {}, event);
+      expect(onEvent).toHaveBeenLastCalledWith(event);
+    }
+    const validCalls = onEvent.mock.calls.length;
+    for (const event of [null, {}, { sessionId: "../escape", type: "started" }, { sessionId, type: "unknown" },
+      { sessionId, type: "delta", text: 1 }, { sessionId, type: "delta", text: "Bad", replace: false }, { sessionId, type: "delta", text: "x".repeat(200_001) },
+      { sessionId, type: "error", code: "private output" }, { sessionId, type: "done", message: null },
+      ...[{ role: "user" }, { text: "" }, { text: "x".repeat(200_001) }, { createdAt: "bad" }, { failed: false }, { id: "../bad" }]
+        .map((invalid) => ({ sessionId, type: "done", message: { ...message, ...invalid } }))]) {
+      renderer.emit("sessions:event", {}, event);
+    }
+    expect(onEvent).toHaveBeenCalledTimes(validCalls);
+    unsubscribe();
+    renderer.emit("sessions:event", {}, { sessionId, type: "started" });
+    expect(onEvent).toHaveBeenCalledTimes(validCalls);
+    expect(renderer.listenerCount("sessions:event")).toBe(0);
     expect(Object.keys(bridge.claude)).toEqual(["status", "login", "cancelLogin", "saveToken", "removeToken", "openInstallGuide"]);
     expect(await bridge.claude.status()).toEqual({ ok: true, value: { installed: true, signedIn: false, tokenSaved: false } });
     expect(await bridge.claude.saveToken(fakeToken)).toEqual({ ok: true, value: undefined });
@@ -134,4 +176,33 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await fs.readdir(join(root, "agents"))).toEqual([]);
     expect(keychain.delete).toHaveBeenCalledWith("ada");
   } finally { vi.useRealTimers(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+it("keeps the sandbox preload error codes, stored IDs and reply caps in sync", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "loom-preload-validation-"));
+  try {
+    const output = await compilePreload(root);
+    const compiled = await fs.readFile(join(output, "preload.cjs"), "utf8");
+    const { validSessionEvent, sessionErrorCodes } = runInNewContext(compiled + "\n({ validSessionEvent, sessionErrorCodes });", {
+      exports: {}, require: () => ({ contextBridge: { exposeInMainWorld() {} }, ipcRenderer: {} }),
+    }) as { validSessionEvent: (event: unknown) => boolean; sessionErrorCodes: string[] };
+    const codes = { unsupported: true, notInstalled: true, notConnected: true, failed: true, timeout: true, busy: true } satisfies Record<SessionErrorCode, true>;
+    expect(sessionErrorCodes).toEqual(Object.keys(codes));
+    for (const code of Object.keys(codes)) expect(validSessionEvent({ sessionId: "session", type: "error", code })).toBe(true);
+    const sessions = new SessionFileStore(root); await sessions.initialize();
+    const saved = await sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Hello" });
+    const reply = { id: "reply", role: "agent", text: "Reply", createdAt: saved.createdAt };
+    const ids: unknown[] = [saved.id, saved.messages[0].id, "a", "a-2", "a-1", "a".repeat(64), "a".repeat(65),
+      "a".repeat(64) + "-2", "a".repeat(64) + "-10", "a".repeat(64) + "-1", "a".repeat(64) + "-02",
+      "a--b", "-a", "a-", "A", "a_b", "a\nb", "../bad", "", null, 1];
+    for (const id of ids) {
+      expect(validSessionEvent({ sessionId: id, type: "started" })).toBe(validSlugId(id));
+      expect(validSessionEvent({ sessionId: saved.id, type: "done", message: { ...reply, id } })).toBe(validSlugId(id));
+    }
+    for (const length of [MAX_REPLY_TEXT, MAX_REPLY_TEXT + 1]) {
+      const text = "x".repeat(length);
+      expect(validSessionEvent({ sessionId: saved.id, type: "delta", text, replace: true })).toBe(length <= MAX_REPLY_TEXT);
+      expect(validSessionEvent({ sessionId: saved.id, type: "done", message: { ...reply, text } })).toBe(length <= MAX_REPLY_TEXT);
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

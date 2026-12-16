@@ -1,5 +1,27 @@
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  sessions: {
+    title: "Sessions", newSession: "New session", list: "Saved sessions", loading: "Loading sessions...",
+    listError: "Sessions could not be loaded.", loadError: "This session could not be loaded.", retry: "Retry",
+    empty: "No sessions yet", emptyHint: "Pick an agent and start a conversation.",
+    pickSession: "Pick a session or start a new one", launcher: "Start a conversation",
+    agent: "Agent", chooseAgent: "Choose an agent", unsupportedAgent: "not supported yet",
+    project: "Project", noProject: "No project", message: "Message", placeholder: "Ask your agent a question.",
+    send: "Send", noAgents: "Save an agent to start a conversation.", createAgent: "Create an agent",
+    resourcesLoading: "Loading agents and projects...", resourcesError: "Agents or projects could not be loaded. Reopen Loom to try again.",
+    copy: "Copy", copied: "Copied", copyError: "The reply could not be copied.",
+    incomplete: "This reply did not finish.", deletedAgent: "This agent was deleted. You can still read this conversation.",
+    backend: "Open agent Backend settings", running: "Reply in progress", feed: "Conversation",
+    limit: "This session has reached its message limit. Start a new session to continue.",
+    errors: {
+      notInstalled: "The CLI is not installed. Open the agent's Backend settings for install instructions.",
+      notConnected: "The CLI is not connected. Open the agent's Backend settings to connect.",
+      unsupported: "This agent's backend is not supported for sessions yet.",
+      failed: "The reply could not be completed. Try sending your message again.",
+      timeout: "The reply took too long and was stopped. Try sending your message again.",
+      busy: "This session already has a reply in progress.",
+    },
+  },
   app: {
     name: "Loom",
     openFailed: "Loom could not open. Close the app and try again.",
@@ -137,7 +159,7 @@ export const S = {
       installError: "Install instructions could not be opened. Try again.",
     },
     claude: {
-      hint: "The Claude Code connection check is real. Agents do not run yet.",
+      hint: "Connect Claude Code to chat with agents in Sessions.",
       checking: "Checking Claude Code...",
       notInstalled: "Claude Code isn't installed on this computer.",
       connected: "Connected.",
@@ -154,7 +176,7 @@ export const S = {
       loginError: "Sign-in failed. Try again or use a token instead.",
     },
     codex: {
-      hint: "Connect with ChatGPT through the Codex CLI. The connection check is real. Agents do not run yet.",
+      hint: "Connect with ChatGPT through the Codex CLI to chat with agents in Sessions.",
       checking: "Checking Codex CLI...",
       notInstalled: "Codex CLI isn't installed on this computer.",
       chatgptConnected: "Connected with ChatGPT.",

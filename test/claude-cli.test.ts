@@ -155,3 +155,13 @@ it("ignores provider and method fields when loggedIn is true", async () => {
   reply(f, '{"loggedIn":true,"authMethod":null,"apiProvider":"other"}');
   expect((await f.cli.status()).signedIn).toBe(true);
 });
+
+it("resolves the child environment asynchronously with only the saved token", async () => {
+  const f = claudeFixture();
+  expect((await f.cli.resolve())?.env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+  await f.cli.saveToken(fakeToken);
+  expect(await f.cli.resolve()).toEqual({ command: "/fake/bin/claude", env: { PATH: childPath(f), KEEP: "kept", CLAUDE_CODE_OAUTH_TOKEN: fakeToken } });
+  await f.cli.removeToken();
+  expect((await f.cli.resolve())?.env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+  expect(f.execute).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
+});

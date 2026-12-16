@@ -1,3 +1,6 @@
+import { SessionFileStore } from "./session-files.js";
+import { createSessionRunner } from "./session-runner.js";
+import { registerSessionHandlers } from "./session-ipc.js";
 import type * as Electron from "electron";
 import { fileURLToPath } from "node:url";
 import { AgentFileStore } from "./agent-files.js";
@@ -40,13 +43,17 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const store = new AgentFileStore(root, keychain);
     const claude = createClaudeCli({ keychain });
     const codex = createCodexCli();
-    app.on("before-quit", () => {
-      for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
-    });
     const agentExists = (id: string) => store.has(id);
     const projects = new ProjectFileStore(root, agentExists);
     const teams = new TeamFileStore(root, agentExists);
-    await Promise.all([store.initialize(), projects.initialize(), teams.initialize()]);
+    const sessions = new SessionFileStore(root);
+    const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, agents: store, projects, sessions,
+      workspace: await sessions.ensureWorkspace() });
+    app.on("before-quit", () => {
+      sessionRunner.stopAll();
+      for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
+    });
+    await Promise.all([store.initialize(), projects.initialize(), teams.initialize(), sessions.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -69,6 +76,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
+    registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner);
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

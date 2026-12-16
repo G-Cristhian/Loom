@@ -1,3 +1,8 @@
+import { SessionFileStore } from "../src/session-files.js";
+import { createSessionRunner } from "../src/session-runner.js";
+import type { Session, SessionSummary, SessionEvent, SessionInput, SessionSendResult } from "../src/sessions/session.js";
+import type { SessionBridge } from "../src/sessions/bridge.js";
+import { sessionSpawnFixture } from "./cli-fixtures.js";
 import { createElement } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -48,7 +53,22 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
       return true;
     });
   }
-  const { invoke, external } = ipcFixture({ store, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli });
+  const sessionStore = new SessionFileStore(root);
+  await sessionStore.initialize();
+  const sessionSpawn = sessionSpawnFixture();
+  const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
+    claudeCli: claudeFake.cli, codexCli: codexFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
+  const { invoke, external, contents } = ipcFixture({ store, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
+    sessions: sessionStore, sessionRunner });
+  const listeners = new Set<(event: SessionEvent) => void>();
+  const emitSession = (event: SessionEvent) => listeners.forEach((callback) => callback(event));
+  contents.send.mockImplementation((_channel, event) => emitSession(event));
+  const sessions = {
+    list: vi.fn(() => invoke<SessionSummary[]>("sessions:list")),
+    get: vi.fn((id: string) => invoke<Session>("sessions:get", id)),
+    send: vi.fn((id: string | null, input: SessionInput) => invoke<SessionSendResult>("sessions:send", id, input)),
+    onEvent: vi.fn((callback: (event: SessionEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; }),
+  } satisfies SessionBridge;
   const codex = {
     status: vi.fn(() => invoke<CodexStatus>("codex:status")),
     login: vi.fn(() => invoke<void>("codex:login")),
@@ -82,8 +102,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     update: vi.fn((id: string, input: TeamInput) => invoke<SavedTeam>("teams:update", id, input)),
     delete: vi.fn((id: string) => invoke<void>("teams:delete", id)),
   } satisfies TeamBridge;
-  window.loom = { agents: bridge, projects, teams, claude, codex };
-  return { ...bridge, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external };
+  window.loom = { agents: bridge, projects, teams, claude, codex, sessions };
+  return { ...bridge, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

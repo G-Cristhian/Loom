@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+import { createElement } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { App } from "../ui/src/App";
+import { SessionChat } from "../ui/src/sessions/session-chat";
+import { S } from "../src/strings.js";
+import type { SessionErrorCode } from "../src/sessions/session.js";
+import { NEW_SESSION_ROUTE, parseSessionRoute, sessionPath } from "../ui/src/lib/hash-router";
+import { installFakeBridge, button, select, textbox } from "./fake-bridge.js";
+import { deferred, savedAgent } from "./agent-fixtures.js";
+
+const fakes: Awaited<ReturnType<typeof installFakeBridge>>[] = [];
+afterEach(async () => {
+  cleanup();
+  for (const fake of fakes.splice(0)) fake.sessionRunner.stopAll();
+  localStorage.clear(); history.replaceState(null, "", "#/");
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+async function fixture(agents = [savedAgent()], projects: Parameters<typeof installFakeBridge>[1] = []) {
+  const f = await installFakeBridge(agents, projects); fakes.push(f);
+  vi.spyOn(f.claudeFake.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
+  const open = (path = "#/sessions") => { history.replaceState(null, "", path); return render(createElement(App)); };
+  const saved = (text = "First question") => f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text });
+  return { ...f, open, saved };
+}
+it("parses session routes and shows the empty state and new session links", async () => {
+  const f = await fixture([]); f.open();
+  expect(parseSessionRoute("#/sessions")).toEqual({ id: "", editing: false });
+  expect(parseSessionRoute(NEW_SESSION_ROUTE)?.id).toBe("new");
+  expect(parseSessionRoute(sessionPath("example"))?.id).toBe("example");
+  expect(await screen.findByRole("heading", { name: S.sessions.empty })).toBeTruthy();
+  expect(screen.getByText(S.sessions.emptyHint)).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: S.sessions.newSession })).toHaveLength(2);
+});
+it("shows list loading, a safe error and a working retry", async () => {
+  const f = await fixture(); const pending = deferred<Awaited<ReturnType<typeof f.sessions.list>>>();
+  f.sessions.list.mockReturnValueOnce(pending.promise); f.open();
+  expect(screen.getByText(S.sessions.loading)).toBeTruthy();
+  await act(async () => pending.resolve({ ok: false, code: "storage" }));
+  expect(await screen.findByText(S.sessions.listError)).toBeTruthy();
+  await userEvent.setup().click(button(S.sessions.retry));
+  expect(await screen.findByRole("heading", { name: S.sessions.empty })).toBeTruthy();
+  expect(f.sessions.list).toHaveBeenCalledTimes(2);
+});
+it("shows saved agent names, previews, active rows and the unselected prompt", async () => {
+  const f = await fixture(); const saved = await f.saved(); f.open();
+  expect(await screen.findByText(S.sessions.pickSession)).toBeTruthy();
+  const list = within(screen.getByRole("complementary", { name: S.sessions.list }));
+  const row = list.getByRole("link", { name: "Ada First question" });
+  await userEvent.setup().click(row);
+  expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
+  expect(row.getAttribute("aria-current")).toBe("page");
+});
+it("offers creation when the agent library is empty", async () => {
+  const f = await fixture([]); f.open(NEW_SESSION_ROUTE);
+  expect(await screen.findByText(S.sessions.noAgents)).toBeTruthy();
+  expect(screen.getByRole("link", { name: S.sessions.createAgent }).getAttribute("href")).toBe("#/new-agent");
+  expect(screen.queryByRole("combobox", { name: S.sessions.agent })).toBeNull();
+});
+it("requires an agent and nonblank text, disables GPT, and hides an empty project picker", async () => {
+  const f = await fixture([savedAgent(), savedAgent({ id: "api", identity: { name: "API agent", role: "", color: "green" }, backend: { id: "gpt", model: "gpt-4.1" } })]);
+  f.open(NEW_SESSION_ROUTE); await screen.findByRole("combobox", { name: S.sessions.agent });
+  const user = userEvent.setup();
+  expect(button(S.sessions.send).disabled).toBe(true);
+  expect((screen.getByRole("option", { name: `API agent (${S.sessions.unsupportedAgent})` }) as HTMLOptionElement).disabled).toBe(true);
+  expect(screen.queryByRole("combobox", { name: S.sessions.project })).toBeNull();
+  await user.type(textbox(S.sessions.message), "Question"); expect(button(S.sessions.send).disabled).toBe(true);
+  await user.selectOptions(select(S.sessions.agent), "ada"); expect(button(S.sessions.send).disabled).toBe(false);
+  await user.clear(textbox(S.sessions.message)); await user.type(textbox(S.sessions.message), "  "); expect(button(S.sessions.send).disabled).toBe(true);
+});
+it("offers saved projects with No project selected by default", async () => {
+  const f = await fixture([savedAgent()], [{ name: "App", type: "code" }]); f.open(NEW_SESSION_ROUTE);
+  const picker = await screen.findByRole("combobox", { name: S.sessions.project });
+  expect((picker as HTMLSelectElement).value).toBe("");
+  expect(screen.getByRole("option", { name: S.sessions.noProject })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "App" })).toBeTruthy();
+});
+it("creates a session, moves to chat, streams with a pulse, labels the agent and copies a finished reply", async () => {
+  const f = await fixture(); f.open(NEW_SESSION_ROUTE); const user = userEvent.setup();
+  await screen.findByRole("combobox", { name: S.sessions.agent });
+  await user.selectOptions(select(S.sessions.agent), "ada"); await user.type(textbox(S.sessions.message), "Explain this");
+  await user.click(button(S.sessions.send));
+  expect(await screen.findByRole("heading", { name: "Explain this" })).toBeTruthy();
+  expect(location.hash).toMatch(/^#\/sessions\/[a-z0-9-]+$/);
+  expect(screen.queryByRole("heading", { name: S.sessions.launcher })).toBeNull();
+  await waitFor(() => expect(f.sessionSpawn.start).toHaveBeenCalledOnce());
+  expect(textbox(S.sessions.message).disabled).toBe(true);
+  await act(async () => f.sessionSpawn.line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "A streamed reply" } } }));
+  const feed = within(screen.getByRole("log", { name: S.sessions.feed }));
+  expect(await feed.findByText("A streamed reply")).toBeTruthy(); expect(feed.getByText("Ada")).toBeTruthy();
+  expect(feed.getByRole("status", { name: S.sessions.running }).className).toBe("session-pulse");
+  await act(async () => f.sessionSpawn.line({ type: "result", subtype: "success", result: "A complete reply" }));
+  expect(await feed.findByText("A complete reply")).toBeTruthy();
+  expect(screen.queryByRole("status", { name: S.sessions.running })).toBeNull();
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await user.click(button(S.sessions.copy)); expect(copy).toHaveBeenCalledWith("A complete reply");
+  expect(button(S.sessions.copied)).toBeTruthy(); expect(textbox(S.sessions.message).disabled).toBe(false);
+});
+it("keeps early terminal events when the send response arrives after the event", async () => {
+  const f = await fixture(); f.open(NEW_SESSION_ROUTE);
+  const user = userEvent.setup(); await screen.findByRole("combobox", { name: S.sessions.agent });
+  f.sessions.send.mockImplementationOnce(async (_id, input) => {
+    const session = await f.sessionStore.create({ ...input, agentName: "Ada", agentBackend: "claude" });
+    f.emitSession({ sessionId: session.id, type: "started" });
+    f.emitSession({ sessionId: session.id, type: "error", code: "notConnected" });
+    return { ok: true, value: { sessionId: session.id } };
+  });
+  await user.selectOptions(select(S.sessions.agent), "ada"); await user.type(textbox(S.sessions.message), "Early failure");
+  await user.click(button(S.sessions.send));
+  expect(await screen.findByText(S.sessions.errors.notConnected)).toBeTruthy();
+  expect(textbox(S.sessions.message).disabled).toBe(false);
+});
+it.each(["notInstalled", "notConnected", "unsupported", "failed", "timeout", "busy"] as SessionErrorCode[])("shows the %s error and a Backend link when applicable", async (code) => {
+  const f = await fixture(); const session = await f.saved(); f.open(sessionPath(session.id));
+  await screen.findByRole("heading", { name: session.title });
+  await act(async () => f.emitSession({ sessionId: session.id, type: "error", code }));
+  expect(await screen.findByText(S.sessions.errors[code])).toBeTruthy();
+  if (code === "notConnected" || code === "notInstalled") expect(screen.getByRole("link", { name: S.sessions.backend }).getAttribute("href")).toBe("#/agents/ada/edit");
+  else expect(screen.queryByRole("link", { name: S.sessions.backend })).toBeNull();
+});
+it("shows deleted agents read-only with their saved name and partial-reply notice", async () => {
+  const f = await fixture([]); const session = await f.saved();
+  await f.sessionStore.appendMessage(session.id, { id: "reply", role: "agent", text: "Partial", failed: true, createdAt: new Date().toISOString() });
+  f.open(sessionPath(session.id));
+  expect(await screen.findByText(S.sessions.deletedAgent)).toBeTruthy();
+  expect(screen.getByText(S.sessions.incomplete)).toBeTruthy();
+  expect(within(screen.getByRole("log")).getByText("Ada")).toBeTruthy();
+  expect(textbox(S.sessions.message).disabled).toBe(true); expect(button(S.sessions.send).disabled).toBe(true);
+});
+it("retries a session load failure", async () => {
+  const f = await fixture(); const session = await f.saved();
+  f.sessions.get.mockResolvedValueOnce({ ok: false, code: "storage" }); f.open(sessionPath(session.id));
+  expect(await screen.findByText(S.sessions.loadError)).toBeTruthy();
+  await userEvent.setup().click(button(S.sessions.retry));
+  expect(await screen.findByRole("heading", { name: session.title })).toBeTruthy();
+});
+it("Enter sends, Shift+Enter inserts a newline, and failed saves preserve the draft", async () => {
+  const f = await fixture(); const session = await f.saved(); f.open(sessionPath(session.id));
+  await screen.findByRole("heading", { name: session.title }); const user = userEvent.setup();
+  await user.type(textbox(S.sessions.message), "One{Shift>}{Enter}{/Shift}Two");
+  expect(textbox(S.sessions.message).value).toBe("One\nTwo"); expect(f.sessions.send).not.toHaveBeenCalled();
+  f.sessions.send.mockResolvedValueOnce({ ok: false, code: "storage" });
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText(S.sessions.errors.failed)).toBeTruthy(); expect(textbox(S.sessions.message).value).toBe("One\nTwo");
+  expect(f.sessions.send).toHaveBeenCalledWith(session.id, { agentId: "ada", text: "One\nTwo" });
+});
+it("retains running state when navigating away and back", async () => {
+  const f = await fixture(); const session = await f.saved(); f.open(sessionPath(session.id));
+  await screen.findByRole("heading", { name: session.title }); const user = userEvent.setup();
+  await act(async () => f.emitSession({ sessionId: session.id, type: "started" }));
+  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  await act(async () => f.emitSession({ sessionId: session.id, type: "delta", text: "While away" }));
+  await user.click(screen.getByRole("link", { name: S.nav.sessions }));
+  await user.click(await screen.findByRole("link", { name: "Ada First question" }));
+  expect(await screen.findByText("While away")).toBeTruthy(); expect(textbox(S.sessions.message).disabled).toBe(true);
+});
+it("follows streaming content until the reader scrolls up, and resumes at the bottom", async () => {
+  const f = await fixture(); const session = await f.saved();
+  const props = { session, agent: savedAgent(), agentsReady: true, sending: false, onSend: vi.fn(async () => true), error: false,
+    turn: { running: true, text: "First",  } };
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  const view = render(createElement(SessionChat, props));
+  const feed = screen.getByRole("log");
+  Object.defineProperties(feed, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
+  view.rerender(createElement(SessionChat, { ...props, turn: { ...props.turn, text: "First next" } }));
+  expect(feed.scrollTop).not.toBe(1000);
+  act(() => vi.advanceTimersToNextFrame());
+  expect(feed.scrollTop).toBe(1000);
+  feed.scrollTop = 100; fireEvent.scroll(feed);
+  view.rerender(createElement(SessionChat, { ...props, turn: { ...props.turn, text: "First next more" } }));
+  act(() => vi.advanceTimersToNextFrame());
+  expect(feed.scrollTop).toBe(100);
+  feed.scrollTop = 800; fireEvent.scroll(feed);
+  view.rerender(createElement(SessionChat, { ...props, turn: { ...props.turn, text: "First next more end" } }));
+  expect(feed.scrollTop).not.toBe(1000);
+  act(() => vi.advanceTimersToNextFrame());
+  expect(feed.scrollTop).toBe(1000);
+});
+
+it("keeps the launcher and draft when the saved agent becomes unsupported", async () => {
+  const f = await fixture(); f.open(NEW_SESSION_ROUTE);
+  const user = userEvent.setup(); await screen.findByRole("combobox", { name: S.sessions.agent });
+  await user.selectOptions(select(S.sessions.agent), "ada"); await user.type(textbox(S.sessions.message), "Keep my question");
+  f.sessions.send.mockResolvedValueOnce({ ok: true, value: { error: "unsupported" } });
+  await user.click(button(S.sessions.send));
+  expect(await screen.findByText(S.sessions.errors.unsupported)).toBeTruthy();
+  expect(location.hash).toBe(NEW_SESSION_ROUTE);
+  expect(textbox(S.sessions.message).value).toBe("Keep my question");
+  expect(f.sessions.get).not.toHaveBeenCalled();
+});
+it("does not refetch on started or done, appends the reply locally, and patches the summary order", async () => {
+  const f = await fixture(); vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z")); const first = await f.saved("First");
+  vi.setSystemTime(new Date("2026-01-02T00:00:00.000Z")); await f.saved("Second");
+  f.open(sessionPath(first.id)); await screen.findByRole("heading", { name: "First" });
+  const list = within(screen.getByRole("complementary", { name: S.sessions.list }));
+  await waitFor(() => expect(list.getAllByRole("listitem")[0].textContent).toContain("Second"));
+  await act(async () => f.emitSession({ sessionId: first.id, type: "started" }));
+  expect(f.sessions.get).toHaveBeenCalledOnce(); expect(f.sessions.list).toHaveBeenCalledOnce();
+  await act(async () => f.emitSession({ sessionId: first.id, type: "done", message: {
+    id: "reply", role: "agent", text: "Completed locally", createdAt: "2026-01-03T00:00:00.000Z",
+  } }));
+  expect(await screen.findByText("Completed locally")).toBeTruthy();
+  expect(list.getAllByRole("listitem")[0].textContent).toContain("First");
+  expect(f.sessions.get).toHaveBeenCalledOnce(); expect(f.sessions.list).toHaveBeenCalledOnce();
+});
+it("fetches once after a successful send and uses one guard for repeated submissions", async () => {
+  const f = await fixture(); const saved = await f.saved(); f.open(sessionPath(saved.id));
+  await screen.findByRole("heading", { name: saved.title });
+  await userEvent.setup().type(textbox(S.sessions.message), "Next question");
+  const form = textbox(S.sessions.message).closest("form")!;
+  act(() => { fireEvent.submit(form); fireEvent.submit(form); });
+  expect(await within(screen.getByRole("log")).findByText("Next question")).toBeTruthy();
+  expect(f.sessions.send).toHaveBeenCalledOnce(); expect(f.sessions.get).toHaveBeenCalledTimes(2);
+  expect(f.sessions.list).toHaveBeenCalledOnce();
+  await waitFor(() => expect(f.sessionSpawn.start).toHaveBeenCalledOnce());
+  await act(async () => f.sessionSpawn.line({ type: "result", subtype: "success", result: "Answer" }));
+  await screen.findByText("Answer");
+  expect(f.sessions.get).toHaveBeenCalledTimes(2); expect(f.sessions.list).toHaveBeenCalledOnce();
+});
+it("refetches once on error to recover the saved user message and partial reply", async () => {
+  const f = await fixture(); const saved = await f.saved(); f.open(sessionPath(saved.id));
+  await screen.findByRole("heading", { name: saved.title });
+  const now = new Date().toISOString();
+  await f.sessionStore.appendMessage(saved.id, { id: "user-next", role: "user", text: "Saved question", createdAt: now });
+  await f.sessionStore.appendMessage(saved.id, { id: "partial", role: "agent", text: "Saved partial", failed: true, createdAt: now });
+  await act(async () => f.emitSession({ sessionId: saved.id, type: "error", code: "failed" }));
+  expect(await screen.findByText("Saved partial")).toBeTruthy(); expect(screen.getByText("Saved question")).toBeTruthy();
+  expect(f.sessions.get).toHaveBeenCalledTimes(2); expect(f.sessions.list).toHaveBeenCalledOnce();
+});
+it("applies append and replace deltas without relying on the saved backend", async () => {
+  const f = await fixture(); const saved = await f.saved(); f.open(sessionPath(saved.id));
+  await screen.findByRole("heading", { name: saved.title });
+  const feed = within(screen.getByRole("log"));
+  await act(async () => {
+    f.emitSession({ sessionId: saved.id, type: "started" });
+    f.emitSession({ sessionId: saved.id, type: "delta", text: "One" });
+    f.emitSession({ sessionId: saved.id, type: "delta", text: " two" });
+  });
+  expect(feed.getByText("One two")).toBeTruthy();
+  await act(async () => f.emitSession({ sessionId: saved.id, type: "delta", text: "Replacement", replace: true }));
+  expect(feed.getByText("Replacement")).toBeTruthy(); expect(feed.queryByText("One two")).toBeNull();
+  await act(async () => f.emitSession({ sessionId: saved.id, type: "delta", text: " next" }));
+  expect(feed.getByText("Replacement next")).toBeTruthy();
+  await act(async () => f.emitSession({ sessionId: saved.id, type: "delta", text: "", replace: true }));
+  expect(feed.queryByText("Replacement next")).toBeNull();
+  expect(f.sessions.get).toHaveBeenCalledOnce(); expect(f.sessions.list).toHaveBeenCalledOnce();
+});
+it("keeps a completed reply when it arrives during a pending session fetch", async () => {
+  const f = await fixture(); const saved = await f.saved();
+  const pending = deferred<Awaited<ReturnType<typeof f.sessions.get>>>(); f.sessions.get.mockReturnValueOnce(pending.promise);
+  f.open(sessionPath(saved.id));
+  await act(async () => f.emitSession({ sessionId: saved.id, type: "done", message: {
+    id: "early-reply", role: "agent", text: "Early answer", createdAt: new Date().toISOString(),
+  } }));
+  await act(async () => pending.resolve({ ok: true, value: saved }));
+  expect(await screen.findByText("Early answer")).toBeTruthy();
+  expect(f.sessions.get).toHaveBeenCalledOnce();
+});
+it.each(["#/sessions/new", "#/agents/ada/edit", "#/projects/example", "#/teams/example"])("marks the section link current for %s", async (path) => {
+  const f = await fixture(); f.open(path);
+  const section = path.split("/")[1] as "sessions" | "agents" | "projects" | "teams";
+  expect(screen.getByRole("link", { name: S.nav[section === "agents" ? "agentLibrary" : section] }).getAttribute("aria-current")).toBe("page");
+});
