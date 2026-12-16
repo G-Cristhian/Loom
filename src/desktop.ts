@@ -23,6 +23,8 @@ import { createClaudeCli } from "./claude-cli.js";
 import { registerClaudeHandlers } from "./claude-ipc.js";
 import { createCodexCli } from "./codex-cli.js";
 import { registerCodexHandlers } from "./codex-ipc.js";
+import { createGeminiKey } from "./gemini-key.js";
+import { registerGeminiHandlers } from "./gemini-ipc.js";
 import { S } from "./strings.js";
 
 type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell">;
@@ -94,6 +96,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
+    registerGeminiHandlers(ipcMain, window.webContents, createGeminiKey({ keychain }), shell);
     registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner);
     registerSettingsHandlers(ipcMain, window.webContents, { settings, window, dialog, root,
       version: app.getVersion(), platform: process.platform, claude, codex, shell });

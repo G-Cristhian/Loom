@@ -9,5 +9,6 @@ import type { ClaudeBridge } from "./claude-bridge.js";
 import type { CodexBridge } from "./codex-bridge.js";
 import type { ContextFilesBridge } from "./context-files.js";
 import type { EditorBridge } from "./projects/editor.js";
+import type { GeminiBridge } from "./gemini-bridge.js";
 
-export interface LoomBridge { editor: EditorBridge; profile: ProfileBridge; templates: TemplateBridge; contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge }
+export interface LoomBridge { editor: EditorBridge; profile: ProfileBridge; templates: TemplateBridge; contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge; gemini: GeminiBridge }

@@ -23,7 +23,7 @@ async function open() {
 const clearButton = () => screen.getByRole("button", { name: text.clear });
 const pathForm = (backend: "claude" | "codex") => within(screen.getByRole("region", { name: text[backend === "claude" ? "claudePath" : "codexPath"] }));
 
-it("renders all sections, connections and Gemini coming soon", async () => {
+it("renders all sections and the Gemini API key panel", async () => {
   await open();
   for (const name of [text.storage, text.providers, text.advanced]) expect(screen.getByRole("heading", { name })).toBeTruthy();
   expect(screen.queryByText(S.theme.label)).toBeNull();
@@ -32,7 +32,10 @@ it("renders all sections, connections and Gemini coming soon", async () => {
   expect(screen.queryByRole("button", { name: S.profile.releasesLink })).toBeNull();
   expect(within(screen.getByRole("region", { name: text.claude })).getByRole("button", { name: S.backend.claude.login })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: text.chatgpt })).getByRole("button", { name: S.backend.codex.login })).toBeTruthy();
-  expect(within(screen.getByRole("region", { name: text.gemini })).getByText(text.comingSoon)).toBeTruthy();
+  const gemini = screen.getByRole("region", { name: text.gemini });
+  expect(gemini.className).toBe("form");
+  expect(within(gemini).getByLabelText(text.geminiKey.label)).toBeTruthy();
+  expect(within(gemini).getByText(text.geminiKey.disconnected)).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Backend/ })).toBeNull();
 });
 
