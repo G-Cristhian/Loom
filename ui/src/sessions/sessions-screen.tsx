@@ -12,6 +12,7 @@ import { NEW_SESSION_ROUTE, sessionPath } from "../lib/hash-router";
 import { getSession, listSessions, onSessionEvent, sendSession } from "../lib/session-store";
 import { SessionChat } from "./session-chat";
 import { SessionLauncher } from "./session-launcher";
+import { SessionEditorLayout } from "./session-editor-layout";
 import type { SessionTurn } from "./use-session-events";
 
 function withReply(session: Session, message?: SessionMessage): Session {
@@ -114,6 +115,10 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
     agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError}
     onSend={(text) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text })} />;
   else if (loadingSession) pane = <EmptyState><Hint>{S.sessions.loading}</Hint></EmptyState>;
+  const project = projects.find((item) => item.id === session?.projectId);
+  if (!isNew && !loadError && session?.id === id && project?.localPath?.trim()) {
+    pane = <SessionEditorLayout key={`${project.id}:${project.localPath}`} project={project}>{pane}</SessionEditorLayout>;
+  }
   return <div className="sessions-layout">
     <aside className="sessions-list" aria-label={S.sessions.list}>
       <div className="sessions-list-header"><h2>{S.sessions.title}</h2>{newButton}</div>

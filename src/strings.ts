@@ -1,5 +1,14 @@
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  editor: {
+    noFile: "No file open", noFileHint: "Select a file from the tree to open it here.",
+    showHidden: "Show hidden files", hideHidden: "Hide hidden files",
+    binaryFile: "Binary file. Preview not available.", tooLarge: "This file is over 2 MB, so it can't be opened here.",
+    saving: "Saving...", saved: "Saved", saveError: "This file could not be saved. Your edits are still here.",
+    conflict: "This file changed on disk.", reload: "Reload", keepMine: "Keep mine",
+    treeError: "Files could not be loaded.", fileError: "This file could not be opened.",
+    pinned: "Pinned context file", moreFiles: "More files not shown", resize: "Resize panes", loadingEditor: "Loading editor...",
+  },
   templates: {
     title: "Prompt templates", addTitle: "New template", name: "Name", content: "Template",
     contentHint: "Write the prompt you want to reuse.", add: "Add template", save: "Save",

@@ -13,6 +13,8 @@ import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type SavedAg
 import type { StorageResult } from "../src/storage-result.js";
 import { registerAgentHandlers } from "../src/agent-ipc.js";
 import { registerProjectHandlers } from "../src/project-ipc.js";
+import { registerEditorHandlers } from "../src/project-editor-ipc.js";
+import { ProjectEditorStore } from "../src/project-editor.js";
 import { registerTeamHandlers } from "../src/team-ipc.js";
 import { registerCodexHandlers } from "../src/codex-ipc.js";
 import { registerClaudeHandlers } from "../src/claude-ipc.js";
@@ -82,6 +84,7 @@ export function ipcFixture({ store, projects, templates, teams, claude, codex, s
   const dialog = { showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })), showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
   if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog });
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects, { window, dialog });
+  if (projects) registerEditorHandlers(ipcMain, contents as unknown as WebContents, new ProjectEditorStore(projects));
   if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });
   if (templates) registerTemplateHandlers(ipcMain, contents as unknown as WebContents, templates);
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
