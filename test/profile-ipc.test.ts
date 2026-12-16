@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProfileFileStore } from "../src/profile-files.js";
@@ -9,8 +9,9 @@ let root: string;
 beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-profile-ipc-")); });
 afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
 async function fixture() {
-  const profile = new ProfileFileStore(root); await profile.initialize();
-  return { profile, ...ipcFixture({ profile: { profile, root } }) };
+  const data = join(root, "data");
+  const profile = new ProfileFileStore(data); await profile.initialize();
+  return { profile, data, ...ipcFixture({ profile: { profile, root: data } }) };
 }
 const channels = ["profile:get", "profile:save", "profile:storage", "profile:export"];
 
@@ -33,16 +34,36 @@ it.each(channels)("rejects extra paths, contents, and untrusted senders for %s",
   }
   f.contents.isDestroyed.mockReturnValue(true);
   expect(await f.invoke(channel, ...args)).toEqual({ ok: false, code: "invalid" });
-  expect(f.dialog.showSaveDialog).not.toHaveBeenCalled(); expect(await fs.readdir(root)).toEqual([]);
+  expect(f.dialog.showSaveDialog).not.toHaveBeenCalled(); expect(await fs.readdir(f.data)).toEqual([]);
 });
 
 it.each(["dialog", "missing-path", "rename", "storage"])("sanitizes a %s failure and leaves no partial export", async (kind) => {
   const f = await fixture(); const target = join(root, "export.zip");
+  await fs.writeFile(target, "previous export");
   f.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: target });
   if (kind === "dialog") f.dialog.showSaveDialog.mockRejectedValueOnce(new Error("private details"));
   else if (kind === "missing-path") f.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: "" });
   else if (kind === "rename") vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("private details"));
   else vi.spyOn(fs, "lstat").mockRejectedValueOnce(new Error("private details"));
   expect(await f.invoke(kind === "storage" ? "profile:storage" : "profile:export")).toEqual({ ok: false, code: "storage" });
-  expect(await fs.readdir(root)).toEqual([]);
+  if (kind === "rename") expect(fs.rename).toHaveBeenCalledOnce();
+  expect(await fs.readFile(target, "utf8")).toBe("previous export");
+  expect(await fs.readdir(root)).toEqual(["data", "export.zip"]);
+  expect(await fs.readdir(f.data)).toEqual([]);
+});
+
+it.each(["root", "nested", "loom-file", "relative"])("refuses a dialog target at or inside the data root: %s", async (kind) => {
+  const f = await fixture();
+  await fs.writeFile(join(f.data, "settings.json"), '{"theme":"dark"}');
+  await fs.mkdir(join(f.data, "templates"));
+  const target = kind === "root" ? f.data : kind === "nested" ? join(f.data, "templates", "export.zip")
+    : kind === "relative" ? relative(process.cwd(), join(f.data, "settings.json")) : join(f.data, "settings.json");
+  f.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target });
+  const open = vi.spyOn(fs, "open");
+  expect(await f.invoke("profile:export")).toEqual({ ok: false, code: "storage" });
+  expect(open).not.toHaveBeenCalled();
+  expect(await fs.readFile(join(f.data, "settings.json"), "utf8")).toBe('{"theme":"dark"}');
+  expect(await fs.readdir(root)).toEqual(["data"]);
+  expect(await fs.readdir(f.data)).toEqual(["settings.json", "templates"]);
+  expect(await fs.readdir(join(f.data, "templates"))).toEqual([]);
 });

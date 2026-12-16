@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import { join } from "node:path";
 import { SafeDirectory, json } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
@@ -23,12 +22,7 @@ export class SettingsFileStore extends SafeDirectory {
       this.failed = !(error instanceof StorageError && error.code === "invalid");
     }
     if (this.failed) return;
-    // Only clean up this store's interrupted writes, and never block startup on cleanup.
-    try {
-      const entries = await fs.readdir(this.root, { withFileTypes: true });
-      await Promise.allSettled(entries.filter((entry) => entry.isFile() && entry.name.startsWith(TEMP_PREFIX))
-        .map((entry) => this.remove(join(this.root, entry.name))));
-    } catch { /* Cleanup can be retried on the next startup. */ }
+    await this.sweepRootTemp(TEMP_PREFIX);
   }
 
   get(): Promise<SavedSettings> {

@@ -192,7 +192,7 @@ export function App() {
   if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
   } else if (router.route === "#/profile") {
-    content = <ProfilePage profile={profile} agents={agents} projects={projects} loadingResources={loading || projectLoading || loadError || projectLoadError}
+    content = <ProfilePage profile={profile} agents={agents} projects={projects} resourcesUnavailable={loading || projectLoading || loadError || projectLoadError}
       onSave={async (changes) => setProfile(await saveProfile(changes))} />;
   } else if (router.route === "#/files") {
     content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}

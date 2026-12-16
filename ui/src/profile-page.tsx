@@ -3,8 +3,9 @@ import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
 import type { SavedAgent } from "../../src/agents/agent";
 import type { SavedProject } from "../../src/projects/project";
-import type { Profile, SavedProfile, StorageUsage } from "../../src/profile/profile";
+import type { Profile, SavedProfile } from "../../src/profile/profile";
 import { isSessionBackend } from "../../src/sessions/session";
+import { isTheme } from "../../src/settings/settings";
 import { Card } from "./components/ui/card";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -13,6 +14,8 @@ import { request } from "./lib/bridge-request";
 import { exportData, getStorageUsage } from "./lib/profile-store";
 import { formatBytes } from "./lib/format-bytes";
 import { useFormSubmit } from "./lib/use-form-submit";
+import { useLoadOnce } from "./lib/use-load-once";
+import { sessionAgent } from "./lib/session-agent";
 import { Field, Hint, NativeSelect, ProfileCard } from "./shared";
 import { Avatar } from "./topbar-avatar";
 
@@ -26,6 +29,22 @@ function Disclosure({ title, onOpen, children }: { title: string; onOpen?: () =>
   </details></Card>;
 }
 
+function SaveForm({ submit, disabled, error, children }: {
+  submit: () => Promise<void>; disabled: boolean; error: string | null; children: ReactNode;
+}) {
+  return <form className="form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    {children}
+    <Button type="submit" className="self-start" disabled={disabled}>{text.save}</Button>
+    {error && <Hint error>{error}</Hint>}
+  </form>;
+}
+
+function RetryHint({ children, onRetry }: { children: ReactNode; onRetry: () => Promise<void> }) {
+  return <><Hint error>{children}</Hint>
+    <Button className="self-start" variant="outline" onClick={() => void onRetry()}>{S.common.retry}</Button>
+  </>;
+}
+
 function Identity({ profile, onSave }: { profile?: SavedProfile; onSave: (changes: Profile) => Promise<void> }) {
   const [name, setName] = useState(profile?.displayName ?? "");
   useEffect(() => { setName(profile?.displayName ?? ""); }, [profile?.displayName]);
@@ -34,14 +53,12 @@ function Identity({ profile, onSave }: { profile?: SavedProfile; onSave: (change
     setName(name.trim());
   }, errors);
   return <ProfileCard title={text.identity}>
-    <form className="form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <SaveForm submit={submit} disabled={!profile || saving} error={error}>
       <div className="profile-name-row"><div className="profile-avatar"><Avatar name={name} /></div>
         <Field label={text.displayName}><Input maxLength={100} value={name} disabled={!profile || saving}
           onChange={(event) => setName(event.target.value)} /></Field>
       </div>
-      <Button type="submit" className="self-start" disabled={!profile || saving}>{text.save}</Button>
-      {error && <Hint error>{error}</Hint>}
-    </form>
+    </SaveForm>
   </ProfileCard>;
 }
 
@@ -51,45 +68,38 @@ function Defaults({ profile, agents, projects, loading, onSave }: {
 }) {
   const [agentId, setAgentId] = useState(profile?.defaultAgentId ?? "");
   const [projectId, setProjectId] = useState(profile?.defaultProjectId ?? "");
-  useEffect(() => { setAgentId(profile?.defaultAgentId ?? ""); }, [profile?.defaultAgentId]);
-  useEffect(() => { setProjectId(profile?.defaultProjectId ?? ""); }, [profile?.defaultProjectId]);
+  useEffect(() => {
+    setAgentId(profile?.defaultAgentId ?? "");
+    setProjectId(profile?.defaultProjectId ?? "");
+  }, [profile?.defaultAgentId, profile?.defaultProjectId]);
   const available = agents.filter((agent) => isSessionBackend(agent.backend.id));
-  const agent = available.some((item) => item.id === agentId) ? agentId : "";
+  const agent = sessionAgent(agents, agentId)?.id ?? "";
   const project = projects.some((item) => item.id === projectId) ? projectId : "";
-  const { submit, saving, error } = useFormSubmit(() => onSave({ defaultAgentId: agent || undefined, defaultProjectId: project || undefined }), errors);
+  const { submit, saving, error } = useFormSubmit(() => onSave({
+    defaultAgentId: agent || undefined, defaultProjectId: project || undefined,
+  }), errors);
   const disabled = !profile || loading || saving;
   return <ProfileCard title={text.defaults}>
     <Hint>{text.defaultsHint}</Hint>
-    <form className="form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <SaveForm submit={submit} disabled={disabled} error={error}>
       <Field label={text.defaultAgent}><NativeSelect value={agent} disabled={disabled} onChange={(event) => setAgentId(event.target.value)}>
         <option value="">{text.noDefault}</option>{available.map((item) => <option key={item.id} value={item.id}>{item.identity.name}</option>)}
       </NativeSelect></Field>
       <Field label={text.defaultProject}><NativeSelect value={project} disabled={disabled} onChange={(event) => setProjectId(event.target.value)}>
         <option value="">{text.noDefault}</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </NativeSelect></Field>
-      <Button type="submit" className="self-start" disabled={disabled}>{text.save}</Button>
-      {error && <Hint error>{error}</Hint>}
-    </form>
+    </SaveForm>
   </ProfileCard>;
 }
 
 function Storage() {
-  const started = useRef(false);
-  const [usage, setUsage] = useState<StorageUsage>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-  async function load() {
-    setLoading(true); setError(false);
-    try { setUsage(await getStorageUsage()); }
-    catch { setError(true); }
-    finally { setLoading(false); }
-  }
+  const { value: usage, loading, error, load, loadOnce } = useLoadOnce(getStorageUsage);
   const rows = [["sessions", text.storageSessions], ["agents", text.storageAgents], ["projects", text.storageProjects],
     ["teams", text.storageTeams], ["templates", text.storageTemplates], ["total", text.storageTotal]] as const;
-  return <Disclosure title={text.storage} onOpen={() => { if (!started.current) { started.current = true; void load(); } }}>
+  return <Disclosure title={text.storage} onOpen={loadOnce}>
     <Hint>{text.storageHint}</Hint>
-    {loading && <Hint aria-live="polite">{text.storageLoading}</Hint>}
-    {error && <><Hint error>{text.storageError}</Hint><Button className="self-start" variant="outline" onClick={() => void load()}>{S.common.retry}</Button></>}
+    <Hint aria-live="polite">{loading ? text.storageLoading : ""}</Hint>
+    {error && <RetryHint onRetry={load}>{text.storageError}</RetryHint>}
     {usage && <table className="profile-table" aria-label={text.storage}><tbody>
       {rows.map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{formatBytes(usage[key])}</td></tr>)}
     </tbody></table>}
@@ -109,25 +119,19 @@ function Export() {
   return <ProfileCard title={text.export}>
     <Hint>{text.exportHint}</Hint>
     <Button className="self-start" disabled={state === "busy"} onClick={() => void run()}>{state === "busy" ? text.exporting : text.exportButton}</Button>
-    {state === "done" && <Hint aria-live="polite">{text.exportDone}</Hint>}
+    <Hint aria-live="polite">{state === "done" ? text.exportDone : ""}</Hint>
     {state === "error" && <Hint error>{text.exportError}</Hint>}
   </ProfileCard>;
 }
 
 function Version() {
-  const started = useRef(false);
-  const [version, setVersion] = useState<string>();
-  const [error, setError] = useState(false);
+  const { value: version, loading, error, load, loadOnce } = useLoadOnce(async () =>
+    (await request(() => window.loom.settings.info())).version);
   const [releasesError, setReleasesError] = useState(false);
-  async function load() {
-    setError(false);
-    try { setVersion((await request(() => window.loom.settings.info())).version); }
-    catch { setError(true); }
-  }
-  return <Disclosure title={text.version} onOpen={() => { if (!started.current) { started.current = true; void load(); } }}>
-    {version ? <p>{text.versionLabel}{" "}<span className="select-text">{version}</span></p>
-      : error ? <><Hint error>{text.versionError}</Hint><Button className="self-start" variant="outline" onClick={() => void load()}>{S.common.retry}</Button></>
-        : <Hint>{text.versionLoading}</Hint>}
+  return <Disclosure title={text.version} onOpen={loadOnce}>
+    {version && <p>{text.versionLabel}{" "}<span className="select-text">{version}</span></p>}
+    {loading && <Hint>{text.versionLoading}</Hint>}
+    {error && <RetryHint onRetry={load}>{text.versionError}</RetryHint>}
     <Button variant="outline" className="self-start" onClick={() => {
       setReleasesError(false);
       void request(() => window.loom.settings.openReleases()).catch(() => setReleasesError(true));
@@ -136,8 +140,8 @@ function Version() {
   </Disclosure>;
 }
 
-export function ProfilePage({ profile, agents, projects, loadingResources, onSave }: {
-  profile?: SavedProfile; agents: SavedAgent[]; projects: SavedProject[]; loadingResources: boolean;
+export function ProfilePage({ profile, agents, projects, resourcesUnavailable, onSave }: {
+  profile?: SavedProfile; agents: SavedAgent[]; projects: SavedProject[]; resourcesUnavailable: boolean;
   onSave: (changes: Profile) => Promise<void>;
 }) {
   const [theme, setTheme, themeSaveFailed] = useTheme();
@@ -145,12 +149,12 @@ export function ProfilePage({ profile, agents, projects, loadingResources, onSav
     <h1>{text.open}</h1>
     {profile?.loadFailed && <Hint error>{text.loadError}</Hint>}
     <Identity profile={profile} onSave={onSave} />
-    <Defaults profile={profile} agents={agents} projects={projects} loading={loadingResources} onSave={onSave} />
+    <Defaults profile={profile} agents={agents} projects={projects} loading={resourcesUnavailable} onSave={onSave} />
     <Card className="gap-4 p-5">
       <h2 id="profile-theme-title">{S.theme.label}</h2>
       <ToggleGroup.Root type="single" value={theme}
         onValueChange={(value) => {
-          if (value === "auto" || value === "light" || value === "dark") setTheme(value);
+          if (isTheme(value)) setTheme(value);
         }}
         className="segmented-switch self-start" aria-labelledby="profile-theme-title">
         {(["auto", "light", "dark"] as const).map((value) => (

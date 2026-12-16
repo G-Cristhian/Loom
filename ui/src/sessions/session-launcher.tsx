@@ -9,6 +9,7 @@ import { ConfirmDialog } from "../delete-confirmation";
 import { Card } from "../components/ui/card";
 import { Field, Hint, NativeSelect } from "../shared";
 import { NEW_AGENT_ROUTE } from "../lib/hash-router";
+import { sessionAgent } from "../lib/session-agent";
 import { Composer } from "./session-chat";
 
 export function SessionLauncher({ profile, agents, projects, templates, loading, resourcesError, sending, error, onSend }: {
@@ -22,11 +23,13 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
     if (!profile || loading || resourcesError) return;
     if (!picked.current.agent) {
       picked.current.agent = true;
-      setAgentId(agents.some((agent) => agent.id === profile.defaultAgentId && isSessionBackend(agent.backend.id)) ? profile.defaultAgentId! : "");
+      const agent = sessionAgent(agents, profile.defaultAgentId);
+      if (agent) setAgentId(agent.id);
     }
     if (!picked.current.project) {
       picked.current.project = true;
-      setProjectId(projects.some((project) => project.id === profile.defaultProjectId) ? profile.defaultProjectId! : "");
+      const project = projects.find((project) => project.id === profile.defaultProjectId);
+      if (project) setProjectId(project.id);
     }
   }, [profile, agents, projects, loading, resourcesError]);
   const [text, setText] = useState("");
@@ -67,7 +70,7 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
     {!!projects.length && <Field label={S.sessions.project}><NativeSelect value={projectId} disabled={sending} onChange={(event) => { picked.current.project = true; setProjectId(event.target.value); }}>
       <option value="">{S.sessions.noProject}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
     </NativeSelect></Field>}
-    <Composer value={text} onChange={changeText} disabled={sending} canSend={agents.some((agent) => agent.id === agentId && isSessionBackend(agent.backend.id))}
+    <Composer value={text} onChange={changeText} disabled={sending} canSend={!!sessionAgent(agents, agentId)}
       onSend={(text) => onSend({ agentId, ...(projectId ? { projectId } : {}), text })} />
   </>;
   return <div className="session-center"><Card className="panel session-launcher"><h1>{S.sessions.launcher}</h1>

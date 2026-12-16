@@ -11,7 +11,7 @@ import type { SavedProfile, StorageUsage, ExportResult } from "../src/profile/pr
 import type { StorageResult } from "../src/storage-result.js";
 import { App } from "../ui/src/App";
 import { button, installFakeBridge, select, textbox } from "./fake-bridge.js";
-import { deferred, savedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent, unsupportedAgent } from "./agent-fixtures.js";
 
 const text = S.profile;
 afterEach(() => { cleanup(); vi.restoreAllMocks(); location.hash = ""; localStorage.clear(); });
@@ -95,7 +95,7 @@ it("loads names that arrive after mount and disables identity edits until then",
 });
 
 it("lists only session-capable agents, saves both defaults together, and pre-fills a new session", async () => {
-  const unsupported = savedAgent({ id: "api", identity: { name: "API", role: "", color: "blue" }, backend: { id: "gpt", model: "gpt-4.1" } });
+  const unsupported = unsupportedAgent();
   const f = await installFakeBridge([savedAgent(), unsupported], [{ name: "App", type: "code" }]);
   await f.profileStore.save({ displayName: "Ada Lovelace" }); const { user } = await show();
   await screen.findByRole("option", { name: "Ada" });
@@ -131,7 +131,10 @@ it("displays deleted defaults as No default and reports defaults save failures",
 
 it("loads storage on first open, renders category totals, and retains the result on reopen", async () => {
   const f = await open(); const pending = deferred<StorageResult<StorageUsage>>(); f.profile.storage.mockReturnValueOnce(pending.promise);
+  const live = summary(text.storage).parentElement!.querySelector('[aria-live="polite"]');
+  expect(live).not.toBeNull(); expect(live?.textContent).toBe("");
   await f.user.click(summary(text.storage)); expect(await screen.findByText(text.storageLoading)).toBeTruthy();
+  expect(screen.getByText(text.storageLoading)).toBe(live);
   await act(async () => pending.resolve({ ok: true, value: { sessions: 512, agents: 1229, projects: 0, teams: 1024, templates: 0, total: 3000 } }));
   const table = within(await screen.findByRole("table", { name: text.storage }));
   expect(table.getAllByRole("row").map((row) => row.textContent)).toEqual([
@@ -139,6 +142,8 @@ it("loads storage on first open, renders category totals, and retains the result
   ]);
   await f.user.click(summary(text.storage)); await f.user.click(summary(text.storage));
   expect(f.profile.storage).toHaveBeenCalledOnce(); expect(screen.queryByText(text.storageLoading)).toBeNull();
+  expect(summary(text.storage).parentElement!.querySelector('[aria-live="polite"]')).toBe(live);
+  expect(live?.textContent).toBe("");
 });
 
 it("reports storage failure and retries when requested", async () => {
@@ -150,15 +155,22 @@ it("reports storage failure and retries when requested", async () => {
 
 it.each(["done", "error", "cancel"])("shows export busy and %s states without duplicate exports", async (outcome) => {
   const f = await open(); const pending = deferred<StorageResult<ExportResult>>(); f.profile.export.mockReturnValueOnce(pending.promise);
+  const card = screen.getByRole("region", { name: text.export });
+  const live = card.querySelector('[aria-live="polite"]');
+  expect(live).not.toBeNull(); expect(live?.textContent).toBe("");
   await f.user.dblClick(button(text.exportButton)); expect(button(text.exporting).disabled).toBe(true);
   expect(f.profile.export).toHaveBeenCalledOnce();
   await act(async () => pending.resolve(outcome === "error" ? { ok: false, code: "storage" } : { ok: true, value: { canceled: outcome === "cancel" } }));
   expect(button(text.exportButton).disabled).toBe(false);
   expect(!!screen.queryByText(text.exportDone)).toBe(outcome === "done");
   expect(!!screen.queryByText(text.exportError)).toBe(outcome === "error");
+  expect(card.querySelector('[aria-live="polite"]')).toBe(live);
+  expect(live?.textContent).toBe(outcome === "done" ? text.exportDone : "");
+  if (outcome === "error") expect(region(text.export).getByRole("alert").textContent).toBe(text.exportError);
   // A subsequent cancel clears earlier success or error feedback.
   await f.user.click(button(text.exportButton)); await waitFor(() => expect(button(text.exportButton).disabled).toBe(false));
   expect(screen.queryByText(text.exportDone)).toBeNull(); expect(screen.queryByText(text.exportError)).toBeNull();
+  expect(card.querySelector('[aria-live="polite"]')).toBe(live); expect(live?.textContent).toBe("");
 });
 
 it("shows the shortcuts as a table with kbd keys and a read-only hint", async () => {
@@ -172,6 +184,8 @@ it("shows the shortcuts as a table with kbd keys and a read-only hint", async ()
 
 it("loads the app version and opens the fixed releases URL, with error feedback", async () => {
   const f = await open(); await f.user.click(summary(text.version)); await screen.findByText("0.1.0");
+  await f.user.click(summary(text.version)); await f.user.click(summary(text.version));
+  expect(f.settings.info).toHaveBeenCalledOnce();
   expect(screen.getByText("0.1.0").closest("p")?.textContent).toBe(`${text.versionLabel} 0.1.0`);
   await f.user.click(button(text.releasesLink)); expect(f.settings.openReleases).toHaveBeenCalledExactlyOnceWith();
   expect(f.external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);

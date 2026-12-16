@@ -15,6 +15,7 @@ export function registerProfileHandlers(ipcMain: Pick<IpcMain, "handle">, conten
   handle("profile:export", 0, async () => {
     const result = await options.dialog.showSaveDialog(options.window, {
       defaultPath: exportFilename(), filters: [{ name: S.profile.zipArchive, extensions: ["zip"] }],
+      properties: ["showOverwriteConfirmation", "createDirectory"],
     });
     if (result.canceled) return { canceled: true };
     if (!result.filePath) throw new StorageError("storage");

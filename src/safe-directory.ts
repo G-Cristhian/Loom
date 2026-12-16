@@ -9,6 +9,11 @@ export const TEMP_PREFIX = ".tmp-";
 export const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
 export const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
 
+export async function lstatIfPresent(path: string): Promise<Stats | undefined> {
+  try { return await fs.lstat(path); }
+  catch (error) { if (missing(error)) return undefined; throw error; }
+}
+
 export class SafeDirectory {
   protected readonly root: string;
   private writes: Promise<unknown> = Promise.resolve();
@@ -46,10 +51,7 @@ export class SafeDirectory {
       }
       for (const folder of folders) await fs.mkdir(join(temporary, folder));
       const destination = join(directory, id);
-      const occupied = await fs.lstat(destination).catch((error: unknown) => {
-        if (!missing(error)) throw error;
-        return undefined;
-      });
+      const occupied = await lstatIfPresent(destination);
       if (occupied) throw new StorageError("storage");
       await fs.rename(temporary, destination);
       return id;
@@ -93,10 +95,7 @@ export class SafeDirectory {
     try {
       for (const [name, content] of Object.entries(files)) {
         const path = join(folder, name);
-        const info = await fs.lstat(path).catch((error: unknown) => {
-          if (!missing(error)) throw error;
-          return undefined;
-        });
+        const info = await lstatIfPresent(path);
         if (info && !info.isFile()) throw new StorageError("storage");
         const previous = Object.hasOwn(current, name) ? current[name] : info ? await fs.readFile(path, "utf8") : undefined;
         if (previous === content) continue;
@@ -140,11 +139,9 @@ export class SafeDirectory {
       if (!parent) return undefined;
       if (!parent.isDirectory()) throw new StorageError("storage");
     }
-    try {
-      const info = await fs.lstat(path);
-      if (info.isSymbolicLink()) throw new StorageError("storage");
-      return info;
-    } catch (error) { if (missing(error)) return undefined; throw error; }
+    const info = await lstatIfPresent(path);
+    if (info?.isSymbolicLink()) throw new StorageError("storage");
+    return info;
   }
 
   protected async remove(path: string): Promise<void> {
@@ -155,5 +152,14 @@ export class SafeDirectory {
     await Promise.all((await fs.readdir(directory, { withFileTypes: true }))
       .filter((entry) => (entry.isDirectory() || entry.isFile()) && entry.name.startsWith(TEMP_PREFIX))
       .map((entry) => this.remove(join(directory, entry.name))));
+  }
+
+  protected async sweepRootTemp(prefix: string): Promise<void> {
+    // Only clean up this store's interrupted files, without blocking startup on failure.
+    try {
+      const entries = await fs.readdir(this.root, { withFileTypes: true });
+      await Promise.allSettled(entries.filter((entry) => entry.isFile() && entry.name.startsWith(prefix))
+        .map((entry) => this.remove(join(this.root, entry.name))));
+    } catch { /* Cleanup can be retried on the next startup. */ }
   }
 }

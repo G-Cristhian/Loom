@@ -9,7 +9,7 @@ import { S } from "../src/strings.js";
 import type { SessionErrorCode } from "../src/sessions/session.js";
 import { NEW_SESSION_ROUTE, parseSessionRoute, sessionPath } from "../ui/src/lib/hash-router";
 import { installFakeBridge, button, select, textbox } from "./fake-bridge.js";
-import { deferred, savedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent, unsupportedAgent } from "./agent-fixtures.js";
 
 const fakes: Awaited<ReturnType<typeof installFakeBridge>>[] = [];
 afterEach(async () => {
@@ -61,11 +61,11 @@ it("offers creation when the agent library is empty", async () => {
   expect(screen.queryByRole("combobox", { name: S.sessions.agent })).toBeNull();
 });
 it("requires an agent and nonblank text, disables GPT, and hides an empty project picker", async () => {
-  const f = await fixture([savedAgent(), savedAgent({ id: "api", identity: { name: "API agent", role: "", color: "green" }, backend: { id: "gpt", model: "gpt-4.1" } })]);
+  const f = await fixture([savedAgent(), unsupportedAgent()]);
   f.open(NEW_SESSION_ROUTE); await screen.findByRole("combobox", { name: S.sessions.agent });
   const user = userEvent.setup();
   expect(button(S.sessions.send).disabled).toBe(true);
-  expect((screen.getByRole("option", { name: `API agent (${S.sessions.unsupportedAgent})` }) as HTMLOptionElement).disabled).toBe(true);
+  expect((screen.getByRole("option", { name: `API (${S.sessions.unsupportedAgent})` }) as HTMLOptionElement).disabled).toBe(true);
   expect(screen.queryByRole("combobox", { name: S.sessions.project })).toBeNull();
   await user.type(textbox(S.sessions.message), "Question"); expect(button(S.sessions.send).disabled).toBe(true);
   await user.selectOptions(select(S.sessions.agent), "ada"); expect(button(S.sessions.send).disabled).toBe(false);

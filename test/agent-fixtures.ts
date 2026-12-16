@@ -30,6 +30,10 @@ export function savedAgent(overrides: Partial<SavedAgent> = {}): SavedAgent {
     updatedAt: "2026-01-01T00:00:00.000Z", folder: "agents/ada", ...overrides };
 }
 
+export function unsupportedAgent(): SavedAgent {
+  return savedAgent({ id: "api", identity: { name: "API", role: "", color: "blue" }, backend: { id: "gpt", model: "gpt-4.1" } });
+}
+
 export function agentInput(agent: Agent): Agent {
   return { ...agentDraft(agent), id: agent.id, createdAt: agent.createdAt, hasApiKey: agent.hasApiKey };
 }

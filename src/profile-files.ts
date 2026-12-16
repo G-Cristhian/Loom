@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import { join } from "node:path";
 import { SafeDirectory, json } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
@@ -22,12 +21,7 @@ export class ProfileFileStore extends SafeDirectory {
       if (await this.stat(path)) this.saved = Object.freeze(await this.readJson(path, normalizeProfile));
     } catch { this.failed = true; }
     if (this.failed) return;
-    // Profile problems and cleanup failures must never prevent startup.
-    try {
-      const entries = await fs.readdir(this.root, { withFileTypes: true });
-      await Promise.allSettled(entries.filter((entry) => entry.isFile() && entry.name.startsWith(TEMP_PREFIX))
-        .map((entry) => this.remove(join(this.root, entry.name))));
-    } catch { /* Retry cleanup at the next startup. */ }
+    await this.sweepRootTemp(TEMP_PREFIX);
   }
 
   get(): Promise<SavedProfile> {
@@ -36,7 +30,6 @@ export class ProfileFileStore extends SafeDirectory {
 
   async save(input: unknown): Promise<SavedProfile> {
     const changes = object(input);
-    normalizeProfile(changes);
     return this.queued(async () => {
       const next = normalizeProfile({ ...this.saved, ...changes });
       try {
