@@ -1,3 +1,4 @@
+import { createCliRunner } from "../src/cli-runner.js";
 import * as sessionModule from "../src/session-runner.js";
 import fs from "node:fs/promises";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { tmpdir } from "node:os";
 import { fakeKeychain } from "./agent-fixtures.js";
 import * as claudeModule from "../src/claude-cli.js";
 import * as codexModule from "../src/codex-cli.js";
-import { claudeFixture, codexFixture } from "./cli-fixtures.js";
+import { claudeFixture, codexFixture, cliFixture } from "./cli-fixtures.js";
 import * as keychainModule from "../src/keychain.js";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -18,6 +19,7 @@ function fixture() {
   const paths = new Map([["userData", join(root, "Loom")]]);
   const app = Object.assign(new EventEmitter(), {
     setName: vi.fn(),
+    getVersion: vi.fn(() => "0.1.0"),
     getPath: vi.fn((name: string) => {
       const path = paths.get(name);
       if (!path) throw new Error("Unexpected path lookup");
@@ -28,7 +30,7 @@ function fixture() {
     quit: vi.fn(),
     exit: vi.fn(),
   });
-  const loadFile = vi.fn(async (_path: string) => {});
+  const loadFile = vi.fn(async (_path: string, _options: { query: { theme: string } }) => {});
   class Window extends EventEmitter {
     static instances: Window[] = [];
     webContents = Object.assign(new EventEmitter(), {
@@ -52,7 +54,7 @@ function fixture() {
     }
   }
   const Menu = { setApplicationMenu: vi.fn() };
-  const dialog = { showErrorBox: vi.fn() };
+  const dialog = { showErrorBox: vi.fn(), showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
   const ipcMain = { handle: vi.fn() };
   const shell = { openExternal: vi.fn(async () => {}) };
   const electron = { app, BrowserWindow: Window, Menu, dialog, ipcMain, shell } as unknown as Parameters<typeof runDesktop>[0];
@@ -106,7 +108,8 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "teams:list", "teams:create", "teams:update", "teams:delete",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
-    "sessions:list", "sessions:get", "sessions:send",
+    "sessions:clear", "sessions:list", "sessions:get", "sessions:send",
+    "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({
@@ -119,7 +122,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: expect.stringMatching(/\/preload\.cjs$/) },
   });
-  expect(window.loadFile).toHaveBeenCalledWith(expect.stringMatching(/\/ui\/index\.html$/));
+  expect(window.loadFile).toHaveBeenCalledWith(expect.stringMatching(/\/ui\/index\.html$/), { query: { theme: "light" } });
   expect(window.show).toHaveBeenCalledOnce();
   expect(f.Menu.setApplicationMenu).toHaveBeenCalledWith(null);
   expect(window.setMenu).toHaveBeenCalledWith(null);
@@ -179,4 +182,61 @@ it("reports a data-directory startup failure without opening a window", async ()
   expect(f.Window.instances).toHaveLength(0);
   expect(f.dialog.showErrorBox).toHaveBeenCalledExactlyOnceWith(S.app.name, S.app.openFailed);
   expect(f.app.exit).toHaveBeenCalledWith(1);
+});
+
+it("loads persisted overrides before constructing CLIs and keeps their callbacks current after IPC saves", async () => {
+  const data = join(root, "Loom");
+  await fs.mkdir(data);
+  const command = join(root, "fixture-cli");
+  await fs.writeFile(command, "fake", { mode: 0o700 });
+  await fs.writeFile(join(data, "settings.json"), JSON.stringify({ theme: "dark", claudePath: command }));
+  const f = fixture();
+  await runDesktop(f.electron);
+  const claudeOptions = vi.mocked(claudeModule.createClaudeCli).mock.calls.at(-1)![0];
+  const codexOptions = vi.mocked(codexModule.createCodexCli).mock.calls.at(-1)![0];
+  expect(claudeOptions.override?.()).toBe(command);
+  expect(codexOptions?.override?.()).toBeUndefined();
+  const contents = f.Window.instances[0].webContents;
+  const event = { sender: contents, senderFrame: contents.mainFrame };
+  const choose = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "settings:chooseCliPath")![1];
+  const reset = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "settings:resetCliPath")![1];
+  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [command] });
+  expect(await choose(event, "codex")).toMatchObject({ ok: true });
+  expect(codexOptions?.override?.()).toBe(command);
+  expect(await reset(event, "claude")).toMatchObject({ ok: true });
+  expect(claudeOptions.override?.()).toBeUndefined();
+  expect(f.loadFile.mock.calls[0][1]).toEqual({ query: { theme: "dark" } });
+  expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
+});
+
+it.each(["auto", "light", "dark", "bad", undefined])("passes saved theme %s in the startup query", async (theme) => {
+  const data = join(root, "Loom"); await fs.mkdir(data);
+  await fs.writeFile(join(data, "settings.json"), JSON.stringify({ theme }));
+  const f = fixture(); await runDesktop(f.electron);
+  expect(f.loadFile.mock.calls[0][1]).toEqual({ query: { theme: theme === "auto" || theme === "dark" ? theme : "light" } });
+});
+
+it.each(["EACCES", "directory", "symlink"])("opens with a light theme and blocks both CLI lookups on settings %s", async (kind) => {
+  const data = join(root, "Loom"); await fs.mkdir(data);
+  const path = join(data, "settings.json");
+  if (kind === "directory") await fs.mkdir(path);
+  else if (kind === "symlink") {
+    await fs.writeFile(join(root, "target"), '{"theme":"dark"}');
+    await fs.symlink(join(root, "target"), path);
+  } else {
+    await fs.writeFile(path, '{}');
+    vi.spyOn(fs, "readFile").mockRejectedValueOnce(Object.assign(new Error("private failure"), { code: "EACCES" }));
+  }
+  const f = fixture(); await runDesktop(f.electron);
+  expect(f.Window.instances[0].show).toHaveBeenCalledOnce();
+  expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
+  expect(f.loadFile.mock.calls[0][1]).toEqual({ query: { theme: "light" } });
+  for (const factory of [claudeModule.createClaudeCli, codexModule.createCodexCli]) {
+    const options = vi.mocked(factory).mock.calls.at(-1)![0];
+    expect(options?.override?.()).toBeNull();
+    const cli = cliFixture();
+    const runner = createCliRunner({ ...cli.options, command: "fixture-cli", loginArgs: [], override: options?.override });
+    expect(runner.resolve()).toBeUndefined();
+    expect(cli.onPath).not.toHaveBeenCalled();
+  }
 });

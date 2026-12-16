@@ -1,12 +1,7 @@
-// Run before first paint. Tests keep this key aligned with storage-keys.ts.
+// Apply the main process theme before first paint. The hash remains available to the router.
 (() => {
+  const theme = new URLSearchParams(location.search).get("theme");
   const root = document.documentElement;
-  root.setAttribute("data-theme", "light");
-  try {
-    const theme = localStorage.getItem("loom-theme");
-    if (theme === "dark") root.setAttribute("data-theme", "dark");
-    else if (theme === "auto") root.removeAttribute("data-theme");
-  } catch {
-    // Light is the default when storage is unavailable.
-  }
+  if (theme === "auto") root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
 })();

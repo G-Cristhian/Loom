@@ -1,13 +1,15 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { onPath, type Exec } from "./command-path.js";
+import { onPath, validExecutable, type Exec } from "./command-path.js";
 import { StorageError } from "./storage-result.js";
 
 type Spawn = (command: string, args: string[], options: SpawnOptions) => Pick<ChildProcess, "once" | "kill">;
 interface LoginAttempt { child?: ReturnType<Spawn>; timedOut: boolean }
 
 export interface CliOptions {
+  // null blocks lookup when saved overrides could not be read.
+  override?: () => string | undefined | null;
   execFile?: Exec;
   spawn?: Spawn;
   onPath?: typeof onPath;
@@ -29,8 +31,12 @@ export function createCliRunner(options: CliOptions & {
     join(home, ".local", "bin"), ...(options.extraFolders?.(home) ?? []), "/opt/homebrew/bin", "/usr/local/bin",
   ];
   const find = options.onPath ?? onPath;
-  const lookup = () => find(options.command, environment)
+  const detected = () => find(options.command, environment)
     ?? (folders.length ? find(options.command, { ...environment, PATH: folders.join(delimiter) }) : undefined);
+  const lookup = () => {
+    const override = options.override?.();
+    return override === undefined ? detected() : override && validExecutable(override) ? override : undefined;
+  };
   const childEnv = (command: string) => {
     const env = { ...environment };
     for (const name of options.omitEnv ?? []) delete env[name];
@@ -42,6 +48,7 @@ export function createCliRunner(options: CliOptions & {
   let login: LoginAttempt | undefined;
 
   return {
+    detected,
     resolve(): { command: string; env: NodeJS.ProcessEnv } | undefined {
       const command = lookup();
       return command ? { command, env: childEnv(command) } : undefined;

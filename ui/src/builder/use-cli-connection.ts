@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { S } from "../../../src/strings";
 import { StorageError } from "../../../src/storage-result.js";
 
+export interface CliConnectionProps { refreshKey?: number; onBusyChange?: (busy: boolean) => void }
+
 type ExtraAction = "token" | "remove" | "logout";
 export type CliAction<Extra extends ExtraAction = ExtraAction> = "checking" | "login" | "install" | Extra;
 
 export function useCliConnection<Status extends { signedIn: boolean }, Extra extends ExtraAction = never>({
-  status: checkStatus, cancelLogin, calls, messages, invalidToken,
-}: {
+  status: checkStatus, cancelLogin, calls, messages, invalidToken, refreshKey, onBusyChange,
+}: CliConnectionProps & {
   status: () => Promise<Status>;
   cancelLogin: () => Promise<void>;
   calls: Record<"login" | "install" | Extra, () => Promise<void>>;
@@ -46,6 +48,14 @@ export function useCliConnection<Status extends { signedIn: boolean }, Extra ext
       if (running.current?.action === "login") void cancelLogin().catch(() => {});
     };
   }, []);
+
+  const refreshedKey = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshedKey.current === refreshKey || running.current) return;
+    refreshedKey.current = refreshKey;
+    void run("checking");
+  }, [refreshKey, busy]);
+  useEffect(() => { onBusyChange?.(busy !== null); }, [busy, onBusyChange]);
 
   async function run(action: Action) {
     const mount = mounted.current;

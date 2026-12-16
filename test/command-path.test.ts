@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
-import { expect, it } from "vitest";
-import { onPath } from "../src/command-path.js";
+import { expect, it, vi } from "vitest";
+import { onPath, validExecutable } from "../src/command-path.js";
 
 it("finds an executable through the supplied GUI environment PATH without executing it", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "loom-path-"));
@@ -22,4 +22,28 @@ it("finds an executable through the supplied GUI environment PATH without execut
     await fs.mkdir(command);
     expect(onPath("claude", env)).toBeUndefined();
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+it("accepts only absolute executable regular files, including the Windows existence rule", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "loom-executable-"));
+  try {
+    const file = join(root, "fixture-cli");
+    expect(validExecutable("relative")).toBe(false);
+    expect(validExecutable(file)).toBe(false);
+    expect(validExecutable(root)).toBe(false);
+    await fs.writeFile(file, "fake", { mode: 0o600 });
+    expect(validExecutable(file)).toBe(process.platform === "win32");
+    await fs.chmod(file, 0o700);
+    expect(validExecutable(file)).toBe(true);
+    await fs.chmod(file, 0o600);
+    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+    expect(validExecutable(file)).toBe(false);
+    for (const extension of ["exe", "EXE", "cmd", "bat", "txt"]) {
+      const candidate = `${file}.${extension}`;
+      await fs.writeFile(candidate, "fake", { mode: 0o600 });
+      expect(validExecutable(candidate)).toBe(extension.toLowerCase() === "exe");
+    }
+    await fs.mkdir(`${file}-directory.exe`);
+    expect(validExecutable(`${file}-directory.exe`)).toBe(false);
+  } finally { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); }
 });

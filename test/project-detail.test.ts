@@ -247,8 +247,8 @@ it("closes the dialog, removes the sidebar entry and goes home when the project 
   await user.click(main().getByRole("button", { name: S.common.delete }));
   const dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
   await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await main().findByText(S.home.noProjects);
-  expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("link", { name: /Project notes/ })).toBeNull();
   expect(location.hash).toBe("#/");
   expect(bridge.projects.delete).toHaveBeenCalledExactlyOnceWith(project.id);

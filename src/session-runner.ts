@@ -165,6 +165,7 @@ export function createSessionRunner(options: {
     } catch { await finish(turn, "failed"); }
   }
   return {
+    busy: () => active.size > 0,
     async send(id: unknown, input: unknown, callback: Emit): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);

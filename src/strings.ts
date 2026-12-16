@@ -1,5 +1,24 @@
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  settings: {
+    title: "Settings", general: "General", storage: "Storage", providers: "Provider connections", advanced: "Advanced",
+    theme: "Theme", auto: "Auto", light: "Light", dark: "Dark", versionLabel: (version: string) => `App version: ${version}`, releases: "Releases on GitHub",
+    dataFolder: "Data folder", finder: "Show in Finder", explorer: "Show in Explorer", openFolder: "Open folder",
+    clear: "Clear session history", clearTitle: "Clear all session history?",
+    clearDescription: "All saved conversations will be deleted for good. Your agents, projects and teams stay, along with the session workspace.",
+    cancel: "Cancel", running: "Wait for every session reply to finish before clearing history.",
+    cleared: "Session history cleared.", clearError: "Session history could not be cleared. Try again.",
+    folderError: "The data folder could not be opened.", releasesError: "The releases page could not be opened.",
+    loadError: "Settings could not be loaded. Try again.", loading: "Loading settings...", retry: "Try again",
+    claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini", comingSoon: "Coming soon",
+    claudePath: "Claude CLI path", codexPath: "Codex CLI path", autoDetect: "Auto-detect",
+    detected: (path: string) => `Auto-detected: ${path}`, notFound: "Not found on this computer", choose: "Choose file", reset: "Reset to auto-detect",
+    usingOverride: "Using this file", brokenOverride: "This file can't be run anymore. Choose another or reset.",
+    invalidPath: "That file doesn't exist or can't be run.", pathError: "The CLI path could not be saved. Try again.",
+    infoError: "CLI paths could not be refreshed.",
+    readError: "Loom couldn't read its settings file. Check the file in the data folder, then restart Loom.",
+    themeSaveError: "Couldn't save the theme. It will reset when Loom restarts.",
+  },
   sessions: {
     title: "Sessions", newSession: "New session", list: "Saved sessions", loading: "Loading sessions...",
     listError: "Sessions could not be loaded.", loadError: "This session could not be loaded.", retry: "Retry",

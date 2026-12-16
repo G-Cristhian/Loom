@@ -21,6 +21,15 @@ function validSessionEvent(input: unknown): input is import("./sessions/session.
     && (m.failed === undefined || m.failed === true);
 }
 const bridge: LoomBridge = {
+  settings: {
+    get: () => ipcRenderer.invoke("settings:get"),
+    setTheme: (theme) => ipcRenderer.invoke("settings:setTheme", theme),
+    chooseCliPath: (backend) => ipcRenderer.invoke("settings:chooseCliPath", backend),
+    resetCliPath: (backend) => ipcRenderer.invoke("settings:resetCliPath", backend),
+    info: () => ipcRenderer.invoke("settings:info"),
+    openDataFolder: () => ipcRenderer.invoke("settings:openDataFolder"),
+    openReleases: () => ipcRenderer.invoke("settings:openReleases"),
+  },
   agents: {
     list: () => ipcRenderer.invoke("agents:list"),
     save: (agent, apiKey) => ipcRenderer.invoke("agents:save", agent, apiKey),
@@ -48,6 +57,7 @@ const bridge: LoomBridge = {
     openInstallGuide: () => ipcRenderer.invoke("claude:openInstallGuide"),
   },
   sessions: {
+    clear: () => ipcRenderer.invoke("sessions:clear"),
     list: () => ipcRenderer.invoke("sessions:list"),
     get: (id) => ipcRenderer.invoke("sessions:get", id),
     send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),

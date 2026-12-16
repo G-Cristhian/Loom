@@ -4,14 +4,14 @@ import { Hint } from "./shared";
 
 interface ConfirmDialogProps {
   open: boolean; title: string; description: string; name?: string; confirmLabel: string; cancelLabel: string;
-  busy?: boolean; error?: string | null; onClose: () => void; onConfirm: () => void;
+  busy?: boolean; confirmDisabled?: boolean; error?: string | null; onClose: () => void; onConfirm: () => void;
 }
 
 export function DeleteConfirmation({ deleting, ...props }: Omit<ConfirmDialogProps, "busy"> & { deleting: boolean }) {
   return <ConfirmDialog {...props} busy={deleting} />;
 }
 
-export function ConfirmDialog({ open, title, description, name, confirmLabel, cancelLabel, busy = false, error, onClose, onConfirm }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, description, name, confirmLabel, cancelLabel, busy = false, confirmDisabled = false, error, onClose, onConfirm }: ConfirmDialogProps) {
   return <Dialog open={open} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className="confirm-dialog">
       <DialogHeader>
@@ -22,7 +22,7 @@ export function ConfirmDialog({ open, title, description, name, confirmLabel, ca
       {error && <Hint error>{error}</Hint>}
       <DialogFooter>
         <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>{cancelLabel}</Button></DialogClose>
-        <Button type="button" variant="destructive" disabled={busy} onClick={onConfirm}>{confirmLabel}</Button>
+        <Button type="button" variant="destructive" disabled={busy || confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

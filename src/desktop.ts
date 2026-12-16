@@ -1,3 +1,5 @@
+import { SettingsFileStore } from "./settings-files.js";
+import { registerSettingsHandlers } from "./settings-ipc.js";
 import { SessionFileStore } from "./session-files.js";
 import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
@@ -39,10 +41,12 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
   try {
     await app.whenReady();
     const root = app.getPath("userData");
+    const settings = new SettingsFileStore(root);
+    await settings.initialize();
     const keychain = createSystemKeychain();
     const store = new AgentFileStore(root, keychain);
-    const claude = createClaudeCli({ keychain });
-    const codex = createCodexCli();
+    const claude = createClaudeCli({ keychain, override: () => settings.loadFailed ? null : settings.current.claudePath });
+    const codex = createCodexCli({ override: () => settings.loadFailed ? null : settings.current.codexPath });
     const agentExists = (id: string) => store.has(id);
     const projects = new ProjectFileStore(root, agentExists);
     const teams = new TeamFileStore(root, agentExists);
@@ -77,13 +81,15 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner);
+    registerSettingsHandlers(ipcMain, window.webContents, { settings, window, dialog, root,
+      version: app.getVersion(), platform: process.platform, claude, codex, shell });
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     window.webContents.on("will-redirect", (event) => event.preventDefault());
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    await window.loadFile(fileURLToPath(page));
+    await window.loadFile(fileURLToPath(page), { query: { theme: settings.current.theme ?? "light" } });
     if (!window.isDestroyed()) window.show();
   } catch {
     dialog.showErrorBox(S.app.name, S.app.openFailed);

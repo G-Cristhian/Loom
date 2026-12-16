@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { SafeDirectory } from "./safe-directory.js";
@@ -21,6 +22,21 @@ export class SessionFileStore extends SafeDirectory {
         .map((session) => [session.id, sessionSummary(session)]));
       return [...this.summaries.values()].map((summary) => ({ ...summary }))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    });
+  }
+  clear(): Promise<void> {
+    return this.queued(async () => {
+      try {
+        if (!(await this.stat(this.directory))) return;
+        const entries = await fs.readdir(this.directory, { withFileTypes: true });
+        const removals = await Promise.allSettled(entries.map((entry) => {
+          const path = join(this.directory, entry.name);
+          if (entry.isSymbolicLink()) return fs.unlink(path);
+          if (entry.isDirectory()) return this.remove(path);
+        }));
+        if (removals.some((result) => result.status === "rejected")) throw new StorageError("storage");
+      } catch { throw new StorageError("storage"); }
+      finally { this.summaries = undefined; }
     });
   }
   get(id: unknown): Promise<Session> {

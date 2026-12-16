@@ -1,3 +1,4 @@
+import { SettingsScreen } from "./settings-screen";
 import { SessionsScreen } from "./sessions/sessions-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -48,7 +49,7 @@ const sections = [
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
   { route: "#/files", placeholder: true, label: S.nav.files, icon: Files },
-  { route: "#/settings", placeholder: true, label: S.nav.settings, icon: Settings },
+  { route: "#/settings", label: S.nav.settings, icon: Settings },
 ];
 
 function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: Icon }: {
@@ -168,7 +169,9 @@ export function App() {
   let content: ReactNode;
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
-  if (sessionRoute) {
+  if (router.route === "#/settings") {
+    content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
+  } else if (sessionRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
     content = <SessionsScreen id={sessionRoute.id} agents={agents} projects={projects}

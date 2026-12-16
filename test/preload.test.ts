@@ -1,3 +1,5 @@
+import { SettingsFileStore } from "../src/settings-files.js";
+import { RELEASES_URL } from "../src/settings-ipc.js";
 import { EventEmitter } from "node:events";
 import { SessionFileStore } from "../src/session-files.js";
 import { MAX_REPLY_TEXT, type SessionErrorCode } from "../src/sessions/session.js";
@@ -43,8 +45,11 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const codex = codexFixture();
     const sessions = new SessionFileStore(root);
     await sessions.initialize();
-    const sessionRunner = fakeSessionRunner(sessions);
-    const { invoke, external, contents } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner });
+    const sessionRunner = { ...fakeSessionRunner(sessions), busy: vi.fn(() => false) };
+    const settings = new SettingsFileStore(root);
+    await settings.initialize();
+    const { invoke, external, contents, dialog } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+      settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli } });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
@@ -61,8 +66,22 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams", "claude", "sessions", "codex"]);
-    expect(Object.keys(bridge.sessions)).toEqual(["list", "get", "send", "onEvent"]);
+    expect(Object.keys(bridge)).toEqual(["settings", "agents", "projects", "teams", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge.settings)).toEqual(["get", "setTheme", "chooseCliPath", "resetCliPath", "info", "openDataFolder", "openReleases"]);
+    expect(await bridge.settings.get()).toEqual({ ok: true, value: {} });
+    expect(await bridge.settings.setTheme("dark")).toMatchObject({ ok: true, value: { theme: "dark" } });
+    const executable = join(root, "fixture-cli");
+    await fs.writeFile(executable, "fake", { mode: 0o700 });
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [executable] });
+    expect(await bridge.settings.chooseCliPath("claude")).toMatchObject({ ok: true, value: { claudePath: executable } });
+    expect(await bridge.settings.resetCliPath("claude")).toMatchObject({ ok: true, value: { claudePath: undefined } });
+    expect(await bridge.settings.info()).toMatchObject({ ok: true, value: { version: "1.2.3", dataFolder: root, platform: "linux" } });
+    await bridge.settings.openDataFolder();
+    expect(external.openPath).toHaveBeenCalledExactlyOnceWith(root);
+    await bridge.settings.openReleases();
+    expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
+    external.openExternal.mockClear();
+    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "get", "send", "onEvent"]);
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const onEvent = vi.fn();
     const unsubscribe = bridge.sessions.onEvent(onEvent);
@@ -72,6 +91,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(onEvent).toHaveBeenCalledExactlyOnceWith({ sessionId, type: "started" });
     expect(await bridge.sessions.get(sessionId)).toMatchObject({ ok: true, value: { id: sessionId, messages: [{ role: "user", text: "Hello" }] } });
     expect(await bridge.sessions.list()).toMatchObject({ ok: true, value: [{ id: sessionId, preview: "Hello" }] });
+    expect(await bridge.sessions.clear()).toEqual({ ok: true, value: undefined });
+    expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const message = { id: "reply", role: "agent", text: "Answer", createdAt: "2026-01-01T00:00:00.000Z" };
     for (const event of [{ sessionId, type: "delta", text: "Answer" }, { sessionId, type: "done", message }, { sessionId, type: "error", code: "failed" }]) {
       renderer.emit("sessions:event", {}, event);
