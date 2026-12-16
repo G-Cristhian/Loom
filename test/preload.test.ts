@@ -66,7 +66,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["settings", "agents", "projects", "teams", "claude", "sessions", "codex"]);
+    expect(Object.keys(bridge)).toEqual(["settings", "agents", "projects", "teams", "contextFiles", "claude", "sessions", "codex"]);
     expect(Object.keys(bridge.settings)).toEqual(["get", "setTheme", "chooseCliPath", "resetCliPath", "info", "openDataFolder", "openReleases"]);
     expect(await bridge.settings.get()).toEqual({ ok: true, value: {} });
     expect(await bridge.settings.setTheme("dark")).toMatchObject({ ok: true, value: { theme: "dark" } });
@@ -135,13 +135,17 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.codex.logout()).toEqual({ ok: true, value: undefined });
     expect(await bridge.codex.openInstallGuide()).toEqual({ ok: true, value: undefined });
     expect(external.openExternal).toHaveBeenLastCalledWith(CODEX_INSTALL_URL);
-    expect(Object.keys(bridge.projects)).toEqual(["list", "create", "update", "setAgents", "delete"]);
+    expect(Object.keys(bridge.projects)).toEqual(["list", "create", "update", "setAgents", "delete", "addContextFiles", "removeContextFile"]);
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     const project = await bridge.projects.create({ type: "code", name: "Example" });
     expect(project.ok).toBe(true);
     if (!project.ok) throw new Error("Create failed");
     expect(project.value.id).toBe("example");
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [project.value] });
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [executable] });
+    expect(await bridge.projects.addContextFiles(project.value.id)).toMatchObject({ ok: true, value: { contextFiles: [executable] } });
+    expect(await bridge.projects.removeContextFile(project.value.id, executable)).toMatchObject({ ok: true, value: { contextFiles: [] } });
+    expect(await bridge.contextFiles.status([executable])).toEqual({ ok: true, value: [{ path: executable, found: true, size: 4 }] });
     const updatedProject = await bridge.projects.update(project.value.id, { type: "code", name: "Renamed" });
     expect(updatedProject).toMatchObject({ ok: true, value: {
       id: "example", name: "Renamed", createdAt: project.value.createdAt, updatedAt: expect.any(String),
@@ -150,13 +154,16 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.delete(project.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     expect(await fs.readdir(join(root, "projects"))).toEqual([]);
-    expect(Object.keys(bridge.agents)).toEqual(["list", "save", "delete"]);
+    expect(Object.keys(bridge.agents)).toEqual(["list", "save", "delete", "addContextFiles", "removeContextFile"]);
     expect(await bridge.agents.list()).toEqual({ ok: true, value: [] });
     const saved = await bridge.agents.save(draft(), "secret-test-key");
     expect(saved.ok).toBe(true);
     if (!saved.ok) throw new Error("Save failed");
     expect(saved.value.id).toBe("ada");
     expect(saved.value.hasApiKey).toBe(true);
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [executable] });
+    expect(await bridge.agents.addContextFiles(saved.value.id)).toMatchObject({ ok: true, value: { contextFiles: [executable] } });
+    expect(await bridge.agents.removeContextFile(saved.value.id, executable)).toMatchObject({ ok: true, value: { contextFiles: [] } });
     const assignedProject = await bridge.projects.create({ type: "other", name: "Assigned" });
     if (!assignedProject.ok) throw new Error("Create failed");
     const assigned = await bridge.projects.setAgents(assignedProject.value.id, ["ada"]);

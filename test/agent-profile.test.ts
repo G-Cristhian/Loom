@@ -93,7 +93,9 @@ it("shows the complete profile, read-only memory states, ordered skills, permiss
   const time = screen.getByRole("main").querySelector("time")!;
   expect(time.dateTime).toBe(agent.updatedAt);
   expect(time.textContent).toBe(new Date(agent.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
-  for (const title of [S.builder.sections.harness, S.builder.sections.memory, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo]) {
+  const titles = [S.builder.sections.harness, S.builder.sections.memory, S.contextFiles.title, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo];
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(titles);
+  for (const title of titles) {
     expect(main().getByRole("region", { name: title })).toBeTruthy();
   }
   const memory = within(main().getByRole("region", { name: S.builder.sections.memory }));
@@ -246,7 +248,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(bridge.save).toHaveBeenCalledTimes(1);
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("updatedAt");
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("folder");
-  expect(bridge.list).toHaveBeenCalledTimes(1);
+  expect(bridge.list).toHaveBeenCalledTimes(3);
   expect(main().getByText(S.backend.models.codex51)).toBeTruthy();
   expect(screen.getByRole("link", { name: /Grace/ }).getAttribute("aria-current")).toBe("page");
   const updated = (await bridge.store.list())[0];
@@ -410,7 +412,7 @@ it("confirms deletion on the profile, removes the folder and sidebar card, then 
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual([]);
   expect(bridge.keychain.delete).toHaveBeenCalledWith(agent.id);
   expect(bridge.delete).toHaveBeenCalledExactlyOnceWith(agent.id);
-  expect(bridge.list).toHaveBeenCalledOnce();
+  expect(bridge.list).toHaveBeenCalledTimes(2);
 });
 
 it("keeps the profile and folder when delete fails, shows the safe error, and allows retry", async () => {
@@ -424,7 +426,7 @@ it("keeps the profile and folder when delete fails, shows the safe error, and al
   expect(await bridge.store.list()).toEqual([agent]);
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
   await screen.findByText(S.home.noAgents);
-  expect(bridge.list).toHaveBeenCalledOnce();
+  expect(bridge.list).toHaveBeenCalledTimes(2);
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual([]);
 });
 
@@ -472,7 +474,7 @@ it("waits for confirmed deletion to finish before removing the card", async () =
   await user.click(confirm);
   expect(confirm.disabled).toBe(true);
   expect(screen.getByRole("heading", { name: "Ada", level: 1, hidden: true })).toBeTruthy();
-  expect(bridge.list).toHaveBeenCalledOnce();
+  expect(bridge.list).toHaveBeenCalledTimes(2);
   await user.click(confirm);
   expect(bridge.delete).toHaveBeenCalledOnce();
   await act(async () => { paused.resolve(); });

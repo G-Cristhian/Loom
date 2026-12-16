@@ -2,6 +2,7 @@ import { hasControlCharacters, nameSlug, validSlugId } from "../text-validation.
 export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, backendFor, SKILLS, type BackendId } from "./agent-data.js";
 import { agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
+import { validateContextFiles } from "../context-files.js";
 
 export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -30,8 +31,12 @@ export function recoverAgent(value: unknown): Agent | null {
   const tools = record(saved.tools);
   const github = record(tools.github);
   const terminal = record(tools.terminal);
+  let contextFiles: string[];
+  try { contextFiles = validateContextFiles(saved.contextFiles === undefined ? [] : saved.contextFiles); }
+  catch { return null; }
   return {
     ...draft,
+    contextFiles,
     id: saved.id,
     hasApiKey: saved.hasApiKey === true,
     createdAt: typeof saved.createdAt === "string" && Number.isFinite(Date.parse(saved.createdAt)) ? saved.createdAt : new Date(0).toISOString(),
@@ -78,7 +83,8 @@ export function validAgentInput(value: unknown): value is AgentInput {
     ...saved, id: "agent", createdAt: new Date(0).toISOString(), hasApiKey: false,
   });
   if (!recovered || (recovered.tools.files.enabled && !recovered.tools.files.directory.trim())) return false;
-  if (updating) return sameShape(saved, recovered);
+  const { contextFiles: _contextFiles, ...editable } = recovered;
+  if (updating) return sameShape(saved, editable);
   return sameShape(saved, agentDraft(recovered));
 }
 

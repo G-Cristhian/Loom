@@ -5,5 +5,6 @@ import type { ProjectBridge } from "./projects/bridge.js";
 import type { TeamBridge } from "./teams/bridge.js";
 import type { ClaudeBridge } from "./claude-bridge.js";
 import type { CodexBridge } from "./codex-bridge.js";
+import type { ContextFilesBridge } from "./context-files.js";
 
-export interface LoomBridge { settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge }
+export interface LoomBridge { contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge }

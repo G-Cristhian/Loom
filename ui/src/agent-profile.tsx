@@ -9,6 +9,7 @@ import { Breadcrumb, CheckRow, Hint, ProfileCard, ProfileHeader } from "./shared
 import { harnessToConfig } from "../../src/agents/harness-config.js";
 import { cn } from "./lib/utils";
 import { agentPath, projectPath } from "./lib/hash-router";
+import { ContextFileList } from "./context-file-list";
 
 function PromptPreview({ prompt }: { prompt: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -76,6 +77,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
         )}</div>
         {agent.memory.seed && <div><h3>{S.memory.seed}</h3><p className="profile-text">{agent.memory.seed}</p></div>}
       </ProfileCard>
+      <ProfileCard title={S.contextFiles.title}><ContextFileList scope="agent" id={agent.id} /></ProfileCard>
       <ProfileCard title={S.builder.sections.skills}>
         {agent.skills.length ? <ul className="profile-tags">{agent.skills.map((skill) => <li key={skill}><Badge>{S.skills.names[skill]}</Badge></li>)}</ul>
           : <Hint>{S.skills.empty}</Hint>}

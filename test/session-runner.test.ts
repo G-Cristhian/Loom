@@ -9,7 +9,9 @@ import { tomlString } from "../src/sessions/codex-session.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 import { projectContext } from "../src/projects/context.js";
 import type { SavedProject } from "../src/projects/project.js";
-import type { SessionEvent } from "../src/sessions/session.js";
+import { MAX_SESSION_MESSAGES, sessionAtLimit, type SessionEvent } from "../src/sessions/session.js";
+import { MAX_CONTEXT_BYTES } from "../src/context-files.js";
+import { S } from "../src/strings.js";
 import { savedAgent, deferred } from "./agent-fixtures.js";
 import { claudeFixture, codexFixture, fakeToken, sessionSpawnFixture } from "./cli-fixtures.js";
 
@@ -202,7 +204,7 @@ it.each(["directory", "relative", "missing", "file", "deleted"])("builds project
   const directory = join(root, "project"); await fs.mkdir(directory);
   const file = join(root, "file"); await fs.writeFile(file, "");
   const project: SavedProject = { id: "project", name: "App", type: "code", localPath: kind === "directory" ? directory : kind === "file" ? file : kind === "relative" ? "relative" : join(root, "missing"),
-    createdAt: new Date().toISOString(), additionalContext: "Context", agents: [] };
+    createdAt: new Date().toISOString(), additionalContext: "Context", agents: [], contextFiles: [] };
   f.projects.list.mockResolvedValue(kind === "deleted" ? [] : [project]);
   await f.send(null, "Hello", "project"); await f.spawned();
   expect(f.start.mock.calls[0][2].cwd).toBe(kind === "directory" ? directory : f.workspace);
@@ -397,4 +399,122 @@ it("stays busy from request setup through final persistence while any turn is ac
   expect(f.runner.busy()).toBe(true);
   f.result(); await f.done(2);
   expect(f.runner.busy()).toBe(false);
+});
+
+it.each(["claude", "codex"] as const)("%s injects project then agent files through first-turn stdin and resumes with only user text", async (backend) => {
+  const f = await fixture(backend);
+  const projectPaths = [join(root, "project-one.md"), join(root, "project-two.md")];
+  const agentPath = join(root, "agent.md");
+  const paths = [...projectPaths, agentPath];
+  const contents = ["Project one", "Project two", "Agent instructions"];
+  await Promise.all(paths.map((path, i) => fs.writeFile(path, contents[i])));
+  f.agent.contextFiles = [agentPath];
+  const project: SavedProject = { id: "project", name: "Project", type: "other", createdAt: f.agent.createdAt,
+    additionalContext: "Project system context", agents: [], contextFiles: projectPaths };
+  f.projects.list.mockResolvedValue([project]);
+  const text = "  My own question\nSecond line  ";
+  const { sessionId } = await f.send(null, text, project.id); await f.spawned();
+  const input = (index: number) => {
+    const raw = (f.children[index].stdin as PassThrough).read()!.toString();
+    return backend === "claude" ? JSON.parse(raw).message.content : raw;
+  };
+  const expected = paths.map((path, i) => `<context_file path="${path}">\n${contents[i]}\n</context_file>`).join("\n\n") + "\n\n" + text;
+  expect(input(0)).toBe(expected);
+  const prompt = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(project);
+  expect(f.start.mock.calls[0][1]).toContain(backend === "claude" ? prompt : `developer_instructions=${tomlString(prompt)}`);
+  expect(f.start.mock.calls[0][1].join(" ")).not.toContain("<context_file");
+  expect((await f.sessions.get(sessionId)).messages).toMatchObject([{ role: "user", text }]);
+  const finish = () => {
+    if (backend === "claude") f.result();
+    else {
+      f.line({ type: "thread.started", thread_id: "codex-thread" });
+      f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } });
+      f.line({ type: "turn.completed" });
+    }
+  };
+  finish(); await f.done();
+  await Promise.all(paths.map((path) => fs.unlink(path)));
+  const stat = vi.spyOn(fs, "stat");
+  await f.send(sessionId, "Follow-up", project.id); await f.spawned(2);
+  expect(input(1)).toBe("Follow-up");
+  expect(stat.mock.calls.some(([path]) => paths.includes(String(path)))).toBe(false);
+  finish(); await f.done(2);
+  const saved = await f.sessions.get(sessionId);
+  expect(saved.messages.filter((message) => message.role === "user").map((message) => message.text)).toEqual([text, "Follow-up"]);
+  expect(saved.messages.some((message) => message.role === "notice")).toBe(false);
+});
+
+it.each(["claude", "codex"] as const)("%s saves skipped-file notices before the user and still runs with later files that fit the UTF-8 cap", async (backend) => {
+  const f = await fixture(backend);
+  const path = (name: string) => join(root, name);
+  const first = "é".repeat(150_000); // 300,000 bytes, not 150,000.
+  const later = "z".repeat(212_000);
+  await fs.writeFile(path("first"), first);
+  await fs.writeFile(path("too-large"), "L".repeat(MAX_CONTEXT_BYTES + 1));
+  await fs.writeFile(path("would-overflow"), "M".repeat(212_001));
+  await fs.writeFile(path("later"), later);
+  await fs.writeFile(path("last-byte"), "!");
+  await fs.writeFile(path("binary"), Buffer.concat([Buffer.alloc(8191, 65), Buffer.from([0, 66])]));
+  await fs.writeFile(path("unreadable"), "Private text");
+  await fs.mkdir(path("directory"));
+  await fs.writeFile(path("empty"), "");
+  const open = fs.open.bind(fs);
+  const opening = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+    if (args[0] === path("unreadable")) throw Object.assign(new Error("private details"), { code: "EACCES" });
+    return open(...args);
+  });
+  f.agent.contextFiles = ["missing", "binary", "directory", "unreadable", "first", "too-large", "would-overflow", "later", "last-byte", "empty"].map(path);
+  const { sessionId } = await f.send(null, "User question"); await f.spawned();
+  const raw = (f.children[0].stdin as PassThrough).read()!.toString();
+  const input = backend === "claude" ? JSON.parse(raw).message.content : raw;
+  const expected = [["first", first], ["later", later], ["empty", ""]]
+    .map(([name, content]) => `<context_file path="${path(name)}">\n${content}\n</context_file>`).join("\n\n") + "\n\nUser question";
+  expect(input).toBe(expected);
+  expect(input).not.toContain("Skipped");
+  expect(opening.mock.calls.some(([file]) => file === path("directory") || file === path("missing"))).toBe(false);
+  const notices = [S.contextFiles.skippedMissing(path("missing")), S.contextFiles.skippedBinary(path("binary")),
+    S.contextFiles.skippedUnreadable(path("directory")), S.contextFiles.skippedUnreadable(path("unreadable")),
+    S.contextFiles.skippedLimit(path("too-large")), S.contextFiles.skippedLimit(path("would-overflow")), S.contextFiles.skippedLimit(path("last-byte"))];
+  expect((await f.sessions.get(sessionId)).messages.map(({ role, text }) => ({ role, text })))
+    .toEqual([...notices.map((text) => ({ role: "notice", text })), { role: "user", text: "User question" }]);
+  expect((await f.sessions.list())[0].preview).toBe("User question");
+  if (backend === "claude") f.result();
+  else { f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } }); f.line({ type: "turn.completed" }); }
+  await f.done();
+  const saved = await new SessionFileStore(root).get(sessionId);
+  expect(saved.messages.at(-1)).toMatchObject({ role: "agent", text: "Answer" });
+  expect(saved.messages.filter((message) => message.role === "notice")).toHaveLength(notices.length);
+});
+
+it("reloads files on a retry without a CLI id and bounds notices for very long paths", async () => {
+  const f = await fixture();
+  const path = join(root, "later.md");
+  f.agent.contextFiles = [path, join(root, "a".repeat(3000))];
+  const { sessionId } = await f.send(); await f.spawned();
+  expect((await f.sessions.get(sessionId)).messages.slice(0, 2).every((message) => message.role === "notice" && message.text.length <= 1000)).toBe(true);
+  f.line({ type: "result", subtype: "error" }); await f.done();
+  await fs.writeFile(path, "Now available");
+  await f.send(sessionId, "Try again"); await f.spawned(2);
+  const input = JSON.parse((f.children[1].stdin as PassThrough).read()!.toString()).message.content;
+  expect(input).toBe(`<context_file path="${path}">\nNow available\n</context_file>\n\nTry again`);
+  expect(input).not.toContain("Skipped");
+  f.result(); await f.done(2);
+});
+
+it("reserves room for notices, the user and a reply without partially appending an over-limit turn", async () => {
+  const f = await fixture();
+  const saved = await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "First" });
+  const messages = Array.from({ length: MAX_SESSION_MESSAGES - 2 }, (_, i) => ({ ...saved.messages[0], id: `message-${i}`, role: "notice" as const, text: "Notice" }));
+  const file = join(root, "sessions", saved.id, "session.json");
+  await fs.writeFile(file, JSON.stringify({ ...saved, messages }));
+  f.agent.contextFiles = [join(root, "missing-one"), join(root, "missing-two")];
+  await expect(f.send(saved.id)).rejects.toMatchObject({ code: "invalid" });
+  expect((await f.sessions.get(saved.id)).messages).toEqual(messages);
+  expect(f.start).not.toHaveBeenCalled();
+  await fs.writeFile(file, JSON.stringify({ ...saved, messages: messages.slice(2) }));
+  await f.send(saved.id); await f.spawned();
+  expect(sessionAtLimit(await f.sessions.get(saved.id))).toBe(true);
+  f.result(); await f.done();
+  expect((await f.sessions.get(saved.id)).messages).toHaveLength(MAX_SESSION_MESSAGES);
+  await expect(f.send(saved.id)).rejects.toMatchObject({ code: "invalid" });
 });

@@ -34,6 +34,8 @@ const bridge: LoomBridge = {
     list: () => ipcRenderer.invoke("agents:list"),
     save: (agent, apiKey) => ipcRenderer.invoke("agents:save", agent, apiKey),
     delete: (id) => ipcRenderer.invoke("agents:delete", id),
+    addContextFiles: (id) => ipcRenderer.invoke("agents:addContextFiles", id),
+    removeContextFile: (id, path) => ipcRenderer.invoke("agents:removeContextFile", id, path),
   },
   projects: {
     list: () => ipcRenderer.invoke("projects:list"),
@@ -41,6 +43,8 @@ const bridge: LoomBridge = {
     update: (id, input) => ipcRenderer.invoke("projects:update", id, input),
     setAgents: (id, agentIds) => ipcRenderer.invoke("projects:setAgents", id, agentIds),
     delete: (id) => ipcRenderer.invoke("projects:delete", id),
+    addContextFiles: (id) => ipcRenderer.invoke("projects:addContextFiles", id),
+    removeContextFile: (id, path) => ipcRenderer.invoke("projects:removeContextFile", id, path),
   },
   teams: {
     list: () => ipcRenderer.invoke("teams:list"),
@@ -48,6 +52,7 @@ const bridge: LoomBridge = {
     update: (id, input) => ipcRenderer.invoke("teams:update", id, input),
     delete: (id) => ipcRenderer.invoke("teams:delete", id),
   },
+  contextFiles: { status: (paths) => ipcRenderer.invoke("contextFiles:status", paths) },
   claude: {
     status: () => ipcRenderer.invoke("claude:status"),
     login: () => ipcRenderer.invoke("claude:login"),

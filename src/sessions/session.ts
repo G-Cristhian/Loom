@@ -4,7 +4,10 @@ import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-vali
 export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
 export const MAX_SESSION_MESSAGES = 1_000;
-export interface SessionMessage { id: string; role: "user" | "agent"; text: string; createdAt: string; failed?: true }
+export const MAX_NOTICE_TEXT = 1_000;
+export type SessionMessage = { id: string; text: string; createdAt: string } & (
+  { role: "user" | "notice"; failed?: never } | { role: "agent"; failed?: true }
+);
 export interface Session {
   id: string; agentId: string; agentName: string; agentBackend: "claude" | "codex";
   projectId?: string; title: string; createdAt: string; updatedAt: string; cliSessionId?: string;
@@ -13,7 +16,7 @@ export interface Session {
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "updatedAt"> & { preview: string };
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex";
-export const sessionAtLimit = (session: Session): boolean => session.messages.length > MAX_SESSION_MESSAGES - 2;
+export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
 export interface SessionInput { agentId: string; projectId?: string; text: string }
 export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy";
 export type SessionEvent = { sessionId: string } & (
@@ -39,10 +42,11 @@ export function sessionInput(input: unknown): SessionInput {
 }
 export function normalizeMessage(input: unknown): SessionMessage {
   const raw = object(input);
-  if (raw.role !== "user" && raw.role !== "agent") throw new StorageError("invalid");
+  if (raw.role !== "user" && raw.role !== "agent" && raw.role !== "notice") throw new StorageError("invalid");
   if (raw.failed !== undefined && (raw.failed !== true || raw.role !== "agent")) throw new StorageError("invalid");
-  return { id: sessionId(raw.id), role: raw.role, text: sessionText(raw.text, raw.role === "user" ? MAX_MESSAGE_TEXT : MAX_REPLY_TEXT),
-    createdAt: normalizeCreatedAt(raw.createdAt), ...(raw.failed ? { failed: true } : {}) };
+  const base = { id: sessionId(raw.id), text: sessionText(raw.text, raw.role === "notice" ? MAX_NOTICE_TEXT : raw.role === "user" ? MAX_MESSAGE_TEXT : MAX_REPLY_TEXT),
+    createdAt: normalizeCreatedAt(raw.createdAt) };
+  return raw.role === "agent" ? { ...base, role: "agent", ...(raw.failed ? { failed: true } : {}) } : { ...base, role: raw.role };
 }
 export function normalizeSession(input: unknown): Session {
   const raw = object(input);

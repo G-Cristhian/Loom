@@ -19,11 +19,12 @@ export interface Agent {
   };
   createdAt: string;
   hasApiKey: boolean;
+  contextFiles: string[];
 }
 
-export type AgentDraft = Omit<Agent, "id" | "createdAt" | "hasApiKey">;
+export type AgentDraft = Omit<Agent, "id" | "createdAt" | "hasApiKey" | "contextFiles">;
 
-export type AgentInput = AgentDraft | Agent;
+export type AgentInput = AgentDraft | Omit<Agent, "contextFiles">;
 
 /** File metadata for display only; never part of an agent's saved configuration. */
 export interface SavedAgent extends Agent {

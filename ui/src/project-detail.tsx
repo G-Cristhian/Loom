@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./components/u
 import { AgentLabel, Breadcrumb, Hint, ProfileCard, ProfileHeader } from "./shared";
 import { projectPath } from "./lib/hash-router";
 import { useFormSubmit } from "./lib/use-form-submit";
+import { ContextFileList } from "./context-file-list";
 
 function AssignedAgents({ ids, agents, loading, loadError, saving, onChangeAgents }: {
   ids: string[]; agents: SavedAgent[]; loading: boolean; loadError: boolean; saving: boolean;
@@ -74,6 +75,7 @@ export function ProjectDetail({ project, agents, loading, loadError, onChangeAge
       {fields.length ? fields.map((field) => <ProfileCard key={field.key} title={field.label}>
         <p className="profile-text">{field.options?.[project[field.key]!] ?? project[field.key]}</p>
       </ProfileCard>) : <Card className="panel profile-wide"><Hint>{S.projects.detail.empty}</Hint></Card>}
+      <ProfileCard title={S.contextFiles.title}><ContextFileList scope="project" id={project.id} /></ProfileCard>
       <ProfileCard title={S.projects.assigned.title} wide>
         <AssignedAgents ids={project.agents} agents={agents} loading={loading} loadError={loadError}
           saving={saving} onChangeAgents={submit} />

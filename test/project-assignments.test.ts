@@ -110,7 +110,7 @@ it("offers only unassigned agents and appends a choice without reloading either 
   expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Grace", "Ada"]);
   expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", ["grace", "ada"]);
   expect((await bridge.projectStore.list())[0].agents).toEqual(["grace", "ada"]);
-  expect(bridge.projects.list).toHaveBeenCalledOnce();
+  expect(bridge.projects.list).toHaveBeenCalledTimes(2);
   expect(bridge.list).toHaveBeenCalledOnce();
 });
 
@@ -349,7 +349,7 @@ it("preserves new and hidden assignments when the project is edited afterward", 
   await user.click(assigned().getByRole("link", { name: "Ada" }));
   await main().findByRole("heading", { name: "Ada", level: 1 });
   expect(assignedProjects().getByRole("link", { name: "Renamed app" }).getAttribute("href")).toBe(projectPath("app"));
-  expect(bridge.projects.list).toHaveBeenCalledOnce();
+  expect(bridge.projects.list).toHaveBeenCalledTimes(3);
 });
 
 it("lists only assigned projects on the agent profile in the sidebar order and follows their links", async () => {
@@ -373,7 +373,7 @@ it("lists only assigned projects on the agent profile in the sidebar order and f
   await user.click(links[1]);
   await main().findByRole("heading", { name: "Apple", level: 1 });
   expect(assigned().getByRole("link", { name: "Ada" })).toBeTruthy();
-  expect(bridge.projects.list).toHaveBeenCalledOnce();
+  expect(bridge.projects.list).toHaveBeenCalledTimes(2);
 });
 
 it("shows the existing note when the agent has no assigned projects", async () => {

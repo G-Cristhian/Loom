@@ -79,7 +79,7 @@ it.each(examples)("opens $input.type from the sidebar with its filled fields in 
   const link = within(screen.getByRole("complementary")).getByRole("heading", { name: project.name }).closest("a")!;
   expect(link.getAttribute("href")).toBe(projectPath(project.id));
   expect(link.getAttribute("aria-current")).toBe("page");
-  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([...labels, S.projects.assigned.title]);
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([...labels, S.contextFiles.title, S.projects.assigned.title]);
   labels.forEach((label, index) => {
     const text = main().getByRole("region", { name: label }).querySelector(".profile-text");
     expect(text?.textContent).toBe(values[index]);
@@ -89,14 +89,14 @@ it.each(examples)("opens $input.type from the sidebar with its filled fields in 
   expect(time?.textContent).toBe(new Date(project.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" }));
   expect(main().getByRole("link", { name: S.common.edit }).getAttribute("href")).toBe(projectPath(project.id, true));
   expect(main().getByRole("button", { name: S.common.delete }).getAttribute("data-variant")).toBe("destructive");
-  expect(bridge.projects.list).toHaveBeenCalledOnce();
+  expect(bridge.projects.list).toHaveBeenCalledTimes(2);
 });
 
 it("shows one hint card for a project with no details and follows its breadcrumb home", async () => {
   const { user } = await openProject({ type: "other", name: "Empty", description: "  ", additionalContext: "\n" });
   expect(main().getByText(S.projects.detail.empty)).toBeTruthy();
-  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.projects.assigned.title]);
-  expect(screen.getByRole("main").querySelectorAll(".profile-grid > *")).toHaveLength(2);
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.contextFiles.title, S.projects.assigned.title]);
+  expect(screen.getByRole("main").querySelectorAll(".profile-grid > *")).toHaveLength(3);
   const breadcrumb = within(main().getByRole("navigation", { name: S.profile.breadcrumb }));
   expect(breadcrumb.getByText("Empty")).toBeTruthy();
   await user.click(breadcrumb.getByRole("link", { name: S.common.home }));
@@ -166,7 +166,7 @@ it("edits pre-filled fields with a fixed type and updates the detail page and si
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.update).toHaveBeenCalledExactlyOnceWith(project.id, { ...sample, name: "Revised notes", writingType: "blog", audience: "" });
   expect(bridge.projects.create).not.toHaveBeenCalled();
-  expect(bridge.projects.list).toHaveBeenCalledOnce();
+  expect(bridge.projects.list).toHaveBeenCalledTimes(3);
   expect(await bridge.projectStore.list()).toEqual([expect.objectContaining({ id: project.id, name: "Revised notes", createdAt: project.createdAt })]);
 });
 
@@ -237,7 +237,7 @@ it("confirms project deletion, removes its sidebar entry and returns home", asyn
   expect(location.hash).toBe("#/");
   expect(screen.queryByRole("link", { name: /Project notes/ })).toBeNull();
   expect(bridge.projects.delete).toHaveBeenCalledExactlyOnceWith(project.id);
-  expect(bridge.projects.list).toHaveBeenCalledOnce();
+  expect(bridge.projects.list).toHaveBeenCalledTimes(2);
   expect(await bridge.projectStore.list()).toEqual([]);
 });
 

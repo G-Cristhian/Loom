@@ -1,5 +1,6 @@
 import { SettingsFileStore } from "../src/settings-files.js";
 import type { SettingsBridge } from "../src/settings/bridge.js";
+import type { ContextFileStatus } from "../src/context-files.js";
 import type { SavedSettings, SettingsInfo, Theme, CliBackend } from "../src/settings/settings.js";
 import { loadTheme } from "../ui/src/lib/theme";
 import { SessionFileStore } from "../src/session-files.js";
@@ -105,6 +106,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     list: vi.fn(() => invoke<SavedAgent[]>("agents:list")),
     save: vi.fn((input: AgentInput, apiKey?: string) => invoke<SavedAgent>("agents:save", input, apiKey)),
     delete: vi.fn((id: string) => invoke<void>("agents:delete", id)),
+    addContextFiles: vi.fn((id: string) => invoke<SavedAgent>("agents:addContextFiles", id)),
+    removeContextFile: vi.fn((id: string, path: string) => invoke<SavedAgent>("agents:removeContextFile", id, path)),
   } satisfies AgentBridge;
   const projects = {
     list: vi.fn(() => invoke<SavedProject[]>("projects:list")),
@@ -112,6 +115,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     update: vi.fn((id: string, input: ProjectInput) => invoke<SavedProject>("projects:update", id, input)),
     setAgents: vi.fn((id: string, agentIds: string[]) => invoke<SavedProject>("projects:setAgents", id, agentIds)),
     delete: vi.fn((id: string) => invoke<void>("projects:delete", id)),
+    addContextFiles: vi.fn((id: string) => invoke<SavedProject>("projects:addContextFiles", id)),
+    removeContextFile: vi.fn((id: string, path: string) => invoke<SavedProject>("projects:removeContextFile", id, path)),
   } satisfies ProjectBridge;
   const teams = {
     list: vi.fn(() => invoke<SavedTeam[]>("teams:list")),
@@ -119,9 +124,10 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     update: vi.fn((id: string, input: TeamInput) => invoke<SavedTeam>("teams:update", id, input)),
     delete: vi.fn((id: string) => invoke<void>("teams:delete", id)),
   } satisfies TeamBridge;
-  window.loom = { settings, agents: bridge, projects, teams, claude, codex, sessions };
+  const contextFiles = { status: vi.fn((paths: string[]) => invoke<ContextFileStatus[]>("contextFiles:status", paths)) };
+  window.loom = { contextFiles, settings, agents: bridge, projects, teams, claude, codex, sessions };
   await loadTheme();
-  return { ...bridge, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {
