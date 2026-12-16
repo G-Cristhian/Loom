@@ -50,9 +50,9 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   await teamStore.initialize();
   for (const team of initialTeams) await teamStore.create(team);
   const settingsStore = new SettingsFileStore(root);
-  await settingsStore.get();
-  const claudeFake = claudeFixture(() => settingsStore.current.claudePath);
-  const codexFake = codexFixture(() => settingsStore.current.codexPath);
+  await settingsStore.initialize();
+  const claudeFake = claudeFixture(() => settingsStore.loadFailed ? null : settingsStore.current.claudePath);
+  const codexFake = codexFixture(() => settingsStore.loadFailed ? null : settingsStore.current.codexPath);
   for (const { child } of [claudeFake, codexFake]) {
     vi.mocked(child.kill).mockImplementation(() => {
       queueMicrotask(() => child.emit("close", null));
@@ -64,8 +64,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
     claudeCli: claudeFake.cli, codexCli: codexFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
-  const { invoke, external, contents } = ipcFixture({ store, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
-    sessions: sessionStore, sessionRunner, settings: { settings: settingsStore, sessions: sessionStore, sessionRunner,
+  const { invoke, external, contents, dialog } = ipcFixture({ store, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
+    sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli } });
   const listeners = new Set<(event: SessionEvent) => void>();
   const emitSession = (event: SessionEvent) => listeners.forEach((callback) => callback(event));
@@ -73,7 +73,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const settings = {
     get: vi.fn(() => invoke<SavedSettings>("settings:get")),
     setTheme: vi.fn((theme: Theme) => invoke<SavedSettings>("settings:setTheme", theme)),
-    setCliPath: vi.fn((backend: CliBackend, path: string) => invoke<SavedSettings>("settings:setCliPath", backend, path)),
+    chooseCliPath: vi.fn((backend: CliBackend) => invoke<SavedSettings>("settings:chooseCliPath", backend)),
+    resetCliPath: vi.fn((backend: CliBackend) => invoke<SavedSettings>("settings:resetCliPath", backend)),
     info: vi.fn(() => invoke<SettingsInfo>("settings:info")),
     openDataFolder: vi.fn(() => invoke<void>("settings:openDataFolder")),
     openReleases: vi.fn(() => invoke<void>("settings:openReleases")),
@@ -120,7 +121,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   } satisfies TeamBridge;
   window.loom = { settings, agents: bridge, projects, teams, claude, codex, sessions };
   await loadTheme();
-  return { ...bridge, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external };
+  return { ...bridge, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

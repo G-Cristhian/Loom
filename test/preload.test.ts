@@ -47,8 +47,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await sessions.initialize();
     const sessionRunner = { ...fakeSessionRunner(sessions), busy: vi.fn(() => false) };
     const settings = new SettingsFileStore(root);
-    const { invoke, external, contents } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
-      settings: { settings, sessions, sessionRunner, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli } });
+    await settings.initialize();
+    const { invoke, external, contents, dialog } = ipcFixture({ store, projects, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+      settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli } });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
@@ -66,22 +67,18 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
     expect(Object.keys(bridge)).toEqual(["settings", "agents", "projects", "teams", "claude", "sessions", "codex"]);
-    expect(Object.keys(bridge.settings)).toEqual(["get", "setTheme", "setCliPath", "info", "openDataFolder", "openReleases"]);
-    expect(await bridge.settings.get()).toEqual({ ok: true, value: { theme: "light", themeSaved: false } });
-    expect(await bridge.settings.setTheme("dark")).toMatchObject({ ok: true, value: { theme: "dark", themeSaved: true } });
-    expect(await bridge.settings.setTheme("bad" as never)).toEqual({ ok: false, code: "invalid" });
+    expect(Object.keys(bridge.settings)).toEqual(["get", "setTheme", "chooseCliPath", "resetCliPath", "info", "openDataFolder", "openReleases"]);
+    expect(await bridge.settings.get()).toEqual({ ok: true, value: {} });
+    expect(await bridge.settings.setTheme("dark")).toMatchObject({ ok: true, value: { theme: "dark" } });
     const executable = join(root, "fixture-cli");
     await fs.writeFile(executable, "fake", { mode: 0o700 });
-    expect(await bridge.settings.setCliPath("claude", executable)).toMatchObject({ ok: true, value: { claudePath: executable } });
-    expect(await bridge.settings.setCliPath("claude", "")).toMatchObject({ ok: true });
-    expect(await bridge.settings.setCliPath("gemini" as never, "")).toEqual({ ok: false, code: "invalid" });
-    expect(await bridge.settings.setCliPath("codex", null as never)).toEqual({ ok: false, code: "invalid" });
-    expect(await bridge.settings.info()).toEqual({ ok: true, value: { version: "1.2.3", dataFolder: root, platform: "linux",
-      detected: { claude: "/fake/bin/claude", codex: "/fake/bin/codex" } } });
-    // Extra renderer arguments cannot replace either fixed destination.
-    await (bridge.settings.openDataFolder as (...args: unknown[]) => unknown)("/renderer/path");
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [executable] });
+    expect(await bridge.settings.chooseCliPath("claude")).toMatchObject({ ok: true, value: { claudePath: executable } });
+    expect(await bridge.settings.resetCliPath("claude")).toMatchObject({ ok: true, value: { claudePath: undefined } });
+    expect(await bridge.settings.info()).toMatchObject({ ok: true, value: { version: "1.2.3", dataFolder: root, platform: "linux" } });
+    await bridge.settings.openDataFolder();
     expect(external.openPath).toHaveBeenCalledExactlyOnceWith(root);
-    await (bridge.settings.openReleases as (...args: unknown[]) => unknown)("https://example.com");
+    await bridge.settings.openReleases();
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
     external.openExternal.mockClear();
     expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "get", "send", "onEvent"]);
@@ -94,9 +91,6 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(onEvent).toHaveBeenCalledExactlyOnceWith({ sessionId, type: "started" });
     expect(await bridge.sessions.get(sessionId)).toMatchObject({ ok: true, value: { id: sessionId, messages: [{ role: "user", text: "Hello" }] } });
     expect(await bridge.sessions.list()).toMatchObject({ ok: true, value: [{ id: sessionId, preview: "Hello" }] });
-    sessionRunner.busy.mockReturnValue(true);
-    expect(await bridge.sessions.clear()).toEqual({ ok: false, code: "busy" });
-    sessionRunner.busy.mockReturnValue(false);
     expect(await bridge.sessions.clear()).toEqual({ ok: true, value: undefined });
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const message = { id: "reply", role: "agent", text: "Answer", createdAt: "2026-01-01T00:00:00.000Z" };

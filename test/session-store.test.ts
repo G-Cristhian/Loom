@@ -177,7 +177,9 @@ it("reports partial clearing failure and invalidates cached summaries so a retry
 it("does not follow links while clearing and accepts a missing sessions folder", async () => {
   await fs.mkdir(join(root, "other")); await fs.writeFile(join(root, "other", "keep"), "keep");
   await fs.symlink(join(root, "other"), join(root, "sessions", "linked"));
-  await expect(store.clear()).rejects.toMatchObject({ code: "storage" });
+  await fs.writeFile(join(root, "sessions", "keep-file"), "keep");
+  await store.clear();
+  expect(await fs.readdir(join(root, "sessions"))).toEqual(["keep-file"]);
   expect(await fs.readFile(join(root, "other", "keep"), "utf8")).toBe("keep");
   await fs.rm(join(root, "sessions"), { recursive: true });
   await store.clear(); expect(await store.list()).toEqual([]);

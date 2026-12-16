@@ -24,7 +24,8 @@ const bridge: LoomBridge = {
   settings: {
     get: () => ipcRenderer.invoke("settings:get"),
     setTheme: (theme) => ipcRenderer.invoke("settings:setTheme", theme),
-    setCliPath: (backend, path) => ipcRenderer.invoke("settings:setCliPath", backend, path),
+    chooseCliPath: (backend) => ipcRenderer.invoke("settings:chooseCliPath", backend),
+    resetCliPath: (backend) => ipcRenderer.invoke("settings:resetCliPath", backend),
     info: () => ipcRenderer.invoke("settings:info"),
     openDataFolder: () => ipcRenderer.invoke("settings:openDataFolder"),
     openReleases: () => ipcRenderer.invoke("settings:openReleases"),

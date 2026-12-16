@@ -4,7 +4,8 @@ import type { CliBackend, SavedSettings, SettingsInfo, Theme } from "./settings.
 export interface SettingsBridge {
   get(): Promise<StorageResult<SavedSettings>>;
   setTheme(theme: Theme): Promise<StorageResult<SavedSettings>>;
-  setCliPath(backend: CliBackend, path: string): Promise<StorageResult<SavedSettings>>;
+  chooseCliPath(backend: CliBackend): Promise<StorageResult<SavedSettings>>;
+  resetCliPath(backend: CliBackend): Promise<StorageResult<SavedSettings>>;
   info(): Promise<StorageResult<SettingsInfo>>;
   openDataFolder(): Promise<StorageResult<void>>;
   openReleases(): Promise<StorageResult<void>>;

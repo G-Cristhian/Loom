@@ -37,6 +37,13 @@ it("accepts only absolute executable regular files, including the Windows existe
     expect(validExecutable(file)).toBe(true);
     await fs.chmod(file, 0o600);
     vi.spyOn(process, "platform", "get").mockReturnValue("win32");
-    expect(validExecutable(file)).toBe(true);
+    expect(validExecutable(file)).toBe(false);
+    for (const extension of ["exe", "EXE", "cmd", "bat", "txt"]) {
+      const candidate = `${file}.${extension}`;
+      await fs.writeFile(candidate, "fake", { mode: 0o600 });
+      expect(validExecutable(candidate)).toBe(extension.toLowerCase() === "exe");
+    }
+    await fs.mkdir(`${file}-directory.exe`);
+    expect(validExecutable(`${file}-directory.exe`)).toBe(false);
   } finally { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); }
 });

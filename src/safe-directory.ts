@@ -87,7 +87,7 @@ export class SafeDirectory {
     }
   }
 
-  protected async replaceFiles(directory: string, folder: string, files: Record<string, string>, current: Record<string, string | undefined> = {}): Promise<boolean> {
+  protected async replaceFiles(directory: string, folder: string, files: Record<string, string>, current: Record<string, string | undefined> = {}, temporaryPrefix = TEMP_PREFIX): Promise<boolean> {
     if (!(await this.stat(folder))?.isDirectory()) throw new StorageError("storage");
     const pending = new Map<string, string>();
     try {
@@ -100,7 +100,7 @@ export class SafeDirectory {
         if (info && !info.isFile()) throw new StorageError("storage");
         const previous = Object.hasOwn(current, name) ? current[name] : info ? await fs.readFile(path, "utf8") : undefined;
         if (previous === content) continue;
-        const temporary = join(directory, `${TEMP_PREFIX}${randomUUID()}`);
+        const temporary = join(directory, `${temporaryPrefix}${randomUUID()}`);
         pending.set(temporary, path);
         await fs.writeFile(temporary, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
       }

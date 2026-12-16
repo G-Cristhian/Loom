@@ -2,7 +2,7 @@
 export const S = {
   settings: {
     title: "Settings", general: "General", storage: "Storage", providers: "Provider connections", advanced: "Advanced",
-    theme: "Theme", auto: "Auto", light: "Light", dark: "Dark", version: "App version", releases: "Releases on GitHub",
+    theme: "Theme", auto: "Auto", light: "Light", dark: "Dark", versionLabel: (version: string) => `App version: ${version}`, releases: "Releases on GitHub",
     dataFolder: "Data folder", finder: "Show in Finder", explorer: "Show in Explorer", openFolder: "Open folder",
     clear: "Clear session history", clearTitle: "Clear all session history?",
     clearDescription: "All saved conversations will be deleted for good. Your agents, projects and teams stay, along with the session workspace.",
@@ -12,9 +12,12 @@ export const S = {
     loadError: "Settings could not be loaded. Try again.", loading: "Loading settings...", retry: "Try again",
     claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini", comingSoon: "Coming soon",
     claudePath: "Claude CLI path", codexPath: "Codex CLI path", autoDetect: "Auto-detect",
-    detected: "Auto-detected:", notFound: "Not found on this computer", save: "Save", reset: "Reset",
+    detected: (path: string) => `Auto-detected: ${path}`, notFound: "Not found on this computer", choose: "Choose file", reset: "Reset to auto-detect",
+    usingOverride: "Using this file", brokenOverride: "This file can't be run anymore. Choose another or reset.",
     invalidPath: "That file doesn't exist or can't be run.", pathError: "The CLI path could not be saved. Try again.",
-    pathSaved: "CLI path saved.", infoError: "Auto-detected paths could not be refreshed.",
+    infoError: "CLI paths could not be refreshed.",
+    readError: "Loom couldn't read its settings file. Check the file in the data folder, then restart Loom.",
+    themeSaveError: "Couldn't save the theme. It will reset when Loom restarts.",
   },
   sessions: {
     title: "Sessions", newSession: "New session", list: "Saved sessions", loading: "Loading sessions...",

@@ -8,7 +8,8 @@ type Spawn = (command: string, args: string[], options: SpawnOptions) => Pick<Ch
 interface LoginAttempt { child?: ReturnType<Spawn>; timedOut: boolean }
 
 export interface CliOptions {
-  override?: () => string | undefined;
+  // null blocks lookup when saved overrides could not be read.
+  override?: () => string | undefined | null;
   execFile?: Exec;
   spawn?: Spawn;
   onPath?: typeof onPath;
@@ -34,7 +35,7 @@ export function createCliRunner(options: CliOptions & {
     ?? (folders.length ? find(options.command, { ...environment, PATH: folders.join(delimiter) }) : undefined);
   const lookup = () => {
     const override = options.override?.();
-    return override === undefined ? detected() : validExecutable(override) ? override : undefined;
+    return override === undefined ? detected() : override && validExecutable(override) ? override : undefined;
   };
   const childEnv = (command: string) => {
     const env = { ...environment };

@@ -1,50 +1,67 @@
+import fs from "node:fs/promises";
 import { join } from "node:path";
 import { SafeDirectory, json } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
-import { object } from "./text-validation.js";
 import { validExecutable } from "./command-path.js";
-import { isTheme, normalizeSettings, validPathString, type SavedSettings } from "./settings/settings.js";
+import { isTheme, normalizeSettings, validPathString, type CliBackend, type SavedSettings } from "./settings/settings.js";
+
+const TEMP_PREFIX = ".tmp-settings-";
 
 export class SettingsFileStore extends SafeDirectory {
-  private saved: Readonly<SavedSettings> = Object.freeze(normalizeSettings(undefined));
-  private loaded = false;
+  private saved: Readonly<SavedSettings> = Object.freeze({});
+  private failed = false;
   get current(): Readonly<SavedSettings> { return this.saved; }
+  get loadFailed(): boolean { return this.failed; }
 
-  private async load(): Promise<void> {
-    if (this.loaded) return;
+  async initialize(): Promise<void> {
+    this.failed = false;
     try {
-      await this.initializeDirectory(this.root);
+      await this.ensureDirectory(this.root);
       this.saved = Object.freeze(await this.readJson(join(this.root, "settings.json"), normalizeSettings));
     } catch (error) {
-      if (!(error instanceof StorageError) || error.code !== "invalid") throw new StorageError("storage");
-      this.saved = Object.freeze(normalizeSettings(undefined));
+      this.saved = Object.freeze({});
+      this.failed = !(error instanceof StorageError && error.code === "invalid");
     }
-    this.loaded = true;
+    if (this.failed) return;
+    // Only clean up this store's interrupted writes, and never block startup on cleanup.
+    try {
+      const entries = await fs.readdir(this.root, { withFileTypes: true });
+      await Promise.allSettled(entries.filter((entry) => entry.isFile() && entry.name.startsWith(TEMP_PREFIX))
+        .map((entry) => this.remove(join(this.root, entry.name))));
+    } catch { /* Cleanup can be retried on the next startup. */ }
   }
 
   get(): Promise<SavedSettings> {
-    return this.queued(async () => { await this.load(); return { ...this.saved }; });
+    return this.queued(async () => ({ ...this.saved, ...(this.failed ? { loadFailed: true as const } : {}) }));
   }
 
-  async update(patch: unknown): Promise<SavedSettings> {
-    const value = object(patch);
-    const changes: Partial<SavedSettings> = {};
-    for (const [key, input] of Object.entries(value)) {
-      if (key === "theme") {
-        if (!isTheme(input)) throw new StorageError("invalid");
-        changes.theme = input; changes.themeSaved = true;
-      } else if (key === "claudePath" || key === "codexPath") {
-        if (!validPathString(input) || (input !== "" && !validExecutable(input))) throw new StorageError("invalid");
-        changes[key] = input || undefined;
-      } else throw new StorageError("invalid");
-    }
+  async setTheme(theme: unknown): Promise<SavedSettings> {
+    this.assertWritable();
+    if (!isTheme(theme)) throw new StorageError("invalid");
+    return this.write({ theme });
+  }
+
+  async setCliPath(backend: CliBackend, path: string): Promise<SavedSettings> {
+    this.assertWritable();
+    if (!validPathString(path) || !validExecutable(path)) throw new StorageError("invalid");
+    return this.write({ [backend === "claude" ? "claudePath" : "codexPath"]: path });
+  }
+
+  async resetCliPath(backend: CliBackend): Promise<SavedSettings> {
+    this.assertWritable();
+    return this.write({ [backend === "claude" ? "claudePath" : "codexPath"]: undefined });
+  }
+
+  private assertWritable(): void {
+    if (this.failed) throw new StorageError("storage");
+  }
+
+  private write(changes: Partial<SavedSettings>): Promise<SavedSettings> {
     return this.queued(async () => {
       try {
-        await this.load();
+        this.assertWritable();
         const next = { ...this.saved, ...changes };
-        const { themeSaved, theme, ...paths } = next;
-        await this.ensureDirectory(this.root);
-        await this.replaceFiles(this.root, this.root, { "settings.json": json({ ...(themeSaved ? { theme } : {}), ...paths }) });
+        await this.replaceFiles(this.root, this.root, { "settings.json": json(next) }, {}, TEMP_PREFIX);
         this.saved = Object.freeze(next);
         return { ...next };
       } catch { throw new StorageError("storage"); }

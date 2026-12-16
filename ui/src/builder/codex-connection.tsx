@@ -5,7 +5,7 @@ import { codexCli } from "../lib/codex-cli";
 import { Button } from "../components/ui/button";
 import { ConfirmDialog } from "../delete-confirmation";
 import { CliConnectionPanel } from "./cli-connection-panel";
-import { useCliConnection } from "./use-cli-connection";
+import { useCliConnection, type CliConnectionProps } from "./use-cli-connection";
 
 const text = S.backend.codex;
 
@@ -18,10 +18,10 @@ function statusText(status: CodexStatus | null) {
   return S.backend.cli.disconnected;
 }
 
-export function CodexConnection() {
+export function CodexConnection(props: CliConnectionProps = {}) {
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const { status, busy, error, cancelDisabled, run, cancel } = useCliConnection<CodexStatus, "logout">({
-    status: codexCli.status, cancelLogin: codexCli.cancelLogin,
+    ...props, status: codexCli.status, cancelLogin: codexCli.cancelLogin,
     calls: { login: codexCli.login, install: codexCli.openInstallGuide, logout: codexCli.logout },
     messages: { login: text.loginError, logout: text.logoutError },
   });

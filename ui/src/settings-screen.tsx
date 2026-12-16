@@ -1,54 +1,46 @@
 import { useEffect, useState } from "react";
 import { S } from "../../src/strings";
 import { StorageError } from "../../src/storage-result";
-import { isTheme, type CliBackend, type SavedSettings, type SettingsInfo } from "../../src/settings/settings";
+import { isTheme, type CliBackend, type CliPathInfo, type SavedSettings, type SettingsInfo } from "../../src/settings/settings";
 import { ClaudeConnection } from "./builder/claude-connection";
 import { CodexConnection } from "./builder/codex-connection";
 import { Button } from "./components/ui/button";
-import { Input } from "./components/ui/input";
 import { ConfirmDialog } from "./delete-confirmation";
 import { Field, Hint, NativeSelect, ProfileCard } from "./shared";
 import { request } from "./lib/bridge-request";
-import { clearSessions, listSessions } from "./lib/session-store";
+import { clearSessions } from "./lib/session-store";
+import { useFormSubmit } from "./lib/use-form-submit";
 import { useTheme } from "./lib/theme";
 
 const text = S.settings;
 
-function CliPath({ backend, initial, detected, onSaved }: {
-  backend: CliBackend; initial?: string; detected?: string; onSaved: () => Promise<void>;
+function CliPath({ backend, override, info, busy, loadFailed, onSaved }: {
+  backend: CliBackend; override?: string; info: CliPathInfo; busy: boolean; loadFailed?: boolean;
+  onSaved: (settings: SavedSettings) => Promise<void>;
 }) {
-  const [path, setPath] = useState(initial ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
-  async function save(value: string) {
-    if (saving) return;
-    setSaving(true); setError(undefined); setSaved(false);
-    try {
-      await request(() => window.loom.settings.setCliPath(backend, value));
-      setPath(value); setSaved(true);
-      await onSaved();
-    } catch (failure) {
-      setError(failure instanceof StorageError && failure.code === "invalid" ? text.invalidPath : text.pathError);
-    } finally { setSaving(false); }
-  }
-  return <form className="form" aria-label={backend === "claude" ? text.claudePath : text.codexPath}
-    onSubmit={(event) => { event.preventDefault(); void save(path); }}>
-    <Field label={backend === "claude" ? text.claudePath : text.codexPath}
-      hint={detected ? `${text.detected} ${detected}` : text.notFound} error={error}>
-      <Input value={path} maxLength={4096} placeholder={text.autoDetect} disabled={saving} autoComplete="off" spellCheck={false}
-        onChange={(event) => { setPath(event.target.value); setSaved(false); setError(undefined); }} />
-    </Field>
+  const { submit, saving, error } = useFormSubmit(async (action: "choose" | "reset") => {
+    if (busy || loadFailed) return;
+    const settings = await request(() => action === "choose"
+      ? window.loom.settings.chooseCliPath(backend) : window.loom.settings.resetCliPath(backend));
+    await onSaved(settings);
+  }, { invalid: text.invalidPath, storage: text.pathError });
+  const label = backend === "claude" ? text.claudePath : text.codexPath;
+  return <section className="form" aria-label={label}>
+    <h3>{label}</h3>
+    <p className="select-text break-all">{override ?? text.autoDetect}</p>
+    {!loadFailed && (override !== undefined
+      ? info.override === override && <Hint error={!info.overrideValid}>{info.overrideValid ? text.usingOverride : text.brokenOverride}</Hint>
+      : <Hint>{info.detected ? text.detected(info.detected) : text.notFound}</Hint>)}
     <div className="button-row">
-      <Button type="submit" disabled={saving}>{text.save}</Button>
-      <Button type="button" variant="outline" disabled={saving} onClick={() => void save("")}>{text.reset}</Button>
+      <Button type="button" disabled={saving || busy || loadFailed} onClick={() => void submit("choose")}>{text.choose}</Button>
+      <Button type="button" variant="outline" disabled={saving || busy || loadFailed || !override} onClick={() => void submit("reset")}>{text.reset}</Button>
     </div>
-    {saved && <Hint aria-live="polite">{text.pathSaved}</Hint>}
-  </form>;
+    {error && <Hint error>{error}</Hint>}
+  </section>;
 }
 
 export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
-  const [theme, setTheme] = useTheme();
+  const [theme, setTheme, themeSaveFailed] = useTheme();
   const [data, setData] = useState<{ settings: SavedSettings; info: SettingsInfo }>();
   const [loadError, setLoadError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -56,6 +48,8 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
   const [folderError, setFolderError] = useState(false);
   const [releasesError, setReleasesError] = useState(false);
   const [connections, setConnections] = useState({ claude: 0, codex: 0 });
+  const [claudeBusy, setClaudeBusy] = useState(true);
+  const [codexBusy, setCodexBusy] = useState(true);
   const [confirm, setConfirm] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string>();
@@ -69,7 +63,8 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
     return () => { cancelled = true; };
   }, [retry]);
 
-  async function refresh(backend: CliBackend) {
+  async function refresh(backend: CliBackend, settings: SavedSettings) {
+    setData((current) => current && { ...current, settings });
     setConnections((current) => ({ ...current, [backend]: current[backend] + 1 }));
     setInfoError(false);
     try {
@@ -82,8 +77,6 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
     setClearing(true); setClearError(undefined); setCleared(false);
     try {
       await clearSessions();
-      // The sessions route loads from this same store when opened again.
-      await listSessions();
       setConfirm(false); setCleared(true);
     } catch (failure) {
       setClearError(failure instanceof StorageError && failure.code === "busy" ? text.running : text.clearError);
@@ -97,13 +90,15 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
   const { info, settings } = data;
   return <div className="form">
     <h1>{text.title}</h1>
+    {settings.loadFailed && <Hint error>{text.readError}</Hint>}
     <ProfileCard title={text.general}>
       <Field label={text.theme}><NativeSelect value={theme} onChange={(event) => {
         if (isTheme(event.target.value)) setTheme(event.target.value);
       }}>
         {(["auto", "light", "dark"] as const).map((value) => <option key={value} value={value}>{text[value]}</option>)}
       </NativeSelect></Field>
-      <p>{text.version}: {info.version}</p>
+      {themeSaveFailed && <Hint error>{text.themeSaveError}</Hint>}
+      <p>{text.versionLabel(info.version)}</p>
       <Button variant="outline" className="self-start" onClick={() => {
         setReleasesError(false);
         void request(() => window.loom.settings.openReleases()).catch(() => setReleasesError(true));
@@ -126,13 +121,15 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
       {!confirm && clearError && <Hint error>{clearError}</Hint>}
     </ProfileCard>
     <ProfileCard title={text.providers}>
-      <section aria-label={text.claude} className="form"><h3>{text.claude}</h3><ClaudeConnection key={connections.claude} /></section>
-      <section aria-label={text.chatgpt} className="form"><h3>{text.chatgpt}</h3><CodexConnection key={connections.codex} /></section>
+      <section aria-label={text.claude} className="form"><h3>{text.claude}</h3><ClaudeConnection refreshKey={connections.claude} onBusyChange={setClaudeBusy} /></section>
+      <section aria-label={text.chatgpt} className="form"><h3>{text.chatgpt}</h3><CodexConnection refreshKey={connections.codex} onBusyChange={setCodexBusy} /></section>
       <section aria-label={text.gemini}><h3>{text.gemini}</h3><Hint>{text.comingSoon}</Hint></section>
     </ProfileCard>
     <ProfileCard title={text.advanced}>
-      <CliPath backend="claude" initial={settings.claudePath} detected={info.detected.claude} onSaved={() => refresh("claude")} />
-      <CliPath backend="codex" initial={settings.codexPath} detected={info.detected.codex} onSaved={() => refresh("codex")} />
+      <CliPath backend="claude" override={settings.claudePath} info={info.cli.claude} busy={claudeBusy} loadFailed={settings.loadFailed}
+        onSaved={(settings) => refresh("claude", settings)} />
+      <CliPath backend="codex" override={settings.codexPath} info={info.cli.codex} busy={codexBusy} loadFailed={settings.loadFailed}
+        onSaved={(settings) => refresh("codex", settings)} />
       {infoError && <Hint error>{text.infoError}</Hint>}
     </ProfileCard>
     <ConfirmDialog open={confirm} title={text.clearTitle} description={text.clearDescription}

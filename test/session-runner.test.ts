@@ -398,16 +398,3 @@ it("stays busy from request setup through final persistence while any turn is ac
   f.result(); await f.done(2);
   expect(f.runner.busy()).toBe(false);
 });
-
-it.each(["claude", "codex"] as const)("uses the %s override for sessions and preserves token delivery", async (backend) => {
-  const command = join(root, "override-cli");
-  await fs.writeFile(command, "fake", { mode: 0o700 });
-  const f = await fixture(backend);
-  const cli = backend === "claude" ? claudeFixture(() => command) : codexFixture(() => command);
-  if ("saveToken" in cli.cli) await cli.cli.saveToken(fakeToken);
-  vi.spyOn(f[backend].cli, "resolve").mockImplementation(() => cli.cli.resolve());
-  await f.send(); await f.spawned();
-  expect(f.start.mock.calls[0][0]).toBe(command);
-  if (backend === "claude") expect(f.start.mock.calls[0][2].env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(fakeToken);
-  f.children[0].emit("close", 0); await f.done();
-});

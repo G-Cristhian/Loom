@@ -6,7 +6,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Field, Hint } from "../shared";
 import { CliConnectionPanel } from "./cli-connection-panel";
-import { useCliConnection } from "./use-cli-connection";
+import { useCliConnection, type CliConnectionProps } from "./use-cli-connection";
 
 const text = S.backend.claude;
 
@@ -18,10 +18,10 @@ function statusText(status: ClaudeStatus | null) {
   return S.backend.cli.disconnected;
 }
 
-export function ClaudeConnection() {
+export function ClaudeConnection(props: CliConnectionProps = {}) {
   const [token, setToken] = useState("");
   const { status, busy, error, cancelDisabled, run, cancel } = useCliConnection<ClaudeStatus, "token" | "remove">({
-    status: claudeCli.status, cancelLogin: claudeCli.cancelLogin,
+    ...props, status: claudeCli.status, cancelLogin: claudeCli.cancelLogin,
     calls: {
       login: claudeCli.login, install: claudeCli.openInstallGuide,
       token: () => claudeCli.saveToken(token), remove: claudeCli.removeToken,

@@ -29,13 +29,12 @@ export class SessionFileStore extends SafeDirectory {
       try {
         if (!(await this.stat(this.directory))) return;
         const entries = await fs.readdir(this.directory, { withFileTypes: true });
-        let failed = false;
-        for (const entry of entries) {
-          if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-          try { await this.remove(join(this.directory, entry.name)); }
-          catch { failed = true; }
-        }
-        if (failed) throw new StorageError("storage");
+        const removals = await Promise.allSettled(entries.map((entry) => {
+          const path = join(this.directory, entry.name);
+          if (entry.isSymbolicLink()) return fs.unlink(path);
+          if (entry.isDirectory()) return this.remove(path);
+        }));
+        if (removals.some((result) => result.status === "rejected")) throw new StorageError("storage");
       } catch { throw new StorageError("storage"); }
       finally { this.summaries = undefined; }
     });
