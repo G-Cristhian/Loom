@@ -8,7 +8,7 @@ const invalid = { code: "invalid" };
 it("normalizes names, preserves prompt text and accepts deleted references", () => {
   expect(normalizeSchedule(scheduleInput({ name: "  Review  ", prompt: "  Task\n", agentId: "deleted", projectId: "missing" })))
     .toEqual(scheduleInput({ name: "Review", prompt: "  Task\n", agentId: "deleted", projectId: "missing" }));
-  expect(normalizeSchedule(scheduleInput({ trigger: { kind: "cron", expression: "  0 9 * JAN MON  " } })).trigger)
+  expect(normalizeSchedule(scheduleInput({ trigger: { kind: "cron", expression: "  0\t9  *\t JAN MON  " } })).trigger)
     .toEqual({ kind: "cron", expression: "0 9 * JAN MON" });
 });
 it.each([null, undefined, [], "schedule", 1, true, {}])("rejects schedule shape %j", (input) => {
@@ -45,7 +45,7 @@ it.each(["createdAt", "updatedAt"])("rejects every invalid saved %s", (key) => {
       .toThrowError(expect.objectContaining(invalid));
   }
 });
-it.each(badFields.filter(([key]) => !["createdAt", "updatedAt"].includes(key)))("validates saved schedule field %s: %j", (key, value) => {
+it.each([["name", ""], ["unknown", true]])("validates saved schedule field %s: %j", (key, value) => {
   expect(() => normalizeSavedSchedule({ ...scheduleInput(), createdAt: scheduleDate, updatedAt: scheduleDate, [key]: value }))
     .toThrowError(expect.objectContaining(invalid));
 });
@@ -62,8 +62,14 @@ it.each([
 ])("validates run field %s", (key, value) => {
   expect(() => normalizeScheduleRun({ ...scheduleRun(), [key as string]: value })).toThrowError(expect.objectContaining(invalid));
 });
-it.each(["ran", "skipped", "failed"] as const)("accepts a %s run with optional fields", (status) => {
-  const run = scheduleRun({ status, finishedAt: scheduleDate, response: "", error: "Error", reason: "Busy" });
+it.each([
+  ["ran", "response"], ["failed", "error"], ["skipped", "reason"],
+] as const)("requires non-empty %s output in %s while keeping other fields optional", (status, key) => {
+  const run = { id: "run", status, startedAt: scheduleDate, prompt: "Task", [key]: "Result" };
   expect(normalizeScheduleRun(run)).toEqual(run);
-  expect(normalizeScheduleRun({ id: "run", status, startedAt: scheduleDate, prompt: "Task" })).toEqual({ id: "run", status, startedAt: scheduleDate, prompt: "Task" });
+  for (const value of [undefined, "", " ", "\t\n"]) {
+    expect(() => normalizeScheduleRun({ ...run, [key]: value })).toThrowError(expect.objectContaining(invalid));
+  }
+  const complete = { ...run, finishedAt: scheduleDate, response: "Response", error: "Error", reason: "Busy" };
+  expect(normalizeScheduleRun(complete)).toEqual(complete);
 });

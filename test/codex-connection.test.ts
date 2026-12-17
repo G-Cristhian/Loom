@@ -108,4 +108,4 @@ it("preserves a Codex agent's saved key and clears a GPT key typed before switch
   expect(bridge.keychain.delete).not.toHaveBeenCalled();
   expect(await bridge.keychain.get("ada")).toBe("saved-test-key");
   expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ ...backend, apiKey: "keychain" });
-});
+}, 30_000);

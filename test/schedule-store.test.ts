@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { MAX_RUN_FILE_BYTES, MAX_RUNS_BYTES, ScheduleFileStore } from "../src/schedule-files.js";
+import { ScheduleFileStore } from "../src/schedule-files.js";
 import { SessionFileStore } from "../src/session-files.js";
 import { AgentFileStore } from "../src/agent-files.js";
 import { ProjectFileStore } from "../src/project-files.js";
@@ -164,12 +164,13 @@ it("loads valid run files newest first, skips invalid JSON, fields, links, direc
 });
 it("uses bounded no-follow reads and caps the total bytes including invalid files", async () => {
   const saved = await store.create(scheduleInput()); const runs = join(folder(saved.id), "runs");
-  const payload = JSON.stringify(scheduleRun());
+  const maxRunFileBytes = 1024; const maxRunsBytes = 4096;
+  store = new ScheduleFileStore(root, { maxRunFileBytes, maxRunsBytes });
   for (let index = 0; index < 8; index++) {
-    const content = index === 0 ? "{" : payload;
-    await fs.writeFile(join(runs, `run-${index}.json`), content.padEnd(MAX_RUN_FILE_BYTES, " "));
+    const content = index === 7 ? "{" : JSON.stringify(scheduleRun({ id: `run-${index}` }));
+    await fs.writeFile(join(runs, `run-${index}.json`), content.padEnd(maxRunFileBytes, " "));
   }
-  await fs.writeFile(join(runs, "too-large.json"), "x".repeat(MAX_RUN_FILE_BYTES + 1));
+  await fs.writeFile(join(runs, "too-large.json"), "x".repeat(maxRunFileBytes + 1));
   const open = fs.open.bind(fs); let total = 0;
   vi.spyOn(fs, "open").mockImplementation(async (...args) => {
     expect(args[1]).toBe(constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -180,6 +181,43 @@ it("uses bounded no-follow reads and caps the total bytes including invalid file
     return handle;
   });
   const results = await store.listRuns(saved.id);
-  expect(results.length).toBeGreaterThan(0); expect(results.length).toBeLessThan(7);
-  expect(total).toBeLessThanOrEqual(MAX_RUNS_BYTES);
+  expect(results.map((run) => run.id)).toEqual(["run-5", "run-6"]);
+  expect(total).toBe(3 * maxRunFileBytes);
+  expect(total).toBeLessThanOrEqual(maxRunsBytes);
+});
+
+it("excludes the reserved new folder from the schedule list", async () => {
+  const saved = await store.create(scheduleInput());
+  await fs.cp(folder(saved.id), folder("new"), { recursive: true });
+  expect(await store.list()).toEqual([saved]);
+});
+it("spends a small run budget newest first using timestamp filenames", async () => {
+  store = new ScheduleFileStore(root, { maxRunFileBytes: 1024, maxRunsBytes: 4096 });
+  const saved = await store.create(scheduleInput());
+  const runs = [];
+  for (let day = 10; day <= 15; day++) {
+    const run = scheduleRun({ id: `run-${day}`, startedAt: `2026-12-${day}T12:00:00.000Z` });
+    runs.push(run);
+    await fs.writeFile(join(folder(saved.id), "runs", `202612${day}T120000000Z-run.json`), JSON.stringify(run).padEnd(1000, " "));
+  }
+  expect(await store.listRuns(saved.id)).toEqual(runs.slice(2).reverse());
+});
+it("keeps only the newest parsed run for each id", async () => {
+  const saved = await store.create(scheduleInput());
+  const newest = scheduleRun({ response: "Latest result" });
+  const older = scheduleRun({ startedAt: "2026-01-01T00:00:00.000Z" });
+  const another = scheduleRun({ id: "another" });
+  for (const [name, run] of [["a", newest], ["z", older], ["b", another]] as const) {
+    await fs.writeFile(join(folder(saved.id), "runs", `${name}.json`), JSON.stringify(run));
+  }
+  expect(await store.listRuns(saved.id)).toEqual([another, newest]);
+});
+it.each([
+  ["ran", "response"], ["failed", "error"], ["skipped", "reason"],
+] as const)("skips %s runs missing their %s field", async (status, key) => {
+  const saved = await store.create(scheduleInput());
+  const valid = scheduleRun({ status, [key]: "Result" });
+  await fs.writeFile(join(folder(saved.id), "runs", "valid.json"), JSON.stringify(valid));
+  await fs.writeFile(join(folder(saved.id), "runs", "invalid.json"), JSON.stringify({ ...valid, id: "invalid", [key]: undefined }));
+  expect(await store.listRuns(saved.id)).toEqual([valid]);
 });

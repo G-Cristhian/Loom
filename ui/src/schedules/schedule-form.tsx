@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
 import type { SavedTemplate } from "../../../src/templates/template.js";
@@ -23,9 +23,9 @@ export interface ScheduleResources {
   templatesLoading: boolean; templatesError: boolean;
 }
 
-export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, onBusyChange }: {
+export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, onBusyChange, onDirtyChange }: {
   initial?: SavedSchedule; resources: ScheduleResources; toggling: boolean;
-  onSave: (input: ScheduleInput) => Promise<void>; onDelete: () => Promise<void>; onBusyChange: (busy: boolean) => void;
+  onSave: (input: ScheduleInput) => Promise<void>; onDelete: () => Promise<void>; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void;
 }) {
   const { agents, projects, templates, agentsLoading, projectsLoading, agentsError, projectsError, templatesLoading, templatesError } = resources;
   const [name, setName] = useState(initial?.name ?? "");
@@ -40,13 +40,23 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const [expression, setExpression] = useState(initial?.trigger.kind === "cron" ? initial.trigger.expression : "0 9 * * *");
   const [saved, setSaved] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  // A row toggle updates only this field; the rest of the draft belongs to the form.
-  useEffect(() => { setEnabled(initial?.enabled ?? true); }, [initial?.enabled]);
+  const draft = { name, agentId, projectId, prompt, enabled,
+    trigger: kind === "interval" ? { kind, every, unit } : { kind, expression } };
+  const [baseline, setBaseline] = useState(draft);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
+  // A saved row toggle updates both the draft and its baseline, preserving other edits.
+  useEffect(() => {
+    const enabled = initial?.enabled ?? true;
+    setEnabled(enabled);
+    setBaseline((current) => ({ ...current, enabled }));
+  }, [initial?.enabled]);
+  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   const agent = agents.find((item) => item.id === agentId);
   const project = projects.find((item) => item.id === projectId);
   const agentDeleted = !!agentId && !agentsLoading && !agentsError && !agent;
   const projectDeleted = !!projectId && !projectsLoading && !projectsError && !project;
-  const preview = cronPreview(expression);
+  const preview = useMemo(() => cronPreview(expression), [expression]);
   const trigger: ScheduleTrigger = kind === "interval" ? { kind, every: Number(every), unit } : { kind, expression };
   let input: ScheduleInput | undefined;
   try { input = normalizeSchedule({ name, agentId, ...(projectId ? { projectId } : {}), prompt, enabled, trigger }); }
@@ -55,13 +65,20 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
     && !agentsError && !projectsError && (kind !== "cron" || preview !== null);
   const { submit, saving, error } = useFormSubmit(async (input: ScheduleInput) => {
     await onSave(input);
-    setName(input.name); setSaved(true);
+    setName(input.name);
+    if (input.trigger.kind === "cron") setExpression(input.trigger.expression);
+    setBaseline({ ...draft, name: input.name,
+      trigger: input.trigger.kind === "interval" ? { ...input.trigger, every: String(input.trigger.every) } : input.trigger });
+    if (input.trigger.kind === "interval") setEvery(String(input.trigger.every));
+    setSaved(true);
   }, { invalid: text.invalidError, storage: text.saveError });
   const { submit: remove, saving: deleting, error: deleteError, setError: setDeleteError } = useFormSubmit(async () => {
     await onDelete(); setDeleteOpen(false);
   }, { invalid: text.deleteError, storage: text.deleteError });
-  useEffect(() => { onBusyChange(saving || deleting); }, [saving, deleting, onBusyChange]);
-  useEffect(() => () => onBusyChange(false), [onBusyChange]);
+  useEffect(() => {
+    onBusyChange(saving || deleting);
+    return () => onBusyChange(false);
+  }, [saving, deleting, onBusyChange]);
   const disabled = saving || deleting || toggling;
   return <>
     <form className="form schedule-form" onChange={() => setSaved(false)} onSubmit={(event) => {

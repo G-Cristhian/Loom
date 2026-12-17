@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Calendar } from "lucide-react";
 import { S } from "../../../src/strings.js";
 import type { ScheduleInput } from "../../../src/schedules/schedule.js";
@@ -15,7 +15,7 @@ import { ScheduleForm, type ScheduleResources } from "./schedule-form";
 import { RunHistory } from "./run-history";
 
 const text = S.schedules;
-export function SchedulesScreen({ id, resources, navigate }: { id: string; resources: ScheduleResources; navigate: (path: string) => void }) {
+export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id: string; resources: ScheduleResources; navigate: (path: string) => void; onDirtyChange: (dirty: boolean) => void }) {
   const { items, add, remove, reload, loading, loadError } = useSavedList(listSchedules, compareByCreatedAtThenName);
   const [pending, setPending] = useState<Record<string, boolean | undefined>>({});
   const [toggleErrors, setToggleErrors] = useState<Record<string, boolean>>({});
@@ -23,6 +23,15 @@ export function SchedulesScreen({ id, resources, navigate }: { id: string; resou
   const [formBusy, setFormBusy] = useState(false);
   const selected = items.find((item) => item.id === id);
   const isNew = id === "new";
+  const { agents, agentsLoading, agentsError } = resources;
+  const rows = useMemo(() => {
+    const agentNames = new Map(agents.map((agent) => [agent.id, agent.identity.name]));
+    return items.map((item) => {
+      const agentName = agentNames.get(item.agentId)
+        ?? (agentsLoading ? text.agentLoading : agentsError ? text.agentUnknown : text.agentDeleted);
+      return { item, meta: `${agentName} · ${triggerSummary(item.trigger, cronPreview)}` };
+    });
+  }, [items, agents, agentsLoading, agentsError]);
   async function toggle(id: string, enabled: boolean) {
     if (inFlight.current.has(id)) return;
     inFlight.current.add(id);
@@ -36,9 +45,9 @@ export function SchedulesScreen({ id, resources, navigate }: { id: string; resou
     }
   }
   async function save(input: ScheduleInput) {
-    const saved = selected ? await updateSchedule(selected.id, input) : await createSchedule(input);
+    const saved = isNew ? await createSchedule(input) : await updateSchedule(id, input);
     add([saved]);
-    if (!selected) navigate(schedulePath(saved.id));
+    if (isNew) navigate(schedulePath(saved.id));
   }
   const newButton = <Button asChild variant="ghost" size="sm"><a href={NEW_SCHEDULE_ROUTE}>{text.new}</a></Button>;
   return <div className="schedules-page">
@@ -46,16 +55,13 @@ export function SchedulesScreen({ id, resources, navigate }: { id: string; resou
       <div className="schedules-list-header"><h1>{text.title}</h1>{newButton}</div>
       {loading && <Hint>{text.loading}</Hint>}
       {loadError && <RetryHint onRetry={reload}>{text.loadError}</RetryHint>}
-      {items.map((item) => {
-        const agentName = resources.agents.find((agent) => agent.id === item.agentId)?.identity.name
-          ?? (resources.agentsLoading ? text.agentLoading : resources.agentsError ? text.agentUnknown : text.agentDeleted);
-        const summary = triggerSummary(item.trigger, item.trigger.kind === "cron" ? cronPreview(item.trigger.expression) ?? text.cronInvalid : undefined);
+      {rows.map(({ item, meta }) => {
         return <div key={item.id}>
           <div className={`schedule-row${item.id === id ? " schedule-row-active" : ""}`} aria-current={item.id === id ? "page" : undefined}>
-            <a href={schedulePath(item.id)} className="schedule-row-name" aria-current={item.id === id ? "page" : undefined}>{item.name}</a>
+            <a href={schedulePath(item.id)} className="schedule-row-name">{item.name}</a>
             <Switch aria-label={text.toggleLabel(item.name)} checked={pending[item.id] ?? item.enabled}
               disabled={pending[item.id] !== undefined || (formBusy && item.id === id)} onChange={(event) => { void toggle(item.id, event.target.checked); }} />
-            <span className="schedule-row-meta" title={`${agentName} · ${summary}`}>{agentName} · {summary}</span>
+            <span className="schedule-row-meta" title={meta}>{meta}</span>
           </div>
           {toggleErrors[item.id] && <Hint error>{text.toggleError}</Hint>}
         </div>;
@@ -63,10 +69,10 @@ export function SchedulesScreen({ id, resources, navigate }: { id: string; resou
     </aside>
     <section className="schedules-pane">
       {(isNew || selected) ? <>
-        <ScheduleForm key={isNew ? "new" : selected!.id} initial={isNew ? undefined : selected} resources={resources}
-          toggling={pending[id] !== undefined} onSave={save} onBusyChange={setFormBusy}
+        <ScheduleForm key={`form-${id}`} initial={isNew ? undefined : selected} resources={resources}
+          toggling={pending[id] !== undefined} onSave={save} onBusyChange={setFormBusy} onDirtyChange={onDirtyChange}
           onDelete={async () => { if (selected) { await deleteSchedule(selected.id); remove(selected.id); navigate("#/schedules"); } }} />
-        {!isNew && selected && <RunHistory key={selected.id} id={selected.id} />}
+        {!isNew && selected && <RunHistory key={`history-${selected.id}`} id={selected.id} />}
       </> : <EmptyState className="schedules-center">
         {!loading && !loadError && !items.length && !id ? <><Calendar aria-hidden="true" className="empty-icon" />
           <h2>{text.empty}</h2><Hint>{text.emptyHint}</Hint>{newButton}</> : !loading && <p>{text.select}</p>}

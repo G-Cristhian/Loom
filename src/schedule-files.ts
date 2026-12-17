@@ -12,15 +12,21 @@ import { normalizeSchedule, normalizeSavedSchedule, normalizeScheduleRun, schedu
 export const MAX_RUN_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_RUNS_BYTES = 10 * 1024 * 1024;
 
+const runDecoder = new TextDecoder("utf-8", { fatal: true });
+
 export class ScheduleFileStore extends SafeDirectory {
   private readonly directory: string;
-  constructor(root: string) {
+  private readonly maxRunFileBytes: number;
+  private readonly maxRunsBytes: number;
+  constructor(root: string, options: { maxRunFileBytes?: number; maxRunsBytes?: number } = {}) {
     super(root);
     this.directory = join(this.root, "schedules");
+    this.maxRunFileBytes = options.maxRunFileBytes ?? MAX_RUN_FILE_BYTES;
+    this.maxRunsBytes = options.maxRunsBytes ?? MAX_RUNS_BYTES;
   }
   async initialize(): Promise<void> { await this.initializeDirectory(this.directory); }
   list(): Promise<SavedSchedule[]> {
-    return this.queued(async () => (await this.listJsonFolders(this.directory, "schedule.json", normalizeSavedSchedule)).sort(compareByCreatedAtThenName));
+    return this.queued(async () => (await this.listJsonFolders(this.directory, "schedule.json", normalizeSavedSchedule)).filter((item) => item.id !== "new").sort(compareByCreatedAtThenName));
   }
   async create(input: unknown): Promise<SavedSchedule> {
     const normalized = normalizeSchedule(input);
@@ -58,6 +64,7 @@ export class ScheduleFileStore extends SafeDirectory {
   }
   delete(id: unknown): Promise<void> { return this.deleteItem(this.directory, id); }
   async listRuns(rawId: unknown): Promise<ScheduleRun[]> {
+    // The engine must name runs <UTC timestamp as YYYYMMDDTHHmmssSSSZ>-<suffix>.json so filename order is time order.
     const id = scheduleId(rawId);
     return this.queued(async () => {
       const directory = join(this.directory, id, "runs");
@@ -66,31 +73,35 @@ export class ScheduleFileStore extends SafeDirectory {
       if (!info.isDirectory()) throw new StorageError("storage");
       const entries = (await fs.readdir(directory, { withFileTypes: true }))
         .filter((entry) => entry.isFile() && entry.name.endsWith(".json") && !entry.name.startsWith(TEMP_PREFIX))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort((a, b) => b.name.localeCompare(a.name));
       const runs: ScheduleRun[] = [];
-      let remaining = MAX_RUNS_BYTES;
+      let remaining = this.maxRunsBytes;
       for (const entry of entries) {
         if (remaining <= 1) break;
         try {
           const path = join(directory, entry.name);
           const info = await this.stat(path);
-          if (!info?.isFile() || info.size > MAX_RUN_FILE_BYTES || info.size >= remaining) continue;
+          if (!info?.isFile() || info.size > this.maxRunFileBytes || info.size >= remaining) continue;
           const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
           try {
             const current = await file.stat();
             if (!current.isFile()) continue;
-            const limit = Math.min(MAX_RUN_FILE_BYTES, remaining - 1);
-            // Charge the full allowance if a read fails after consuming some bytes.
-            remaining -= limit + 1;
+            const limit = Math.min(this.maxRunFileBytes, remaining - 1);
             const bytes = await readBounded(file, limit, current.size);
-            remaining += limit + 1 - bytes.length;
+            remaining -= bytes.length;
             if (bytes.length > limit) continue;
-            const run = normalizeScheduleRun(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+            const run = normalizeScheduleRun(JSON.parse(runDecoder.decode(bytes)));
             runs.push(run);
           } finally { await file.close(); }
         } catch { /* Unreadable or invalid run files do not hide the rest of the history. */ }
       }
-      return runs.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id));
+      const seen = new Set<string>();
+      return runs.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id))
+        .filter((run) => {
+          if (seen.has(run.id)) return false;
+          seen.add(run.id);
+          return true;
+        });
     });
   }
 }

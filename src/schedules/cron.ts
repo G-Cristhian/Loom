@@ -6,11 +6,15 @@ const fields = [
   { min: 1, max: 12, names: months }, { min: 0, max: 7, names: weekdays },
 ];
 
+export function normalizeCron(expression: string): string {
+  return expression.trim().replace(/[ \t]+/g, " ");
+}
+
 /** Standard five-field cron only. This validates syntax; it never schedules work. */
 export function validCron(expression: unknown): expression is string {
   if (typeof expression !== "string" || expression.length > MAX_CRON_LENGTH
     || /[^a-zA-Z0-9*,/\- \t]/.test(expression)) return false;
-  const parts = expression.trim().split(/[ \t]+/);
+  const parts = normalizeCron(expression).split(" ");
   if (parts.length !== fields.length) return false;
   return parts.every((part, index) => {
     const { min, max, names } = fields[index];

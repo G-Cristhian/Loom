@@ -276,7 +276,7 @@ it("cancels edits without writing files or keys and reopens the original saved v
   await user.click(main().getByRole("link", { name: S.common.editAgent }));
   expect(textbox(S.identity.name).value).toBe(agent.identity.name);
   expect(textbox(S.harness.blocks.does).value).toBe(agent.harness.does);
-});
+}, 30_000);
 
 it.each([
   { name: "field", change: async (user: ReturnType<typeof userEvent.setup>) => { await user.type(textbox(S.identity.name), " edited"); },

@@ -94,8 +94,9 @@ export function App() {
   const previousTemplateRoute = useRef(router.route);
   useEffect(() => {
     if (previousTemplateRoute.current === router.route) return;
+    const wasSchedules = !!parseScheduleRoute(previousTemplateRoute.current);
     previousTemplateRoute.current = router.route;
-    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE || parseScheduleRoute(router.route)) reloadTemplates();
+    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE || (!wasSchedules && parseScheduleRoute(router.route))) reloadTemplates();
   }, [router.route, reloadTemplates]);
   const projectAgentSaves = useRef(new Map<string, Promise<SavedProject | undefined>>());
   const { items: teams, add: addTeams, remove: removeTeam,
@@ -209,7 +210,7 @@ export function App() {
   } else if (scheduleRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
-    content = <SchedulesScreen id={scheduleRoute.id} navigate={router.leave} resources={{
+    content = <SchedulesScreen id={scheduleRoute.id} navigate={router.leave} onDirtyChange={onDirtyChange} resources={{
       agents, projects, templates, agentsLoading: loading, agentsError: loadError,
       projectsLoading: projectLoading, projectsError: projectLoadError,
       templatesLoading: templateLoading, templatesError: templateLoadError,

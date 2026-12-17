@@ -1,7 +1,7 @@
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
 import { MAX_REPLY_TEXT, sessionText } from "../sessions/session.js";
-import { validCron } from "./cron.js";
+import { normalizeCron, validCron } from "./cron.js";
 import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type Schedule, type ScheduleInput, type ScheduleRun, type ScheduleTrigger } from "./schedule.js";
 
 const inputKeys = ["name", "agentId", "projectId", "prompt", "enabled", "trigger"];
@@ -26,7 +26,7 @@ export function normalizeTrigger(input: unknown): ScheduleTrigger {
   }
   onlyKeys(raw, ["kind", "expression"]);
   if (raw.kind !== "cron" || !validCron(raw.expression)) throw new StorageError("invalid");
-  return { kind: "cron", expression: raw.expression.trim() };
+  return { kind: "cron", expression: normalizeCron(raw.expression) };
 }
 export function normalizeSchedule(input: unknown): ScheduleInput {
   const raw = object(input);
@@ -39,7 +39,6 @@ export function normalizeSchedule(input: unknown): ScheduleInput {
 }
 export function normalizeSavedSchedule(input: unknown): Schedule {
   const raw = object(input);
-  onlyKeys(raw, [...inputKeys, "createdAt", "updatedAt"]);
   const { createdAt, updatedAt, ...editable } = raw;
   return { ...normalizeSchedule(editable), createdAt: normalizeCreatedAt(createdAt), updatedAt: normalizeCreatedAt(updatedAt) };
 }
@@ -47,8 +46,9 @@ export function normalizeScheduleRun(input: unknown): ScheduleRun {
   const raw = object(input);
   onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason"]);
   if (raw.status !== "ran" && raw.status !== "skipped" && raw.status !== "failed") throw new StorageError("invalid");
-  const optionalText = (key: "response" | "error" | "reason") => raw[key] === undefined ? {} : {
-    [key]: fieldText(raw[key], { kind: "multiline", maxLength: key === "response" ? MAX_REPLY_TEXT : MAX_SCHEDULE_PROMPT }),
+  const requiredKey = { ran: "response", failed: "error", skipped: "reason" }[raw.status];
+  const optionalText = (key: "response" | "error" | "reason") => raw[key] === undefined && key !== requiredKey ? {} : {
+    [key]: fieldText(raw[key], { kind: "multiline", required: key === requiredKey, maxLength: key === "response" ? MAX_REPLY_TEXT : MAX_SCHEDULE_PROMPT }),
   };
   return {
     id: scheduleId(raw.id), startedAt: normalizeCreatedAt(raw.startedAt),

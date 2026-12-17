@@ -6,7 +6,11 @@ import { listScheduleRuns } from "../lib/schedule-store";
 import { useLoadOnce } from "../lib/use-load-once";
 
 const text = S.schedules.history;
-const tones = { ran: "text-green-700 dark:text-green-400", skipped: "text-amber-700 dark:text-amber-400", failed: "text-destructive" };
+const statuses = {
+  ran: [text.status.ran, "text-green-700 dark:text-green-400"],
+  skipped: [text.status.skipped, "text-amber-700 dark:text-amber-400"],
+  failed: [text.status.failed, "text-destructive"],
+} as const;
 const absolute = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function relativeRunTime(startedAt: string, now = Date.now()): string {
@@ -31,7 +35,7 @@ export function RunHistory({ id }: { id: string }) {
       {runs?.map((run) => <details key={run.id} className="schedule-run">
         <summary><time dateTime={run.startedAt}>{absolute.format(new Date(run.startedAt))}</time>
           <span className="hint">{relativeRunTime(run.startedAt)}</span>
-          <Badge className={tones[run.status]}>{text.status[run.status]}</Badge>
+          <Badge className={statuses[run.status][1]}>{statuses[run.status][0]}</Badge>
           <span className="schedule-run-preview">{run.status === "ran" ? run.response : run.status === "failed" ? run.error : run.reason}</span>
         </summary>
         <div className="form profile-disclosure-content">

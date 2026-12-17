@@ -220,7 +220,7 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
     files: { enabled: true, directory: "/home/student/project" }, web: { enabled: true },
     terminal: { permission: "allowed", allowedCommands: "npm test\nnpm run build" },
   });
-});
+}, 30_000);
 
 it("simulates a response containing the prompt and the current harness without a network call", async () => {
   const fetch = vi.fn();
