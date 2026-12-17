@@ -89,7 +89,7 @@ function Defaults({ profile, agents, projects, loading, onSave }: {
 function Storage() {
   const { value: usage, loading, error, load, loadOnce } = useLoadOnce(getStorageUsage);
   const rows = [["sessions", text.storageSessions], ["agents", text.storageAgents], ["projects", text.storageProjects],
-    ["teams", text.storageTeams], ["templates", text.storageTemplates], ["total", text.storageTotal]] as const;
+    ["teams", text.storageTeams], ["templates", text.storageTemplates], ["schedules", S.schedules.title], ["total", text.storageTotal]] as const;
   return <Disclosure title={text.storage} onOpen={loadOnce}>
     <Hint>{text.storageHint}</Hint>
     <Hint aria-live="polite">{loading ? text.storageLoading : ""}</Hint>

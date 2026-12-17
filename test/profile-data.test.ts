@@ -24,6 +24,8 @@ async function fixture() {
     "agents/ada/memory/config.json": Buffer.from("{}"),
     "projects/app/project.json": Buffer.from('{"localPath":"/private/project"}'),
     "teams/builders/team.json": Buffer.from("team"),
+    "schedules/review/schedule.json": Buffer.from("schedule"),
+    "schedules/review/runs/one.json": Buffer.from("run history"),
     "sessions/one/session.json": Buffer.from("conversation"),
     "templates/Résumé.md": Buffer.from("Research this."),
     "templates/empty.md": Buffer.alloc(0),
@@ -91,7 +93,7 @@ it("sums only regular files in Loom categories, including root JSON only in the 
   const entries = await fixture();
   const sum = (prefix = "") => Object.entries(entries).filter(([name]) => name.startsWith(prefix)).reduce((total, [, content]) => total + content.length, 0);
   expect(await profileStorage(data)).toEqual({ agents: sum("agents/"), projects: sum("projects/"), teams: sum("teams/"),
-    sessions: sum("sessions/"), templates: sum("templates/"), total: sum() });
+    sessions: sum("sessions/"), templates: sum("templates/"), schedules: sum("schedules/"), total: sum() });
 });
 
 it("exports exactly the allowed files, with valid UTF-8 names, DEFLATE data and CRCs", async () => {
@@ -115,7 +117,7 @@ it("excludes linked top-level folders and JSON files, and refuses a linked root"
 });
 
 it("handles absent folders and empty data with a valid empty archive", async () => {
-  expect(await profileStorage(data)).toEqual({ sessions: 0, agents: 0, projects: 0, teams: 0, templates: 0, total: 0 });
+  expect(await profileStorage(data)).toEqual({ sessions: 0, agents: 0, projects: 0, teams: 0, templates: 0, schedules: 0, total: 0 });
   const target = join(root, "empty.zip"); await exportProfileData(data, target);
   expect(unzip(await fs.readFile(target))).toEqual({});
 });
@@ -247,7 +249,7 @@ it.each(["storage", "export"])("excludes temporary files and folders at every de
     await put(name, "incomplete data");
   }
   if (operation === "storage") {
-    expect(await profileStorage(data)).toEqual({ sessions: 0, agents: 0, projects: 0, teams: 0, templates: 5, total: 5 });
+    expect(await profileStorage(data)).toEqual({ sessions: 0, agents: 0, projects: 0, teams: 0, templates: 5, schedules: 0, total: 5 });
   } else {
     const target = join(root, "export.zip"); await exportProfileData(data, target);
     expect(unzip(await fs.readFile(target))).toEqual({ "templates/notes.md": Buffer.from("notes") });
@@ -263,7 +265,7 @@ it.each(["storage", "export"])("skips a folder removed before readdir during %s"
     throw Object.assign(new Error("folder removed"), { code: "ENOENT" });
   });
   if (operation === "storage") {
-    expect(await profileStorage(data)).toEqual({ sessions: 0, agents: 0, projects: 0, teams: 0, templates: 0, total: 2 });
+    expect(await profileStorage(data)).toEqual({ sessions: 0, agents: 0, projects: 0, teams: 0, templates: 0, schedules: 0, total: 2 });
   } else {
     const target = join(root, "export.zip"); await exportProfileData(data, target);
     expect(unzip(await fs.readFile(target))).toEqual({ "settings.json": Buffer.from("{}") });

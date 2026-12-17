@@ -1,0 +1,185 @@
+import fs from "node:fs/promises";
+import { constants } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MAX_RUN_FILE_BYTES, MAX_RUNS_BYTES, ScheduleFileStore } from "../src/schedule-files.js";
+import { SessionFileStore } from "../src/session-files.js";
+import { AgentFileStore } from "../src/agent-files.js";
+import { ProjectFileStore } from "../src/project-files.js";
+import { TEMP_PREFIX } from "../src/safe-directory.js";
+import { deferred, draft, fakeKeychain, fakeSessionRunner, ipcFixture } from "./agent-fixtures.js";
+import { scheduleDate, scheduleInput, scheduleRun } from "./schedule-fixtures.js";
+
+let root: string;
+let store: ScheduleFileStore;
+beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-schedules-")); store = new ScheduleFileStore(root); await store.initialize(); });
+afterEach(async () => { vi.restoreAllMocks(); vi.useRealTimers(); await fs.rm(root, { recursive: true, force: true }); });
+const folder = (id: string) => join(root, "schedules", id);
+
+it("creates complete schedules with empty history, unique slugs, canonical dates and no template id", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(scheduleDate);
+  const saved = await store.create(scheduleInput({ projectId: "old-project" }));
+  expect(saved).toEqual({ ...scheduleInput({ projectId: "old-project" }), id: "daily-review", createdAt: scheduleDate, updatedAt: scheduleDate });
+  expect(JSON.parse(await fs.readFile(join(folder(saved.id), "schedule.json"), "utf8")))
+    .toEqual({ ...scheduleInput({ projectId: "old-project" }), createdAt: scheduleDate, updatedAt: scheduleDate });
+  expect(await fs.readdir(folder(saved.id))).toEqual(["runs", "schedule.json"]);
+  expect(await fs.readdir(join(folder(saved.id), "runs"))).toEqual([]);
+  expect((await store.create(scheduleInput())).id).toBe("daily-review-2");
+  expect((await store.create(scheduleInput({ name: "New" }))).id).toBe("new-schedule");
+  expect((await store.create(scheduleInput({ name: "???" }))).id).toBe("schedule");
+  expect(await store.listRuns(saved.id)).toEqual([]);
+});
+it("updates in place preserving creation date and history, and toggles only enabled", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(scheduleDate);
+  const saved = await store.create(scheduleInput());
+  await fs.writeFile(join(folder(saved.id), "runs", "run.json"), JSON.stringify(scheduleRun()));
+  vi.setSystemTime("2026-12-17T12:00:00.000Z");
+  const updated = await store.update(saved.id, scheduleInput({ name: "Renamed", trigger: { kind: "cron", expression: "0 9 * * MON" } }));
+  expect(updated).toMatchObject({ id: saved.id, name: "Renamed", createdAt: saved.createdAt, updatedAt: "2026-12-17T12:00:00.000Z" });
+  expect(await store.setEnabled(saved.id, false)).toEqual({ ...updated, enabled: false });
+  expect(await store.list()).toEqual([{ ...updated, enabled: false }]);
+  expect(await store.listRuns(saved.id)).toEqual([scheduleRun()]);
+});
+it("skips malformed, unreadable, invalid and temporary schedules while sorting valid ones", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(scheduleDate);
+  const z = await store.create(scheduleInput({ name: "Z" }));
+  const a = await store.create(scheduleInput({ name: "A" }));
+  for (const [id, content] of [["bad-json", "{"], ["bad-fields", "{}"], ["bad-date", JSON.stringify({ ...scheduleInput(), createdAt: scheduleDate })]]) {
+    await fs.mkdir(folder(id)); await fs.writeFile(join(folder(id), "schedule.json"), content);
+  }
+  await fs.mkdir(join(folder("unreadable"), "schedule.json"), { recursive: true });
+  await fs.mkdir(folder(".tmp-hidden"));
+  await fs.writeFile(join(folder(".tmp-hidden"), "schedule.json"), JSON.stringify({ ...scheduleInput(), createdAt: scheduleDate, updatedAt: scheduleDate }));
+  expect(await store.list()).toEqual([a, z]);
+});
+it("validates fields on create and update before writing", async () => {
+  const saved = await store.create(scheduleInput());
+  const before = await fs.readFile(join(folder(saved.id), "schedule.json"), "utf8");
+  for (const input of [null, [], {}, scheduleInput({ name: "" }), { ...scheduleInput(), enabled: "yes" }, { ...scheduleInput(), createdAt: scheduleDate }]) {
+    await expect(store.create(input)).rejects.toMatchObject({ code: "invalid" });
+    await expect(store.update(saved.id, input)).rejects.toMatchObject({ code: "invalid" });
+  }
+  expect(await fs.readFile(join(folder(saved.id), "schedule.json"), "utf8")).toBe(before);
+  for (const enabled of ["true", 1, null, undefined]) await expect(store.setEnabled(saved.id, enabled)).rejects.toMatchObject({ code: "invalid" });
+  await fs.writeFile(join(folder(saved.id), "schedule.json"), "{}");
+  await expect(store.update(saved.id, scheduleInput())).rejects.toMatchObject({ code: "invalid" });
+  await expect(store.setEnabled(saved.id, false)).rejects.toMatchObject({ code: "invalid" });
+});
+it.each([null, undefined, "", "../outside", "/absolute", "a/b", "A", "a--b", "a".repeat(65)])("refuses invalid ids: %j", async (id) => {
+  for (const operation of [() => store.update(id, scheduleInput()), () => store.setEnabled(id, false), () => store.delete(id), () => store.listRuns(id)]) {
+    await expect(operation()).rejects.toMatchObject({ code: "invalid" });
+  }
+});
+it.each(["schedules", "item", "file", "runs"])("refuses symlinks at the %s boundary", async (boundary) => {
+  const saved = await store.create(scheduleInput());
+  const path = boundary === "schedules" ? join(root, "schedules") : boundary === "item" ? folder(saved.id)
+    : join(folder(saved.id), boundary === "file" ? "schedule.json" : "runs");
+  const target = join(root, "original");
+  await fs.rename(path, target); await fs.symlink(target, path);
+  if (boundary === "runs") {
+    await expect(store.listRuns(saved.id)).rejects.toMatchObject({ code: "storage" });
+  } else {
+    await expect(store.update(saved.id, scheduleInput())).rejects.toMatchObject({ code: "storage" });
+    await expect(store.setEnabled(saved.id, false)).rejects.toMatchObject({ code: "storage" });
+    if (boundary !== "file") {
+      await expect(store.delete(saved.id)).rejects.toMatchObject({ code: "storage" });
+      await expect(store.listRuns(saved.id)).rejects.toMatchObject({ code: "storage" });
+    }
+    if (boundary === "schedules") await expect(store.list()).rejects.toMatchObject({ code: "storage" });
+    else expect(await store.list()).toEqual([]);
+  }
+  expect(await fs.readlink(path)).toBe(target);
+});
+it.each(["write", "rename"])("keeps the original schedule and cleans temporary files after a failed %s", async (kind) => {
+  const saved = await store.create(scheduleInput());
+  const path = join(folder(saved.id), "schedule.json");
+  const before = await fs.readFile(path, "utf8");
+  if (kind === "write") {
+    const write = fs.writeFile;
+    vi.spyOn(fs, "writeFile").mockImplementationOnce(async (...args) => { await write(args[0], "Partial"); throw new Error("Write failed"); });
+  } else vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("Rename failed"));
+  await expect(store.update(saved.id, scheduleInput({ name: "Changed" }))).rejects.toThrow();
+  expect(await fs.readFile(path, "utf8")).toBe(before);
+  expect(await fs.readdir(join(root, "schedules"))).toEqual([saved.id]);
+  expect(await store.list()).toEqual([saved]);
+  expect((await store.update(saved.id, scheduleInput({ name: "Retry" }))).name).toBe("Retry");
+});
+it("sweeps interrupted files and folders without touching symlinks or saved runs", async () => {
+  const saved = await store.create(scheduleInput());
+  await fs.writeFile(join(root, "schedules", TEMP_PREFIX + "file"), "partial");
+  await fs.mkdir(join(root, "schedules", TEMP_PREFIX + "folder"));
+  await fs.symlink(folder(saved.id), join(root, "schedules", TEMP_PREFIX + "link"));
+  await store.initialize();
+  expect(await fs.readdir(join(root, "schedules"))).toEqual([TEMP_PREFIX + "link", saved.id]);
+  expect(await store.list()).toEqual([saved]);
+});
+it("queues toggle and deletion behind writes and deletes the entire runs folder", async () => {
+  const saved = await store.create(scheduleInput());
+  await fs.writeFile(join(folder(saved.id), "runs", "run.json"), JSON.stringify(scheduleRun()));
+  const started = deferred(); const pause = deferred(); const write = fs.writeFile;
+  vi.spyOn(fs, "writeFile").mockImplementationOnce(async (...args) => { started.resolve(); await pause.promise; return write(...args); });
+  const update = store.update(saved.id, scheduleInput({ prompt: "Changed task" }));
+  await started.promise;
+  const toggle = store.setEnabled(saved.id, false); const list = store.list(); const remove = store.delete(saved.id);
+  pause.resolve();
+  expect(await toggle).toEqual({ ...await update, enabled: false, updatedAt: expect.any(String) });
+  expect(await list).toEqual([await toggle]); await remove;
+  expect(await fs.readdir(join(root, "schedules"))).toEqual([]);
+  await expect(fs.stat(join(folder(saved.id), "runs"))).rejects.toMatchObject({ code: "ENOENT" });
+  await store.delete(saved.id);
+});
+it("keeps schedules and runs when clearing session history through Settings IPC", async () => {
+  const saved = await store.create(scheduleInput());
+  const path = join(folder(saved.id), "runs", "run.json");
+  await fs.writeFile(path, JSON.stringify(scheduleRun()));
+  const sessions = new SessionFileStore(root); await sessions.initialize();
+  await sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Hello" });
+  const f = ipcFixture({ sessions, sessionRunner: fakeSessionRunner() });
+  expect(await f.invoke("sessions:clear")).toEqual({ ok: true, value: undefined });
+  expect(await sessions.list()).toEqual([]);
+  expect(await store.list()).toEqual([saved]); expect(await store.listRuns(saved.id)).toEqual([scheduleRun()]);
+});
+it("does not change schedule references when an agent or project is deleted", async () => {
+  const agents = new AgentFileStore(root, fakeKeychain(), join(root, "home")); await agents.initialize();
+  const agent = await agents.save(draft());
+  const projects = new ProjectFileStore(root, (id) => agents.has(id)); await projects.initialize();
+  const project = await projects.create({ name: "Project", type: "code" });
+  const saved = await store.create(scheduleInput({ agentId: agent.id, projectId: project.id }));
+  await agents.delete(agent.id); await projects.delete(project.id);
+  expect(await store.list()).toEqual([saved]);
+});
+it("loads valid run files newest first, skips invalid JSON, fields, links, directories and temp files", async () => {
+  const saved = await store.create(scheduleInput()); const runs = join(folder(saved.id), "runs");
+  const older = scheduleRun({ id: "older", startedAt: "2026-01-01T00:00:00.000Z", status: "skipped", reason: "Busy" });
+  const newer = scheduleRun({ id: "newer", status: "failed", error: "Failed" });
+  await fs.writeFile(join(runs, "a.json"), JSON.stringify(older)); await fs.writeFile(join(runs, "z.json"), JSON.stringify(newer));
+  await fs.writeFile(join(runs, "broken.json"), "{"); await fs.writeFile(join(runs, "invalid.json"), JSON.stringify({ ...older, status: "pending" }));
+  await fs.writeFile(join(runs, "invalid-utf8.json"), Buffer.from([0xff]));
+  await fs.writeFile(join(runs, ".tmp-run.json"), JSON.stringify(scheduleRun())); await fs.mkdir(join(runs, "folder.json"));
+  await fs.symlink(join(runs, "a.json"), join(runs, "link.json")); await fs.writeFile(join(runs, "notes.txt"), "Notes");
+  expect(await store.listRuns(saved.id)).toEqual([newer, older]);
+  expect(await store.listRuns("missing")).toEqual([]);
+  await fs.rm(runs, { recursive: true }); expect(await store.listRuns(saved.id)).toEqual([]);
+});
+it("uses bounded no-follow reads and caps the total bytes including invalid files", async () => {
+  const saved = await store.create(scheduleInput()); const runs = join(folder(saved.id), "runs");
+  const payload = JSON.stringify(scheduleRun());
+  for (let index = 0; index < 8; index++) {
+    const content = index === 0 ? "{" : payload;
+    await fs.writeFile(join(runs, `run-${index}.json`), content.padEnd(MAX_RUN_FILE_BYTES, " "));
+  }
+  await fs.writeFile(join(runs, "too-large.json"), "x".repeat(MAX_RUN_FILE_BYTES + 1));
+  const open = fs.open.bind(fs); let total = 0;
+  vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+    expect(args[1]).toBe(constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const handle = await open(...args); const read = handle.read.bind(handle);
+    vi.spyOn(handle, "read").mockImplementation((async (...args: Parameters<typeof read>) => {
+      const result = await read(...args); total += result.bytesRead; return result;
+    }) as typeof handle.read);
+    return handle;
+  });
+  const results = await store.listRuns(saved.id);
+  expect(results.length).toBeGreaterThan(0); expect(results.length).toBeLessThan(7);
+  expect(total).toBeLessThanOrEqual(MAX_RUNS_BYTES);
+});

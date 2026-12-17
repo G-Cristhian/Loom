@@ -30,6 +30,9 @@ import type { AgentBridge } from "../src/agents/bridge.js";
 import { ProjectFileStore } from "../src/project-files.js";
 import type { ProjectInput, SavedProject } from "../src/projects/project.js";
 import type { ProjectBridge } from "../src/projects/bridge.js";
+import { ScheduleFileStore } from "../src/schedule-files.js";
+import type { ScheduleBridge } from "../src/schedules/bridge.js";
+import type { SavedSchedule, ScheduleInput, ScheduleRun } from "../src/schedules/schedule.js";
 import { TeamFileStore } from "../src/team-files.js";
 import type { TeamInput, SavedTeam } from "../src/teams/team.js";
 import type { TeamBridge } from "../src/teams/bridge.js";
@@ -57,6 +60,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   for (const project of initialProjects) await projectStore.create(project);
   const templateStore = new TemplateFileStore(root);
   await templateStore.initialize();
+  const scheduleStore = new ScheduleFileStore(root);
+  await scheduleStore.initialize();
   const teamStore = new TeamFileStore(root, (id) => store.has(id));
   await teamStore.initialize();
   for (const team of initialTeams) await teamStore.create(team);
@@ -78,7 +83,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
     claudeCli: claudeFake.cli, codexCli: codexFake.cli, geminiCli: geminiFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
-  const { invoke, external, contents, dialog } = ipcFixture({ gemini: geminiFake.key, profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, claude: claudeFake.cli, codex: codexFake.cli,
+  const { invoke, external, contents, dialog } = ipcFixture({ gemini: geminiFake.key, profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, schedules: scheduleStore, claude: claudeFake.cli, codex: codexFake.cli,
     sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli, gemini: geminiFake.cli } });
   const listeners = new Set<(event: SessionEvent) => void>();
@@ -149,6 +154,14 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     save: vi.fn((input: TemplateInput, id?: string) => invoke<SavedTemplate>("templates:save", input, id)),
     delete: vi.fn((id: string) => invoke<void>("templates:delete", id)),
   } satisfies TemplateBridge;
+  const schedules = {
+    list: vi.fn(() => invoke<SavedSchedule[]>("schedules:list")),
+    create: vi.fn((input: ScheduleInput) => invoke<SavedSchedule>("schedules:create", input)),
+    update: vi.fn((id: string, input: ScheduleInput) => invoke<SavedSchedule>("schedules:update", id, input)),
+    setEnabled: vi.fn((id: string, enabled: boolean) => invoke<SavedSchedule>("schedules:setEnabled", id, enabled)),
+    delete: vi.fn((id: string) => invoke<void>("schedules:delete", id)),
+    listRuns: vi.fn((id: string) => invoke<ScheduleRun[]>("schedules:listRuns", id)),
+  } satisfies ScheduleBridge;
   const teams = {
     list: vi.fn(() => invoke<SavedTeam[]>("teams:list")),
     create: vi.fn((input: TeamInput) => invoke<SavedTeam>("teams:create", input)),
@@ -161,9 +174,9 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     read: vi.fn((id: string, path: string) => invoke<EditorRead>("editor:read", id, path)),
     write: vi.fn((id: string, path: string, content: string, version: string, force = false) => invoke<EditorWrite>("editor:write", id, path, content, version, force)),
   } satisfies EditorBridge;
-  window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, claude, codex, gemini, sessions };
+  window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, schedules, claude, codex, gemini, sessions };
   await loadTheme();
-  return { ...bridge, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

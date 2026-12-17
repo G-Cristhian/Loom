@@ -135,10 +135,10 @@ it("loads storage on first open, renders category totals, and retains the result
   expect(live).not.toBeNull(); expect(live?.textContent).toBe("");
   await f.user.click(summary(text.storage)); expect(await screen.findByText(text.storageLoading)).toBeTruthy();
   expect(screen.getByText(text.storageLoading)).toBe(live);
-  await act(async () => pending.resolve({ ok: true, value: { sessions: 512, agents: 1229, projects: 0, teams: 1024, templates: 0, total: 3000 } }));
+  await act(async () => pending.resolve({ ok: true, value: { sessions: 512, agents: 1229, projects: 0, teams: 1024, templates: 0, schedules: 0, total: 3000 } }));
   const table = within(await screen.findByRole("table", { name: text.storage }));
   expect(table.getAllByRole("row").map((row) => row.textContent)).toEqual([
-    "Sessions512 B", "Agents1.2 KB", "Projects0 B", "Teams1.0 KB", "Templates0 B", "Total2.9 KB",
+    "Sessions512 B", "Agents1.2 KB", "Projects0 B", "Teams1.0 KB", "Templates0 B", "Schedules0 B", "Total2.9 KB",
   ]);
   await f.user.click(summary(text.storage)); await f.user.click(summary(text.storage));
   expect(f.profile.storage).toHaveBeenCalledOnce(); expect(screen.queryByText(text.storageLoading)).toBeNull();
