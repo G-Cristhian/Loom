@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../src/turn-timeouts.js";
 import { SessionFileStore } from "../src/session-files.js";
 import { MAX_NOTICE_TEXT, normalizeMessage, normalizeSession, sessionAtLimit, sessionSummary, type SessionMessage } from "../src/sessions/session.js";
 
@@ -19,7 +20,7 @@ it("creates a private session, snapshots the agent and trims the title with a fi
   expect(session.messages).toEqual([{ id: expect.any(String), role: "user", text, createdAt: session.createdAt }]);
   expect(await store.get(session.id)).toEqual(session);
   expect(await store.list()).toEqual([{ id: session.id, agentId: "ada", agentName: "Ada", projectId: "app", title: session.title,
-    preview: text.slice(0, 120), updatedAt: session.updatedAt }]);
+    preview: text.slice(0, 120), createdAt: session.createdAt, updatedAt: session.updatedAt, runs: [] }]);
   expect((await fs.stat(join(root, "sessions", session.id, "session.json"))).mode & 0o777).toBe(0o600);
 });
 it("serializes appends and ID changes, preserves the first preview, and sorts newest updates first", async () => {
@@ -125,6 +126,41 @@ it("copies usage into summaries loaded from disk and isolates callers from the c
   const summary = sessionSummary(full);
   summary.usage!.tokensOut = 999;
   expect(full.usage).toEqual(usage);
+});
+
+it("ages a cached unanswered run without reading or writing session files and isolates returned runs", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const now = Date.parse("2026-03-10T12:00:00.000Z");
+  vi.setSystemTime(now);
+  const saved = await store.create(input);
+  const file = join(root, "sessions", saved.id, "session.json");
+  const before = await fs.readFile(file, "utf8");
+  const reopened = new SessionFileStore(root);
+  const write = vi.spyOn(fs, "writeFile");
+  const read = vi.spyOn(fs, "readFile");
+  try {
+    expect((await reopened.list())[0]).toMatchObject({ createdAt: saved.createdAt, runs: [] });
+    expect(read).toHaveBeenCalledOnce(); read.mockClear();
+    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS);
+    expect((await reopened.list())[0].runs).toEqual([]);
+    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS - 1);
+    expect((await reopened.list())[0].runs).toEqual([]);
+    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS);
+    const rows = await reopened.list();
+    expect(rows[0].runs).toEqual([{ started: saved.createdAt, failed: true }]);
+    expect(rows[0]).not.toHaveProperty("usage");
+    rows[0].runs[0].failed = false; rows[0].runs.push({ started: "changed", failed: false });
+    expect((await reopened.list())[0].runs).toEqual([{ started: saved.createdAt, failed: true }]);
+    expect(read).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); write.mockRestore(); }
+  expect(await fs.readFile(file, "utf8")).toBe(before);
+  expect(JSON.parse(before)).not.toHaveProperty("runs");
+  await reopened.appendMessage(saved.id, { ...message(), createdAt: new Date(now + LONGEST_TURN_TIMEOUT_MS).toISOString() });
+  const replied = (await reopened.list())[0];
+  expect(replied.runs).toEqual([{ started: saved.createdAt, durationMs: LONGEST_TURN_TIMEOUT_MS, failed: false }]);
+  replied.runs[0].durationMs = 999;
+  expect((await reopened.list())[0].runs[0].durationMs).toBe(LONGEST_TURN_TIMEOUT_MS);
+  expect(JSON.parse(await fs.readFile(file, "utf8"))).not.toHaveProperty("runs");
 });
 
 it("refreshes cached usage after recording, combined appends, CLI ID updates and user appends", async () => {

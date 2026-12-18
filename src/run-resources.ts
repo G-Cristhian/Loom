@@ -5,7 +5,7 @@ import type { AgentFileStore } from "./agent-files.js";
 import type { ProjectFileStore } from "./project-files.js";
 import { withFileTimeout } from "./context-file-reader.js";
 
-export const RUN_TIMEOUT_MS = 15 * 60_000;
+export { RUN_TIMEOUT_MS } from "./turn-timeouts.js";
 export type ResourceFailure = "agentUnavailable" | "agentDeleted" | "projectUnavailable" | "projectUnreachable" | "projectDeleted";
 
 export async function checkRunResources(

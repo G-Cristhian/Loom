@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { SafeDirectory } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
 import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
-import { cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, sessionAtLimit, sessionId, sessionSummary, sessionText,
-  type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
+import { cacheSessionSummary, cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, readSessionSummary, sessionAtLimit, sessionId, sessionText,
+  type CachedSessionSummary, type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
 
 export class SessionFileStore extends SafeDirectory {
   private readonly directory: string;
-  private summaries?: Map<string, SessionSummary>;
+  private summaries?: Map<string, CachedSessionSummary>;
   constructor(root: string) { super(root); this.directory = join(this.root, "sessions"); }
   async initialize(): Promise<void> { await this.initializeDirectory(this.directory); }
   async ensureWorkspace(): Promise<string> {
@@ -20,9 +20,9 @@ export class SessionFileStore extends SafeDirectory {
   list(): Promise<SessionSummary[]> {
     return this.queued(async () => {
       this.summaries ??= new Map((await this.listJsonFolders(this.directory, "session.json", normalizeSession))
-        .map((session) => [session.id, sessionSummary(session)]));
-      return [...this.summaries.values()].map((summary) => ({ ...summary,
-        ...(summary.usage ? { usage: { ...summary.usage } } : {}) }))
+        .map((session) => [session.id, cacheSessionSummary(session)]));
+      const now = Date.now();
+      return [...this.summaries.values()].map((cached) => readSessionSummary(cached, now))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
     });
   }
@@ -59,7 +59,7 @@ export class SessionFileStore extends SafeDirectory {
       messages: [...this.notices(notices, now), { id: randomUUID(), role: "user", text, createdAt: now }] });
     return this.queued(async () => {
       await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
-      this.summaries?.set(id, sessionSummary(session));
+      this.summaries?.set(id, cacheSessionSummary(session));
       return session;
     });
   }
@@ -118,6 +118,6 @@ export class SessionFileStore extends SafeDirectory {
   }
   private async write(session: Session): Promise<void> {
     await this.replaceFiles(this.directory, join(this.directory, session.id), { "session.json": JSON.stringify(session) }, { "session.json": undefined });
-    this.summaries?.set(session.id, sessionSummary(session));
+    this.summaries?.set(session.id, cacheSessionSummary(session));
   }
 }
