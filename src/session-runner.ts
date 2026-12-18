@@ -15,11 +15,12 @@ import type { GeminiCli } from "./gemini-cli.js";
 import { harnessToConfig } from "./agents/harness-config.js";
 import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
+import { fieldText } from "./text-validation.js";
 import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession } from "./sessions/codex-session.js";
 import { geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter } from "./sessions/session-adapter.js";
-import { normalizeUsage, priceUsage, type SessionUsage } from "./sessions/session-usage.js";
+import { priceUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { cliSessionId, isSessionBackend, MAX_REPLY_TEXT, sessionAtLimit, sessionId, sessionInput,
   type Session, type SessionEvent, type SessionErrorCode, type SessionMessage, type SessionSendResult } from "./sessions/session.js";
 
@@ -101,21 +102,22 @@ export function createSessionRunner(options: {
     flushDelta(turn);
     if (code && turn.child) kill(turn.child);
     let message: SessionMessage | undefined;
-    const usage = turn.usage ? priceUsage(turn.usage) : undefined;
+    let usage: SessionUsage | undefined;
+    try { usage = turn.usage ? priceUsage(turn.usage) : undefined; } catch { /* Usage must not change the turn outcome. */ }
     try {
       const text = (code ? turn.text : finalText || turn.text).slice(0, MAX_REPLY_TEXT);
       const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
       if (text.trim()) {
         message = { id: randomUUID(), role: "agent", text, createdAt: new Date().toISOString(), ...(code ? { failed: true as const } : {}) };
-        await options.sessions.appendMessage(turn.id, message, newId);
+        await options.sessions.appendMessage(turn.id, message, newId, usage);
       } else {
-        if (newId) await options.sessions.setCliSessionId(turn.id, newId);
+        if (newId) await options.sessions.setCliSessionId(turn.id, newId, usage);
+        else if (usage) {
+          try { await options.sessions.recordUsage(turn.id, usage); } catch { /* Usage must not change the turn outcome. */ }
+        }
         if (!code) { code = "failed"; if (turn.child) kill(turn.child); }
       }
     } catch { code = "failed"; if (turn.child) kill(turn.child); }
-    if (usage) {
-      try { await options.sessions.recordUsage(turn.id, usage); } catch { /* Usage must not change the turn outcome. */ }
-    }
     active.delete(turn.id);
     if (code) emit(turn, { sessionId: turn.id, type: "error", code });
     else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
@@ -135,7 +137,11 @@ export function createSessionRunner(options: {
         if (event.type === "cliId") {
           try { turn.cliId = cliSessionId(event.id); } catch { /* Ignore invalid CLI IDs. */ }
         } else if (event.type === "delta") delta(turn, event.text, event.replace);
-        else if (event.type === "usage") turn.usage = normalizeUsage({ ...event, model: event.model ?? turn.model });
+        else if (event.type === "usage") {
+          let model = turn.model!;
+          try { model = fieldText(event.model, { kind: "text", maxLength: 200, required: true }); } catch { /* Use the configured model. */ }
+          turn.usage = { tokensIn: event.tokensIn, tokensOut: event.tokensOut, model };
+        }
         else void finish(turn, event.type === "failed" ? "failed" : undefined, event.type === "done" ? event.text : undefined);
       }
     } catch { /* Ignore malformed lines. */ }

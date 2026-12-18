@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { SESSION_MODEL_PRICING } from "../src/strings.js";
-import { addUsage, priceUsage } from "../src/sessions/session-usage.js";
+import { addUsage, normalizeUsage, priceUsage } from "../src/sessions/session-usage.js";
 
 it("contains only the four approved model prices with positive finite USD per 1K rates", () => {
   expect(SESSION_MODEL_PRICING).toEqual({
@@ -36,4 +36,19 @@ it("rounds to six decimals after each addition instead of recomputing a combined
   const first = addUsage(undefined, turn);
   expect(first?.estimatedCost).toBe(0.000001);
   expect(addUsage(first, turn)).toEqual({ tokensIn: 2, tokensOut: 0, model: "gpt-5-codex", estimatedCost: 0.000002 });
+});
+
+it.each([" claude-sonnet-4", "claude-sonnet-4 "])("normalizes %j before pricing", (model) => {
+  const usage = normalizeUsage({ tokensIn: 1000, tokensOut: 1000, model });
+  expect(usage).toEqual({ tokensIn: 1000, tokensOut: 1000, model: "claude-sonnet-4" });
+  expect(priceUsage(usage!)).toEqual({ tokensIn: 1000, tokensOut: 1000, model: "claude-sonnet-4", estimatedCost: 0.018 });
+});
+
+it("skips unchanged totals but keeps zero-token model and cost changes", () => {
+  const previous = { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 };
+  const zero = { tokensIn: 0, tokensOut: 0, model: previous.model, estimatedCost: 0 };
+  expect(addUsage(previous, zero)).toBeUndefined();
+  expect(addUsage(undefined, zero)).toEqual(zero);
+  expect(addUsage(previous, { ...zero, model: "claude-opus-4" })).toEqual({ ...previous, model: "claude-opus-4" });
+  expect(addUsage(previous, { ...zero, estimatedCost: undefined })).toEqual({ tokensIn: 12, tokensOut: 7, model: previous.model });
 });

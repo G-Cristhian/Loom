@@ -18,8 +18,7 @@ export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): Sessi
       }
       if (value.type === "result" && (value.status === "success" || value.status === "error")) {
         const stats = value.stats;
-        return [...usageEvents(stats?.input_tokens === undefined ? stats?.input : stats.input_tokens,
-          stats?.output_tokens === undefined ? stats?.output : stats.output_tokens, singleUsageModel(stats?.models)),
+        return [...usageEvents(stats?.input_tokens, stats?.output_tokens, singleUsageModel(stats?.models)),
         { type: value.status === "success" ? "done" : "failed" }];
       }
       return [];

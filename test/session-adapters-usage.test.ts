@@ -35,7 +35,7 @@ describe.each(providers)("$name usage from fake result lines", ({ adapter, resul
   });
 
   for (const field of ["input_tokens", "output_tokens"]) {
-    it.each([undefined, null, -1, "12", 1.5, NaN, Infinity, -Infinity, true, {}, []])(`drops invalid ${field} %# without changing completion`, (value) => {
+    it.each([undefined, null, -1, "12", 1.5, NaN, Infinity, -Infinity, 1e300, Number.MAX_SAFE_INTEGER + 1, true, {}, []])(`drops invalid ${field} %# without changing completion`, (value) => {
       // JSON serializes NaN and infinities as null, just as these fake CLI lines do.
       const usage = { input_tokens: 12, output_tokens: 7, [field]: value };
       expect(adapter.parse(JSON.stringify(result(usage, false)))).toEqual(done);
@@ -59,11 +59,17 @@ it("adds Claude cache creation and cache read counts and ignores the provider co
 });
 
 for (const field of ["cache_creation_input_tokens", "cache_read_input_tokens"]) {
-  it.each([null, -1, "2", 1.5, NaN, Infinity, false, {}])(`drops Claude usage with malformed ${field} %#`, (value) => {
+  it.each([null, -1, "2", 1.5, NaN, Infinity, 1e300, Number.MAX_SAFE_INTEGER + 1, false, {}])(`drops Claude usage with malformed ${field} %#`, (value) => {
     expect(claude.parse(JSON.stringify({ type: "result", subtype: "error", usage: { input_tokens: 12, output_tokens: 7, [field]: value } })))
       .toEqual([{ type: "cliId", id: undefined }, { type: "failed" }]);
   });
 }
+
+it("drops Claude usage when valid cache counts add up to an unsafe integer", () => {
+  expect(claude.parse(JSON.stringify({ type: "result", subtype: "success", usage: {
+    input_tokens: Number.MAX_SAFE_INTEGER, output_tokens: 7, cache_read_input_tokens: 1,
+  } }))).toEqual([{ type: "cliId", id: undefined }, { type: "done", text: undefined }]);
+});
 
 it("does not add Codex cached input a second time or use a reported model", () => {
   expect(codex.parse(JSON.stringify({ type: "turn.completed", model: "ignored", usage: { input_tokens: 12, output_tokens: 7, cached_input_tokens: 5 } })))

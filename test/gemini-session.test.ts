@@ -46,9 +46,9 @@ it.each(["", "{", "raw output"])("leaves malformed JSON %j to the runner's exist
   expect(() => adapter.parse(line)).toThrow(SyntaxError);
 });
 
-it.each(["success", "error"])("accepts input/output stats aliases on a %s result", (status) => {
+it.each(["success", "error"])("ignores input/output stats aliases on a %s result", (status) => {
   expect(adapter.parse(JSON.stringify({ type: "result", status, stats: { input: 12, output: 7, models: { "gemini-2.5-pro": {} } } })))
-    .toEqual([{ type: "usage", tokensIn: 12, tokensOut: 7, model: "gemini-2.5-pro" }, { type: status === "success" ? "done" : "failed" }]);
+    .toEqual([{ type: status === "success" ? "done" : "failed" }]);
 });
 
 it("prefers input_tokens/output_tokens when both stats spellings are present", () => {
@@ -56,9 +56,10 @@ it("prefers input_tokens/output_tokens when both stats spellings are present", (
     .toEqual([{ type: "usage", tokensIn: 12, tokensOut: 7 }, { type: "done" }]);
 });
 
-for (const field of ["input", "output"]) {
-  it.each([undefined, null, -1, "12", NaN, Infinity, 1.5])(`drops malformed stats.${field} %#`, (value) => {
-    expect(adapter.parse(JSON.stringify({ type: "result", status: "success", stats: { input: 12, output: 7, [field]: value } })))
+for (const field of ["input_tokens", "output_tokens"]) {
+  it.each([undefined, null, -1, "12", NaN, Infinity, 1.5])(`drops malformed stats.${field} %# even with valid aliases`, (value) => {
+    expect(adapter.parse(JSON.stringify({ type: "result", status: "success",
+      stats: { input_tokens: 12, output_tokens: 7, input: 12, output: 7, [field]: value } })))
       .toEqual([{ type: "done" }]);
   });
 }

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import { tomlString } from "../src/sessions/codex-session.js";
+import * as sessionUsage from "../src/sessions/session-usage.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 import { projectContext } from "../src/projects/context.js";
 import type { SavedProject } from "../src/projects/project.js";
@@ -324,7 +325,7 @@ it.each(["claude", "codex"] as const)("%s saves a new CLI ID with the reply in o
   if (backend === "claude") f.line({ type: "result", subtype: "success", result: "Answer", session_id: "new-thread" });
   else { f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } }); f.line({ type: "turn.completed" }); }
   await f.done();
-  expect(append).toHaveBeenCalledExactlyOnceWith(sessionId, expect.objectContaining({ text: "Answer" }), "new-thread");
+  expect(append).toHaveBeenCalledExactlyOnceWith(sessionId, expect.objectContaining({ text: "Answer" }), "new-thread", undefined);
   expect(write).toHaveBeenCalledOnce(); expect(idWrite).not.toHaveBeenCalled();
   expect((await f.sessions.get(sessionId)).cliSessionId).toBe("new-thread");
 });
@@ -334,7 +335,7 @@ it.each(["claude", "codex"] as const)("%s preserves a new CLI ID on an empty fai
   const initialized = backend === "claude" ? { type: "system", subtype: "init", session_id: "new-thread" } : { type: "thread.started", thread_id: "new-thread" };
   const failed = backend === "claude" ? { type: "result", subtype: "error" } : { type: "turn.failed" };
   f.line(initialized); f.line(failed); await f.done();
-  expect(idWrite).toHaveBeenCalledExactlyOnceWith(sessionId, "new-thread");
+  expect(idWrite).toHaveBeenCalledExactlyOnceWith(sessionId, "new-thread", undefined);
   expect((await f.sessions.get(sessionId)).cliSessionId).toBe("new-thread");
   expect((await f.sessions.get(sessionId)).messages).toHaveLength(1);
   await f.send(sessionId); await f.spawned(2);
@@ -638,11 +639,82 @@ it.each(["claude", "gemini"] as const)("%s uses a single reported model and fall
     if (backend === "claude") f.line({ type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 }, modelUsage: models });
     else {
       f.line({ type: "message", role: "assistant", content: "Answer" });
-      f.line({ type: "result", status: "success", stats: { input: 12, output: 7, models } });
+      f.line({ type: "result", status: "success", stats: { input_tokens: 12, output_tokens: 7, models } });
     }
     await f.done(index + 1);
     expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 12 * (index + 1), tokensOut: 7 * (index + 1), model: expected });
   }
+});
+
+for (const backend of ["claude", "gemini"] as const) {
+  it.each(["", "   ", "m".repeat(300), "model\nname", "claude-sonnet-4\t"])(`${backend} preserves usage with an invalid reported model %#`, async (reported) => {
+    const f = await fixture(backend);
+    const model = backend === "claude" ? "claude-sonnet-4" : "gemini-2.5-pro";
+    f.agent.backend.model = model;
+    const { sessionId } = await f.send(); await f.spawned();
+    f.agent.backend.model = "changed-after-spawn";
+    const models = { [reported]: {} };
+    if (backend === "claude") f.line({ type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 }, modelUsage: models });
+    else {
+      f.line({ type: "message", role: "assistant", content: "Answer" });
+      f.line({ type: "result", status: "success", stats: { input_tokens: 12, output_tokens: 7, models } });
+    }
+    await f.done();
+    expect((await new SessionFileStore(root).get(sessionId)).usage)
+      .toEqual({ tokensIn: 12, tokensOut: 7, model, ...(backend === "claude" ? { estimatedCost: 0.000141 } : {}) });
+    expect(f.events.at(-1)?.type).toBe("done");
+  });
+}
+
+it("stores and prices a trimmed reported model", async () => {
+  const f = await fixture();
+  const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 }, modelUsage: { "claude-sonnet-4 ": {} } });
+  await f.done();
+  expect(JSON.parse(await fs.readFile(join(root, "sessions", sessionId, "session.json"), "utf8")).usage)
+    .toEqual({ tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 });
+});
+
+it("does not record Gemini usage from only input/output aliases", async () => {
+  const f = await fixture("gemini");
+  const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "message", role: "assistant", content: "Answer" });
+  f.line({ type: "result", status: "success", stats: { input: 12, output: 7 } });
+  await f.done();
+  expect(await new SessionFileStore(root).get(sessionId)).not.toHaveProperty("usage");
+  expect(f.events.at(-1)?.type).toBe("done");
+});
+
+it("writes the reply, CLI ID, and usage together in one session.json write", async () => {
+  const f = await fixture();
+  f.agent.backend.model = "claude-sonnet-4";
+  const { sessionId } = await f.send(); await f.spawned();
+  const write = vi.spyOn(fs, "writeFile");
+  const record = vi.spyOn(f.sessions, "recordUsage");
+  f.line({ type: "result", subtype: "success", result: "Answer", session_id: "new-thread", usage: { input_tokens: 12, output_tokens: 7 } });
+  await f.done();
+  expect(write).toHaveBeenCalledOnce();
+  expect(await fs.readFile(join(root, "sessions", sessionId, "session.json"), "utf8")).toBe(write.mock.calls[0][1]);
+  expect(JSON.parse(write.mock.calls[0][1] as string)).toMatchObject({
+    cliSessionId: "new-thread", messages: [expect.objectContaining({ role: "user" }), expect.objectContaining({ role: "agent", text: "Answer" })],
+    usage: { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 },
+  });
+  expect(record).not.toHaveBeenCalled();
+  expect(f.events.at(-1)?.type).toBe("done");
+});
+
+it("writes usage with a new CLI ID once when there is no reply", async () => {
+  const f = await fixture();
+  const { sessionId } = await f.send(); await f.spawned();
+  const write = vi.spyOn(fs, "writeFile");
+  const record = vi.spyOn(f.sessions, "recordUsage");
+  f.line({ type: "result", subtype: "error", session_id: "new-thread", usage: { input_tokens: 12, output_tokens: 7 } });
+  await f.done();
+  expect(write).toHaveBeenCalledOnce();
+  expect(record).not.toHaveBeenCalled();
+  expect(await f.sessions.get(sessionId)).toMatchObject({ cliSessionId: "new-thread", usage: { tokensIn: 12, tokensOut: 7, model: "model-id" } });
+  expect((await f.sessions.get(sessionId)).messages).toHaveLength(1);
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
 });
 
 it("adds two turns, counts Claude caches, uses the latest model, and prices a date suffix", async () => {
@@ -741,16 +813,43 @@ for (const partial of [false, true]) {
   });
 }
 
-it.each([false, true])("usage storage errors do not alter the turn outcome, failed=%s", async (failed) => {
+it.each([false, true])("usage pricing errors do not alter the turn outcome, failed=%s", async (failed) => {
   const f = await fixture();
-  const record = vi.spyOn(f.sessions, "recordUsage").mockRejectedValue(new Error("fixture usage write failure"));
+  const price = vi.spyOn(sessionUsage, "priceUsage").mockImplementationOnce(() => { throw new Error("fixture usage pricing failure"); });
   const { sessionId } = await f.send(); await f.spawned();
   f.delta("Part");
   f.line({ type: "result", subtype: failed ? "error" : "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 } });
   await f.done();
-  expect(record).toHaveBeenCalledOnce();
+  expect(price).toHaveBeenCalledOnce();
   expect(f.events.at(-1)).toMatchObject({ sessionId, type: failed ? "error" : "done", ...(failed ? { code: "failed" } : {}) });
   expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ text: failed ? "Part" : "Answer", ...(failed ? { failed: true } : {}) });
+  expect(await f.sessions.get(sessionId)).not.toHaveProperty("usage");
+});
+
+it("ignores a standalone usage write error when there is no reply or new CLI ID", async () => {
+  const f = await fixture();
+  const { sessionId } = await f.send(); await f.spawned();
+  const record = vi.spyOn(f.sessions, "recordUsage").mockRejectedValueOnce(new Error("fixture usage write failure"));
+  f.line({ type: "result", subtype: "error", usage: { input_tokens: 12, output_tokens: 7 } });
+  await f.done();
+  expect(record).toHaveBeenCalledExactlyOnceWith(sessionId, { tokensIn: 12, tokensOut: 7, model: "model-id" });
+  expect(f.events.at(-1)).toMatchObject({ sessionId, type: "error", code: "failed" });
+  expect((await f.sessions.get(sessionId)).messages).toHaveLength(1);
+  expect(await f.sessions.get(sessionId)).not.toHaveProperty("usage");
+});
+
+it.each([false, true])("does not retry usage when the combined write fails, reply=%s", async (reply) => {
+  const f = await fixture();
+  const { sessionId } = await f.send(); await f.spawned();
+  const original = await f.sessions.get(sessionId);
+  const record = vi.spyOn(f.sessions, "recordUsage");
+  const write = vi.spyOn(fs, "writeFile").mockRejectedValueOnce(new Error("fixture combined write failure"));
+  f.line({ type: "result", subtype: "success", result: reply ? "Answer" : "", session_id: "new-thread", usage: { input_tokens: 12, output_tokens: 7 } });
+  await f.done();
+  expect(write).toHaveBeenCalledOnce();
+  expect(record).not.toHaveBeenCalled();
+  expect(await f.sessions.get(sessionId)).toEqual(original);
+  expect(f.events.at(-1)).toMatchObject({ sessionId, type: "error", code: "failed" });
 });
 
 it("counts a terminal result once when duplicate results and process close arrive during persistence", async () => {
