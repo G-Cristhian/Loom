@@ -628,7 +628,7 @@ input:focus-visible {
 .markdown-table :is(th, td) { padding: 6px 10px; border: 1px solid var(--border); }
 .markdown-table th { background: var(--muted); font-weight: 600; }
 .markdown-reply :is(.hljs-comment, .hljs-quote) { color: var(--muted-foreground); font-style: italic; }
-.markdown-reply :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-deletion) { color: color-mix(in srgb, var(--primary) 65%, var(--foreground)); }
+.markdown-reply :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-deletion) { color: color-mix(in srgb, var(--primary) 65%, var(--foreground)); font-weight: 600; }
 .markdown-reply :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-title, .hljs-section, .hljs-name, .hljs-selector-class) { color: color-mix(in srgb, var(--primary) 65%, var(--foreground)); }
 .markdown-reply :is(.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-type, .hljs-built_in, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-meta) { color: var(--foreground); font-weight: 600; }
 .markdown-reply .hljs-emphasis { font-style: italic; }
