@@ -73,3 +73,12 @@ it.each([
   const complete = { ...run, finishedAt: scheduleDate, response: "Response", error: "Error", reason: "Busy" };
   expect(normalizeScheduleRun(complete)).toEqual(complete);
 });
+
+it.each(["ran", "skipped", "failed"] as const)("accepts optional manual trigger for %s runs", (status) => {
+  const run = scheduleRun({ status, reason: "Skipped", error: "Failed" });
+  expect(normalizeScheduleRun(run)).toEqual(run);
+  expect(normalizeScheduleRun({ ...run, trigger: "manual" })).toEqual({ ...run, trigger: "manual" });
+});
+it.each(["scheduled", "Manual", "", null, 1, true, {}, []])("rejects invalid run trigger %j", (trigger) => {
+  expect(() => normalizeScheduleRun({ ...scheduleRun(), trigger })).toThrowError(expect.objectContaining(invalid));
+});

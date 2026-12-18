@@ -12,6 +12,7 @@ import { createSchedule, deleteSchedule, listSchedules, setScheduleEnabled, upda
 import { NEW_SCHEDULE_ROUTE, schedulePath } from "../lib/hash-router";
 import { cronPreview } from "./cron-preview";
 import { ScheduleForm, type ScheduleResources } from "./schedule-form";
+import { ScheduleControls } from "./schedule-controls";
 import { RunHistory } from "./run-history";
 
 const text = S.schedules;
@@ -72,6 +73,7 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
         <ScheduleForm key={`form-${id}`} initial={isNew ? undefined : selected} resources={resources}
           toggling={pending[id] !== undefined} onSave={save} onBusyChange={setFormBusy} onDirtyChange={onDirtyChange}
           onDelete={async () => { if (selected) { await deleteSchedule(selected.id); remove(selected.id); navigate("#/schedules"); } }} />
+        {!isNew && selected && <ScheduleControls key={`controls-${selected.id}`} schedule={selected} />}
         {!isNew && selected && <RunHistory key={`history-${selected.id}`} id={selected.id} />}
       </> : <EmptyState className="schedules-center">
         {!loading && !loadError && !items.length && !id ? <><Calendar aria-hidden="true" className="empty-icon" />

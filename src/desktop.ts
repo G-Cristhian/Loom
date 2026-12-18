@@ -84,6 +84,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       isWindowOpen: () => !!window && !window.isDestroyed(),
       onSessionEvent: (event) => send("sessions:event", event),
       onRunsChanged: (id) => send("schedules:runsChanged", id),
+      onStatusChanged: (id) => send("schedules:statusChanged", id),
     });
     let readyToQuit = false;
     app.on("before-quit", (event) => {
@@ -125,7 +126,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
-    registerScheduleHandlers(ipcMain, window.webContents, schedules);
+    registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);

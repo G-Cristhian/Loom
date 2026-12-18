@@ -564,3 +564,167 @@ it("ignores a pending history result after switching schedules", async () => {
   expect(within(historyPanel()).queryByRole("group")).toBeNull();
   expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
 });
+
+async function controls(input: Partial<ScheduleInput> = {}) {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput(input));
+  const nextRun = new Date(Date.now() + 60_000).toISOString();
+  f.schedules.status.mockResolvedValue({ ok: true, value: { running: false, ...(saved.enabled ? { nextRun } : {}) } });
+  f.open(schedulePath(saved.id));
+  await waitFor(() => expect(button(text.controls.runNow).disabled).toBe(false));
+  return { ...f, saved, nextRun };
+}
+it.each(["#/schedules", NEW_SCHEDULE_ROUTE, "#/schedules/unknown"])("hides manual controls on %s", async (route) => {
+  const f = await fixture(); f.open(route); await screen.findByRole("link", { name: text.new });
+  expect(screen.queryByRole("button", { name: text.controls.runNow })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Skip the / })).toBeNull();
+  expect(f.schedules.status).not.toHaveBeenCalled();
+});
+it("places saved controls outside the edit form above history", async () => {
+  await controls();
+  const run = button(text.controls.runNow);
+  expect(run.closest("form")).toBeNull();
+  expect(run.compareDocumentPosition(historyPanel()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+it("shows Running immediately after success without an event and reloads when the run finishes", async () => {
+  const f = await controls(); f.schedules.runNow.mockResolvedValueOnce({ ok: true, value: { ok: true } });
+  const refreshing = deferred<Awaited<ReturnType<typeof f.schedules.status>>>();
+  f.schedules.status.mockReturnValueOnce(refreshing.promise);
+  await f.user.click(button(text.controls.runNow));
+  expect(button(text.controls.running).disabled).toBe(true);
+  expect(f.schedules.runNow).toHaveBeenCalledExactlyOnceWith(f.saved.id);
+  f.schedules.status.mockResolvedValue({ ok: true, value: { running: false, nextRun: f.nextRun } });
+  act(() => f.emitStatusChanged(f.saved.id));
+  await waitFor(() => expect(button(text.controls.runNow).disabled).toBe(false));
+  await act(async () => refreshing.resolve({ ok: true, value: { running: true } }));
+  expect(button(text.controls.runNow).disabled).toBe(false);
+});
+it("loads a running schedule with a disabled button and refreshes on statusChanged", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  f.schedules.status.mockResolvedValue({ ok: true, value: { running: true } }); f.open(schedulePath(saved.id));
+  expect((await screen.findByRole("button", { name: text.controls.running }) as HTMLButtonElement).disabled).toBe(true);
+  f.schedules.status.mockResolvedValue({ ok: true, value: { running: false } });
+  act(() => f.emitStatusChanged(saved.id)); await waitFor(() => expect(button(text.controls.runNow).disabled).toBe(false));
+});
+it("disables Run now during its request and clears an inline error on the next action", async () => {
+  const f = await controls();
+  f.schedules.runNow.mockResolvedValueOnce({ ok: true, value: { ok: false, reason: "alreadyRunning" } });
+  await f.user.click(button(text.controls.runNow)); expect(await screen.findByText(text.controls.alreadyRunning)).toBeTruthy();
+  const pending = deferred<Awaited<ReturnType<typeof f.schedules.runNow>>>(); f.schedules.runNow.mockReturnValueOnce(pending.promise);
+  await f.user.click(button(text.controls.runNow)); expect(button(text.controls.runNow).disabled).toBe(true);
+  expect(screen.queryByText(text.controls.alreadyRunning)).toBeNull();
+  await act(async () => pending.resolve({ ok: false, code: "storage" }));
+  expect(await screen.findByText(text.controls.runError)).toBeTruthy(); expect(button(text.controls.runNow).disabled).toBe(false);
+});
+it.each(["notFound", "notRunning"] as const)("shows the Run now %s refusal inline", async (reason) => {
+  const f = await controls(); f.schedules.runNow.mockResolvedValueOnce({ ok: true, value: { ok: false, reason } });
+  await f.user.click(button(text.controls.runNow)); expect(await screen.findByText(text.controls[reason])).toBeTruthy();
+});
+it("names today's slot and another day's slot in local time", () => {
+  const now = new Date(2026, 11, 17, 12).getTime();
+  expect(text.controls.skip(new Date(2026, 11, 17, 15).toISOString(), now)).toBe("Skip the 3:00 PM run");
+  expect(text.controls.skip(new Date(2026, 11, 19, 15).toISOString(), now)).toBe("Skip the Dec 19, 3:00 PM run");
+  expect(text.controls.skipped(new Date(2026, 11, 19, 15).toISOString(), now)).toBe("Next run skipped: Dec 19, 3:00 PM");
+});
+it.each([0, 2])("renders the skip label for a slot %s days from today", async (days) => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const date = new Date(); date.setDate(date.getDate() + days); date.setHours(23, 59, 0, 0);
+  const nextRun = date.toISOString(); f.schedules.status.mockResolvedValue({ ok: true, value: { running: false, nextRun } });
+  f.open(schedulePath(saved.id)); expect(await screen.findByRole("button", { name: text.controls.skip(nextRun) })).toBeTruthy();
+});
+it("allows Run now on a disabled schedule and hides skip even with a stale status", async () => {
+  const f = await controls({ enabled: false });
+  expect(button(text.controls.runNow).disabled).toBe(false); expect(screen.queryByRole("button", { name: /^Skip the / })).toBeNull();
+  f.schedules.status.mockResolvedValue({ ok: true, value: { running: false, nextRun: f.nextRun } });
+  act(() => f.emitStatusChanged(f.saved.id)); await waitFor(() => expect(f.schedules.status).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("button", { name: /^Skip the / })).toBeNull();
+});
+it("hides skip when no upcoming slot exists", async () => {
+  const f = await controls(); f.schedules.status.mockResolvedValue({ ok: true, value: { running: false } });
+  act(() => f.emitStatusChanged(f.saved.id)); await waitFor(() => expect(screen.queryByRole("button", { name: /^Skip the / })).toBeNull());
+});
+it("disables skip during its call and replaces it with the named skipped line", async () => {
+  const f = await controls(); const pending = deferred<Awaited<ReturnType<typeof f.schedules.skipNext>>>();
+  f.schedules.skipNext.mockReturnValueOnce(pending.promise);
+  await f.user.click(button(text.controls.skip(f.nextRun))); expect(button(text.controls.skip(f.nextRun)).disabled).toBe(true);
+  f.schedules.status.mockResolvedValue({ ok: true, value: { running: false, nextRun: f.nextRun, skippedRun: f.nextRun } });
+  await act(async () => pending.resolve({ ok: true, value: { ok: true, slot: f.nextRun } }));
+  expect(await screen.findByText(text.controls.skipped(f.nextRun))).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Skip the / })).toBeNull();
+  expect(f.schedules.skipNext).toHaveBeenCalledExactlyOnceWith(f.saved.id, f.nextRun);
+});
+it.each(["notFound", "disabled", "noUpcomingSlot", "alreadySkipped"] as const)("shows the skip %s refusal inline", async (reason) => {
+  const f = await controls(); f.schedules.skipNext.mockResolvedValueOnce({ ok: true, value: { ok: false, reason } });
+  await f.user.click(button(text.controls.skip(f.nextRun))); expect(await screen.findByText(text.controls[reason])).toBeTruthy();
+});
+it("shows a stale-slot refusal and refreshes the skip label to the new time", async () => {
+  const f = await controls();
+  const nextRun = new Date(Date.parse(f.nextRun) + 60_000).toISOString();
+  f.schedules.skipNext.mockResolvedValueOnce({ ok: true, value: { ok: false, reason: "slotChanged" } });
+  f.schedules.status.mockResolvedValueOnce({ ok: true, value: { running: false, nextRun } });
+  await f.user.click(button(text.controls.skip(f.nextRun)));
+  expect(await screen.findByText(text.controls.slotChanged)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: text.controls.skip(nextRun) })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: text.controls.skip(f.nextRun) })).toBeNull();
+  expect(f.schedules.skipNext).toHaveBeenCalledExactlyOnceWith(f.saved.id, f.nextRun);
+  expect(f.schedules.status).toHaveBeenCalledTimes(2);
+});
+it("shows a stopped scheduler skip refusal as an inline skip error", async () => {
+  const f = await controls();
+  f.schedules.skipNext.mockResolvedValueOnce({ ok: true, value: { ok: false, reason: "notRunning" } });
+  await f.user.click(button(text.controls.skip(f.nextRun)));
+  expect(await screen.findByText(text.controls.skipError)).toBeTruthy();
+  expect(button(text.controls.skip(f.nextRun)).disabled).toBe(false);
+});
+it("shows a skip storage error and clears it on the next action", async () => {
+  const f = await controls(); f.schedules.skipNext.mockResolvedValueOnce({ ok: false, code: "storage" });
+  await f.user.click(button(text.controls.skip(f.nextRun))); expect(await screen.findByText(text.controls.skipError)).toBeTruthy();
+  f.schedules.runNow.mockResolvedValueOnce({ ok: true, value: { ok: false, reason: "notRunning" } });
+  await f.user.click(button(text.controls.runNow)); expect(screen.queryByText(text.controls.skipError)).toBeNull();
+  expect(await screen.findByText(text.controls.notRunning)).toBeTruthy();
+});
+it("reloads status for this schedule only on either event and unsubscribes on unmount", async () => {
+  const f = await controls(); expect(f.schedules.status).toHaveBeenCalledTimes(1);
+  act(() => { f.emitStatusChanged("another"); f.emitRunsChanged("another"); });
+  expect(f.schedules.status).toHaveBeenCalledTimes(1);
+  act(() => f.emitStatusChanged(f.saved.id)); await waitFor(() => expect(f.schedules.status).toHaveBeenCalledTimes(2));
+  act(() => f.emitRunsChanged(f.saved.id)); await waitFor(() => expect(f.schedules.status).toHaveBeenCalledTimes(3));
+  cleanup(); act(() => { f.emitStatusChanged(f.saved.id); f.emitRunsChanged(f.saved.id); });
+  expect(f.schedules.status).toHaveBeenCalledTimes(3);
+});
+it("resets status by schedule key and ignores an obsolete status response", async () => {
+  const f = await fixture(); const first = await f.scheduleStore.create(scheduleInput());
+  const second = await f.scheduleStore.create(scheduleInput({ name: "Second" }));
+  const pending = deferred<Awaited<ReturnType<typeof f.schedules.status>>>(); f.schedules.status.mockReturnValueOnce(pending.promise);
+  f.open(schedulePath(first.id)); await screen.findByRole("button", { name: text.controls.runNow });
+  await f.user.click(await list().findByRole("link", { name: second.name }));
+  await waitFor(() => expect(button(text.controls.runNow).disabled).toBe(false));
+  await act(async () => pending.resolve({ ok: true, value: { running: true } }));
+  expect(button(text.controls.runNow).disabled).toBe(false);
+  act(() => { f.emitStatusChanged(first.id); f.emitRunsChanged(first.id); }); expect(f.schedules.status).toHaveBeenCalledTimes(2);
+});
+it("refreshes status after saving or toggling the saved schedule", async () => {
+  const f = await controls();
+  await f.user.click(active(text.toggleLabel(f.saved.name)));
+  await waitFor(() => expect(f.schedules.status).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("button", { name: /^Skip the / })).toBeNull();
+  fireEvent.change(textbox(text.form.name), { target: { value: "Edited" } }); await f.user.click(button(text.form.save));
+  await waitFor(() => expect(f.schedules.status).toHaveBeenCalledTimes(3));
+});
+it("retries a failed status load", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  f.schedules.status.mockResolvedValueOnce({ ok: false, code: "storage" }); f.open(schedulePath(saved.id));
+  expect(await screen.findByText(text.controls.statusError)).toBeTruthy();
+  await f.user.click(button(S.common.retry)); await waitFor(() => expect(button(text.controls.runNow).disabled).toBe(false));
+  expect(screen.queryByText(text.controls.statusError)).toBeNull();
+});
+it("shows a muted outline Manual badge after status for manual runs only", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ trigger: "manual", status: "skipped", reason: text.reasons.manualSkip }), saved.createdAt);
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ id: "scheduled" }), saved.createdAt);
+  f.open(schedulePath(saved.id)); await screen.findByText(text.history.count(2));
+  const manual = within(historyPanel()).getByText(text.history.manual);
+  expect(manual.getAttribute("data-slot")).toBe("badge"); expect(manual.className).toContain("border");
+  expect(manual.className).toContain("text-muted-foreground");
+  expect(manual.previousElementSibling?.textContent).toBe(text.history.status.skipped);
+  expect(within(historyPanel()).getAllByText(text.history.manual)).toHaveLength(1);
+});

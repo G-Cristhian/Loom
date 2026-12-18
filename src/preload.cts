@@ -71,6 +71,14 @@ const bridge: LoomBridge = {
     setEnabled: (id, enabled) => ipcRenderer.invoke("schedules:setEnabled", id, enabled),
     delete: (id) => ipcRenderer.invoke("schedules:delete", id),
     listRuns: (id) => ipcRenderer.invoke("schedules:listRuns", id),
+    runNow: (id) => ipcRenderer.invoke("schedules:runNow", id),
+    skipNext: (id, expectedSlot) => ipcRenderer.invoke("schedules:skipNext", id, expectedSlot),
+    status: (id) => ipcRenderer.invoke("schedules:status", id),
+    onStatusChanged: (callback) => {
+      const listener = (_event: unknown, id: unknown) => { if (validId(id)) callback(id); };
+      ipcRenderer.on("schedules:statusChanged", listener);
+      return () => { ipcRenderer.removeListener("schedules:statusChanged", listener); };
+    },
     onRunsChanged: (callback) => {
       const listener = (_event: unknown, id: unknown) => { if (validId(id)) callback(id); };
       ipcRenderer.on("schedules:runsChanged", listener);

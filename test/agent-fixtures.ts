@@ -65,7 +65,7 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, templates, teams, schedules, claude, codex, gemini, sessions, sessionRunner, settings, profile }: {
+export function ipcFixture({ store, projects, templates, teams, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile }: {
   profile?: Omit<Parameters<typeof registerProfileHandlers>[2], "window" | "dialog">;
   settings?: Omit<Parameters<typeof registerSettingsHandlers>[2], "shell" | "window" | "dialog">;
   sessions?: Parameters<typeof registerSessionHandlers>[2];
@@ -74,6 +74,7 @@ export function ipcFixture({ store, projects, templates, teams, schedules, claud
   projects?: Parameters<typeof registerProjectHandlers>[2];
   templates?: Parameters<typeof registerTemplateHandlers>[2];
   schedules?: Parameters<typeof registerScheduleHandlers>[2];
+  scheduler?: Parameters<typeof registerScheduleHandlers>[3];
   teams?: Parameters<typeof registerTeamHandlers>[2];
   claude?: Parameters<typeof registerClaudeHandlers>[2];
   gemini?: GeminiKey;
@@ -92,7 +93,11 @@ export function ipcFixture({ store, projects, templates, teams, schedules, claud
   if (projects) registerEditorHandlers(ipcMain, contents as unknown as WebContents, new ProjectEditorStore(projects));
   if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });
   if (templates) registerTemplateHandlers(ipcMain, contents as unknown as WebContents, templates);
-  if (schedules) registerScheduleHandlers(ipcMain, contents as unknown as WebContents, schedules);
+  if (schedules) registerScheduleHandlers(ipcMain, contents as unknown as WebContents, schedules, scheduler ?? {
+    runNow: async () => ({ ok: false, reason: "notRunning" }),
+    skipNext: async () => ({ ok: false, reason: "noUpcomingSlot" }),
+    status: async () => ({ running: false }),
+  });
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };
