@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Calendar, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Calendar, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -20,6 +20,7 @@ import { ProfilePage } from "./profile-page";
 import { TopbarAvatar } from "./topbar-avatar";
 import { SchedulesScreen } from "./schedules/schedules-screen";
 import { SessionsScreen } from "./sessions/sessions-screen";
+import { UsageScreen } from "./usage/usage-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
 import { TypedItemList } from "./typed-item-list";
@@ -55,6 +56,7 @@ const sections = [
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
   { route: "#/schedules", label: S.nav.schedules, icon: Calendar },
+  { route: "#/usage", label: S.nav.usage, icon: ChartColumn },
   { route: "#/files", label: S.nav.files, icon: Files },
 ];
 
@@ -198,6 +200,10 @@ export function App() {
   } else if (router.route === "#/profile") {
     content = <ProfilePage profile={profile} agents={agents} projects={projects} resourcesUnavailable={loading || projectLoading || loadError || projectLoadError}
       onSave={async (changes) => setProfile(await saveProfile(changes))} />;
+  } else if (router.route === "#/usage") {
+    showsAgentLoadError = true;
+    showsProjectLoadError = true;
+    content = <UsageScreen />;
   } else if (router.route === "#/files") {
     content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}
       onRetry={reloadTemplates}

@@ -28,6 +28,23 @@ function scheduleSlotTime(slot: string, now = Date.now()): string {
 
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  usage: {
+    title: "Usage", hint: "Estimated cost and tokens by agent and project.", period: "Period",
+    periods: { today: "Today", week: "Last 7 days", month: "Last 30 days", all: "All time" },
+    estimatedCost: "Estimated cost", tokensIn: "Tokens in", tokensOut: "Tokens out", sessions: "Sessions",
+    byAgent: "By agent", byProject: "By project", name: "Name",
+    noEstimate: "No estimate", smallEstimate: "< $0.01",
+    deletedAgent: (name: string) => `${name} (deleted)`, deletedProject: "Deleted project", noProject: "No project",
+    loading: "Loading usage...", loadError: "Usage could not be loaded. Try again.", empty: "No sessions in this period.",
+    estimateNote: "Estimates use public API prices. Claude and ChatGPT logins run on subscriptions, so you aren't charged these amounts.",
+    periodNote: "Each session's total usage counts on its last activity date, even if it spans several days.",
+    missingUsage: (count: number) => count === 1
+      ? "1 session has no usage data and isn't in the token or cost figures."
+      : `${count.toLocaleString("en-US")} sessions have no usage data and aren't in the token or cost figures.`,
+    missingPrice: (count: number) => count === 1
+      ? "1 session used a model without a price and isn't in the cost figures."
+      : `${count.toLocaleString("en-US")} sessions used a model without a price and aren't in the cost figures.`,
+  },
   schedules: {
     output: {
       title: "Output", file: "Write to file", placeholder: "notes/schedule-log.md",
@@ -206,7 +223,7 @@ export const S = {
     edit: "Edit", delete: "Delete", editAgent: "Edit Agent", deleteAgent: "Delete Agent",
     created: "Created", description: "Description", remove: "Remove", retry: "Retry",
   },
-  nav: { agents: "Agents", agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", schedules: "Schedules", files: "Files", settings: "Settings" },
+  nav: { agents: "Agents", agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", schedules: "Schedules", usage: "Usage", files: "Files", settings: "Settings" },
   profile: {
     open: "Profile", identity: "Identity", displayName: "Display name", save: "Save",
     saveError: "Your profile could not be saved. Check the fields and try again.",

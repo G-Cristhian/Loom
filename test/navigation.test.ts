@@ -13,13 +13,13 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-it("keeps exactly six sidebar links in order and the library heading unchanged", () => {
+it("keeps exactly seven sidebar links in order and the library heading unchanged", () => {
   render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
   const links = within(sidebar.getByRole("navigation")).getAllByRole("link");
   expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
     ["Agents", "#/agents"], ["Projects", "#/projects"], ["Teams", "#/teams"],
-    ["Sessions", "#/sessions"], ["Schedules", "#/schedules"], ["Files", "#/files"],
+    ["Sessions", "#/sessions"], ["Schedules", "#/schedules"], ["Usage", "#/usage"], ["Files", "#/files"],
   ]);
   expect(sidebar.queryByRole("link", { name: S.nav.settings })).toBeNull();
   expect(sidebar.queryByRole("radiogroup", { name: S.theme.label })).toBeNull();

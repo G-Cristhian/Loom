@@ -15,7 +15,7 @@ export interface Session {
   messages: SessionMessage[];
   usage?: SessionUsage;
 }
-export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "updatedAt"> & { preview: string };
+export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "updatedAt" | "usage"> & { preview: string };
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
@@ -67,5 +67,6 @@ export function normalizeSession(input: unknown): Session {
 export function sessionSummary(session: Session): SessionSummary {
   const { id, agentId, agentName, projectId, title, updatedAt } = session;
   return { id, agentId, agentName, ...(projectId ? { projectId } : {}), title, updatedAt,
+    ...(session.usage ? { usage: { ...session.usage } } : {}),
     preview: (session.messages.find((message) => message.role === "user")?.text ?? "").slice(0, 120) };
 }

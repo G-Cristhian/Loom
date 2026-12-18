@@ -105,6 +105,74 @@ it("caches summaries on first list and updates them on create and append without
     expect(await restarted.list()).toHaveLength(2); expect(read).toHaveBeenCalledTimes(2);
   } finally { read.mockRestore(); }
 });
+it("copies usage into summaries loaded from disk and isolates callers from the cached usage", async () => {
+  const saved = await store.create(input);
+  const usage = { tokensIn: 12, tokensOut: 3, model: "fixture-model", estimatedCost: 0.1 };
+  await store.recordUsage(saved.id, usage);
+  const reopened = new SessionFileStore(root);
+  const rows = await reopened.list();
+  expect(rows[0].usage).toEqual(usage);
+  rows[0].usage!.tokensIn = 999;
+  rows[0].usage!.estimatedCost = 999;
+  rows[0].usage!.model = "changed";
+  const read = vi.spyOn(fs, "readFile");
+  try {
+    expect((await reopened.list())[0].usage).toEqual(usage);
+    expect(read).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); }
+  expect((await reopened.get(saved.id)).usage).toEqual(usage);
+  const full = await reopened.get(saved.id);
+  const summary = sessionSummary(full);
+  summary.usage!.tokensOut = 999;
+  expect(full.usage).toEqual(usage);
+});
+
+it("refreshes cached usage after recording, combined appends, CLI ID updates and user appends", async () => {
+  const saved = await store.create(input);
+  expect((await store.list())[0]).not.toHaveProperty("usage");
+  const usage = { tokensIn: 12, tokensOut: 3, model: "fixture-model", estimatedCost: 0.1 };
+  await store.recordUsage(saved.id, usage);
+  expect((await store.list())[0].usage).toEqual(usage);
+  const appended = await store.appendMessage(saved.id, message(), "thread", usage);
+  const doubled = { ...usage, tokensIn: 24, tokensOut: 6, estimatedCost: 0.2 };
+  expect((await store.list())[0].usage).toEqual(doubled);
+  appended.usage!.tokensIn = 999;
+  expect((await store.list())[0].usage).toEqual(doubled);
+  await store.setCliSessionId(saved.id, "thread", usage);
+  const tripled = { ...usage, tokensIn: 36, tokensOut: 9, estimatedCost: 0.3 };
+  expect((await store.list())[0].usage).toEqual(tripled);
+  await store.setCliSessionId(saved.id, "changed-thread");
+  const userAppend = await store.appendUserMessage(saved.id, "Again");
+  expect((await store.list())[0].usage).toEqual(tripled);
+  userAppend.usage!.tokensOut = 999;
+  expect((await store.list())[0].usage).toEqual(tripled);
+  await store.appendMessage(saved.id, message("second-reply"));
+  expect((await store.list())[0].usage).toEqual(tripled);
+  await store.recordUsage(saved.id, { tokensIn: 1, tokensOut: 2, model: "unknown" });
+  expect((await store.list())[0].usage).toEqual({ tokensIn: 37, tokensOut: 11, model: "unknown" });
+});
+
+it("does not refresh cached usage when persisting the update fails", async () => {
+  const saved = await store.create(input);
+  await store.recordUsage(saved.id, { tokensIn: 1, tokensOut: 2, model: "fixture-model", estimatedCost: 0 });
+  const before = await store.list();
+  const write = vi.spyOn(fs, "writeFile").mockRejectedValueOnce(new Error("write failed"));
+  try {
+    await expect(store.recordUsage(saved.id, { tokensIn: 3, tokensOut: 4, model: "unknown" })).rejects.toThrow("write failed");
+    expect(await store.list()).toEqual(before);
+  } finally { write.mockRestore(); }
+});
+
+it("invalidates cached usage when session history is cleared", async () => {
+  const saved = await store.create(input);
+  await store.recordUsage(saved.id, { tokensIn: 1, tokensOut: 2, model: "fixture-model", estimatedCost: 0 });
+  expect((await store.list())[0].usage).toBeDefined();
+  await store.clear();
+  expect(await store.list()).toEqual([]);
+  const next = await store.create(input);
+  expect(await store.list()).toEqual([sessionSummary(next)]);
+  expect((await store.list())[0]).not.toHaveProperty("usage");
+});
 it("writes compact JSON and saves replies and changed CLI IDs atomically without a comparison read", async () => {
   const saved = await store.create(input);
   const write = vi.spyOn(fs, "writeFile"); const read = vi.spyOn(fs, "readFile");
