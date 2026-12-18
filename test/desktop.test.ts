@@ -376,3 +376,21 @@ it("exposes unsupported notifications through IPC and sends nothing", async () =
   expect(await handler[1]({ sender: contents, senderFrame: contents.mainFrame }))
     .toEqual({ ok: true, value: false });
 });
+it.each(["click", "close", "failed"])("holds shown notifications until %s and releases only that instance", async (event) => {
+  const f = fixture(); await runDesktop(f.electron);
+  const notify = createScheduler.mock.calls[0][0].notify!;
+  const add = vi.spyOn(Set.prototype, "add");
+  notify({ scheduleId: "review", title: "Review", body: "First" });
+  notify({ scheduleId: "review", title: "Review", body: "Second" });
+  const [first, second] = f.Notification.instances;
+  const held = add.mock.contexts[add.mock.calls.findIndex(([value]) => value === first)] as Set<InstanceType<typeof f.Notification>>;
+  add.mockRestore();
+  expect(first.show).toHaveBeenCalledOnce(); expect(second.show).toHaveBeenCalledOnce();
+  expect(held).toBeInstanceOf(Set);
+  expect(held.has(first)).toBe(true); expect(held.has(second)).toBe(true);
+  first.emit(event);
+  expect(held.has(first)).toBe(false); expect(held.has(second)).toBe(true);
+  second.emit(event);
+  expect(held.size).toBe(0);
+  if (event === "click") await vi.waitFor(() => expect(f.Window.instances[0].webContents.send).toHaveBeenCalledTimes(2));
+});

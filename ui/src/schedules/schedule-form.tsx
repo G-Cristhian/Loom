@@ -74,7 +74,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   try { input = normalizeSchedule({ name, agentId, ...(projectId ? { projectId } : {}), prompt, enabled, trigger }); }
   catch { /* Invalid drafts stay editable and cannot be submitted. */ }
   if (input) {
-    const outputFile = project?.localPath ? file : "";
+    const outputFile = project?.localPath ? file.trim() : "";
     if (outputFile || notify) input.output = { ...(outputFile ? { file: outputFile } : {}), ...(notify ? { notify: true } : {}) };
   }
   const valid = !!input && !!agent && (!projectId || !!project) && !agentsLoading && !projectsLoading

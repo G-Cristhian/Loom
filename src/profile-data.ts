@@ -1,11 +1,12 @@
 import fs, { type FileHandle } from "node:fs/promises";
 import { constants, type Stats } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { crc32, deflateRaw } from "node:zlib";
 import { lstatIfPresent, missing, TEMP_PREFIX } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
+import { inside } from "./project-path.js";
 import type { StorageUsage } from "./profile/profile.js";
 
 const folders = ["sessions", "agents", "projects", "teams", "templates", "schedules"] as const;
@@ -124,10 +125,7 @@ async function writeBuffers(output: FileHandle, buffers: Buffer[]): Promise<void
 export async function exportProfileData(root: string, target: string): Promise<void> {
   root = resolve(root);
   target = resolve(target);
-  const destination = relative(root, target);
-  if (!destination || (destination !== ".." && !destination.startsWith(`..${sep}`) && !isAbsolute(destination))) {
-    throw new StorageError("storage");
-  }
+  if (inside(root, target)) throw new StorageError("storage");
   const entries = [];
   for await (const entry of loomFiles(root)) entries.push(entry);
   const temporary = join(dirname(target), `${TEMP_PREFIX}loom-export-${randomUUID()}`);

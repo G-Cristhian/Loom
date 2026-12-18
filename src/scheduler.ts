@@ -16,7 +16,6 @@ import { S, scheduleDateTime } from "./strings.js";
 
 export const SCHEDULE_TIMEOUT_MS = 15 * MINUTE;
 const reasons = S.schedules.reasons;
-const localTime = scheduleDateTime;
 
 export function createScheduler(options: {
   schedules: Pick<ScheduleFileStore, "list" | "get" | "writeRun">;
@@ -128,13 +127,14 @@ export function createScheduler(options: {
   async function missed(schedule: SavedSchedule, slots: Slots, cause: string, through: number) {
     if (!slots.count) return;
     await skipped(schedule, slots.first!, reasons.missed(slots.count, slots.capped, cause,
-      localTime(slots.first!), localTime(slots.capped ? through : slots.last!)));
+      scheduleDateTime(slots.first!), scheduleDateTime(slots.capped ? through : slots.last!)));
   }
   async function fire(schedule: SavedSchedule, at: number, manual = false) {
     if (!running) return;
     if (active.has(schedule.id)) { await skipped(schedule, at, reasons.stillRunning); return; }
     if (active.size >= 2) { await skipped(schedule, at, reasons.limit, manual); return; }
     const run = base(schedule, at, manual);
+    const outputError = schedule.output?.file ? S.schedules.output.writeError(schedule.output.file) : undefined;
     let sessionId: string | undefined;
     let sending = true;
     let outcome: Pick<ScheduleRun, "status" | "error" | "reason" | "response" | "outputError"> | undefined;
@@ -153,12 +153,12 @@ export function createScheduler(options: {
         const finishedAt = new Date(now()).toISOString();
         if (result.status === "ran" && schedule.output?.file) {
           try {
-            if (!options.appendOutput) throw new Error();
+            if (stopped || !options.appendOutput) throw new Error();
             await options.appendOutput(schedule, { finishedAt, response: result.response! });
-          } catch { result = { ...result, outputError: S.schedules.output.writeError(schedule.output.file) }; }
+          } catch { result = { ...result, outputError }; }
         }
         await write(schedule, { ...run, ...result, finishedAt, ...(sessionId ? { sessionId } : {}) });
-        if (schedule.output?.notify && result.status !== "skipped") {
+        if (!stopped && schedule.output?.notify && result.status !== "skipped") {
           try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody(result) }); }
           catch { /* Notification failures must not change the saved run. */ }
         }
@@ -184,7 +184,7 @@ export function createScheduler(options: {
           });
         } catch (error) {
           await finish({ status: "failed", error: error instanceof Error && error.name === "AbortError" ? reasons.projectUnreachable : reasons.projectUnavailable,
-            ...(schedule.output?.file ? { outputError: S.schedules.output.writeError(schedule.output.file) } : {}) });
+            ...(outputError ? { outputError } : {}) });
           return;
         }
         if (!project) { await finish({ status: "skipped", reason: reasons.projectDeleted }); return; }
@@ -213,7 +213,7 @@ export function createScheduler(options: {
           outcome = { status: "failed", error: event.code === "busy" ? reasons.failed : reasons[event.code] };
         }
         if (outcome && !sending) void finish(outcome).catch(() => {});
-      }, { timeoutMs: SCHEDULE_TIMEOUT_MS, title: (manual ? S.schedules.manualSessionTitle : S.schedules.sessionTitle)(schedule.name, localTime(at)) });
+      }, { timeoutMs: SCHEDULE_TIMEOUT_MS, title: (manual ? S.schedules.manualSessionTitle : S.schedules.sessionTitle)(schedule.name, scheduleDateTime(at)) });
       // Events during setup may carry a temporary ID. Only send's result confirms a saved session.
       sending = false;
       if ("sessionId" in result) sessionId = result.sessionId;

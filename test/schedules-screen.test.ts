@@ -764,6 +764,20 @@ it("keeps a disabled file draft when switching projects but omits it from the sa
   await f.user.selectOptions(select(text.form.project), f.project.id);
   expect(textbox(text.output.file).disabled).toBe(false); expect(textbox(text.output.file).value).toBe("notes/log.md");
 });
+it("trims file output before saving and omits whitespace-only file settings", async () => {
+  const f = await outputEditing();
+  await f.user.clear(textbox(text.output.file)); await f.user.type(textbox(text.output.file), "  notes / daily log.md  ");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(f.schedules.update).toHaveBeenLastCalledWith(f.saved.id, expect.objectContaining({ output: { file: "notes / daily log.md", notify: true } }));
+  expect((await f.scheduleStore.get(f.saved.id))?.output).toEqual({ file: "notes / daily log.md", notify: true });
+  await f.user.clear(textbox(text.output.file)); await f.user.type(textbox(text.output.file), "   ");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(f.schedules.update).toHaveBeenLastCalledWith(f.saved.id, expect.objectContaining({ output: { notify: true } }));
+  await f.user.click(active(text.output.notify));
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(f.schedules.update.mock.calls.at(-1)![1]).not.toHaveProperty("output");
+  expect(await f.scheduleStore.get(f.saved.id)).not.toHaveProperty("output");
+});
 it("disables file output for a project without a local folder and notifications when unsupported", async () => {
   const f = await fixture(); f.schedules.notificationsSupported.mockResolvedValueOnce({ ok: true, value: false });
   f.open(NEW_SCHEDULE_ROUTE); await screen.findByRole("option", { name: "App" });

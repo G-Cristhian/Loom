@@ -31,8 +31,8 @@ export function normalizeTrigger(input: unknown): ScheduleTrigger {
 }
 export function outputFilePath(value: unknown): string {
   try {
-    const path = relativePath(value);
-    if (path.length > 260 || /[\x00-\x1f\x7f-\x9f]/.test(path) || path.split("/").some((part) => part.toLowerCase() === ".git")) throw new StorageError("invalid");
+    const path = relativePath(typeof value === "string" ? value.trim() : value);
+    if (path.length > 260 || /[\x01-\x1f\x7f-\x9f]/.test(path) || path.split("/").some((part) => part.toLowerCase() === ".git")) throw new StorageError("invalid");
     return path;
   } catch { throw new StorageError("invalid", "output.file"); }
 }
@@ -41,7 +41,8 @@ export function normalizeOutput(input: unknown): ScheduleOutput | undefined {
   const raw = object(input);
   onlyKeys(raw, ["file", "notify"]);
   if (raw.notify !== undefined && typeof raw.notify !== "boolean") throw new StorageError("invalid");
-  const file = raw.file === undefined || raw.file === "" ? undefined : outputFilePath(raw.file);
+  const value = typeof raw.file === "string" ? raw.file.trim() : raw.file;
+  const file = value === undefined || value === "" ? undefined : outputFilePath(value);
   return file || raw.notify ? { ...(file ? { file } : {}), ...(raw.notify ? { notify: true } : {}) } : undefined;
 }
 export function normalizeSchedule(input: unknown): ScheduleInput {

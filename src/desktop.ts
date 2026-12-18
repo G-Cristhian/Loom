@@ -43,6 +43,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     return;
   }
   let window: Electron.BrowserWindow | undefined;
+  const notifications = new Set<Electron.Notification>();
   let closing = false;
   const foreground = () => {
     if (!window || window.isDestroyed()) return;
@@ -87,12 +88,18 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       notify: ({ scheduleId, title, body }) => {
         if (!Notification.isSupported()) return;
         const notification = new Notification({ title, body });
+        const release = () => { notifications.delete(notification); };
         notification.on("click", () => {
+          release();
           foreground();
           void schedules.get(scheduleId).then((schedule) => send("schedules:open", schedule ? scheduleId : null))
             .catch(() => send("schedules:open", null));
         });
-        notification.show();
+        notification.on("close", release);
+        notification.on("failed", release);
+        notifications.add(notification);
+        try { notification.show(); }
+        catch (error) { release(); throw error; }
       },
       isWindowOpen: () => !!window && !window.isDestroyed(),
       onSessionEvent: (event) => send("sessions:event", event),

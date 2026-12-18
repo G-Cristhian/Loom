@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { MAX_REPLY_TEXT } from "../src/sessions/session.js";
 import { MAX_OUTPUT_ERROR, MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT } from "../src/schedules/schedule.js";
-import { normalizeSchedule, normalizeSavedSchedule, normalizeScheduleRun } from "../src/schedules/schedule-validation.js";
+import { normalizeSchedule, normalizeSavedSchedule, normalizeScheduleRun, outputFilePath } from "../src/schedules/schedule-validation.js";
 import { scheduleDate, scheduleInput, scheduleRun } from "./schedule-fixtures.js";
 
 const invalid = { code: "invalid" };
@@ -93,6 +93,15 @@ it("round trips output independently and drops disabled settings while loading o
     expect(normalizeSavedSchedule({ ...input, createdAt: scheduleDate, updatedAt: scheduleDate }).output).toEqual(output);
   }
   expect(normalizeSchedule(scheduleInput({ output: { file: "notes/log.md", notify: false } })).output).toEqual({ file: "notes/log.md" });
+});
+it("trims whole output paths, preserves inner spaces and drops whitespace-only settings", () => {
+  const file = " \t notes / daily log.md \r\n";
+  expect(outputFilePath(file)).toBe("notes / daily log.md");
+  expect(normalizeSchedule(scheduleInput({ output: { file, notify: true } })).output).toEqual({ file: "notes / daily log.md", notify: true });
+  for (const file of [" ", "\t\r\n", " \u00a0 "]) {
+    expect(normalizeSchedule(scheduleInput({ output: { file, notify: false } }))).not.toHaveProperty("output");
+    expect(normalizeSchedule(scheduleInput({ output: { file, notify: true } })).output).toEqual({ notify: true });
+  }
 });
 it.each(["/absolute", "C:/drive", "C:drive", "../escape", "notes/../escape", "notes\\file", ".git/log", "notes/.git/log", "notes/.GIT/log", "notes//log", "notes/", "./log", "bad\0path", "bad\npath", "bad\x7fpath", "a".repeat(261)])("rejects output file %j", (file) => {
   expect(() => normalizeSchedule(scheduleInput({ output: { file } }))).toThrowError(expect.objectContaining({ code: "invalid", field: "output.file" }));

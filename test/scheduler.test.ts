@@ -533,6 +533,43 @@ it("failed runs notify using the error without appending", async () => {
   expect(f.appendOutput).not.toHaveBeenCalled(); expect((await f.runs())[0].status).toBe("failed");
   expect(await fs.readdir(f.folder)).toEqual([]);
 });
+it.each([false, true])("saves successful completion during shutdown without appending or notifying, manual: %s", async (manual) => {
+  const f = await outputFixture(); await f.engine.start();
+  if (manual) { await f.engine.runNow(f.saved.id); await vi.waitFor(() => expect(f.callbacks.size).toBe(1), { interval: 1 }); }
+  else await f.tick();
+  const stopping = f.engine.stop();
+  await f.done(); await stopping;
+  expect(await f.runs()).toMatchObject([{ status: "ran", response: "Reply", outputError: S.schedules.output.writeError("notes/log.md") }]);
+  expect(f.writeRun).toHaveBeenCalledOnce();
+  expect(f.appendOutput).not.toHaveBeenCalled(); expect(f.notify).not.toHaveBeenCalled();
+  expect(await fs.readdir(f.folder)).toEqual([]);
+});
+it("saves stopAll failures during quit without notifying", async () => {
+  const f = await outputFixture();
+  const claude = claudeFixture(); const codex = codexFixture(); const gemini = geminiFixture(); const child = sessionSpawnFixture();
+  vi.spyOn(claude.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
+  const runner = createSessionRunner({ agents: f.agents, projects: f.projects, sessions: f.sessions,
+    claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli,
+    workspace: await f.sessions.ensureWorkspace(), spawn: child.start, kill: vi.fn<typeof process.kill>(() => true) });
+  const engine = createScheduler({ ...f, runner }); engines.push(engine);
+  await engine.start(); await engine.runNow(f.saved.id);
+  await vi.waitFor(() => expect(child.start).toHaveBeenCalledOnce(), { interval: 1 });
+  const stopping = engine.stop(); runner.stopAll(); await stopping;
+  expect(await f.runs()).toMatchObject([{ status: "failed", error: S.schedules.reasons.closedDuringRun }]);
+  expect(f.writeRun).toHaveBeenCalledOnce();
+  expect(f.appendOutput).not.toHaveBeenCalled(); expect(f.notify).not.toHaveBeenCalled();
+});
+it("records outputError for a hard link to a schedule file without altering it", async () => {
+  const f = await outputFixture(); await f.engine.start(); await f.tick();
+  const source = join(root, "schedules", f.saved.id, "schedule.json");
+  const before = await fs.readFile(source, "utf8");
+  await fs.mkdir(join(f.folder, "notes")); await fs.link(source, f.target);
+  await f.done();
+  expect(await f.runs()).toMatchObject([{ status: "ran", response: "Reply", outputError: S.schedules.output.writeError("notes/log.md") }]);
+  expect(f.writeRun).toHaveBeenCalledOnce();
+  expect(await fs.readFile(source, "utf8")).toBe(before);
+  expect(await fs.readFile(f.target, "utf8")).toBe(before);
+});
 it("skipped runs, including closed-window catch-up, do not append or notify", async () => {
   const f = await outputFixture(); await f.agents.delete("ada"); await f.engine.start(); await f.tick();
   f.isWindowOpen.mockReturnValue(false); await f.tick();

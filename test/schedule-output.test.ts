@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createScheduleOutput, notificationBody } from "../src/schedule-output.js";
+import * as fileReader from "../src/context-file-reader.js";
 import { ScheduleFileStore } from "../src/schedule-files.js";
 import { ProjectFileStore } from "../src/project-files.js";
 import { S, scheduleDateTime } from "../src/strings.js";
@@ -69,6 +70,15 @@ it("refuses nonregular targets before opening them", async () => {
     expect(open.mock.calls.some(([path]) => path === f.target)).toBe(false);
   } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 });
+it("refuses a hard link to a data file without changing either path", async () => {
+  const f = await fixture();
+  const source = join(f.data, "schedules", f.saved.id, "schedule.json");
+  const before = await fs.readFile(source, "utf8");
+  await fs.mkdir(join(f.folder, "notes")); await fs.link(source, f.target);
+  await expect(f.append(f.saved, f.reply)).rejects.toMatchObject({ code: "invalid" });
+  expect(await fs.readFile(source, "utf8")).toBe(before);
+  expect(await fs.readFile(f.target, "utf8")).toBe(before);
+});
 it.each(["symlink", "file"])("refuses replacement with a different %s during open", async (kind) => {
   const f = await fixture(); await fs.mkdir(join(f.folder, "notes")); await fs.writeFile(f.target, "Original");
   const outside = join(root, "outside"); await fs.writeFile(outside, "Protected");
@@ -103,6 +113,33 @@ it("times out the whole operation after five seconds and prevents a delayed look
   await vi.advanceTimersByTimeAsync(5_000); await write;
   pending.resolve(f.project); await vi.advanceTimersByTimeAsync(1);
   vi.useRealTimers(); expect(await fs.readdir(f.folder)).toEqual([]);
+});
+it("checks for abort immediately before handing the entry to the file", async () => {
+  const f = await fixture();
+  await fs.mkdir(join(f.folder, "notes")); await fs.writeFile(f.target, "Untouched");
+  const controller = new AbortController();
+  vi.spyOn(fileReader, "withFileTimeout").mockImplementation((operation) => operation(controller.signal));
+  const file = await fs.open(f.target, constants.O_APPEND | constants.O_WRONLY);
+  const write = vi.spyOn(file, "write"); const writeFile = vi.spyOn(file, "writeFile");
+  const close = vi.spyOn(file, "close");
+  vi.spyOn(fs, "open").mockResolvedValueOnce(file);
+  const entry = S.schedules.output.entry;
+  vi.spyOn(S.schedules.output, "entry").mockImplementationOnce((...args) => {
+    controller.abort();
+    return entry(...args);
+  });
+  await expect(f.append(f.saved, f.reply)).rejects.toMatchObject({ name: "AbortError" });
+  expect(write).not.toHaveBeenCalled(); expect(writeFile).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  expect(await fs.readFile(f.target, "utf8")).toBe("Untouched");
+});
+it("reports a short write without retrying it", async () => {
+  const f = await fixture(); await fs.mkdir(join(f.folder, "notes"));
+  const file = await fs.open(f.target, constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY);
+  const write = vi.spyOn(file, "write").mockResolvedValueOnce({ bytesWritten: 1, buffer: "x" });
+  vi.spyOn(fs, "open").mockResolvedValueOnce(file);
+  await expect(f.append(f.saved, f.reply)).rejects.toMatchObject({ code: "storage" });
+  expect(write).toHaveBeenCalledOnce();
 });
 it("refuses file output on create and edit without a project local folder", async () => {
   const f = await fixture(); const remote = await f.projects.create({ name: "Remote", type: "code" });
