@@ -13,6 +13,7 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import * as geminiModule from "../src/gemini-cli.js";
 import { runDesktop } from "../src/desktop.js";
+import { scheduleInput } from "./schedule-fixtures.js";
 import { S } from "../src/strings.js";
 
 let root: string;
@@ -57,12 +58,18 @@ function fixture() {
       Window.instances.push(this);
     }
   }
+  class Notification extends EventEmitter {
+    static isSupported = vi.fn(() => true);
+    static instances: Notification[] = [];
+    show = vi.fn();
+    constructor(public options: { title: string; body: string }) { super(); Notification.instances.push(this); }
+  }
   const Menu = { setApplicationMenu: vi.fn() };
   const dialog = { showErrorBox: vi.fn(), showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
-  const ipcMain = { handle: vi.fn() };
+  const ipcMain = { handle: vi.fn<(channel: string, handler: (...args: unknown[]) => unknown) => void>() };
   const shell = { openExternal: vi.fn(async () => {}) };
-  const electron = { app, BrowserWindow: Window, Menu, dialog, ipcMain, shell } as unknown as Parameters<typeof runDesktop>[0];
-  return { app, Window, Menu, dialog, loadFile, electron, ipcMain };
+  const electron = { Notification, app, BrowserWindow: Window, Menu, dialog, ipcMain, shell } as unknown as Parameters<typeof runDesktop>[0];
+  return { Notification, app, Window, Menu, dialog, loadFile, electron, ipcMain };
 }
 
 const signals = ["SIGINT", "SIGTERM"] as const;
@@ -134,7 +141,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "templates:list", "templates:save", "templates:delete",
     "profile:get", "profile:save", "profile:storage", "profile:export",
     "teams:list", "teams:create", "teams:update", "teams:delete",
-    "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
+    "schedules:notificationsSupported", "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
@@ -345,3 +352,27 @@ it.each(["before-quit", "SIGINT", "SIGTERM"] as const)("exits immediately on %s 
 function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status"> {
   return { runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
 }
+
+it.each([false, true])("notification clicks restore the window and route to history, deleted: %s", async (deleted) => {
+  const f = fixture(); await runDesktop(f.electron);
+  const options = createScheduler.mock.calls[0][0];
+  const schedules = options.schedules as import("../src/schedule-files.js").ScheduleFileStore;
+  const saved = await schedules.create(scheduleInput());
+  options.notify!({ scheduleId: saved.id, title: saved.name, body: "A preview" });
+  const notification = f.Notification.instances[0];
+  expect(notification.options).toEqual({ title: saved.name, body: "A preview" }); expect(notification.show).toHaveBeenCalledOnce();
+  if (deleted) await schedules.delete(saved.id);
+  const window = f.Window.instances[0]; window.minimized = true; window.show.mockClear();
+  notification.emit("click");
+  await vi.waitFor(() => expect(window.webContents.send).toHaveBeenCalledWith("schedules:open", deleted ? null : saved.id));
+  expect(window.restore).toHaveBeenCalledOnce(); expect(window.show).toHaveBeenCalledOnce(); expect(window.focus).toHaveBeenCalledOnce();
+});
+it("exposes unsupported notifications through IPC and sends nothing", async () => {
+  const f = fixture(); f.Notification.isSupported.mockReturnValue(false); await runDesktop(f.electron);
+  createScheduler.mock.calls[0][0].notify!({ scheduleId: "review", title: "Review", body: "Preview" });
+  expect(f.Notification.instances).toEqual([]);
+  const handler = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "schedules:notificationsSupported")!;
+  const contents = f.Window.instances[0].webContents;
+  expect(await handler[1]({ sender: contents, senderFrame: contents.mainFrame }))
+    .toEqual({ ok: true, value: false });
+});

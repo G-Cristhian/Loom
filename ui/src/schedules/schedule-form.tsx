@@ -5,6 +5,8 @@ import type { SavedTemplate } from "../../../src/templates/template.js";
 import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type SavedSchedule, type ScheduleInput, type ScheduleTrigger } from "../../../src/schedules/schedule.js";
 import { MAX_CRON_LENGTH } from "../../../src/schedules/cron.js";
 import { normalizeSchedule } from "../../../src/schedules/schedule-validation.js";
+import { StorageError } from "../../../src/storage-result.js";
+import { notificationsSupported } from "../lib/schedule-store";
 import { S } from "../../../src/strings.js";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -33,6 +35,16 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const [projectId, setProjectId] = useState(initial?.projectId ?? "");
   const [prompt, setPrompt] = useState(initial?.prompt ?? "");
   const [templateId, setTemplateId] = useState("");
+  const [file, setFile] = useState(initial?.output?.file ?? "");
+  const [notify, setNotify] = useState(initial?.output?.notify ?? false);
+  const [supported, setSupported] = useState<boolean>();
+  const [fileError, setFileError] = useState<string>();
+  useEffect(() => {
+    let cancelled = false;
+    void notificationsSupported().then((value) => { if (!cancelled) setSupported(value); })
+      .catch(() => { if (!cancelled) setSupported(false); });
+    return () => { cancelled = true; };
+  }, []);
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
   const [kind, setKind] = useState<ScheduleTrigger["kind"]>(initial?.trigger.kind ?? "interval");
   const [every, setEvery] = useState(String(initial?.trigger.kind === "interval" ? initial.trigger.every : 1));
@@ -40,7 +52,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const [expression, setExpression] = useState(initial?.trigger.kind === "cron" ? initial.trigger.expression : "0 9 * * *");
   const [saved, setSaved] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const draft = { name, agentId, projectId, prompt, enabled,
+  const draft = { name, agentId, projectId, prompt, enabled, file, notify,
     trigger: kind === "interval" ? { kind, every, unit } : { kind, expression } };
   const [baseline, setBaseline] = useState(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
@@ -61,10 +73,19 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   let input: ScheduleInput | undefined;
   try { input = normalizeSchedule({ name, agentId, ...(projectId ? { projectId } : {}), prompt, enabled, trigger }); }
   catch { /* Invalid drafts stay editable and cannot be submitted. */ }
+  if (input) {
+    const outputFile = project?.localPath ? file : "";
+    if (outputFile || notify) input.output = { ...(outputFile ? { file: outputFile } : {}), ...(notify ? { notify: true } : {}) };
+  }
   const valid = !!input && !!agent && (!projectId || !!project) && !agentsLoading && !projectsLoading
     && !agentsError && !projectsError && (kind !== "cron" || preview !== null);
   const { submit, saving, error } = useFormSubmit(async (input: ScheduleInput) => {
-    await onSave(input);
+    setFileError(undefined);
+    try { await onSave(input); }
+    catch (error) {
+      if (error instanceof StorageError && error.field === "output.file") setFileError(text.output.invalidFile);
+      throw error;
+    }
     setName(input.name);
     if (input.trigger.kind === "cron") setExpression(input.trigger.expression);
     setBaseline({ ...draft, name: input.name,
@@ -130,6 +151,16 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
               <Input className="font-mono" maxLength={MAX_CRON_LENGTH} value={expression} onChange={(event) => setExpression(event.target.value)} />
             </Field>{preview && <Hint aria-live="polite">{preview}</Hint>}</TabsContent>
           </Tabs>
+        </fieldset>
+        <fieldset className="form"><legend>{text.output.title}</legend>
+          <Field label={text.output.file} hint={project?.localPath ? text.output.fileHint : text.output.noFolder} error={fileError}>
+            <Input value={file} placeholder={text.output.placeholder} disabled={!project?.localPath}
+              onChange={(event) => { setFile(event.target.value); setFileError(undefined); }} />
+          </Field>
+          <Field label={text.output.notify} hint={text.output.privacy}>
+            <Switch checked={notify} disabled={!supported} onChange={(event) => setNotify(event.target.checked)} />
+          </Field>
+          {supported === false && <Hint>{text.output.unsupported}</Hint>}
         </fieldset>
         <Field label={text.form.enabled} hint={text.form.enabledHint}>
           <Switch checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />

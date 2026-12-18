@@ -2,6 +2,8 @@ import type { StorageResult } from "../storage-result.js";
 import type { RunNowResult, SavedSchedule, ScheduleInput, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedule.js";
 
 export interface ScheduleBridge {
+  notificationsSupported(): Promise<StorageResult<boolean>>;
+  onOpen(callback: (id: string | null) => void): () => void;
   list(): Promise<StorageResult<SavedSchedule[]>>;
   create(input: ScheduleInput): Promise<StorageResult<SavedSchedule>>;
   update(id: string, input: ScheduleInput): Promise<StorageResult<SavedSchedule>>;

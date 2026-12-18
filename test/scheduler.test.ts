@@ -7,6 +7,7 @@ import { ProjectFileStore } from "../src/project-files.js";
 import { ScheduleFileStore } from "../src/schedule-files.js";
 import { SessionFileStore } from "../src/session-files.js";
 import { SchedulerStateStore } from "../src/scheduler-state.js";
+import { createScheduleOutput } from "../src/schedule-output.js";
 import { createScheduler, SCHEDULE_TIMEOUT_MS } from "../src/scheduler.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import { MAX_REPLY_TEXT, type SessionEvent, type SessionInput, type SessionErrorCode } from "../src/sessions/session.js";
@@ -19,6 +20,7 @@ import { scheduleDate, scheduleInput } from "./schedule-fixtures.js";
 
 const slotAt = (minutes: number) => new Date(Date.parse(scheduleDate) + minutes * MINUTE).toISOString();
 let root: string;
+const outputFolders: string[] = [];
 const engines: ReturnType<typeof createScheduler>[] = [];
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-scheduler-"));
@@ -28,12 +30,13 @@ afterEach(async () => {
   engines.splice(0).forEach((engine) => engine.stop());
   vi.useRealTimers(); vi.restoreAllMocks();
   await fs.rm(root, { recursive: true, force: true });
+  await Promise.all(outputFolders.splice(0).map((folder) => fs.rm(folder, { recursive: true, force: true })));
 });
 async function fixture(input: Partial<ScheduleInput> = {}) {
   const agents = new AgentFileStore(root, fakeKeychain(), join(root, "home")); await agents.initialize();
   await agents.save(draft());
   const projects = new ProjectFileStore(root, (id) => agents.has(id)); await projects.initialize();
-  const schedules = new ScheduleFileStore(root); await schedules.initialize();
+  const schedules = new ScheduleFileStore(root, { projects }); await schedules.initialize();
   const saved = await schedules.create(scheduleInput({ trigger: { kind: "interval", every: 1, unit: "minutes" }, ...input }));
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const state = new SchedulerStateStore(root); await state.initialize();
@@ -47,7 +50,8 @@ async function fixture(input: Partial<ScheduleInput> = {}) {
   });
   const runner = { send };
   const onSessionEvent = vi.fn(); const onRunsChanged = vi.fn(); const onStatusChanged = vi.fn(); const isWindowOpen = vi.fn(() => true);
-  const options = { agents, projects, schedules, runner, state, onSessionEvent, onRunsChanged, onStatusChanged, isWindowOpen };
+  const appendOutput = vi.fn(createScheduleOutput(root, projects)); const notify = vi.fn();
+  const options = { appendOutput, notify, agents, projects, schedules, runner, state, onSessionEvent, onRunsChanged, onStatusChanged, isWindowOpen };
   const engine = createScheduler(options); engines.push(engine);
   async function tick(minutes = 1) {
     vi.setSystemTime(Date.now() + (minutes - 1) * MINUTE);
@@ -497,4 +501,85 @@ it("keeps a saved skip when notifying the renderer fails", async () => {
   expect(f.onStatusChanged).toHaveBeenCalledExactlyOnceWith(f.saved.id);
   await f.tick();
   expect(f.runner.send).not.toHaveBeenCalled(); expect(await f.runs()).toHaveLength(1);
+});
+
+async function outputFixture() {
+  const f = await fixture();
+  const folder = await fs.mkdtemp(join(tmpdir(), "loom-scheduler-project-")); outputFolders.push(folder);
+  const project = await f.projects.create({ name: "Output", type: "code", localPath: folder });
+  const saved = await f.schedules.update(f.saved.id, scheduleInput({ trigger: f.saved.trigger, projectId: project.id, output: { file: "notes/log.md", notify: true } }));
+  const writeRun = vi.spyOn(f.schedules, "writeRun");
+  return { ...f, folder, project, saved, writeRun, target: join(folder, "notes/log.md") };
+}
+it.each([false, true])("writes successful replies and notifies after saving one run, manual: %s", async (manual) => {
+  const f = await outputFixture(); await f.engine.start();
+  if (manual) { expect(await f.engine.runNow(f.saved.id)).toEqual({ ok: true }); await vi.waitFor(() => expect(f.callbacks.size).toBe(1), { interval: 1 }); }
+  else await f.tick();
+  await f.done("\n  First   line\nSecond");
+  const [run] = await f.runs();
+  expect(run).toMatchObject({ status: "ran", response: "\n  First   line\nSecond", ...(manual ? { trigger: "manual" } : {}) });
+  expect(run.outputError).toBeUndefined();
+  expect(await fs.readFile(f.target, "utf8")).toBe(S.schedules.output.entry(run.finishedAt!, f.saved.name, run.response!));
+  expect(f.notify).toHaveBeenCalledExactlyOnceWith({ scheduleId: f.saved.id, title: f.saved.name, body: "First line" });
+  expect(f.writeRun).toHaveBeenCalledOnce();
+  expect(f.appendOutput.mock.invocationCallOrder[0]).toBeLessThan(f.writeRun.mock.invocationCallOrder[0]);
+  expect(f.writeRun.mock.invocationCallOrder[0]).toBeLessThan(f.notify.mock.invocationCallOrder[0]);
+});
+it("failed runs notify using the error without appending", async () => {
+  const f = await outputFixture(); await f.engine.start(); await f.tick();
+  const id = [...f.callbacks.keys()][0]; f.callbacks.get(id)!({ sessionId: id, type: "error", code: "notConnected" });
+  await vi.waitFor(() => expect(f.notify).toHaveBeenCalledOnce(), { interval: 1 });
+  expect(f.notify).toHaveBeenCalledWith({ scheduleId: f.saved.id, title: f.saved.name, body: S.schedules.reasons.notConnected });
+  expect(f.appendOutput).not.toHaveBeenCalled(); expect((await f.runs())[0].status).toBe("failed");
+  expect(await fs.readdir(f.folder)).toEqual([]);
+});
+it("skipped runs, including closed-window catch-up, do not append or notify", async () => {
+  const f = await outputFixture(); await f.agents.delete("ada"); await f.engine.start(); await f.tick();
+  f.isWindowOpen.mockReturnValue(false); await f.tick();
+  expect((await f.runs()).every((run) => run.status === "skipped")).toBe(true);
+  expect(f.appendOutput).not.toHaveBeenCalled(); expect(f.notify).not.toHaveBeenCalled();
+});
+it.each(["file link", "parent link", "folder", "data folder", "missing folder", "timeout"])("keeps a successful run and records one private outputError for %s", async (kind) => {
+  const f = await outputFixture(); await f.engine.start(); await f.tick();
+  const protectedFile = join(root, "protected.md"); await fs.writeFile(protectedFile, "Protected");
+  if (kind === "file link" || kind === "folder") {
+    await fs.mkdir(join(f.folder, "notes"));
+    if (kind === "file link") await fs.symlink(protectedFile, f.target); else await fs.mkdir(f.target);
+  }
+  if (kind === "parent link") await fs.symlink(root, join(f.folder, "notes"));
+  if (kind === "data folder") await f.projects.update(f.project.id, { name: "Output", type: "code", localPath: root });
+  if (kind === "missing folder") await fs.rm(f.folder, { recursive: true });
+  const pending = deferred<typeof f.project>();
+  if (kind === "timeout") vi.spyOn(f.projects, "get").mockReturnValueOnce(pending.promise);
+  const id = [...f.callbacks.keys()][0];
+  f.callbacks.get(id)!({ sessionId: id, type: "done", message: { id: "reply", role: "agent", text: "Reply", createdAt: new Date().toISOString() } });
+  if (kind === "timeout") await vi.advanceTimersByTimeAsync(5_000);
+  await vi.waitFor(() => expect(f.onRunsChanged).toHaveBeenCalledWith(f.saved.id), { interval: 1 });
+  expect(await f.runs()).toMatchObject([{ status: "ran", response: "Reply", outputError: S.schedules.output.writeError("notes/log.md") }]);
+  expect(f.writeRun).toHaveBeenCalledOnce(); expect(f.notify).toHaveBeenCalledOnce();
+  expect(await fs.readFile(protectedFile, "utf8")).toBe("Protected");
+  await expect(fs.stat(join(root, "notes"))).rejects.toMatchObject({ code: "ENOENT" });
+  if (kind === "timeout") { pending.resolve(f.project); await vi.advanceTimersByTimeAsync(1); expect(await fs.readdir(f.folder)).toEqual([]); }
+});
+it("records outputError when the folder is already missing before the run starts", async () => {
+  const f = await outputFixture(); await fs.rm(f.folder, { recursive: true });
+  await f.engine.start(); await f.tick();
+  expect(await f.runs()).toMatchObject([{ status: "failed", outputError: S.schedules.output.writeError("notes/log.md") }]);
+  expect(f.runner.send).not.toHaveBeenCalled(); expect(f.appendOutput).not.toHaveBeenCalled();
+});
+it.each(["file", "notify", "neither"])("supports independent output setting %s", async (setting) => {
+  const f = await outputFixture();
+  await f.schedules.update(f.saved.id, scheduleInput({ trigger: f.saved.trigger, projectId: f.project.id,
+    output: { file: setting === "file" ? "notes/log.md" : "", notify: setting === "notify" } }));
+  await f.engine.start(); await f.tick(); await f.done();
+  expect(f.appendOutput).toHaveBeenCalledTimes(setting === "file" ? 1 : 0);
+  expect(f.notify).toHaveBeenCalledTimes(setting === "notify" ? 1 : 0);
+});
+it("output edits discard pending skips without changing the interval beyond an ordinary edit", async () => {
+  const f = await outputFixture(); await f.engine.start();
+  const slot = (await f.engine.status(f.saved.id)).nextRun!;
+  await f.engine.skipNext(f.saved.id, slot);
+  vi.setSystemTime(Date.now() + 1_000);
+  await f.schedules.update(f.saved.id, scheduleInput({ trigger: f.saved.trigger, projectId: f.project.id, output: { notify: true } }));
+  expect(await f.engine.status(f.saved.id)).toEqual({ running: false, nextRun: slot });
 });

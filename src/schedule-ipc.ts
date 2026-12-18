@@ -10,8 +10,10 @@ export function registerScheduleHandlers(
   contents: WebContents,
   store: Pick<ScheduleFileStore, "list" | "create" | "update" | "setEnabled" | "delete" | "listRuns">,
   scheduler: Pick<ReturnType<typeof createScheduler>, "runNow" | "skipNext" | "status">,
+  notificationsSupported: () => boolean = () => false,
 ): void {
   const handle = storageHandler(ipcMain, contents);
+  handle("schedules:notificationsSupported", 0, async () => notificationsSupported());
   handle("schedules:list", 0, () => store.list());
   handle("schedules:create", 1, (input) => store.create(input));
   handle("schedules:update", 2, (id, input) => store.update(id, input));

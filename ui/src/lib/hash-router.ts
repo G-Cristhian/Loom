@@ -1,3 +1,4 @@
+import { onScheduleOpen } from "./schedule-store";
 import { useEffect, useRef, useState } from "react";
 
 const currentRoute = () => location.hash || "#/";
@@ -50,7 +51,8 @@ export function useHashRouter() {
       setRoute(activeRoute.current);
     }
     window.addEventListener("hashchange", change);
-    return () => window.removeEventListener("hashchange", change);
+    const unsubscribe = onScheduleOpen((id) => { location.hash = id === null ? "#/schedules" : schedulePath(id); });
+    return () => { window.removeEventListener("hashchange", change); unsubscribe(); };
   }, []);
 
   function leave(next: string) {

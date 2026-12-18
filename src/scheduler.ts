@@ -11,19 +11,20 @@ import { withFileTimeout } from "./context-file-reader.js";
 import { MAX_REPLY_TEXT, type SessionEvent } from "./sessions/session.js";
 import type { RunNowResult, SavedSchedule, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedules/schedule.js";
 import { MAX_MISSED_SLOTS, MINUTE, minute, scheduleSlots, type Slots } from "./schedules/slots.js";
-import { S } from "./strings.js";
+import { notificationBody, type ScheduleNotification, type ScheduleReply } from "./schedule-output.js";
+import { S, scheduleDateTime } from "./strings.js";
 
 export const SCHEDULE_TIMEOUT_MS = 15 * MINUTE;
 const reasons = S.schedules.reasons;
-const localTime = (time: number) => new Date(time).toLocaleString(undefined, {
-  month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-});
+const localTime = scheduleDateTime;
 
 export function createScheduler(options: {
   schedules: Pick<ScheduleFileStore, "list" | "get" | "writeRun">;
   runner: Pick<ReturnType<typeof createSessionRunner>, "send">;
   agents: Pick<AgentFileStore, "get">; projects: Pick<ProjectFileStore, "get">;
   state: Pick<SchedulerStateStore, "get" | "set">;
+  appendOutput?: (schedule: SavedSchedule, reply: ScheduleReply) => Promise<void>;
+  notify?: (notification: ScheduleNotification) => void;
   now?: () => number;
   setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout;
   isWindowOpen: () => boolean;
@@ -136,7 +137,7 @@ export function createScheduler(options: {
     const run = base(schedule, at, manual);
     let sessionId: string | undefined;
     let sending = true;
-    let outcome: Pick<ScheduleRun, "status" | "error" | "reason" | "response"> | undefined;
+    let outcome: Pick<ScheduleRun, "status" | "error" | "reason" | "response" | "outputError"> | undefined;
     let ended = false;
     let resolve!: () => void;
     const completion = new Promise<void>((done) => { resolve = done; });
@@ -144,12 +145,24 @@ export function createScheduler(options: {
     active.add(schedule.id);
     changed(schedule.id);
     const release = () => { active.delete(schedule.id); pending.delete(completion); resolve(); changed(schedule.id); };
-    const finish = async (result: Pick<ScheduleRun, "status" | "error" | "reason" | "response">) => {
+    const finish = async (result: Pick<ScheduleRun, "status" | "error" | "reason" | "response" | "outputError">) => {
       if (ended) return;
       ended = true;
       if (stopped && result.status === "failed") result = { status: "failed", error: reasons.closedDuringRun };
-      try { await write(schedule, { ...run, ...result, finishedAt: new Date(now()).toISOString(), ...(sessionId ? { sessionId } : {}) }); }
-      finally { release(); }
+      try {
+        const finishedAt = new Date(now()).toISOString();
+        if (result.status === "ran" && schedule.output?.file) {
+          try {
+            if (!options.appendOutput) throw new Error();
+            await options.appendOutput(schedule, { finishedAt, response: result.response! });
+          } catch { result = { ...result, outputError: S.schedules.output.writeError(schedule.output.file) }; }
+        }
+        await write(schedule, { ...run, ...result, finishedAt, ...(sessionId ? { sessionId } : {}) });
+        if (schedule.output?.notify && result.status !== "skipped") {
+          try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody(result) }); }
+          catch { /* Notification failures must not change the saved run. */ }
+        }
+      } finally { release(); }
     };
     try {
       let agent;
@@ -170,7 +183,8 @@ export function createScheduler(options: {
             return project;
           });
         } catch (error) {
-          await finish({ status: "failed", error: error instanceof Error && error.name === "AbortError" ? reasons.projectUnreachable : reasons.projectUnavailable });
+          await finish({ status: "failed", error: error instanceof Error && error.name === "AbortError" ? reasons.projectUnreachable : reasons.projectUnavailable,
+            ...(schedule.output?.file ? { outputError: S.schedules.output.writeError(schedule.output.file) } : {}) });
           return;
         }
         if (!project) { await finish({ status: "skipped", reason: reasons.projectDeleted }); return; }

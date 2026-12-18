@@ -1,3 +1,4 @@
+import type { ProjectFileStore } from "./project-files.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
@@ -7,7 +8,7 @@ import { StorageError } from "./storage-result.js";
 import { nameSlug } from "./text-validation.js";
 import { compareByCreatedAtThenName } from "./saved-items.js";
 import { readBounded } from "./bounded-file-reader.js";
-import type { SavedSchedule, Schedule, ScheduleRun } from "./schedules/schedule.js";
+import type { SavedSchedule, Schedule, ScheduleInput, ScheduleRun } from "./schedules/schedule.js";
 import { normalizeSchedule, normalizeSavedSchedule, normalizeScheduleRun, scheduleEnabled, scheduleId } from "./schedules/schedule-validation.js";
 
 export const MAX_RUN_FILE_BYTES = 2 * 1024 * 1024;
@@ -20,7 +21,7 @@ export class ScheduleFileStore extends SafeDirectory {
   private readonly directory: string;
   private readonly maxRunFileBytes: number;
   private readonly maxRunsBytes: number;
-  constructor(root: string, options: { maxRunFileBytes?: number; maxRunsBytes?: number } = {}) {
+  constructor(root: string, private readonly options: { maxRunFileBytes?: number; maxRunsBytes?: number; projects?: Pick<ProjectFileStore, "get"> } = {}) {
     super(root);
     this.directory = join(this.root, "schedules");
     this.maxRunFileBytes = options.maxRunFileBytes ?? MAX_RUN_FILE_BYTES;
@@ -53,8 +54,15 @@ export class ScheduleFileStore extends SafeDirectory {
       return true;
     });
   }
+  private async validateOutputProject(input: ScheduleInput) {
+    if (!input.output?.file) return;
+    if (!input.projectId || !(await this.options.projects?.get(input.projectId))?.localPath) {
+      throw new StorageError("invalid", "output.file");
+    }
+  }
   async create(input: unknown): Promise<SavedSchedule> {
     const normalized = normalizeSchedule(input);
+    await this.validateOutputProject(normalized);
     return this.queued(async () => {
       const now = new Date().toISOString();
       const schedule: Schedule = { ...normalized, createdAt: now, updatedAt: now };
@@ -74,6 +82,7 @@ export class ScheduleFileStore extends SafeDirectory {
   async update(rawId: unknown, input: unknown): Promise<SavedSchedule> {
     const id = scheduleId(rawId);
     const normalized = normalizeSchedule(input);
+    await this.validateOutputProject(normalized);
     return this.queued(async () => {
       const saved = await this.read(id);
       return this.write(id, { ...normalized, createdAt: saved.createdAt, updatedAt: new Date().toISOString() });

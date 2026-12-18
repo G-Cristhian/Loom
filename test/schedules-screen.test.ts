@@ -728,3 +728,86 @@ it("shows a muted outline Manual badge after status for manual runs only", async
   expect(manual.previousElementSibling?.textContent).toBe(text.history.status.skipped);
   expect(within(historyPanel()).getAllByText(text.history.manual)).toHaveLength(1);
 });
+
+async function outputEditing() {
+  const f = await fixture();
+  const project = (await f.projectStore.list())[0];
+  await f.projectStore.update(project.id, { name: project.name, type: "code", localPath: f.root });
+  const saved = await f.scheduleStore.create(scheduleInput({ projectId: project.id, output: { file: "notes/log.md", notify: true } }));
+  f.open(schedulePath(saved.id)); await screen.findByRole("textbox", { name: text.form.name });
+  await waitFor(() => expect(textbox(text.output.file).disabled).toBe(false));
+  await waitFor(() => expect(active(text.output.notify).disabled).toBe(false));
+  return { ...f, saved, project };
+}
+it("renders and saves independent Output settings and shows saved settings on the detail page", async () => {
+  const f = await outputEditing();
+  expect(screen.getByRole("group", { name: text.output.title })).toBeTruthy();
+  expect(textbox(text.output.file).placeholder).toBe(text.output.placeholder);
+  expect(textbox(text.output.file).value).toBe("notes/log.md"); expect(active(text.output.notify).checked).toBe(true);
+  expect(screen.getByText(text.output.privacy)).toBeTruthy();
+  expect(screen.getByText(text.output.writesTo("notes/log.md"))).toBeTruthy(); expect(screen.getByText(text.output.notifies)).toBeTruthy();
+  await f.user.clear(textbox(text.output.file)); await f.user.type(textbox(text.output.file), "reports/daily.md");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.get(f.saved.id))?.output).toEqual({ file: "reports/daily.md", notify: true });
+  expect(screen.getByText(text.output.writesTo("reports/daily.md"))).toBeTruthy();
+  await f.user.clear(textbox(text.output.file)); await f.user.click(active(text.output.notify));
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(await f.scheduleStore.get(f.saved.id)).not.toHaveProperty("output");
+});
+it("keeps a disabled file draft when switching projects but omits it from the save", async () => {
+  const f = await outputEditing();
+  await f.user.selectOptions(select(text.form.project), "");
+  expect(textbox(text.output.file).disabled).toBe(true); expect(textbox(text.output.file).value).toBe("notes/log.md");
+  expect(screen.getByText(text.output.noFolder)).toBeTruthy();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.get(f.saved.id))?.output).toEqual({ notify: true });
+  await f.user.selectOptions(select(text.form.project), f.project.id);
+  expect(textbox(text.output.file).disabled).toBe(false); expect(textbox(text.output.file).value).toBe("notes/log.md");
+});
+it("disables file output for a project without a local folder and notifications when unsupported", async () => {
+  const f = await fixture(); f.schedules.notificationsSupported.mockResolvedValueOnce({ ok: true, value: false });
+  f.open(NEW_SCHEDULE_ROUTE); await screen.findByRole("option", { name: "App" });
+  await f.user.selectOptions(select(text.form.project), (await f.projectStore.list())[0].id);
+  expect(textbox(text.output.file).disabled).toBe(true); expect(screen.getByText(text.output.noFolder)).toBeTruthy();
+  expect(await screen.findByText(text.output.unsupported)).toBeTruthy(); expect(active(text.output.notify).disabled).toBe(true);
+  expect(screen.getByText(text.output.privacy)).toBeTruthy();
+});
+it("shows main-process file validation errors inline without losing the draft", async () => {
+  const f = await outputEditing(); await f.user.clear(textbox(text.output.file)); await f.user.type(textbox(text.output.file), "../private.md");
+  await f.user.click(button(text.form.save));
+  expect(await screen.findByText(text.output.invalidFile)).toBeTruthy();
+  expect(textbox(text.output.file).getAttribute("aria-invalid")).toBe("true");
+  expect(textbox(text.output.file).value).toBe("../private.md");
+  expect((await f.scheduleStore.get(f.saved.id))?.output?.file).toBe("notes/log.md");
+  await f.user.clear(textbox(text.output.file)); await f.user.type(textbox(text.output.file), "notes/fixed.md");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(screen.queryByText(text.output.invalidFile)).toBeNull();
+});
+it("creates output settings through the new schedule form", async () => {
+  const f = await fixture(); const project = (await f.projectStore.list())[0];
+  await f.projectStore.update(project.id, { name: project.name, type: "code", localPath: f.root });
+  f.open(NEW_SCHEDULE_ROUTE); await screen.findByRole("option", { name: "Ada" });
+  await f.user.type(textbox(text.form.name), "Output schedule"); await f.user.selectOptions(select(text.form.agent), "ada");
+  await f.user.selectOptions(select(text.form.project), project.id); await f.user.type(textbox(text.form.task), "Review");
+  await f.user.type(textbox(text.output.file), "notes/new.md"); await f.user.click(active(text.output.notify));
+  await f.user.click(button(text.form.save)); await screen.findByText(text.output.writesTo("notes/new.md"));
+  expect((await f.scheduleStore.list())[0].output).toEqual({ file: "notes/new.md", notify: true });
+});
+it("shows outputError both in the collapsed summary and expanded run", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const outputError = text.output.writeError("notes/log.md");
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ outputError }), saved.createdAt);
+  f.open(schedulePath(saved.id)); await screen.findByText(text.history.count(1));
+  const summary = historyPanel().querySelector("summary")!;
+  expect(within(summary).getByText(outputError).classList.contains("hint")).toBe(true);
+  await f.user.click(summary); expect(within(historyPanel()).getByRole("heading", { name: text.history.outputError })).toBeTruthy();
+  expect(within(historyPanel()).getAllByText(outputError)).toHaveLength(2);
+});
+it("routes notification open events to the schedule with Run history and null to the list", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput()); f.open("#/sessions");
+  await act(async () => f.emitScheduleOpen(saved.id));
+  await screen.findByRole("textbox", { name: text.form.name });
+  expect(location.hash).toBe(schedulePath(saved.id)); expect(await screen.findByText(text.history.count(0))).toBeTruthy();
+  await act(async () => f.emitScheduleOpen(null));
+  await screen.findByText(text.select); expect(location.hash).toBe("#/schedules");
+});

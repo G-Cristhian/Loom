@@ -1,3 +1,4 @@
+import type { StorageResult } from "../src/storage-result.js";
 import type { GeminiBridge, GeminiStatus } from "../src/gemini-bridge.js";
 import { ProfileFileStore } from "../src/profile-files.js";
 import type { Profile, SavedProfile, StorageUsage, ExportResult } from "../src/profile/profile.js";
@@ -60,7 +61,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   for (const project of initialProjects) await projectStore.create(project);
   const templateStore = new TemplateFileStore(root);
   await templateStore.initialize();
-  const scheduleStore = new ScheduleFileStore(root);
+  const scheduleStore = new ScheduleFileStore(root, { projects: projectStore });
   await scheduleStore.initialize();
   const teamStore = new TeamFileStore(root, (id) => store.has(id));
   await teamStore.initialize();
@@ -90,6 +91,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const emitSession = (event: SessionEvent) => listeners.forEach((callback) => callback(event));
   const statusListeners = new Set<(id: string) => void>();
   const emitStatusChanged = (id: string) => statusListeners.forEach((callback) => callback(id));
+  const openListeners = new Set<(id: string | null) => void>();
+  const emitScheduleOpen = (id: string | null) => openListeners.forEach((callback) => callback(id));
   const runListeners = new Set<(id: string) => void>();
   const emitRunsChanged = (id: string) => runListeners.forEach((callback) => callback(id));
   contents.send.mockImplementation((channel, event) => {
@@ -162,6 +165,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     delete: vi.fn((id: string) => invoke<void>("templates:delete", id)),
   } satisfies TemplateBridge;
   const schedules = {
+    notificationsSupported: vi.fn(async (): Promise<StorageResult<boolean>> => ({ ok: true, value: true })),
+    onOpen: vi.fn((callback: (id: string | null) => void) => { openListeners.add(callback); return () => { openListeners.delete(callback); }; }),
     list: vi.fn(() => invoke<SavedSchedule[]>("schedules:list")),
     create: vi.fn((input: ScheduleInput) => invoke<SavedSchedule>("schedules:create", input)),
     update: vi.fn((id: string, input: ScheduleInput) => invoke<SavedSchedule>("schedules:update", id, input)),
@@ -188,7 +193,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   } satisfies EditorBridge;
   window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, schedules, claude, codex, gemini, sessions };
   await loadTheme();
-  return { ...bridge, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

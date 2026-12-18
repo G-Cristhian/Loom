@@ -73,6 +73,10 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
         <ScheduleForm key={`form-${id}`} initial={isNew ? undefined : selected} resources={resources}
           toggling={pending[id] !== undefined} onSave={save} onBusyChange={setFormBusy} onDirtyChange={onDirtyChange}
           onDelete={async () => { if (selected) { await deleteSchedule(selected.id); remove(selected.id); navigate("#/schedules"); } }} />
+        {!isNew && selected?.output && <div className="form">
+          {selected.output.file && <Hint>{text.output.writesTo(selected.output.file)}</Hint>}
+          {selected.output.notify && <Hint>{text.output.notifies}</Hint>}
+        </div>}
         {!isNew && selected && <ScheduleControls key={`controls-${selected.id}`} schedule={selected} />}
         {!isNew && selected && <RunHistory key={`history-${selected.id}`} id={selected.id} />}
       </> : <EmptyState className="schedules-center">
