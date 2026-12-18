@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { S } from "../../src/strings";
 import { createAgentDraft, type AgentDraft } from "../../src/agents/agent.js";
-import { AGENT_TEMPLATES, createAgentTemplateDraft, type AgentTemplate } from "../../src/agents/agent-templates.js";
+import { AGENT_TEMPLATES, createAgentTemplateDraft, type AgentTemplate, type AgentTemplateId } from "../../src/agents/agent-templates.js";
 import { BACKENDS } from "../../src/agents/agent-data.js";
 import { AgentBuilder } from "./agent-builder";
 import type { AgentFormProps } from "./builder/use-agent-form";
+import { FormHeader } from "./builder/form-header";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 
@@ -12,18 +13,21 @@ const text = S.builder.templatePicker;
 
 export function NewAgent(props: AgentFormProps) {
   const [selection, setSelection] = useState<{ draft: AgentDraft; template?: AgentTemplate } | null>(null);
+  const [previousTemplateId, setPreviousTemplateId] = useState<AgentTemplateId | null>(null);
+  const titleId = useId();
 
   if (selection) return <AgentBuilder {...props} preset={selection.draft} template={selection.template}
-    onChangeTemplate={() => setSelection(null)} />;
+    onChangeTemplate={() => {
+      setPreviousTemplateId(selection.template?.id ?? null);
+      setSelection(null);
+    }} />;
 
   return <div className="builder">
-    <header className="page-head">
-      <div><h1>{text.title}</h1><p className="description">{text.description}</p></div>
-      <Button type="button" variant="outline" onClick={props.onExit}>{S.builder.cancel}</Button>
-    </header>
-    <div role="group" aria-label={text.title} className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <FormHeader title={text.title} titleId={titleId} description={text.description} saveLabel={S.builder.save}
+      saving={false} error={null} showSave={false} onCancel={props.onExit} />
+    <div role="group" aria-labelledby={titleId} className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       <Card className="gap-0 p-0">
-        <Button type="button" variant="ghost" autoFocus className="h-full w-full flex-col items-stretch gap-3 whitespace-normal rounded-xl p-5 text-left"
+        <Button type="button" variant="ghost" autoFocus={previousTemplateId === null} className="h-full w-full flex-col items-stretch gap-3 whitespace-normal rounded-xl p-5 text-left"
           aria-labelledby="template-blank-name" aria-describedby="template-blank-description"
           onClick={() => setSelection({ draft: createAgentDraft() })}>
           <span id="template-blank-name" className="text-base font-semibold">{text.blank}</span>
@@ -31,7 +35,7 @@ export function NewAgent(props: AgentFormProps) {
         </Button>
       </Card>
       {AGENT_TEMPLATES.map((template) => <Card key={template.id} className="gap-0 p-0">
-        <Button type="button" variant="ghost"
+        <Button type="button" variant="ghost" autoFocus={previousTemplateId === template.id}
           className="h-full w-full flex-col items-stretch gap-3 whitespace-normal rounded-xl p-5 text-left"
           aria-labelledby={`template-${template.id}-name`} aria-describedby={`template-${template.id}-description`}
           onClick={() => setSelection({ draft: createAgentTemplateDraft(template.id), template })}>

@@ -35,8 +35,13 @@ function shape(value: unknown): unknown {
 
 it("opens with Start blank and five named cards showing descriptions, providers, and text file types", () => {
   openPicker();
-  expect(screen.getByRole("heading", { name: text.title, level: 1 })).toBeTruthy();
-  const choices = within(screen.getByRole("group", { name: text.title }));
+  const heading = screen.getByRole("heading", { name: text.title, level: 1 });
+  const group = screen.getByRole("group", { name: text.title });
+  expect(heading.id).not.toBe("");
+  expect(group.getAttribute("aria-labelledby")).toBe(heading.id);
+  expect(group.hasAttribute("aria-label")).toBe(false);
+  expect(screen.queryByRole("button", { name: S.builder.save })).toBeNull();
+  const choices = within(group);
   expect(choices.getAllByRole("button").map((card) => card.getAttribute("aria-labelledby")))
     .toEqual(["template-blank-name", ...AGENT_TEMPLATES.map(({ id }) => `template-${id}-name`)]);
   expect(document.activeElement).toBe(button(text.blank));
@@ -63,7 +68,7 @@ it("Start blank uses the unchanged blank draft and supports keyboard activation"
   await user.keyboard("{Enter}");
   expect(textbox(S.identity.name).value).toBe("");
   expect(textbox(S.identity.role).value).toBe("");
-  expect(screen.queryByText(text.contextHint, { exact: false })).toBeNull();
+  expect(screen.queryByText(text.startedHint(S.agentTemplates.research.name, S.agentTemplates.research.contextFileTypes))).toBeNull();
   await user.type(textbox(S.identity.name), "Blank agent");
   await user.click(button(S.builder.save));
   await waitFor(() => expect(bridge.save).toHaveBeenCalledOnce());
@@ -83,9 +88,8 @@ it.each(AGENT_TEMPLATES)("$id fills the builder and saves through the existing p
   expect(textbox(S.identity.name).value).toBe(template.name);
   expect(textbox(S.identity.role).value).toBe(template.role);
   expect(screen.getByRole("radio", { name: S.identity.colors[template.color] }).getAttribute("aria-checked")).toBe("true");
-  const hint = screen.getByText(text.startedFrom(template.name), { exact: false });
-  expect(hint.textContent).toContain(text.contextFiles(template.contextFileTypes));
-  expect(hint.textContent).toContain(text.contextHint);
+  const hint = screen.getByText(text.startedHint(template.name, template.contextFileTypes));
+  expect(hint.textContent).toBe(`Started from ${template.name}. Suggested context files: ${template.contextFileTypes.join(", ")}. After saving, add files in Context files on the agent's profile.`);
   expect(screen.queryByRole("button", { name: S.contextFiles.add })).toBeNull();
   await user.click(section("harness"));
   for (const block of HARNESS_BLOCKS) expect(textbox(S.harness.blocks[block]).value).toBe(template.harness[block]);
@@ -142,10 +146,28 @@ it.each([text.blank, ...AGENT_TEMPLATES.map(({ name }) => name)])("changes an un
   await user.click(button(text.change));
   expect(screen.getByRole("heading", { name: text.title })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(document.activeElement).toBe(button(text.blank));
+  expect(document.activeElement).toBe(button(name));
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(await screen.findByText(S.home.noProjects)).toBeTruthy();
+});
+
+it.each([text.blank, ...AGENT_TEMPLATES.map(({ name }) => name)])("leaves an unchanged %s builder draft without a prompt", async (name) => {
+  const user = openPicker();
+  await user.click(button(name));
+  expect(screen.getByRole("heading", { name: S.builder.title })).toBeTruthy();
+  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  expect(await screen.findByText(S.home.noProjects)).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each([text.blank, ...AGENT_TEMPLATES.map(({ name }) => name)])("prompts before leaving an edited %s builder draft", async (name) => {
+  const user = openPicker();
+  await user.click(button(name));
+  await user.type(textbox(S.identity.name), " edited");
+  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
+  expect(screen.queryByText(S.home.noProjects)).toBeNull();
 });
 
 it("keeps edits when declined and discards them only when changing templates is confirmed", async () => {
@@ -155,7 +177,7 @@ it("keeps edits when declined and discards them only when changing templates is 
   await user.click(button(text.change));
   let dialog = within(screen.getByRole("dialog", { name: text.changeTitle }));
   expect(dialog.getByText(text.changeDescription)).toBeTruthy();
-  await user.click(dialog.getByRole("button", { name: text.keep }));
+  await user.click(dialog.getByRole("button", { name: S.builder.stay }));
   expect(textbox(S.identity.name).value).toBe(S.agentTemplates.research.name + " edited");
   expect(document.activeElement).toBe(button(text.change));
   await user.click(button(text.change));
@@ -165,7 +187,7 @@ it("keeps edits when declined and discards them only when changing templates is 
   dialog = within(screen.getByRole("dialog", { name: text.changeTitle }));
   await user.click(dialog.getByRole("button", { name: text.confirm }));
   expect(screen.getByRole("heading", { name: text.title })).toBeTruthy();
-  expect(document.activeElement).toBe(button(text.blank));
+  expect(document.activeElement).toBe(button(S.agentTemplates.research.name));
   await user.click(button(S.agentTemplates.meetings.name));
   expect(textbox(S.identity.name).value).toBe(S.agentTemplates.meetings.name);
   await user.click(button(text.change));
@@ -184,7 +206,7 @@ it.each(["invalid", "formatting"])("confirms when only %s raw harness edits diff
   fireEvent.change(textbox(S.harness.rawLabel), { target: { value } });
   await user.click(button(text.change));
   const dialog = within(screen.getByRole("dialog", { name: text.changeTitle }));
-  await user.click(dialog.getByRole("button", { name: text.keep }));
+  await user.click(dialog.getByRole("button", { name: S.builder.stay }));
   expect(textbox(S.harness.rawLabel).value).toBe(value);
   if (kind === "formatting") {
     await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
@@ -216,7 +238,7 @@ it("clears backend and API key edits when choosing another template", async () =
   await user.selectOptions(select(S.backend.picker), "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "fixture-only-key");
   await user.click(button(text.change));
-  await user.click(button(text.keep));
+  await user.click(button(S.builder.stay));
   expect((screen.getByLabelText(S.backend.apiKey) as HTMLInputElement).value).toBe("fixture-only-key");
   await user.click(button(text.change));
   await user.click(button(text.confirm));
@@ -258,5 +280,5 @@ it("the edit route opens the saved agent directly without template controls or h
   expect(textbox(S.identity.name).value).toBe(draft.identity.name);
   expect(screen.queryByRole("heading", { name: text.title })).toBeNull();
   expect(screen.queryByRole("button", { name: text.change })).toBeNull();
-  expect(screen.queryByText(text.contextHint, { exact: false })).toBeNull();
+  expect(screen.queryByText(text.startedHint(S.agentTemplates.email.name, S.agentTemplates.email.contextFileTypes))).toBeNull();
 });

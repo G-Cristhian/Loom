@@ -36,7 +36,7 @@ export function AgentBuilder({ onExit, preset, template, onChangeTemplate, ...ac
           onClick={() => { if (form.dirty) setConfirmChange(true); else onChangeTemplate(); }}>{text.change}</Button>}
       </FormHeader>
       {template && <Hint>
-        {text.startedFrom(template.name)}{" "}{text.contextFiles(template.contextFileTypes)}{" "}{text.contextHint}
+        {text.startedHint(template.name, template.contextFileTypes)}
       </Hint>}
       <Tabs orientation="vertical" value={section} onValueChange={setSection} className="builder-layout">
         <TabsList aria-label={S.builder.navigation} className="sticky top-[calc(var(--topbar-h)+24px)] w-full self-start gap-2">
@@ -63,7 +63,7 @@ export function AgentBuilder({ onExit, preset, template, onChangeTemplate, ...ac
             <DialogDescription>{text.changeDescription}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline">{text.keep}</Button></DialogClose>
+            <DialogClose asChild><Button type="button" variant="outline">{S.builder.stay}</Button></DialogClose>
             <Button type="button" onClick={onChangeTemplate}>{text.confirm}</Button>
           </DialogFooter>
         </DialogContent>

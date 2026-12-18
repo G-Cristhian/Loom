@@ -4,7 +4,7 @@ import { createAgentDraft, type AgentDraft } from "./agent.js";
 
 export type AgentTemplateId = keyof typeof S.agentTemplates;
 
-export const AGENT_TEMPLATES = [
+export const AGENT_TEMPLATES = Object.freeze(([
   { id: "research", provider: "claude", color: "blue", ...S.agentTemplates.research },
   { id: "codeReview", provider: "codex", color: "green", ...S.agentTemplates.codeReview },
   { id: "email", provider: "claude", color: "violet", ...S.agentTemplates.email },
@@ -14,7 +14,11 @@ export const AGENT_TEMPLATES = [
   id: AgentTemplateId; provider: CliBackendId; color: AgentColor;
   name: string; role: string; description: string;
   contextFileTypes: readonly string[]; harness: Readonly<AgentDraft["harness"]>;
-}[];
+}[]).map((template) => Object.freeze({
+  ...template,
+  harness: Object.freeze({ ...template.harness }),
+  contextFileTypes: Object.freeze([...template.contextFileTypes]),
+})));
 
 export type AgentTemplate = typeof AGENT_TEMPLATES[number];
 

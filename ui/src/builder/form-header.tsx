@@ -3,13 +3,14 @@ import { S } from "../../../src/strings";
 import { Button } from "../components/ui/button";
 import { Hint } from "../shared";
 
-export function FormHeader({ title, description, saveLabel, saving, error, onCancel, onSave, showSave = true, children }: {
+export function FormHeader({ title, titleId, description, saveLabel, saving, error, onCancel, onSave, showSave = true, children }: {
   title: string; description: string; saveLabel: string; saving: boolean; error: string | null;
+  titleId?: string;
   onCancel: () => void; onSave?: () => void; showSave?: boolean;
   children?: ReactNode;
 }) {
   return <header className="page-head">
-    <div><h1>{title}</h1><p className="description">{description}</p></div>
+    <div><h1 id={titleId}>{title}</h1><p className="description">{description}</p></div>
     <div className="form-actions">
       <div className="button-row">
         {children}

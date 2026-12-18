@@ -29,16 +29,36 @@ it.each(AGENT_TEMPLATES)("$id passes save validation with the recommended first 
   expect(draft.tools.terminal).toEqual({ permission: "none", allowedCommands: "" });
 });
 
-it.each(AGENT_TEMPLATES)("$id has all its wording and text file suggestions in strings.ts", (template) => {
-  const copy = S.agentTemplates[template.id];
-  expect(template).toMatchObject(copy);
-  for (const value of [copy.name, copy.role, copy.description, ...HARNESS_BLOCKS.map((block) => copy.harness[block])]) {
+it.each(AGENT_TEMPLATES)("$id has non-empty wording and text file suggestions", (template) => {
+  for (const value of [template.name, template.role, template.description, ...HARNESS_BLOCKS.map((block) => template.harness[block])]) {
     expect(value.trim().length).toBeGreaterThan(0);
   }
-  expect(copy.name).toContain("Agent");
-  expect(copy.role).not.toContain("\n");
-  expect(copy.contextFileTypes.length).toBeGreaterThan(0);
-  for (const extension of copy.contextFileTypes) expect([".md", ".txt", ".csv", ".ts", ".py", ".vtt", ".srt"]).toContain(extension);
+  expect(template.name).toContain("Agent");
+  expect(template.role).not.toContain("\n");
+  expect(template.contextFileTypes.length).toBeGreaterThan(0);
+  for (const extension of template.contextFileTypes) {
+    expect(extension).toMatch(/^\./);
+    expect([".md", ".txt", ".csv", ".ts", ".py", ".vtt", ".srt"]).toContain(extension);
+  }
+});
+
+it.each(AGENT_TEMPLATES)("$id lists forbidden actions in a single sentence with one terminal period", (template) => {
+  expect(template.harness.never).toMatch(/^[^.!?]+\.$/);
+});
+
+it("freezes the template list without freezing the strings catalog", () => {
+  expect(Object.isFrozen(AGENT_TEMPLATES)).toBe(true);
+  expect(Object.isFrozen(S)).toBe(false);
+  expect(Object.isFrozen(S.agentTemplates)).toBe(false);
+});
+
+it.each(AGENT_TEMPLATES)("$id freezes independent copies of its nested values", (template) => {
+  const source = S.agentTemplates[template.id];
+  expect(template).not.toBe(source);
+  expect(template.harness).not.toBe(source.harness);
+  expect(template.contextFileTypes).not.toBe(source.contextFileTypes);
+  for (const value of [template, template.harness, template.contextFileTypes]) expect(Object.isFrozen(value)).toBe(true);
+  for (const value of [source, source.harness, source.contextFileTypes]) expect(Object.isFrozen(value)).toBe(false);
 });
 
 it.each(AGENT_TEMPLATES)("$id returns independent mutable drafts at every level", (template) => {

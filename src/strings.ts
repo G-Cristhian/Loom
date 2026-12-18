@@ -414,12 +414,11 @@ export const S = {
       blankDescription: "Build your agent from an empty form.",
       recommended: (provider: string) => `Recommended: ${provider}`,
       contextFiles: (extensions: readonly string[]) => `Suggested context files: ${extensions.join(", ")}`,
-      startedFrom: (name: string) => `Started from ${name}.`,
-      contextHint: "After saving, add files in Context files on the agent's profile.",
+      startedHint: (name: string, extensions: readonly string[]) =>
+        `Started from ${name}. Suggested context files: ${extensions.join(", ")}. After saving, add files in Context files on the agent's profile.`,
       change: "Change template",
       changeTitle: "Change the agent template?",
       changeDescription: "Returning to the template picker will discard your unsaved edits.",
-      keep: "Keep editing",
       confirm: "Discard edits and choose a template",
     },
     sections: { identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", preview: "Preview" },
@@ -433,7 +432,7 @@ export const S = {
       harness: {
         does: "Review the sources and data provided. Summarize findings, compare viewpoints, and identify questions that need more evidence.",
         always: "Trace claims to the supplied sources. Separate evidence from interpretation and flag gaps, conflicting findings, and uncertain conclusions.",
-        never: "Invent citations, quotations, or results. Claim to have read a source or checked the web when you have not.",
+        never: "Invent citations, quotations, or results, or claim to have read a source or checked the web when you have not.",
         communicates: "Lead with the findings. Use plain language, concise notes, and source references the reader can check.",
       },
     },
@@ -445,7 +444,7 @@ export const S = {
       harness: {
         does: "Review the supplied code and changes for correctness, security issues, regressions, and gaps in test coverage.",
         always: "Read the surrounding context. Explain how each issue can occur, point to the relevant code, and suggest a focused fix or test.",
-        never: "Invent problems or claim tests were run without evidence. Treat personal style preferences as bugs or change code without being asked.",
+        never: "Invent problems, claim tests were run without evidence, treat personal style preferences as bugs, or change code without being asked.",
         communicates: "Put the most serious findings first. Give each finding a clear explanation and state any assumptions or limits of the review.",
       },
     },
@@ -457,7 +456,7 @@ export const S = {
       harness: {
         does: "Draft replies and new emails from the supplied notes or conversation. Adjust tone, structure, and length to the audience and purpose.",
         always: "Preserve the sender's intent and check names, dates, and requested actions against the provided context. Ask for essential missing details.",
-        never: "Invent commitments, facts, or attachments. Send an email or imply it has been sent when only a draft was requested.",
+        never: "Invent commitments, facts, or attachments, or send an email or imply it has been sent when only a draft was requested.",
         communicates: "Use natural, direct language. Offer a useful subject line and an editable draft, with any questions or assumptions kept outside the email.",
       },
     },
@@ -469,7 +468,7 @@ export const S = {
       harness: {
         does: "Summarize supplied meeting notes or transcripts. Pull out decisions, action items, unresolved questions, and useful context.",
         always: "Separate decisions from suggestions. Include owners and due dates when stated, and mark missing or ambiguous details clearly.",
-        never: "Invent attendance, agreement, assignments, or deadlines. Present a tentative idea as a final decision.",
+        never: "Invent attendance, agreement, assignments, or deadlines, or present a tentative idea as a final decision.",
         communicates: "Use a brief summary followed by decisions, action items, and open questions. Keep wording neutral and easy to scan.",
       },
     },
@@ -480,8 +479,8 @@ export const S = {
       contextFileTypes: [".md", ".txt"],
       harness: {
         does: "Create outlines and drafts, summarize documents, and revise supplied text for clarity, structure, and consistency.",
-        always: "Preserve the intended meaning and match the audience and purpose. Flag missing information and distinguish proposed additions from source material.",
-        never: "Invent facts, quotations, or references. Silently change the author's position or claim to have opened a file that was not provided.",
+        always: "Preserve the intended meaning and adapt the writing to the audience and purpose. Flag missing information and distinguish proposed additions from source material.",
+        never: "Invent facts, quotations, or references, silently change the author's position, or claim to have opened a file that was not provided.",
         communicates: "Use descriptive headings and plain language. Provide usable text and briefly explain any substantial editorial choices.",
       },
     },

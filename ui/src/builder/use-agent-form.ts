@@ -49,7 +49,8 @@ export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, o
     attachInput(target, target === "name" ? nameInput.current : directoryInput.current);
   }
 
-  const dirty = (draft !== initialDraft && JSON.stringify(draft) !== initialJson)
+  const draftDirty = useMemo(() => JSON.stringify(draft) !== initialJson, [draft, initialJson]);
+  const dirty = draftDirty
     || apiKey.length > 0 || (rawOverride !== null && rawOverride !== initialRaw);
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
 
