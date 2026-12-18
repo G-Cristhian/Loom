@@ -13,11 +13,12 @@ export interface AgentFormProps {
 
 interface UseAgentFormProps extends AgentFormProps {
   initial?: Agent;
+  preset?: AgentDraft;
   onInvalid: (section: EditSection) => void;
 }
 
-export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid }: UseAgentFormProps) {
-  const [initialDraft] = useState(() => initial ? agentDraft(initial) : createAgentDraft());
+export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, onInvalid }: UseAgentFormProps) {
+  const [initialDraft] = useState(() => initial ? agentDraft(initial) : preset ?? createAgentDraft());
   const [draft, setDraft] = useState(initialDraft);
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
@@ -48,10 +49,10 @@ export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid
     attachInput(target, target === "name" ? nameInput.current : directoryInput.current);
   }
 
-  useEffect(() => {
-    onDirtyChange((draft !== initialDraft && JSON.stringify(draft) !== initialJson)
-      || apiKey.length > 0 || (rawOverride !== null && rawOverride !== initialRaw));
-  }, [draft, initialDraft, initialJson, initialRaw, rawOverride, apiKey, onDirtyChange]);
+  const draftDirty = useMemo(() => JSON.stringify(draft) !== initialJson, [draft, initialJson]);
+  const dirty = draftDirty
+    || apiKey.length > 0 || (rawOverride !== null && rawOverride !== initialRaw);
+  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
 
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useEffect(() => { setApiKey(""); }, [draft.backend.id]);
@@ -110,7 +111,7 @@ export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid
   }
 
   return {
-    draft, setDraft, apiKey, setApiKey, saving, hasApiKey: initial?.hasApiKey ?? false,
+    draft, setDraft, apiKey, setApiKey, saving, dirty, hasApiKey: initial?.hasApiKey ?? false,
     raw, rawMode, setRawMode, rawError, nameError, directoryError,
     saveError, attachInput, patch, changeHarness, changeRaw, save,
   };
