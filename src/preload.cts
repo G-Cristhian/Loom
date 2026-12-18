@@ -62,6 +62,14 @@ const bridge: LoomBridge = {
     save: (input, id) => ipcRenderer.invoke("templates:save", input, id),
     delete: (id) => ipcRenderer.invoke("templates:delete", id),
   },
+  schedules: {
+    list: () => ipcRenderer.invoke("schedules:list"),
+    create: (input) => ipcRenderer.invoke("schedules:create", input),
+    update: (id, input) => ipcRenderer.invoke("schedules:update", id, input),
+    setEnabled: (id, enabled) => ipcRenderer.invoke("schedules:setEnabled", id, enabled),
+    delete: (id) => ipcRenderer.invoke("schedules:delete", id),
+    listRuns: (id) => ipcRenderer.invoke("schedules:listRuns", id),
+  },
   teams: {
     list: () => ipcRenderer.invoke("teams:list"),
     create: (input) => ipcRenderer.invoke("teams:create", input),

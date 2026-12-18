@@ -1,0 +1,394 @@
+// @vitest-environment jsdom
+import { createElement } from "react";
+import fs from "node:fs/promises";
+import { join } from "node:path";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import cronstrue from "cronstrue";
+import { App } from "../ui/src/App";
+import { S } from "../src/strings.js";
+import { NEW_SCHEDULE_ROUTE, parseScheduleRoute, schedulePath } from "../ui/src/lib/hash-router";
+import { relativeRunTime } from "../ui/src/schedules/run-history";
+import { button, installFakeBridge, select, textbox } from "./fake-bridge.js";
+import { deferred, savedAgent } from "./agent-fixtures.js";
+import { scheduleDate, scheduleInput, scheduleRun } from "./schedule-fixtures.js";
+import type { ScheduleInput } from "../src/schedules/schedule.js";
+
+const text = S.schedules;
+afterEach(() => { cleanup(); localStorage.clear(); history.replaceState(null, "", "#/"); vi.restoreAllMocks(); });
+async function fixture() {
+  const f = await installFakeBridge([savedAgent()], [{ name: "App", type: "code" }]);
+  const open = (route = "#/schedules") => { history.replaceState(null, "", route); return render(createElement(App)); };
+  return { ...f, open, user: userEvent.setup() };
+}
+async function editing(input: Partial<ScheduleInput> = {}) {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput(input)); f.open(schedulePath(saved.id));
+  await screen.findByRole("textbox", { name: text.form.name });
+  await waitFor(() => expect(select(text.form.agent).disabled).toBe(false));
+  return { ...f, saved };
+}
+const active = (name: string = text.form.enabled) => screen.getByRole("switch", { name }) as HTMLInputElement;
+const list = () => within(screen.getByRole("complementary", { name: text.title }));
+const historyPanel = () => screen.getByText(text.history.title).closest("details")!;
+
+it("parses schedule routes like the other item routes and distinguishes prefixes", () => {
+  expect(parseScheduleRoute("#/schedules")).toEqual({ id: "", editing: false });
+  expect(parseScheduleRoute(NEW_SCHEDULE_ROUTE)).toEqual({ id: "new", editing: false });
+  expect(parseScheduleRoute(schedulePath("daily-review"))).toEqual({ id: "daily-review", editing: false });
+  expect(parseScheduleRoute("#/schedules-other")).toBeNull(); expect(parseScheduleRoute("#/sessions")).toBeNull();
+});
+it("renders the empty screen and create links with an active nav item", async () => {
+  const f = await fixture(); f.open();
+  expect(await screen.findByRole("heading", { name: text.empty })).toBeTruthy();
+  expect(screen.getByText(text.emptyHint)).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: text.new })).toHaveLength(2);
+  expect(screen.getByRole("link", { name: S.nav.schedules }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByText(text.empty).parentElement?.querySelector("svg")).toBeTruthy();
+  expect(f.schedules.listRuns).not.toHaveBeenCalled();
+});
+it.each(["#/schedules", "#/schedules/unknown", "#/schedules/a/b"])("shows the selection hint for %s", async (route) => {
+  const f = await fixture(); await f.scheduleStore.create(scheduleInput()); f.open(route);
+  expect(await screen.findByText(text.select)).toBeTruthy(); expect(screen.queryByRole("textbox", { name: text.form.name })).toBeNull();
+  expect(await list().findByText("Ada · Every day")).toBeTruthy();
+});
+it("retries schedule loading after a safe error", async () => {
+  const f = await fixture(); const pending = deferred<Awaited<ReturnType<typeof f.schedules.list>>>();
+  f.schedules.list.mockReturnValueOnce(pending.promise); f.open();
+  expect(screen.getByText(text.loading)).toBeTruthy();
+  await act(async () => pending.resolve({ ok: false, code: "storage" }));
+  expect(await screen.findByText(text.loadError)).toBeTruthy();
+  await f.user.click(button(S.common.retry));
+  expect(await screen.findByText(text.empty)).toBeTruthy(); expect(f.schedules.list).toHaveBeenCalledTimes(2);
+});
+it("creates a schedule using agent/project pickers and navigates to its selected form without running anything", async () => {
+  const f = await fixture(); f.open(NEW_SCHEDULE_ROUTE);
+  await screen.findByRole("option", { name: "Ada" });
+  expect(button(text.form.save).disabled).toBe(true); expect(active().checked).toBe(true);
+  expect(select(text.form.project).value).toBe("");
+  await f.user.type(textbox(text.form.name), "Morning review");
+  await f.user.selectOptions(select(text.form.agent), "ada");
+  await f.user.selectOptions(select(text.form.project), "app");
+  await f.user.type(textbox(text.form.task), "Check the build.");
+  await f.user.click(button(text.form.save));
+  await waitFor(() => expect(location.hash).toBe("#/schedules/morning-review"));
+  expect(f.schedules.create).toHaveBeenCalledExactlyOnceWith({ name: "Morning review", agentId: "ada", projectId: "app", prompt: "Check the build.",
+    enabled: true, trigger: { kind: "interval", every: 1, unit: "hours" } });
+  expect(list().getByRole("link", { name: "Morning review" }).closest(".schedule-row")?.getAttribute("aria-current")).toBe("page");
+  expect(await f.scheduleStore.listRuns("morning-review")).toEqual([]);
+  expect(f.sessionSpawn.start).not.toHaveBeenCalled(); expect(f.sessions.send).not.toHaveBeenCalled();
+});
+it("selects a saved schedule, edits it, saves in place and keeps its id and creation date", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput()); f.open();
+  await f.user.click(await list().findByRole("link", { name: saved.name }));
+  await screen.findByRole("textbox", { name: text.form.name });
+  await f.user.clear(textbox(text.form.name)); await f.user.type(textbox(text.form.name), "Renamed");
+  await f.user.clear(textbox(text.form.task)); await f.user.type(textbox(text.form.task), "Changed task");
+  await f.user.click(active()); await f.user.click(button(text.form.save));
+  await screen.findByText(text.saved);
+  expect(await f.scheduleStore.list()).toEqual([{ ...saved, name: "Renamed", prompt: "Changed task", enabled: false, updatedAt: expect.any(String) }]);
+  expect(location.hash).toBe(schedulePath(saved.id));
+  expect(active(text.toggleLabel("Renamed")).checked).toBe(false);
+});
+it("keeps edits on save failure and retries without duplicating submissions", async () => {
+  const f = await editing(); const pending = deferred<Awaited<ReturnType<typeof f.schedules.update>>>();
+  f.schedules.update.mockReturnValueOnce(pending.promise);
+  await f.user.type(textbox(text.form.task), " More detail"); await f.user.click(button(text.form.save));
+  expect(button(text.form.save).disabled).toBe(true);
+  expect(active(text.toggleLabel(f.saved.name)).disabled).toBe(true);
+  await f.user.click(button(text.form.save)); expect(f.schedules.update).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve({ ok: false, code: "storage" }));
+  expect(await screen.findByText(text.saveError)).toBeTruthy(); expect(textbox(text.form.task).value).toBe("Review the changes. More detail");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(f.schedules.update).toHaveBeenCalledTimes(2);
+});
+it("saves a list toggle immediately, disables it while pending and preserves unsaved form edits", async () => {
+  const f = await editing(); const pending = deferred<Awaited<ReturnType<typeof f.schedules.setEnabled>>>();
+  f.schedules.setEnabled.mockReturnValueOnce(pending.promise);
+  await f.user.type(textbox(text.form.name), " draft"); await f.user.type(textbox(text.form.task), " draft");
+  const rowSwitch = active(text.toggleLabel(f.saved.name));
+  expect(rowSwitch.closest("button")).toBeNull(); expect(rowSwitch.closest("a")).toBeNull();
+  await f.user.click(rowSwitch);
+  expect(rowSwitch.checked).toBe(false); expect(rowSwitch.disabled).toBe(true); expect(button(text.form.save).disabled).toBe(true);
+  expect(f.schedules.setEnabled).toHaveBeenCalledExactlyOnceWith(f.saved.id, false); expect(f.schedules.update).not.toHaveBeenCalled();
+  const toggled = await f.scheduleStore.setEnabled(f.saved.id, false);
+  await act(async () => pending.resolve({ ok: true, value: toggled }));
+  await waitFor(() => expect(rowSwitch.disabled).toBe(false));
+  expect(textbox(text.form.name).value).toBe(f.saved.name + " draft"); expect(textbox(text.form.task).value).toBe(f.saved.prompt + " draft");
+  expect(active().checked).toBe(false);
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.list())[0]).toMatchObject({ name: f.saved.name + " draft", prompt: f.saved.prompt + " draft", enabled: false });
+});
+it("reverts a failed toggle, shows an error and supports keyboard toggling without selecting the row", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput()); f.open();
+  const rowSwitch = await screen.findByRole("switch", { name: text.toggleLabel(saved.name) }) as HTMLInputElement;
+  f.schedules.setEnabled.mockResolvedValueOnce({ ok: false, code: "storage" });
+  rowSwitch.focus(); await f.user.keyboard(" ");
+  expect(await screen.findByText(text.toggleError)).toBeTruthy(); expect(rowSwitch.checked).toBe(true);
+  expect(location.hash).toBe("#/schedules"); expect(rowSwitch.disabled).toBe(false);
+  await f.user.keyboard(" "); await waitFor(() => expect(rowSwitch.disabled).toBe(false));
+  expect(rowSwitch.checked).toBe(false); expect(screen.queryByText(text.toggleError)).toBeNull();
+});
+it("shows a deleted agent in the row and form, and requires an existing selection to save", async () => {
+  const f = await editing({ agentId: "deleted-agent" });
+  expect(screen.getByText(text.agentDeleted)).toBeTruthy(); expect(list().getByText("Agent deleted · Every day")).toBeTruthy();
+  expect(select(text.form.agent).value).toBe(""); expect(button(text.form.save).disabled).toBe(true);
+  expect((await f.scheduleStore.list())[0].agentId).toBe("deleted-agent");
+  await f.user.selectOptions(select(text.form.agent), "ada"); expect(button(text.form.save).disabled).toBe(false);
+});
+it.each(["", "app"])("requires a deleted project to be cleared or replaced: %s", async (id) => {
+  const f = await editing({ projectId: "deleted-project" });
+  expect(screen.getByText(text.projectDeleted)).toBeTruthy(); expect(button(text.form.save).disabled).toBe(true);
+  expect(select(text.form.project).selectedOptions[0].disabled).toBe(true);
+  await f.user.selectOptions(select(text.form.project), id); expect(button(text.form.save).disabled).toBe(false);
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.list())[0].projectId).toBe(id || undefined);
+});
+it("keeps the deleted project placeholder distinct from a project named Missing", async () => {
+  const f = await fixture(); await f.projectStore.create({ name: "Missing", type: "code" });
+  const saved = await f.scheduleStore.create(scheduleInput({ projectId: "deleted-project" })); f.open(schedulePath(saved.id));
+  await screen.findByText(text.projectDeleted);
+  expect(select(text.form.project).selectedOptions[0].textContent).toBe(text.chooseProject);
+  expect(button(text.form.save).disabled).toBe(true);
+  await f.user.selectOptions(select(text.form.project), "missing");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.list())[0].projectId).toBe("missing");
+});
+it.each(["loading", "failed"])("does not label unknown agent or project references deleted while %s", async (state) => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput({ projectId: "app" }));
+  const agents = deferred<Awaited<ReturnType<typeof f.list>>>(); const projects = deferred<Awaited<ReturnType<typeof f.projects.list>>>();
+  f.list.mockReturnValueOnce(agents.promise); f.projects.list.mockReturnValueOnce(projects.promise); f.open(schedulePath(saved.id));
+  await screen.findByRole("textbox", { name: text.form.name });
+  expect(screen.queryByText(text.agentDeleted)).toBeNull(); expect(screen.queryByText(text.projectDeleted)).toBeNull();
+  expect(button(text.form.save).disabled).toBe(true);
+  if (state === "failed") {
+    await act(async () => { agents.resolve({ ok: false, code: "storage" }); projects.resolve({ ok: false, code: "storage" }); });
+    expect(await screen.findByText(text.resourcesError)).toBeTruthy();
+    expect(screen.queryByText(text.agentDeleted)).toBeNull(); expect(screen.queryByText(text.projectDeleted)).toBeNull();
+    expect(button(text.form.save).disabled).toBe(true);
+  } else {
+    await act(async () => { agents.resolve({ ok: true, value: await f.store.list() }); projects.resolve({ ok: true, value: await f.projectStore.list() }); });
+    await waitFor(() => expect(button(text.form.save).disabled).toBe(false));
+  }
+});
+it("fills task from a template and clearing the selection never wipes edits", async () => {
+  const f = await fixture(); const template = await f.templateStore.save({ name: "Review template", text: "Template prompt" }); f.open(NEW_SCHEDULE_ROUTE);
+  await screen.findByRole("option", { name: template.name });
+  await f.user.selectOptions(select(text.form.pickTemplate), template.id);
+  expect(textbox(text.form.task).value).toBe(template.text);
+  await f.user.type(textbox(text.form.task), " with my edits");
+  expect(screen.getByRole("option", { name: text.form.clearTemplate })).toBeTruthy();
+  await f.user.selectOptions(select(text.form.pickTemplate), "");
+  expect(textbox(text.form.task).value).toBe("Template prompt with my edits");
+  await f.user.selectOptions(select(text.form.pickTemplate), "");
+  expect(textbox(text.form.task).value).toBe("Template prompt with my edits");
+});
+it("preserves interval and cron values across tabs, previews valid cron and saves the active trigger", async () => {
+  const f = await editing();
+  const number = screen.getByRole("spinbutton", { name: text.intervalNumber });
+  await f.user.clear(number); await f.user.type(number, "5");
+  await f.user.selectOptions(select(text.intervalUnit), "minutes");
+  await f.user.click(screen.getByRole("tab", { name: text.cron }));
+  await f.user.clear(textbox(text.cronExpression)); await f.user.type(textbox(text.cronExpression), "0 9 * * MON-FRI");
+  expect(screen.getByText("At 09:00 AM, Monday through Friday")).toBeTruthy(); expect(screen.getByText(text.cronHint)).toBeTruthy();
+  await f.user.click(screen.getByRole("tab", { name: text.interval }));
+  expect((screen.getByRole("spinbutton", { name: text.intervalNumber }) as HTMLInputElement).value).toBe("5");
+  expect(select(text.intervalUnit).value).toBe("minutes");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.list())[0].trigger).toEqual({ kind: "interval", every: 5, unit: "minutes" });
+  await f.user.click(screen.getByRole("tab", { name: text.cron })); expect(textbox(text.cronExpression).value).toBe("0 9 * * MON-FRI");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.list())[0].trigger).toEqual({ kind: "cron", expression: "0 9 * * MON-FRI" });
+});
+it("blocks invalid interval, name, task and cron drafts with an inline cron error", async () => {
+  const f = await editing(); const number = screen.getByRole("spinbutton", { name: text.intervalNumber });
+  for (const value of ["", "0", "1000", "1.5"]) { fireEvent.change(number, { target: { value } }); expect(button(text.form.save).disabled).toBe(true); }
+  fireEvent.change(number, { target: { value: "2" } }); expect(button(text.form.save).disabled).toBe(false);
+  fireEvent.change(textbox(text.form.name), { target: { value: " " } }); expect(button(text.form.save).disabled).toBe(true);
+  fireEvent.change(textbox(text.form.name), { target: { value: "Valid" } });
+  fireEvent.change(textbox(text.form.task), { target: { value: " " } }); expect(button(text.form.save).disabled).toBe(true);
+  fireEvent.change(textbox(text.form.task), { target: { value: "Task" } });
+  await f.user.click(screen.getByRole("tab", { name: text.cron }));
+  for (const value of ["", "@daily", "0 0 0 * * *", "*/0 * * * *"]) {
+    fireEvent.change(textbox(text.cronExpression), { target: { value } });
+    expect(screen.getByText(text.cronInvalid)).toBeTruthy(); expect(button(text.form.save).disabled).toBe(true);
+  }
+  fireEvent.change(textbox(text.cronExpression), { target: { value: "* * * * *" } });
+  expect(screen.queryByText(text.cronInvalid)).toBeNull(); expect(button(text.form.save).disabled).toBe(false);
+  vi.spyOn(cronstrue, "toString").mockImplementation(() => { throw new Error("Unsupported"); });
+  fireEvent.change(textbox(text.cronExpression), { target: { value: "*/2 * * * *" } });
+  expect(screen.getByText(text.cronInvalid)).toBeTruthy(); expect(button(text.form.save).disabled).toBe(true);
+});
+it("confirms deletion, allows cancel and retry, and returns to the empty screen", async () => {
+  const f = await editing();
+  await f.user.click(button(text.form.delete));
+  let dialog = within(screen.getByRole("dialog", { name: text.deleteTitle(f.saved.name) }));
+  expect(dialog.getByText(text.deleteDescription)).toBeTruthy();
+  await f.user.click(dialog.getByRole("button", { name: S.builder.cancel })); expect(f.schedules.delete).not.toHaveBeenCalled();
+  await f.user.click(button(text.form.delete)); dialog = within(screen.getByRole("dialog"));
+  f.schedules.delete.mockResolvedValueOnce({ ok: false, code: "storage" });
+  await f.user.click(dialog.getByRole("button", { name: text.form.delete }));
+  expect(await dialog.findByText(text.deleteError)).toBeTruthy();
+  await f.user.click(dialog.getByRole("button", { name: text.form.delete }));
+  expect(await screen.findByText(text.empty)).toBeTruthy(); expect(location.hash).toBe("#/schedules");
+  expect(await f.scheduleStore.list()).toEqual([]);
+});
+it("loads empty history only when opened, remains collapsed initially and retains it when reopened", async () => {
+  const f = await editing(); const panel = historyPanel();
+  expect(panel.open).toBe(false); expect(f.schedules.listRuns).not.toHaveBeenCalled();
+  await f.user.click(panel.querySelector("summary")!);
+  expect(await screen.findByText(text.history.empty)).toBeTruthy();
+  expect(f.schedules.listRuns).toHaveBeenCalledExactlyOnceWith(f.saved.id);
+  await f.user.click(panel.querySelector("summary")!); await f.user.click(panel.querySelector("summary")!);
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(1);
+});
+it("shows run count, absolute and relative times, status badges and expandable prompt and result details", async () => {
+  const f = await editing(); const runs = join(f.root, "schedules", f.saved.id, "runs");
+  for (const status of ["ran", "skipped", "failed"] as const) {
+    await fs.writeFile(join(runs, `${status}.json`), JSON.stringify(scheduleRun({ id: status, status, prompt: `Prompt ${status}`,
+      response: "First line\nFull response", reason: "Already busy", error: "Process failed" })));
+  }
+  const panel = historyPanel(); await f.user.click(panel.querySelector("summary")!);
+  expect(await screen.findByText(text.history.count(3))).toBeTruthy();
+  expect(panel.querySelectorAll("time")).toHaveLength(3);
+  for (const status of ["ran", "skipped", "failed"] as const) {
+    const badge = screen.getByText(text.history.status[status]); expect(badge.getAttribute("data-slot")).toBe("badge");
+    const row = badge.closest("details")!; expect(row.open).toBe(false);
+    expect(row.querySelector("time")?.dateTime).toBe(scheduleDate);
+    expect(row.querySelector("summary .hint")?.textContent).toBeTruthy();
+    await f.user.click(row.querySelector("summary")!); expect(row.open).toBe(true);
+    expect(within(row).getByRole("heading", { name: text.history.prompt })).toBeTruthy();
+    expect(within(row).getByText(`Prompt ${status}`)).toBeTruthy();
+    const heading = status === "ran" ? text.history.response : status === "failed" ? text.history.error : text.history.reason;
+    expect(within(row).getByRole("heading", { name: heading })).toBeTruthy();
+    const expected = status === "ran" ? "First line\nFull response" : status === "failed" ? "Process failed" : "Already busy";
+    expect(row.querySelectorAll("pre")[1].textContent).toBe(expected);
+  }
+});
+it("retries run history failures and resets history when selecting a different schedule", async () => {
+  const f = await editing(); const another = await f.scheduleStore.create(scheduleInput({ name: "Another" }));
+  f.schedules.listRuns.mockResolvedValueOnce({ ok: false, code: "storage" });
+  await f.user.click(historyPanel().querySelector("summary")!);
+  expect(await screen.findByText(text.history.loadError)).toBeTruthy();
+  await f.user.click(button(S.common.retry)); await screen.findByText(text.history.empty);
+  await f.user.click(screen.getByRole("link", { name: S.nav.files }));
+  await f.user.click(screen.getByRole("link", { name: S.nav.schedules }));
+  await f.user.click(await list().findByRole("link", { name: another.name }));
+  await screen.findByRole("textbox", { name: text.form.name });
+  expect(historyPanel().open).toBe(false); expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
+});
+it("formats relative times with explicit units and future dates without any timers", () => {
+  const now = Date.parse(scheduleDate);
+  for (const [offset, expected] of [[0, "Just now"], [60, "1 minute ago"], [120, "2 minutes ago"], [3600, "1 hour ago"],
+    [7200, "2 hours ago"], [86400, "1 day ago"], [172800, "2 days ago"], [-60, "In 1 minute"], [-3600, "In 1 hour"], [-86400, "In 1 day"]] as const) {
+    expect(relativeRunTime(new Date(now - offset * 1000).toISOString(), now)).toBe(expected);
+  }
+});
+
+it.each(["saved", "new"])("guards unsaved %s drafts when selecting another row or a nav item", async (mode) => {
+  const f = await fixture();
+  const first = await f.scheduleStore.create(scheduleInput());
+  const second = await f.scheduleStore.create(scheduleInput({ name: "Another" }));
+  const route = mode === "new" ? NEW_SCHEDULE_ROUTE : schedulePath(first.id);
+  f.open(route);
+  await screen.findByRole("textbox", { name: text.form.name });
+  fireEvent.change(textbox(text.form.name), { target: { value: "Unsaved draft" } });
+  await f.user.click(await list().findByRole("link", { name: second.name }));
+  let dialog = await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  await f.user.click(within(dialog).getByRole("button", { name: S.builder.stay }));
+  expect(location.hash).toBe(route);
+  expect(textbox(text.form.name).value).toBe("Unsaved draft");
+  await f.user.click(screen.getByRole("link", { name: S.nav.files }));
+  dialog = await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  await f.user.click(within(dialog).getByRole("button", { name: S.builder.discard }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: text.form.name })).toBeNull());
+  expect(location.hash).toBe("#/files");
+  expect(f.schedules.create).not.toHaveBeenCalled(); expect(f.schedules.update).not.toHaveBeenCalled();
+});
+it.each(["saved", "new"])("leaves an untouched %s form for another row and nav item without confirmation", async (mode) => {
+  const f = await fixture();
+  const first = await f.scheduleStore.create(scheduleInput());
+  const second = await f.scheduleStore.create(scheduleInput({ name: "Another" }));
+  f.open(mode === "new" ? NEW_SCHEDULE_ROUTE : schedulePath(first.id));
+  await screen.findByRole("textbox", { name: text.form.name });
+  await f.user.click(await list().findByRole("link", { name: second.name }));
+  await waitFor(() => expect(textbox(text.form.name).value).toBe(second.name));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(list().getByRole("link", { name: second.name }).hasAttribute("aria-current")).toBe(false);
+  expect(list().getByRole("link", { name: second.name }).closest(".schedule-row")?.getAttribute("aria-current")).toBe("page");
+  await f.user.click(screen.getByRole("link", { name: S.nav.files }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: text.form.name })).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it.each(["row toggle", "save", "revert"])("keeps the form clean after a %s", async (change) => {
+  const f = await editing();
+  if (change === "row toggle") {
+    await f.user.click(active(text.toggleLabel(f.saved.name)));
+    await waitFor(() => expect(active().checked).toBe(false));
+  } else {
+    fireEvent.change(textbox(text.form.name), { target: { value: "  Renamed  " } });
+    if (change === "save") { await f.user.click(button(text.form.save)); await screen.findByText(text.saved); }
+    else fireEvent.change(textbox(text.form.name), { target: { value: f.saved.name } });
+  }
+  await f.user.click(screen.getByRole("link", { name: S.nav.files }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: text.form.name })).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it("still guards unsaved edits after syncing a row toggle", async () => {
+  const f = await editing();
+  fireEvent.change(textbox(text.form.task), { target: { value: "Unsaved task" } });
+  await f.user.click(active(text.toggleLabel(f.saved.name)));
+  await waitFor(() => expect(active().checked).toBe(false));
+  await f.user.click(screen.getByRole("link", { name: S.nav.files }));
+  expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
+});
+it("creates from the new route even when a listed schedule has the reserved id", async () => {
+  const f = await fixture();
+  const saved = await f.scheduleStore.create(scheduleInput());
+  f.schedules.list.mockResolvedValueOnce({ ok: true, value: [{ ...saved, id: "new" }] });
+  f.open(NEW_SCHEDULE_ROUTE);
+  await list().findByRole("link", { name: saved.name });
+  await screen.findByRole("option", { name: "Ada" });
+  expect(textbox(text.form.name).value).toBe("");
+  fireEvent.change(textbox(text.form.name), { target: { value: "Created" } });
+  await f.user.selectOptions(select(text.form.agent), "ada");
+  fireEvent.change(textbox(text.form.task), { target: { value: "Task" } });
+  await f.user.click(button(text.form.save));
+  await waitFor(() => expect(location.hash).toBe("#/schedules/created"));
+  expect(f.schedules.create).toHaveBeenCalledOnce(); expect(f.schedules.update).not.toHaveBeenCalled();
+});
+it("previews tab-separated cron, enables Save and persists normalized spaces", async () => {
+  const f = await editing();
+  await f.user.click(screen.getByRole("tab", { name: text.cron }));
+  fireEvent.change(textbox(text.cronExpression), { target: { value: "0\t9 * * *" } });
+  expect(screen.getByText("At 09:00 AM")).toBeTruthy();
+  expect(button(text.form.save).disabled).toBe(false);
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.list())[0].trigger).toEqual({ kind: "cron", expression: "0 9 * * *" });
+  await f.user.click(screen.getByRole("link", { name: S.nav.files }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: text.form.name })).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it("reloads templates on entry to Schedules but not when switching rows or opening create", async () => {
+  const f = await fixture();
+  const first = await f.scheduleStore.create(scheduleInput());
+  const second = await f.scheduleStore.create(scheduleInput({ name: "Another" }));
+  f.open("#/agents");
+  await waitFor(() => expect(f.templates.list).toHaveBeenCalledTimes(1));
+  await f.user.click(screen.getByRole("link", { name: S.nav.schedules }));
+  await list().findByRole("link", { name: first.name });
+  expect(f.templates.list).toHaveBeenCalledTimes(2);
+  for (const name of [first.name, second.name]) {
+    await f.user.click(list().getByRole("link", { name }));
+    await waitFor(() => expect(textbox(text.form.name).value).toBe(name));
+    expect(f.templates.list).toHaveBeenCalledTimes(2);
+  }
+  await f.user.click(list().getByRole("link", { name: text.new }));
+  await waitFor(() => expect(textbox(text.form.name).value).toBe(""));
+  expect(f.templates.list).toHaveBeenCalledTimes(2);
+  await f.user.click(screen.getByRole("link", { name: S.nav.agents }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: text.form.name })).toBeNull());
+  await f.user.click(screen.getByRole("link", { name: S.nav.schedules }));
+  await list().findByRole("link", { name: first.name });
+  expect(f.templates.list).toHaveBeenCalledTimes(3);
+});

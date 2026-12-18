@@ -8,7 +8,7 @@ import { lstatIfPresent, missing, TEMP_PREFIX } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
 import type { StorageUsage } from "./profile/profile.js";
 
-const folders = ["sessions", "agents", "projects", "teams", "templates"] as const;
+const folders = ["sessions", "agents", "projects", "teams", "templates", "schedules"] as const;
 const files = ["settings.json", "profile.json"] as const;
 const deflate = promisify(deflateRaw);
 
@@ -53,7 +53,7 @@ async function* loomFiles(root: string) {
 }
 
 export async function profileStorage(root: string): Promise<StorageUsage> {
-  const usage: StorageUsage = { sessions: 0, agents: 0, projects: 0, teams: 0, templates: 0, total: 0 };
+  const usage: StorageUsage = { sessions: 0, agents: 0, projects: 0, teams: 0, templates: 0, schedules: 0, total: 0 };
   for await (const { name, info } of loomFiles(root)) {
     usage.total += info.size;
     const folder = folders.find((folder) => name.startsWith(`${folder}/`));

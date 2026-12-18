@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Calendar, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -18,6 +18,7 @@ import { getProfile, saveProfile } from "./lib/profile-store";
 import type { SavedProfile } from "../../src/profile/profile";
 import { ProfilePage } from "./profile-page";
 import { TopbarAvatar } from "./topbar-avatar";
+import { SchedulesScreen } from "./schedules/schedules-screen";
 import { SessionsScreen } from "./sessions/sessions-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
@@ -35,7 +36,7 @@ import { useSavedList } from "./lib/use-saved-list";
 import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
-import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, parseScheduleRoute, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
 
@@ -53,6 +54,7 @@ const sections = [
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
+  { route: "#/schedules", label: S.nav.schedules, icon: Calendar },
   { route: "#/files", label: S.nav.files, icon: Files },
 ];
 
@@ -83,6 +85,7 @@ export function App() {
   }, []);
   const sessionTurns = useSessionEvents();
   const sessionRoute = parseSessionRoute(router.route);
+  const scheduleRoute = parseScheduleRoute(router.route);
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const { items: projects, add: addProjects, remove: removeProject,
     loading: projectLoading, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
@@ -91,8 +94,9 @@ export function App() {
   const previousTemplateRoute = useRef(router.route);
   useEffect(() => {
     if (previousTemplateRoute.current === router.route) return;
+    const wasSchedules = !!parseScheduleRoute(previousTemplateRoute.current);
     previousTemplateRoute.current = router.route;
-    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE) reloadTemplates();
+    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE || (!wasSchedules && parseScheduleRoute(router.route))) reloadTemplates();
   }, [router.route, reloadTemplates]);
   const projectAgentSaves = useRef(new Map<string, Promise<SavedProject | undefined>>());
   const { items: teams, add: addTeams, remove: removeTeam,
@@ -203,6 +207,14 @@ export function App() {
         if (id && id !== saved.id) removeTemplate(id);
       }}
       onDelete={async (id) => { await deleteTemplate(id); removeTemplate(id); }} />;
+  } else if (scheduleRoute) {
+    showsAgentLoadError = true;
+    showsProjectLoadError = true;
+    content = <SchedulesScreen id={scheduleRoute.id} navigate={router.leave} onDirtyChange={onDirtyChange} resources={{
+      agents, projects, templates, agentsLoading: loading, agentsError: loadError,
+      projectsLoading: projectLoading, projectsError: projectLoadError,
+      templatesLoading: templateLoading, templatesError: templateLoadError,
+    }} />;
   } else if (sessionRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
@@ -315,7 +327,7 @@ export function App() {
           <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
         </section>}
       </aside>
-      <main className={`page-content${sessionRoute ? " sessions-page" : ""}`}>
+      <main className={`page-content${sessionRoute || scheduleRoute ? " sessions-page" : ""}`}>
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}

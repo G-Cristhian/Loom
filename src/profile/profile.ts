@@ -8,7 +8,7 @@ export interface Profile {
 }
 export interface SavedProfile extends Profile { loadFailed?: true }
 export interface StorageUsage {
-  sessions: number; agents: number; projects: number; teams: number; templates: number; total: number;
+  sessions: number; agents: number; projects: number; teams: number; templates: number; schedules: number; total: number;
 }
 export interface ExportResult { canceled: boolean }
 

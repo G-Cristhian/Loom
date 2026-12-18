@@ -1,0 +1,149 @@
+import { useEffect, useMemo, useState } from "react";
+import type { SavedAgent } from "../../../src/agents/agent.js";
+import type { SavedProject } from "../../../src/projects/project.js";
+import type { SavedTemplate } from "../../../src/templates/template.js";
+import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type SavedSchedule, type ScheduleInput, type ScheduleTrigger } from "../../../src/schedules/schedule.js";
+import { MAX_CRON_LENGTH } from "../../../src/schedules/cron.js";
+import { normalizeSchedule } from "../../../src/schedules/schedule-validation.js";
+import { S } from "../../../src/strings.js";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Textarea } from "../components/ui/textarea";
+import { Switch } from "../components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { DeleteConfirmation } from "../delete-confirmation";
+import { Field, Hint, NativeSelect } from "../shared";
+import { useFormSubmit } from "../lib/use-form-submit";
+import { cronPreview } from "./cron-preview";
+
+const text = S.schedules;
+export interface ScheduleResources {
+  agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[];
+  agentsLoading: boolean; projectsLoading: boolean; agentsError: boolean; projectsError: boolean;
+  templatesLoading: boolean; templatesError: boolean;
+}
+
+export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, onBusyChange, onDirtyChange }: {
+  initial?: SavedSchedule; resources: ScheduleResources; toggling: boolean;
+  onSave: (input: ScheduleInput) => Promise<void>; onDelete: () => Promise<void>; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void;
+}) {
+  const { agents, projects, templates, agentsLoading, projectsLoading, agentsError, projectsError, templatesLoading, templatesError } = resources;
+  const [name, setName] = useState(initial?.name ?? "");
+  const [agentId, setAgentId] = useState(initial?.agentId ?? "");
+  const [projectId, setProjectId] = useState(initial?.projectId ?? "");
+  const [prompt, setPrompt] = useState(initial?.prompt ?? "");
+  const [templateId, setTemplateId] = useState("");
+  const [enabled, setEnabled] = useState(initial?.enabled ?? true);
+  const [kind, setKind] = useState<ScheduleTrigger["kind"]>(initial?.trigger.kind ?? "interval");
+  const [every, setEvery] = useState(String(initial?.trigger.kind === "interval" ? initial.trigger.every : 1));
+  const [unit, setUnit] = useState<"minutes" | "hours" | "days">(initial?.trigger.kind === "interval" ? initial.trigger.unit : "hours");
+  const [expression, setExpression] = useState(initial?.trigger.kind === "cron" ? initial.trigger.expression : "0 9 * * *");
+  const [saved, setSaved] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const draft = { name, agentId, projectId, prompt, enabled,
+    trigger: kind === "interval" ? { kind, every, unit } : { kind, expression } };
+  const [baseline, setBaseline] = useState(draft);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
+  // A saved row toggle updates both the draft and its baseline, preserving other edits.
+  useEffect(() => {
+    const enabled = initial?.enabled ?? true;
+    setEnabled(enabled);
+    setBaseline((current) => ({ ...current, enabled }));
+  }, [initial?.enabled]);
+  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  const agent = agents.find((item) => item.id === agentId);
+  const project = projects.find((item) => item.id === projectId);
+  const agentDeleted = !!agentId && !agentsLoading && !agentsError && !agent;
+  const projectDeleted = !!projectId && !projectsLoading && !projectsError && !project;
+  const preview = useMemo(() => cronPreview(expression), [expression]);
+  const trigger: ScheduleTrigger = kind === "interval" ? { kind, every: Number(every), unit } : { kind, expression };
+  let input: ScheduleInput | undefined;
+  try { input = normalizeSchedule({ name, agentId, ...(projectId ? { projectId } : {}), prompt, enabled, trigger }); }
+  catch { /* Invalid drafts stay editable and cannot be submitted. */ }
+  const valid = !!input && !!agent && (!projectId || !!project) && !agentsLoading && !projectsLoading
+    && !agentsError && !projectsError && (kind !== "cron" || preview !== null);
+  const { submit, saving, error } = useFormSubmit(async (input: ScheduleInput) => {
+    await onSave(input);
+    setName(input.name);
+    if (input.trigger.kind === "cron") setExpression(input.trigger.expression);
+    setBaseline({ ...draft, name: input.name,
+      trigger: input.trigger.kind === "interval" ? { ...input.trigger, every: String(input.trigger.every) } : input.trigger });
+    if (input.trigger.kind === "interval") setEvery(String(input.trigger.every));
+    setSaved(true);
+  }, { invalid: text.invalidError, storage: text.saveError });
+  const { submit: remove, saving: deleting, error: deleteError, setError: setDeleteError } = useFormSubmit(async () => {
+    await onDelete(); setDeleteOpen(false);
+  }, { invalid: text.deleteError, storage: text.deleteError });
+  useEffect(() => {
+    onBusyChange(saving || deleting);
+    return () => onBusyChange(false);
+  }, [saving, deleting, onBusyChange]);
+  const disabled = saving || deleting || toggling;
+  return <>
+    <form className="form schedule-form" onChange={() => setSaved(false)} onSubmit={(event) => {
+      event.preventDefault(); if (valid && input && !disabled) void submit(input);
+    }}>
+      <fieldset className="form" disabled={disabled}>
+        <Field label={text.form.name}><Input required maxLength={MAX_SCHEDULE_NAME} value={name} onChange={(event) => setName(event.target.value)} /></Field>
+        {(agentsLoading || projectsLoading) && <Hint>{text.resourcesLoading}</Hint>}
+        {(agentsError || projectsError) && <Hint error>{text.resourcesError}</Hint>}
+        <Field label={text.form.agent} error={agentDeleted ? text.agentDeleted : undefined}>
+          <NativeSelect required value={agent?.id ?? ""} disabled={disabled || agentsLoading || agentsError} onChange={(event) => setAgentId(event.target.value)}>
+            <option value="">{text.chooseAgent}</option>
+            {agents.map((item) => <option key={item.id} value={item.id}>{item.identity.name}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field label={text.form.project} error={projectDeleted ? text.projectDeleted : undefined}>
+          <NativeSelect value={project?.id ?? (projectId ? "__missing__" : "")} disabled={disabled || projectsLoading || projectsError} onChange={(event) => setProjectId(event.target.value)}>
+            {!!projectId && !project && <option value="__missing__" disabled>{text.chooseProject}</option>}
+            <option value="">{text.noProject}</option>
+            {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field label={text.form.pickTemplate} error={templatesError ? S.templates.loadError : undefined}>
+          <NativeSelect value={templateId} disabled={disabled || templatesLoading || templatesError} onChange={(event) => {
+            const id = event.target.value; setTemplateId(id);
+            const template = templates.find((item) => item.id === id);
+            if (template) setPrompt(template.text);
+          }}>
+            <option value="">{templateId ? text.form.clearTemplate : text.form.pickTemplate}</option>
+            {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field label={text.form.task} hint={text.form.taskHint}>
+          <Textarea required rows={6} maxLength={MAX_SCHEDULE_PROMPT} placeholder={text.form.taskPlaceholder} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+        </Field>
+        <fieldset className="form"><legend>{text.form.trigger}</legend>
+          <Tabs value={kind} onValueChange={(value) => { if (value === "interval" || value === "cron") { setKind(value); setSaved(false); } }}>
+            <TabsList aria-label={text.form.trigger}>
+              <TabsTrigger value="interval" disabled={disabled}>{text.interval}</TabsTrigger>
+              <TabsTrigger value="cron" disabled={disabled}>{text.cron}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="interval"><div className="schedule-interval">
+              <span>{text.every}</span><Input type="number" min={1} max={999} step={1} required aria-label={text.intervalNumber} value={every} onChange={(event) => setEvery(event.target.value)} />
+              <NativeSelect aria-label={text.intervalUnit} value={unit} onChange={(event) => setUnit(event.target.value as typeof unit)}>
+                {(["minutes", "hours", "days"] as const).map((unit) => <option key={unit} value={unit}>{text.units[unit]}</option>)}
+              </NativeSelect>
+            </div></TabsContent>
+            <TabsContent value="cron"><Field label={text.cronExpression} hint={text.cronHint} error={preview === null ? text.cronInvalid : undefined}>
+              <Input className="font-mono" maxLength={MAX_CRON_LENGTH} value={expression} onChange={(event) => setExpression(event.target.value)} />
+            </Field>{preview && <Hint aria-live="polite">{preview}</Hint>}</TabsContent>
+          </Tabs>
+        </fieldset>
+        <Field label={text.form.enabled} hint={text.form.enabledHint}>
+          <Switch checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+        </Field>
+        <div className="button-row">
+          <Button type="submit" disabled={!valid || disabled}>{text.form.save}</Button>
+          {initial && <Button type="button" variant="ghost" className="text-destructive" onClick={() => { setDeleteError(null); setDeleteOpen(true); }}>{text.form.delete}</Button>}
+        </div>
+      </fieldset>
+      {error && <Hint error>{error}</Hint>}
+      {saved && <Hint role="status">{text.saved}</Hint>}
+    </form>
+    {initial && <DeleteConfirmation open={deleteOpen} title={text.deleteTitle(initial.name)} description={text.deleteDescription}
+      confirmLabel={text.form.delete} cancelLabel={S.builder.cancel} deleting={deleting} error={deleteError}
+      onClose={() => setDeleteOpen(false)} onConfirm={() => { void remove(); }} />}
+  </>;
+}

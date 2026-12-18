@@ -528,6 +528,37 @@ input:focus-visible {
 }
 
 .page-content.sessions-page { max-width: none; padding: 0; height: calc(100dvh - var(--topbar-h)); min-height: 0; }
+.schedules-page { display: flex; height: 100%; min-height: 480px; }
+.schedules-list { flex: none; width: 260px; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; border-right: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 55%, var(--background)); overflow-y: auto; }
+.schedules-pane { flex: 1; min-width: 0; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.schedule-row { position: relative; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 2px 8px; padding: 8px 10px; border-radius: 6px; cursor: pointer; text-align: left; width: 100%; }
+.schedule-row-name { font-size: 14px; font-weight: 500; grid-column: 1; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-row-name::after { content: ""; position: absolute; inset: 0; border-radius: 6px; }
+.schedule-row-name:focus-visible { outline: none; }
+.schedule-row-name:focus-visible::after { outline: 2px solid var(--ring); outline-offset: 2px; }
+.schedule-row [data-slot=switch] { position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
+.schedule-row-meta { font-size: 12px; color: var(--muted-foreground); grid-column: 1 / -1; grid-row: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-row-active { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.schedule-row:hover:not(.schedule-row-active) { background: var(--muted); }
+.schedules-list-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 0 2px 10px; }
+.schedules-list-header h1 { font-size: 14px; }
+.schedules-center { flex: 1; justify-content: center; }
+.schedule-form { width: 100%; max-width: 720px; }
+.schedule-interval { display: flex; align-items: center; gap: 8px; }
+.schedule-interval input { width: 90px; }
+.schedule-interval select { width: auto; }
+.schedule-run { border-top: 1px solid var(--border); padding-top: 12px; min-width: 0; }
+.schedule-run summary { cursor: pointer; }
+.schedule-run summary > * { margin-right: 8px; }
+.schedule-run-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-run pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
+.native-switch { appearance: none; display: inline-block; flex: none; width: 32px; height: 18px; border: 1px solid var(--muted-foreground); border-radius: 999px; background: var(--muted); cursor: pointer; vertical-align: middle; }
+.native-switch::before { content: ""; display: block; width: 12px; height: 12px; margin: 2px; border-radius: 50%; background: var(--muted-foreground); }
+.native-switch:checked { background: var(--primary); border-color: var(--primary); }
+.native-switch:checked::before { transform: translateX(12px); background: var(--primary-foreground); }
+.native-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.native-switch:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (forced-colors: active) { .native-switch { appearance: auto; } .native-switch::before { content: none; } }
 .sessions-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100%; min-height: 0; }
 .sessions-list { overflow-y: auto; border-right: 1px solid var(--border); padding: 16px 10px; }
 .sessions-list-header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }

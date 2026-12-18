@@ -18,6 +18,8 @@ import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { ProjectFileStore } from "../src/project-files.js";
+import { ScheduleFileStore } from "../src/schedule-files.js";
+import { scheduleInput } from "./schedule-fixtures.js";
 import { TeamFileStore } from "../src/team-files.js";
 import type { LoomBridge } from "../src/bridge.js";
 import { agentInput, draft, fakeKeychain, fakeSessionRunner, files, ipcFixture } from "./agent-fixtures.js";
@@ -45,6 +47,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await projects.initialize();
     const templates = new TemplateFileStore(root);
     await templates.initialize();
+    const schedules = new ScheduleFileStore(root);
+    await schedules.initialize();
     const teams = new TeamFileStore(root, (id) => store.has(id));
     await teams.initialize();
     const claude = claudeFixture();
@@ -56,7 +60,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await profile.initialize();
     const settings = new SettingsFileStore(root);
     await settings.initialize();
-    const { invoke, external, contents, dialog } = ipcFixture({ gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+    const { invoke, external, contents, dialog } = ipcFixture({ gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli, gemini: { detected: () => "/fake/gemini" } } });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
@@ -74,7 +78,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["editor", "profile", "settings", "agents", "projects", "templates", "teams", "contextFiles", "claude", "sessions", "codex", "gemini"]);
+    expect(Object.keys(bridge)).toEqual(["editor", "profile", "settings", "agents", "projects", "templates", "schedules", "teams", "contextFiles", "claude", "sessions", "codex", "gemini"]);
     expect(Object.keys(bridge.editor)).toEqual(["list", "read", "write"]);
     const folder = join(root, "editor-fixture"); await fs.mkdir(folder);
     await fs.writeFile(join(folder, "hello.txt"), "Hello");
@@ -222,6 +226,17 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [assigned.ok && assigned.value] });
     expect(await bridge.projects.setAgents(assignedProject.value.id, ["missing"])).toEqual({ ok: false, code: "invalid" });
     await bridge.projects.delete(assignedProject.value.id);
+    expect(Object.keys(bridge.schedules)).toEqual(["list", "create", "update", "setEnabled", "delete", "listRuns"]);
+    expect(await bridge.schedules.list()).toEqual({ ok: true, value: [] });
+    const schedule = await bridge.schedules.create(scheduleInput());
+    if (!schedule.ok) throw new Error("Create failed");
+    expect(await bridge.schedules.list()).toEqual({ ok: true, value: [schedule.value] });
+    expect(await bridge.schedules.update(schedule.value.id, scheduleInput({ name: "Changed" })))
+      .toMatchObject({ ok: true, value: { name: "Changed", id: schedule.value.id } });
+    expect(await bridge.schedules.setEnabled(schedule.value.id, false)).toMatchObject({ ok: true, value: { enabled: false } });
+    expect(await bridge.schedules.listRuns(schedule.value.id)).toEqual({ ok: true, value: [] });
+    expect(await bridge.schedules.delete(schedule.value.id)).toEqual({ ok: true, value: undefined });
+    expect(await bridge.schedules.list()).toEqual({ ok: true, value: [] });
     expect(Object.keys(bridge.teams)).toEqual(["list", "create", "update", "delete"]);
     expect(await bridge.teams.list()).toEqual({ ok: true, value: [] });
     const team = await bridge.teams.create({ name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] });

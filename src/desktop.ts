@@ -17,6 +17,8 @@ import { registerProjectHandlers } from "./project-ipc.js";
 import { ProjectEditorStore } from "./project-editor.js";
 import { registerEditorHandlers } from "./project-editor-ipc.js";
 import { registerContextFilesHandlers } from "./context-files-ipc.js";
+import { ScheduleFileStore } from "./schedule-files.js";
+import { registerScheduleHandlers } from "./schedule-ipc.js";
 import { TeamFileStore } from "./team-files.js";
 import { registerTeamHandlers } from "./team-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
@@ -67,6 +69,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const projects = new ProjectFileStore(root, agentExists);
     const templates = new TemplateFileStore(root);
     const teams = new TeamFileStore(root, agentExists);
+    const schedules = new ScheduleFileStore(root);
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
       workspace: await sessions.ensureWorkspace() });
@@ -74,7 +77,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       sessionRunner.stopAll();
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
     });
-    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), sessions.initialize()]);
+    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), schedules.initialize(), sessions.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -99,6 +102,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
+    registerScheduleHandlers(ipcMain, window.webContents, schedules);
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);

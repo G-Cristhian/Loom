@@ -1,0 +1,16 @@
+import { MAX_TEMPLATE_NAME, MAX_TEMPLATE_TEXT } from "../templates/template.js";
+
+export const MAX_SCHEDULE_NAME = MAX_TEMPLATE_NAME;
+export const MAX_SCHEDULE_PROMPT = MAX_TEMPLATE_TEXT;
+export type ScheduleTrigger =
+  | { kind: "interval"; every: number; unit: "minutes" | "hours" | "days" }
+  | { kind: "cron"; expression: string };
+export interface ScheduleInput {
+  name: string; agentId: string; projectId?: string; prompt: string; enabled: boolean; trigger: ScheduleTrigger;
+}
+export interface Schedule extends ScheduleInput { createdAt: string; updatedAt: string }
+export interface SavedSchedule extends Schedule { id: string }
+export interface ScheduleRun {
+  id: string; startedAt: string; finishedAt?: string; status: "ran" | "skipped" | "failed";
+  prompt: string; response?: string; error?: string; reason?: string;
+}

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { scheduleInput, scheduleRun } from "./schedule-fixtures.js";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
 import { installFakeBridge } from "./fake-bridge.js";
@@ -53,6 +54,9 @@ it.each([["darwin", text.finder], ["win32", text.explorer], ["linux", text.openF
 it("confirms permanent deletion, cancels safely, then clears and refreshes the sessions list", async () => {
   const f = await open();
   await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Conversation" });
+  const schedule = await f.scheduleStore.create(scheduleInput());
+  const runPath = join(f.root, "schedules", schedule.id, "runs", "run.json");
+  await fs.writeFile(runPath, JSON.stringify(scheduleRun()));
   f.sessions.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   await f.user.click(clearButton());
   let dialog = within(screen.getByRole("dialog", { name: text.clearTitle }));
@@ -65,6 +69,8 @@ it("confirms permanent deletion, cancels safely, then clears and refreshes the s
   await screen.findByText(text.cleared);
   expect(f.sessions.clear).toHaveBeenCalledOnce(); expect(f.sessions.list).not.toHaveBeenCalled();
   expect(await f.sessionStore.list()).toEqual([]);
+  expect(await f.scheduleStore.list()).toEqual([schedule]);
+  expect(await f.scheduleStore.listRuns(schedule.id)).toEqual([scheduleRun()]);
   f.sessions.list.mockReset().mockImplementation(() => Promise.resolve({ ok: true, value: [] }));
   await f.user.click(screen.getByRole("link", { name: S.nav.sessions }));
   await screen.findByRole("heading", { name: S.sessions.empty });

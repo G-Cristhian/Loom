@@ -1,0 +1,57 @@
+import fs from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ScheduleFileStore } from "../src/schedule-files.js";
+import { ipcFixture } from "./agent-fixtures.js";
+import { scheduleInput } from "./schedule-fixtures.js";
+
+let root: string;
+let store: ScheduleFileStore;
+beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-schedule-ipc-")); store = new ScheduleFileStore(root); await store.initialize(); });
+afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
+const calls: [string, unknown[]][] = [
+  ["list", []], ["create", [scheduleInput()]], ["update", ["daily-review", scheduleInput()]],
+  ["setEnabled", ["daily-review", false]], ["delete", ["daily-review"]], ["listRuns", ["daily-review"]],
+];
+it.each(["unknown", "subframe", "missing", "destroyed"])("rejects a %s sender on every schedule channel", async (kind) => {
+  const f = ipcFixture({ schedules: store });
+  if (kind === "unknown") Object.assign(f.event, { sender: {} });
+  if (kind === "subframe") Object.assign(f.event, { senderFrame: { ...f.frame } });
+  if (kind === "missing") Object.assign(f.event, { senderFrame: null });
+  if (kind === "destroyed") f.contents.isDestroyed.mockReturnValue(true);
+  for (const [method, args] of calls) expect(await f.invoke(`schedules:${method}`, ...args)).toEqual({ ok: false, code: "invalid" });
+  expect(await store.list()).toEqual([]);
+});
+it("rejects incorrect argument counts on every channel", async () => {
+  const f = ipcFixture({ schedules: store });
+  for (const [method, args] of calls) {
+    expect(await f.invoke(`schedules:${method}`, ...args, "extra")).toEqual({ ok: false, code: "invalid" });
+    if (args.length) expect(await f.invoke(`schedules:${method}`, ...args.slice(1))).toEqual({ ok: false, code: "invalid" });
+  }
+});
+it("validates untrusted payloads through the main process store", async () => {
+  const f = ipcFixture({ schedules: store });
+  for (const input of [null, [], {}, { ...scheduleInput(), enabled: "true" }, { ...scheduleInput(), agentId: "../private" },
+    { ...scheduleInput(), projectId: "../private" }, { ...scheduleInput(), createdAt: "spoofed" },
+    { ...scheduleInput(), trigger: { kind: "cron", expression: "@daily" } }]) {
+    expect(await f.invoke("schedules:create", input)).toEqual({ ok: false, code: "invalid" });
+    expect(await f.invoke("schedules:update", "daily-review", input)).toEqual({ ok: false, code: "invalid" });
+  }
+  expect(await f.invoke("schedules:setEnabled", "daily-review", "true")).toEqual({ ok: false, code: "invalid" });
+  for (const [method, args] of calls.slice(2)) expect(await f.invoke(`schedules:${method}`, "../private", ...args.slice(1))).toEqual({ ok: false, code: "invalid" });
+  expect(await store.list()).toEqual([]);
+});
+it("round trips CRUD, toggle and empty run history without exposing filesystem errors", async () => {
+  const f = ipcFixture({ schedules: store });
+  const created = await f.invoke("schedules:create", scheduleInput()); expect(created.ok).toBe(true);
+  expect(await f.invoke("schedules:list")).toMatchObject({ ok: true, value: [{ id: "daily-review" }] });
+  expect(await f.invoke("schedules:update", "daily-review", scheduleInput({ name: "Changed" }))).toMatchObject({ ok: true, value: { name: "Changed" } });
+  expect(await f.invoke("schedules:setEnabled", "daily-review", false)).toMatchObject({ ok: true, value: { enabled: false } });
+  expect(await f.invoke("schedules:listRuns", "daily-review")).toEqual({ ok: true, value: [] });
+  expect(await f.invoke("schedules:delete", "daily-review")).toEqual({ ok: true, value: undefined });
+  for (const [method, args] of calls) {
+    vi.spyOn(store, method as keyof ScheduleFileStore).mockRejectedValueOnce(new Error("/private/path: filesystem error"));
+    expect(await f.invoke(`schedules:${method}`, ...args)).toEqual({ ok: false, code: "storage" });
+  }
+});
