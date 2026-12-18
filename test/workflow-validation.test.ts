@@ -36,10 +36,11 @@ it.each([
 ])("rejects invalid step fields %#", (change) => {
   expect(() => normalizeWorkflow({ ...workflowInput(), steps: [{ ...workflowStep(), ...change }] })).toThrowError("invalid");
 });
-it("normalizes saved data without checking references and requires canonical dates and an id", () => {
-  const saved = { ...workflowInput({ steps: [workflowStep({ agentId: "deleted-agent", projectId: "deleted-project" })] }), id: "review", createdAt: workflowDate, updatedAt: workflowDate };
+it("normalizes saved data without checking references, ignores the stored id and requires canonical dates", () => {
+  const saved = { ...workflowInput({ steps: [workflowStep({ agentId: "deleted-agent", projectId: "deleted-project" })] }), createdAt: workflowDate, updatedAt: workflowDate };
   expect(normalizeSavedWorkflow(saved)).toEqual(saved);
-  for (const change of [{ createdAt: undefined }, { updatedAt: undefined }, { updatedAt: "bad" }, { createdAt: "2026-12-18" }, { id: undefined }, { extra: true }]) {
+  for (const id of [undefined, "different", "../invalid", null, 42]) expect(normalizeSavedWorkflow({ ...saved, id })).toEqual(saved);
+  for (const change of [{ createdAt: undefined }, { updatedAt: undefined }, { updatedAt: "bad" }, { createdAt: "2026-12-18" }, { extra: true }]) {
     expect(() => normalizeSavedWorkflow({ ...saved, ...change })).toThrowError("invalid");
   }
 });

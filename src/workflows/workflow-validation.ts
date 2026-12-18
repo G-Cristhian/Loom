@@ -1,15 +1,9 @@
 import { StorageError } from "../storage-result.js";
-import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
+import { fieldText, normalizeCreatedAt, object, onlyKeys, slugId } from "../text-validation.js";
 import { sessionText } from "../sessions/session.js";
 import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type SavedWorkflow, type WorkflowInput } from "./workflow.js";
 
-function onlyKeys(raw: Record<string, unknown>, keys: string[]): void {
-  if (Object.keys(raw).some((key) => !keys.includes(key))) throw new StorageError("invalid");
-}
-export function workflowId(value: unknown): string {
-  if (!validSlugId(value)) throw new StorageError("invalid");
-  return value;
-}
+export const workflowId = slugId;
 export function workflowName(value: unknown): string {
   return fieldText(value, { kind: "text", required: true, maxLength: MAX_WORKFLOW_NAME });
 }
@@ -35,8 +29,9 @@ export function normalizeWorkflow(input: unknown): WorkflowInput {
   });
   return { name: workflowName(raw.name), steps };
 }
-export function normalizeSavedWorkflow(input: unknown): SavedWorkflow {
-  const { id, createdAt, updatedAt, ...editable } = object(input);
-  return { ...normalizeWorkflow(editable), id: workflowId(id),
+export function normalizeSavedWorkflow(input: unknown): Omit<SavedWorkflow, "id"> {
+  // The containing folder supplies the id, even for hand-edited files.
+  const { id: _storedId, createdAt, updatedAt, ...editable } = object(input);
+  return { ...normalizeWorkflow(editable),
     createdAt: normalizeCreatedAt(createdAt), updatedAt: normalizeCreatedAt(updatedAt) };
 }

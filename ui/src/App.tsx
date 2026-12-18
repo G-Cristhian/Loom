@@ -196,6 +196,11 @@ export function App() {
     addTeams([saved]);
   }
 
+  function retryResources() {
+    if (loadError) { setLoading(true); setLoadError(false); setAgentRetry((value) => value + 1); }
+    if (projectLoadError) reloadProjects();
+  }
+
   let content: ReactNode;
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
@@ -208,10 +213,7 @@ export function App() {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
     content = <UsageScreen agents={agents} projects={projects} loadingResources={loading || projectLoading}
-      resourcesError={loadError || projectLoadError} onRetryResources={() => {
-        if (loadError) { setLoading(true); setLoadError(false); setAgentRetry((value) => value + 1); }
-        if (projectLoadError) reloadProjects();
-      }} />;
+      resourcesError={loadError || projectLoadError} onRetryResources={retryResources} />;
   } else if (router.route === "#/files") {
     content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}
       onRetry={reloadTemplates}
@@ -227,10 +229,7 @@ export function App() {
     content = <WorkflowsScreen id={workflowRoute.id} navigate={router.leave} onDirtyChange={onDirtyChange} resources={{
       agents, projects, agentsLoading: loading, agentsError: loadError,
       projectsLoading: projectLoading, projectsError: projectLoadError,
-      onRetry: () => {
-        if (loadError) { setLoading(true); setLoadError(false); setAgentRetry((value) => value + 1); }
-        if (projectLoadError) reloadProjects();
-      },
+      onRetry: retryResources,
     }} onDelete={(name, run) => openDelete({
       name, title: S.workflows.deleteTitle, description: S.workflows.deleteDescription,
       confirmLabel: S.workflows.form.delete, cancelLabel: S.builder.cancel, errorMessage: S.workflows.deleteError,

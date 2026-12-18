@@ -77,6 +77,15 @@ it("rejects new missing references and keeps saved deleted references while edit
   await store.update(saved.id, workflowInput());
   await expect(store.update(saved.id, input)).rejects.toMatchObject({ code: "invalid" });
 });
+it.each([undefined, "different", "../invalid", null])("uses the folder id when the stored id is %j", async (id) => {
+  const saved = await store.create(workflowInput());
+  await fs.writeFile(path(saved.id), JSON.stringify({ ...saved, id }));
+  expect(await store.get(saved.id)).toEqual(saved);
+  expect(await store.list()).toEqual([saved]);
+  const updated = await store.update(saved.id, workflowInput({ name: "Edited" }));
+  expect(updated.id).toBe(saved.id);
+  expect(JSON.parse(await fs.readFile(path(saved.id), "utf8"))).toEqual(updated);
+});
 it("applies kept reference sets across steps but requires new references to exist", async () => {
   const input = workflowInput({ steps: [workflowStep({ projectId: "app" })] });
   const saved = await store.create(input); await agents.delete("ada"); await projects.delete("app");

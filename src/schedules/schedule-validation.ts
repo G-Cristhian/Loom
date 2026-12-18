@@ -1,18 +1,12 @@
 import { StorageError } from "../storage-result.js";
-import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
+import { fieldText, normalizeCreatedAt, object, onlyKeys, slugId } from "../text-validation.js";
 import { MAX_REPLY_TEXT, sessionId, sessionText } from "../sessions/session.js";
 import { normalizeCron, validCron } from "./cron.js";
 import { MAX_OUTPUT_ERROR, MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type Schedule, type ScheduleInput, type ScheduleRun, type ScheduleTrigger, type ScheduleOutput } from "./schedule.js";
 import { relativePath } from "../relative-path.js";
 
 const inputKeys = ["name", "agentId", "projectId", "prompt", "enabled", "trigger", "output"];
-function onlyKeys(raw: Record<string, unknown>, keys: string[]): void {
-  if (Object.keys(raw).some((key) => !keys.includes(key))) throw new StorageError("invalid");
-}
-export function scheduleId(value: unknown): string {
-  if (!validSlugId(value)) throw new StorageError("invalid");
-  return value;
-}
+export const scheduleId = slugId;
 export function scheduleEnabled(value: unknown): boolean {
   if (typeof value !== "boolean") throw new StorageError("invalid");
   return value;

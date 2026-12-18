@@ -26,7 +26,7 @@ async function editing(input: Partial<WorkflowInput> = {}) {
 }
 const group = (position: number) => screen.getByRole("group", { name: text.step(position) });
 const step = (position: number) => within(group(position));
-const prompt = (position: number) => step(position).getByRole("textbox", { name: text.form.prompt }) as HTMLTextAreaElement;
+const prompt = (position: number) => screen.getByRole("textbox", { name: text.form.prompt(position) }) as HTMLTextAreaElement;
 const list = () => within(screen.getByRole("complementary", { name: text.title }));
 const disabled = (element: HTMLElement) => (element as HTMLButtonElement).disabled;
 
@@ -42,8 +42,8 @@ it("shows the empty state and opens a new workflow with one blank step and pause
   await f.user.click(list().getByRole("link", { name: text.new }));
   expect(await screen.findByRole("textbox", { name: text.form.name })).toBeTruthy();
   expect(location.hash).toBe(NEW_WORKFLOW_ROUTE); expect(prompt(1).value).toBe("");
-  expect(step(1).getByRole("checkbox", { name: text.form.pause }).getAttribute("aria-checked")).toBe("false");
-  for (const label of [text.removeStep, text.moveUp, text.moveDown]) expect(disabled(step(1).getByRole("button", { name: label }))).toBe(true);
+  expect(screen.getByRole("checkbox", { name: text.form.pause(1) }).getAttribute("aria-checked")).toBe("false");
+  for (const label of [text.removeStepLabel(1), text.moveStepUp(1), text.moveStepDown(1)]) expect(disabled(step(1).getByRole("button", { name: label }))).toBe(true);
   expect(screen.getByText(text.firstOutputHint)).toBeTruthy(); expect(screen.queryByText(text.outputHint)).toBeNull();
   expect(screen.getByText(text.pauseHint)).toBeTruthy();
   expect(screen.queryByRole("button", { name: S.schedules.controls.runNow })).toBeNull();
@@ -51,14 +51,14 @@ it("shows the empty state and opens a new workflow with one blank step and pause
 it("creates two steps with independent pickers, exact prompts and pause settings, then edits and clears the project", async () => {
   const f = await fixture(); f.open(NEW_WORKFLOW_ROUTE); await screen.findByRole("option", { name: "Ada" });
   await f.user.type(textbox(text.form.name), "Two steps");
-  await f.user.selectOptions(step(1).getByRole("combobox", { name: text.form.agent }), "ada");
+  await f.user.selectOptions(screen.getByRole("combobox", { name: text.form.agent(1) }), "ada");
   fireEvent.change(prompt(1), { target: { value: "  Start {{output}}  " } });
   await f.user.click(button(text.addStep));
   expect(document.activeElement).toBe(group(2));
-  await f.user.selectOptions(step(2).getByRole("combobox", { name: text.form.agent }), "ada");
-  await f.user.selectOptions(step(2).getByRole("combobox", { name: text.form.project }), "app");
+  await f.user.selectOptions(screen.getByRole("combobox", { name: text.form.agent(2) }), "ada");
+  await f.user.selectOptions(screen.getByRole("combobox", { name: text.form.project(2) }), "app");
   fireEvent.change(prompt(2), { target: { value: "Continue {{output}} and {{Output}}" } });
-  await f.user.click(step(2).getByRole("checkbox", { name: text.form.pause }));
+  await f.user.click(screen.getByRole("checkbox", { name: text.form.pause(2) }));
   expect(step(1).getByText(text.firstOutputHint)).toBeTruthy(); expect(step(2).getByText(text.outputHint)).toBeTruthy();
   await f.user.click(button(text.form.save)); await waitFor(() => expect(location.hash).toBe(workflowPath("two-steps")));
   const saved = (await f.workflowStore.list())[0];
@@ -69,8 +69,8 @@ it("creates two steps with independent pickers, exact prompts and pause settings
   expect(new Set(saved.steps.map((step) => step.id)).size).toBe(2);
   expect(list().getByText(/2 steps/)).toBeTruthy(); expect(list().getByText(text.updated(saved.updatedAt))).toBeTruthy();
   expect(list().getByRole("link", { name: saved.name }).getAttribute("aria-current")).toBe("page");
-  await f.user.selectOptions(step(2).getByRole("combobox", { name: text.form.project }), "");
-  await f.user.click(step(2).getByRole("checkbox", { name: text.form.pause }));
+  await f.user.selectOptions(screen.getByRole("combobox", { name: text.form.project(2) }), "");
+  await f.user.click(screen.getByRole("checkbox", { name: text.form.pause(2) }));
   fireEvent.change(textbox(text.form.name), { target: { value: "Renamed" } });
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
   const updated = await f.workflowStore.get(saved.id);
@@ -81,18 +81,18 @@ it("creates two steps with independent pickers, exact prompts and pause settings
 it("moves steps with the keyboard, follows focus and announces positions while preserving ids and settings", async () => {
   const steps = [workflowStep({ prompt: "First" }), workflowStep({ id: "second", prompt: "Second", projectId: "app", pauseForReview: true }), workflowStep({ id: "third", prompt: "Third" })];
   const f = await editing({ steps });
-  step(2).getByRole("button", { name: text.moveUp }).focus(); await f.user.keyboard("{Enter}");
+  screen.getByRole("button", { name: text.moveStepUp(2) }).focus(); await f.user.keyboard("{Enter}");
   expect([prompt(1).value, prompt(2).value, prompt(3).value]).toEqual(["Second", "First", "Third"]);
   expect(document.activeElement).toBe(group(1));
   expect(screen.getByRole("status").textContent).toBe(text.moved(2, 1));
   expect(screen.getByRole("status").getAttribute("aria-live")).toBe("polite");
-  expect(disabled(step(1).getByRole("button", { name: text.moveUp }))).toBe(true);
+  expect(disabled(screen.getByRole("button", { name: text.moveStepUp(1) }))).toBe(true);
   expect(step(1).getByText(text.firstOutputHint)).toBeTruthy();
-  step(1).getByRole("button", { name: text.moveDown }).focus(); await f.user.keyboard(" ");
-  expect(document.activeElement).toBe(group(2)); expect(screen.getByRole("status").textContent).toBe(text.moved(1, 2));
-  await f.user.click(step(2).getByRole("button", { name: text.moveDown }));
+  screen.getByRole("button", { name: text.moveStepDown(1) }).focus(); await f.user.keyboard(" ");
+  expect(document.activeElement).toBe(button(text.moveStepDown(2))); expect(screen.getByRole("status").textContent).toBe(text.moved(1, 2));
+  await f.user.click(screen.getByRole("button", { name: text.moveStepDown(2) }));
   expect(document.activeElement).toBe(group(3)); expect(screen.getByRole("status").textContent).toBe(text.moved(2, 3));
-  expect(disabled(step(3).getByRole("button", { name: text.moveDown }))).toBe(true);
+  expect(disabled(screen.getByRole("button", { name: text.moveStepDown(3) }))).toBe(true);
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
   expect((await f.workflowStore.get(f.saved.id))?.steps).toEqual([steps[0], steps[2], steps[1]]);
 });
@@ -100,15 +100,53 @@ it("limits adding to twenty steps, allows removing, and keeps one step", async (
   const f = await editing({ steps: Array.from({ length: 19 }, (_, i) => workflowStep({ id: `step-${i}` })) });
   await f.user.click(button(text.addStep)); expect(button(text.addStep).disabled).toBe(true);
   expect(screen.getByText(text.stepLimit(MAX_WORKFLOW_STEPS))).toBeTruthy();
-  await f.user.click(step(20).getByRole("button", { name: text.removeStep }));
+  await f.user.click(screen.getByRole("button", { name: text.removeStepLabel(20) }));
   expect(document.activeElement).toBe(group(19)); expect(button(text.addStep).disabled).toBe(false);
   expect(screen.queryByText(text.stepLimit(MAX_WORKFLOW_STEPS))).toBeNull();
 });
+it("replaces the live announcement content for two identical moves", async () => {
+  const f = await editing({ steps: [workflowStep(), workflowStep({ id: "second" })] });
+  const status = screen.getByRole("status");
+  const emptyAnnouncement = status.firstElementChild;
+  await f.user.click(button(text.moveStepUp(2)));
+  const firstAnnouncement = status.firstElementChild;
+  expect(firstAnnouncement).not.toBe(emptyAnnouncement);
+  expect(firstAnnouncement?.textContent).toBe(text.moved(2, 1));
+  await f.user.click(button(text.moveStepUp(2)));
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status.firstElementChild).not.toBe(firstAnnouncement);
+  expect(firstAnnouncement?.isConnected).toBe(false);
+  expect(status.textContent).toBe(text.moved(2, 1));
+});
+it("keeps focus on Move up in the moved step until it reaches the first position", async () => {
+  const f = await editing({ steps: [workflowStep(), workflowStep({ id: "second" }), workflowStep({ id: "third", prompt: "Third" })] });
+  const moveUp = button(text.moveStepUp(3));
+  moveUp.focus(); await f.user.keyboard("{Enter}");
+  expect(prompt(2).value).toBe("Third");
+  expect(document.activeElement).toBe(moveUp);
+  expect(moveUp).toBe(button(text.moveStepUp(2)));
+  expect(moveUp.disabled).toBe(false);
+  await f.user.keyboard("{Enter}");
+  expect(prompt(1).value).toBe("Third");
+  expect(moveUp.disabled).toBe(true);
+  expect(document.activeElement).toBe(group(1));
+});
+it.each(["app", undefined])("leaves without a guard after restoring the original project %j", async (projectId) => {
+  const f = await editing({ steps: [workflowStep({ projectId })] });
+  const project = screen.getByRole("combobox", { name: text.form.project(1) });
+  await f.user.selectOptions(project, projectId ? "" : "app");
+  await f.user.selectOptions(project, projectId ?? "");
+  await f.user.click(list().getByRole("link", { name: text.new }));
+  await screen.findByRole("heading", { name: text.new });
+  expect(location.hash).toBe(NEW_WORKFLOW_ROUTE);
+  expect(screen.queryByRole("dialog", { name: S.builder.leaveTitle })).toBeNull();
+  expect(f.workflows.update).not.toHaveBeenCalled();
+});
 it("removes a step and persists the remaining step with its stable id", async () => {
   const steps = [workflowStep(), workflowStep({ id: "second", prompt: "Keep" })];
-  const f = await editing({ steps }); await f.user.click(step(1).getByRole("button", { name: text.removeStep }));
+  const f = await editing({ steps }); await f.user.click(screen.getByRole("button", { name: text.removeStepLabel(1) }));
   expect(prompt(1).value).toBe("Keep"); expect(document.activeElement).toBe(group(1));
-  expect(disabled(step(1).getByRole("button", { name: text.removeStep }))).toBe(true);
+  expect(disabled(screen.getByRole("button", { name: text.removeStepLabel(1) }))).toBe(true);
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
   expect((await f.workflowStore.get(f.saved.id))?.steps).toEqual([steps[1]]);
 });
@@ -122,8 +160,8 @@ it("loads deleted references with warnings and allows other edits until the user
   fireEvent.change(textbox(text.form.name), { target: { value: "Other edits" } });
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
   expect((await f.workflowStore.get(saved.id))?.steps).toEqual(saved.steps);
-  await f.user.selectOptions(step(1).getByRole("combobox", { name: text.form.agent }), "grace");
-  await f.user.selectOptions(step(1).getByRole("combobox", { name: text.form.project }), "");
+  await f.user.selectOptions(screen.getByRole("combobox", { name: text.form.agent(1) }), "grace");
+  await f.user.selectOptions(screen.getByRole("combobox", { name: text.form.project(1) }), "");
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
   expect((await f.workflowStore.get(saved.id))?.steps).toEqual([workflowStep({ agentId: "grace" })]);
   expect(screen.queryByText(text.agentDeleted)).toBeNull(); expect(screen.queryByText(text.projectDeleted)).toBeNull();
@@ -134,7 +172,7 @@ it("shows inline required errors and focuses the first invalid field", async () 
   expect(screen.getByText(text.nameError(MAX_WORKFLOW_NAME))).toBeTruthy();
   expect(screen.getByText(text.promptError(MAX_WORKFLOW_PROMPT))).toBeTruthy();
   expect(textbox(text.form.name).getAttribute("aria-invalid")).toBe("true"); expect(document.activeElement).toBe(textbox(text.form.name));
-  expect(step(1).getByRole("combobox", { name: text.form.agent }).getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("combobox", { name: text.form.agent(1) }).getAttribute("aria-invalid")).toBe("true");
   expect(f.workflows.create).not.toHaveBeenCalled();
 });
 it.each(["name", "prompt"] as const)("shows overlong and whitespace-only %s errors without saving", async (field) => {

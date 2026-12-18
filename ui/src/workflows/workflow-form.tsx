@@ -21,37 +21,47 @@ const blankStep = (): WorkflowStep => ({ id: crypto.randomUUID(), agentId: "", p
 function invalid(value: string, normalize: (value: unknown) => string): boolean {
   try { normalize(value); return false; } catch { return true; }
 }
+function draftSnapshot(input: WorkflowInput): string {
+  // Match saved values and key order, while also accepting incomplete drafts.
+  return JSON.stringify({ name: input.name.trim(), steps: input.steps.map((step) => ({
+    id: step.id, agentId: step.agentId,
+    ...(step.projectId === undefined ? {} : { projectId: step.projectId }),
+    prompt: step.prompt, pauseForReview: step.pauseForReview,
+  })) });
+}
 
 export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChange }: {
   initial?: SavedWorkflow; resources: WorkflowResources; onSave: (input: WorkflowInput) => Promise<void>;
   onDelete: () => void; onDirtyChange: (dirty: boolean) => void;
 }) {
   const [draft, setDraft] = useState<WorkflowInput>(() => ({ name: initial?.name ?? "", steps: initial?.steps ?? [blankStep()] }));
-  const [baseline, setBaseline] = useState(() => JSON.stringify(draft));
+  const [baseline, setBaseline] = useState(() => draftSnapshot(draft));
   const [attempt, setAttempt] = useState(0);
   const [saved, setSaved] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState({ message: "", sequence: 0 });
   const form = useRef<HTMLFormElement>(null);
   const stepElements = useRef(new Map<string, HTMLFieldSetElement>());
-  const focusStep = useRef<string | null>(null);
+  const focusStep = useRef<{ id: string; direction?: -1 | 1 } | null>(null);
   const { agents, projects, agentsLoading, projectsLoading, agentsError, projectsError } = resources;
   const resourcesUnavailable = agentsLoading || projectsLoading || agentsError || projectsError;
   const keptAgents = new Set(initial?.steps.map((step) => step.agentId));
   const keptProjects = new Set(initial?.steps.flatMap((step) => step.projectId ? [step.projectId] : []));
   const nameInvalid = invalid(draft.name, workflowName);
-  const stepsInvalid = draft.steps.length < 1 || draft.steps.length > MAX_WORKFLOW_STEPS;
   const stepErrors = draft.steps.map((step) => ({
     agent: !agents.some((agent) => agent.id === step.agentId) && !keptAgents.has(step.agentId),
     project: !!step.projectId && !projects.some((project) => project.id === step.projectId) && !keptProjects.has(step.projectId),
     prompt: invalid(step.prompt, workflowPrompt),
   }));
-  const valid = !nameInvalid && !stepsInvalid && !stepErrors.some((error) => error.agent || error.project || error.prompt);
-  const dirty = JSON.stringify(draft) !== baseline;
+  const valid = !nameInvalid && !stepErrors.some((error) => error.agent || error.project || error.prompt);
+  const dirty = draftSnapshot(draft) !== baseline;
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useLayoutEffect(() => {
     if (focusStep.current) {
-      stepElements.current.get(focusStep.current)?.focus();
+      const { id, direction } = focusStep.current;
+      const fieldset = stepElements.current.get(id);
+      const button = direction === undefined ? null : fieldset?.querySelector<HTMLButtonElement>(`[data-move-direction="${direction}"]`);
+      (button && !button.disabled ? button : fieldset)?.focus();
       focusStep.current = null;
     }
   }, [draft.steps]);
@@ -62,7 +72,7 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
     const input = normalizeWorkflow(draft);
     await onSave(input);
     setDraft(input);
-    setBaseline(JSON.stringify(input));
+    setBaseline(draftSnapshot(input));
     setSaved(true);
   }, { invalid: text.invalidError, storage: text.saveError });
 
@@ -75,9 +85,9 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
     if (to < 0 || to >= draft.steps.length) return;
     const steps = [...draft.steps];
     [steps[index], steps[to]] = [steps[to], steps[index]];
-    focusStep.current = steps[to].id;
+    focusStep.current = { id: steps[to].id, direction };
     change({ ...draft, steps });
-    setAnnouncement(text.moved(index + 1, to + 1));
+    setAnnouncement((current) => ({ message: text.moved(index + 1, to + 1), sequence: current.sequence + 1 }));
   }
   return <form ref={form} className="form schedule-form" noValidate onSubmit={(event) => {
     event.preventDefault();
@@ -102,14 +112,14 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
           }}>
             <legend className="mb-3 text-lg font-semibold">{text.step(index + 1)}</legend>
             <div className="button-row">
-              <Button type="button" variant="outline" disabled={index === 0} onClick={() => move(index, -1)}>{text.moveUp}</Button>
-              <Button type="button" variant="outline" disabled={index === draft.steps.length - 1} onClick={() => move(index, 1)}>{text.moveDown}</Button>
-              <Button type="button" variant="ghost" disabled={draft.steps.length === 1} onClick={() => {
-                focusStep.current = draft.steps[index + 1]?.id ?? draft.steps[index - 1]?.id;
+              <Button type="button" variant="outline" aria-label={text.moveStepUp(index + 1)} data-move-direction={-1} disabled={index === 0} onClick={() => move(index, -1)}>{text.moveUp}</Button>
+              <Button type="button" variant="outline" aria-label={text.moveStepDown(index + 1)} data-move-direction={1} disabled={index === draft.steps.length - 1} onClick={() => move(index, 1)}>{text.moveDown}</Button>
+              <Button type="button" variant="ghost" aria-label={text.removeStepLabel(index + 1)} disabled={draft.steps.length === 1} onClick={() => {
+                focusStep.current = { id: draft.steps[index + 1]?.id ?? draft.steps[index - 1]?.id };
                 change({ ...draft, steps: draft.steps.filter((item) => item.id !== step.id) });
               }}>{text.removeStep}</Button>
             </div>
-            <Field label={text.form.agent} error={attempt && stepErrors[index].agent ? text.chooseAgent : undefined}
+            <Field label={text.form.agent(index + 1)} error={attempt && stepErrors[index].agent ? text.chooseAgent : undefined}
               hint={agentMissing ? text.agentDeleted : undefined}>
               <NativeSelect required value={step.agentId} disabled={agentsLoading || agentsError} onChange={(event) => updateStep(step.id, { agentId: event.target.value })}>
                 <option value="">{text.chooseAgent}</option>
@@ -117,7 +127,7 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
                 {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.identity.name}</option>)}
               </NativeSelect>
             </Field>
-            <Field label={text.form.project} hint={projectMissing ? text.projectDeleted : undefined}
+            <Field label={text.form.project(index + 1)} hint={projectMissing ? text.projectDeleted : undefined}
               error={attempt && stepErrors[index].project ? text.projectError : undefined}>
               <NativeSelect value={step.projectId ?? ""} disabled={projectsLoading || projectsError} onChange={(event) => {
                 const { projectId: _previous, ...withoutProject } = step;
@@ -129,17 +139,16 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               </NativeSelect>
             </Field>
-            <Field label={text.form.prompt} hint={index === 0 ? text.firstOutputHint : text.outputHint}
+            <Field label={text.form.prompt(index + 1)} hint={index === 0 ? text.firstOutputHint : text.outputHint}
               error={attempt && stepErrors[index].prompt ? text.promptError(MAX_WORKFLOW_PROMPT) : undefined}>
               <Textarea required rows={5} maxLength={MAX_WORKFLOW_PROMPT} value={step.prompt} onChange={(event) => updateStep(step.id, { prompt: event.target.value })} />
             </Field>
-            <CheckRow label={text.form.pause} checked={step.pauseForReview} disabled={saving} onCheckedChange={(pauseForReview) => updateStep(step.id, { pauseForReview })} />
+            <CheckRow label={text.form.pause(index + 1)} checked={step.pauseForReview} onCheckedChange={(pauseForReview) => updateStep(step.id, { pauseForReview })} />
           </fieldset>
         </Card>;
       })}
-      {stepsInvalid && <Hint error>{text.stepsError(MAX_WORKFLOW_STEPS)}</Hint>}
       <Button type="button" variant="outline" className="self-start" disabled={draft.steps.length >= MAX_WORKFLOW_STEPS} onClick={() => {
-        const step = blankStep(); focusStep.current = step.id;
+        const step = blankStep(); focusStep.current = { id: step.id };
         change({ ...draft, steps: [...draft.steps, step] });
       }}>{text.addStep}</Button>
       {draft.steps.length >= MAX_WORKFLOW_STEPS && <Hint>{text.stepLimit(MAX_WORKFLOW_STEPS)}</Hint>}
@@ -148,7 +157,7 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
         {initial && <Button type="button" variant="ghost" className="text-destructive" onClick={onDelete}>{text.form.delete}</Button>}
       </div>
     </fieldset>
-    <div role="status" aria-live="polite" aria-atomic="true"><Hint>{announcement}</Hint></div>
+    <div role="status" aria-live="polite" aria-atomic="true"><Hint key={announcement.sequence}>{announcement.message}</Hint></div>
     {error && <Hint error>{error}</Hint>}
     {saved && <Hint aria-live="polite">{text.saved}</Hint>}
   </form>;
