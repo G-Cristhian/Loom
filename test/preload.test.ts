@@ -226,7 +226,14 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [assigned.ok && assigned.value] });
     expect(await bridge.projects.setAgents(assignedProject.value.id, ["missing"])).toEqual({ ok: false, code: "invalid" });
     await bridge.projects.delete(assignedProject.value.id);
-    expect(Object.keys(bridge.schedules)).toEqual(["list", "create", "update", "setEnabled", "delete", "listRuns", "runNow", "skipNext", "status", "onStatusChanged", "onRunsChanged"]);
+    expect(Object.keys(bridge.schedules)).toEqual(["notificationsSupported", "onOpen", "list", "create", "update", "setEnabled", "delete", "listRuns", "runNow", "skipNext", "status", "onStatusChanged", "onRunsChanged"]);
+    expect(await bridge.schedules.notificationsSupported()).toEqual({ ok: true, value: false });
+    const opened = vi.fn();
+    const offOpen = bridge.schedules.onOpen(opened);
+    for (const id of [null, 1, "../private", "", {}, "review"]) renderer.emit("schedules:open", {}, id);
+    expect(opened.mock.calls).toEqual([[null], ["review"]]);
+    offOpen(); renderer.emit("schedules:open", {}, "review");
+    expect(opened).toHaveBeenCalledTimes(2);
     const changed = vi.fn();
     const statusChanged = vi.fn();
     const offStatus = bridge.schedules.onStatusChanged(statusChanged);

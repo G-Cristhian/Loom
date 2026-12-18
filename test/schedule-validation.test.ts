@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { MAX_REPLY_TEXT } from "../src/sessions/session.js";
-import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT } from "../src/schedules/schedule.js";
-import { normalizeSchedule, normalizeSavedSchedule, normalizeScheduleRun } from "../src/schedules/schedule-validation.js";
+import { MAX_OUTPUT_ERROR, MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT } from "../src/schedules/schedule.js";
+import { normalizeSchedule, normalizeSavedSchedule, normalizeScheduleRun, outputFilePath } from "../src/schedules/schedule-validation.js";
 import { scheduleDate, scheduleInput, scheduleRun } from "./schedule-fixtures.js";
 
 const invalid = { code: "invalid" };
@@ -81,4 +81,40 @@ it.each(["ran", "skipped", "failed"] as const)("accepts optional manual trigger 
 });
 it.each(["scheduled", "Manual", "", null, 1, true, {}, []])("rejects invalid run trigger %j", (trigger) => {
   expect(() => normalizeScheduleRun({ ...scheduleRun(), trigger })).toThrowError(expect.objectContaining(invalid));
+});
+
+it("round trips output independently and drops disabled settings while loading old files", () => {
+  for (const output of [undefined, {}, { file: "" }, { notify: false }, { file: "", notify: false }]) {
+    expect(normalizeSchedule(scheduleInput({ output }))).toEqual(scheduleInput());
+  }
+  for (const output of [{ file: "notes/log.md" }, { notify: true }, { file: "notes/log.md", notify: true }]) {
+    const input = scheduleInput({ output });
+    expect(normalizeSchedule(input)).toEqual(input);
+    expect(normalizeSavedSchedule({ ...input, createdAt: scheduleDate, updatedAt: scheduleDate }).output).toEqual(output);
+  }
+  expect(normalizeSchedule(scheduleInput({ output: { file: "notes/log.md", notify: false } })).output).toEqual({ file: "notes/log.md" });
+});
+it("trims whole output paths, preserves inner spaces and drops whitespace-only settings", () => {
+  const file = " \t notes / daily log.md \r\n";
+  expect(outputFilePath(file)).toBe("notes / daily log.md");
+  expect(normalizeSchedule(scheduleInput({ output: { file, notify: true } })).output).toEqual({ file: "notes / daily log.md", notify: true });
+  for (const file of [" ", "\t\r\n", " \u00a0 "]) {
+    expect(normalizeSchedule(scheduleInput({ output: { file, notify: false } }))).not.toHaveProperty("output");
+    expect(normalizeSchedule(scheduleInput({ output: { file, notify: true } })).output).toEqual({ notify: true });
+  }
+});
+it.each(["/absolute", "C:/drive", "C:drive", "../escape", "notes/../escape", "notes\\file", ".git/log", "notes/.git/log", "notes/.GIT/log", "notes//log", "notes/", "./log", "bad\0path", "bad\npath", "bad\x7fpath", "a".repeat(261)])("rejects output file %j", (file) => {
+  expect(() => normalizeSchedule(scheduleInput({ output: { file } }))).toThrowError(expect.objectContaining({ code: "invalid", field: "output.file" }));
+});
+it.each([null, [], "file", { extra: true }, { file: 5 }, { notify: "true" }, { file: "", extra: false }])("rejects output shape %j", (output) => {
+  expect(() => normalizeSchedule({ ...scheduleInput(), output })).toThrow();
+});
+it("accepts bounded optional output errors and old run files", () => {
+  expect(normalizeScheduleRun(scheduleRun())).toEqual(scheduleRun());
+  const run = scheduleRun({ outputError: "Couldn't write to notes/log.md" });
+  expect(normalizeScheduleRun(run)).toEqual(run);
+  expect(normalizeScheduleRun(scheduleRun({ outputError: "x".repeat(MAX_OUTPUT_ERROR) })).outputError).toHaveLength(MAX_OUTPUT_ERROR);
+  for (const outputError of [null, {}, false, "", "x".repeat(MAX_OUTPUT_ERROR + 1)]) {
+    expect(() => normalizeScheduleRun({ ...run, outputError })).toThrow();
+  }
 });

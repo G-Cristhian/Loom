@@ -1,3 +1,7 @@
+export function scheduleDateTime(time: number | string): string {
+  return new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 function scheduleSlotTime(slot: string, now = Date.now()): string {
   const date = new Date(slot);
   const today = date.toDateString() === new Date(now).toDateString();
@@ -9,6 +13,17 @@ function scheduleSlotTime(slot: string, now = Date.now()): string {
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
   schedules: {
+    output: {
+      title: "Output", file: "Write to file", placeholder: "notes/schedule-log.md",
+      fileHint: "Relative to the project folder. Leave blank to turn off.",
+      noFolder: "Pick a project with a local folder to write output to a file.",
+      invalidFile: "Use a safe relative file path in a project with a local folder, with / separators and at most 260 characters.",
+      notify: "Desktop notification", unsupported: "Desktop notifications aren't supported on this system.",
+      privacy: "The preview may show on the lock screen.",
+      writesTo: (file: string) => `Writes to ${file}`, notifies: "Notifies when done",
+      writeError: (file: string) => `Couldn't write to ${file}`,
+      entry: (finishedAt: string, name: string, response: string) => `## ${scheduleDateTime(finishedAt)} · ${name}\n\n${response}\n`,
+    },
     sessionTitle: (name: string, date: string) => `${name} · ${date}`,
     manualSessionTitle: (name: string, date: string) => `${name} · Manual · ${date}`,
     controls: {
@@ -64,7 +79,7 @@ export const S = {
       enabledHint: "Disabled schedules won't fire until turned on.", save: "Save schedule", delete: "Delete schedule",
     },
     history: {
-      manual: "Manual", openSession: "Open session",
+      outputError: "Output error", manual: "Manual", openSession: "Open session",
       title: "Run history", count: (count: number) => `Run history (${count})`, prompt: "Prompt", response: "Response",
       reason: "Skip reason", error: "Error", empty: "No runs yet. This schedule hasn't fired, or was just created.",
       loading: "Loading run history...", loadError: "Run history could not be loaded.",

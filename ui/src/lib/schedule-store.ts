@@ -18,3 +18,6 @@ export function scheduleStatus(id: string): Promise<ScheduleStatus> { return req
 export function onScheduleStatusChanged(callback: (id: string) => void): () => void {
   return window.loom.schedules.onStatusChanged(callback);
 }
+
+export function notificationsSupported(): Promise<boolean> { return request(() => window.loom.schedules.notificationsSupported()); }
+export function onScheduleOpen(callback: (id: string | null) => void): () => void { return window.loom.schedules.onOpen(callback); }

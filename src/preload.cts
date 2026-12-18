@@ -65,6 +65,12 @@ const bridge: LoomBridge = {
     delete: (id) => ipcRenderer.invoke("templates:delete", id),
   },
   schedules: {
+    notificationsSupported: () => ipcRenderer.invoke("schedules:notificationsSupported"),
+    onOpen: (callback) => {
+      const listener = (_event: unknown, id: unknown) => { if (id === null || validId(id)) callback(id); };
+      ipcRenderer.on("schedules:open", listener);
+      return () => { ipcRenderer.removeListener("schedules:open", listener); };
+    },
     list: () => ipcRenderer.invoke("schedules:list"),
     create: (input) => ipcRenderer.invoke("schedules:create", input),
     update: (id, input) => ipcRenderer.invoke("schedules:update", id, input),

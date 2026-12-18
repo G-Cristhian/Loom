@@ -61,8 +61,10 @@ export function RunHistory({ id }: { id: string }) {
             <Badge className={status.className}>{status.label}</Badge>
             {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
             <span className="schedule-run-preview">{preview}</span>
+            {run.outputError && <span className="hint w-full break-words">{run.outputError}</span>}
           </summary>
           <div className="form profile-disclosure-content">
+            {run.outputError && <div><h3>{text.outputError}</h3><Hint>{run.outputError}</Hint></div>}
             {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
             <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
             <div><h3>{status.heading}</h3><pre>{run[status.field]}</pre></div>

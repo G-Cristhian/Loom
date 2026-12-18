@@ -1,3 +1,4 @@
+import { createScheduleOutput } from "./schedule-output.js";
 import { createScheduler } from "./scheduler.js";
 import { SchedulerStateStore } from "./scheduler-state.js";
 import { TemplateFileStore } from "./template-files.js";
@@ -33,22 +34,24 @@ import { createGeminiCli } from "./gemini-cli.js";
 import { registerGeminiHandlers } from "./gemini-ipc.js";
 import { S } from "./strings.js";
 
-type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell">;
+type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell" | "Notification">;
 
-export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, shell }: Desktop): Promise<void> {
+export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, shell, Notification }: Desktop): Promise<void> {
   app.setName(S.app.name);
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
   }
   let window: Electron.BrowserWindow | undefined;
+  const notifications = new Set<Electron.Notification>();
   let closing = false;
-  app.on("second-instance", () => {
+  const foreground = () => {
     if (!window || window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
-  });
+  };
+  app.on("second-instance", foreground);
   // Like Codec, closing the window quits on every platform.
   app.on("window-all-closed", () => app.quit());
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -72,7 +75,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const projects = new ProjectFileStore(root, agentExists);
     const templates = new TemplateFileStore(root);
     const teams = new TeamFileStore(root, agentExists);
-    const schedules = new ScheduleFileStore(root);
+    const schedules = new ScheduleFileStore(root, { projects });
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
       workspace: await sessions.ensureWorkspace() });
@@ -81,6 +84,23 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
     };
     const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
+      appendOutput: createScheduleOutput(root, projects),
+      notify: ({ scheduleId, title, body }) => {
+        if (!Notification.isSupported()) return;
+        const notification = new Notification({ title, body });
+        const release = () => { notifications.delete(notification); };
+        notification.on("click", () => {
+          release();
+          foreground();
+          void schedules.get(scheduleId).then((schedule) => send("schedules:open", schedule ? scheduleId : null))
+            .catch(() => send("schedules:open", null));
+        });
+        notification.on("close", release);
+        notification.on("failed", release);
+        notifications.add(notification);
+        try { notification.show(); }
+        catch (error) { release(); throw error; }
+      },
       isWindowOpen: () => !!window && !window.isDestroyed(),
       onSessionEvent: (event) => send("sessions:event", event),
       onRunsChanged: (id) => send("schedules:runsChanged", id),
@@ -126,7 +146,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
-    registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler);
+    registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler, () => Notification.isSupported());
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);

@@ -12,7 +12,8 @@ export function storageHandler(ipcMain: Pick<IpcMain, "handle">, contents: WebCo
         }
         return { ok: true, value: await action(...args) };
       } catch (error) {
-        return { ok: false, code: error instanceof StorageError ? error.code : "storage" };
+        return { ok: false, code: error instanceof StorageError ? error.code : "storage",
+          ...(error instanceof StorageError && error.field ? { field: error.field } : {}) };
       }
     });
   };

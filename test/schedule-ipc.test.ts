@@ -11,7 +11,7 @@ let store: ScheduleFileStore;
 beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-schedule-ipc-")); store = new ScheduleFileStore(root); await store.initialize(); });
 afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
 const calls: [string, unknown[]][] = [
-  ["list", []], ["create", [scheduleInput()]], ["update", ["daily-review", scheduleInput()]],
+  ["notificationsSupported", []], ["list", []], ["create", [scheduleInput()]], ["update", ["daily-review", scheduleInput()]],
   ["setEnabled", ["daily-review", false]], ["delete", ["daily-review"]], ["listRuns", ["daily-review"]],
   ["runNow", ["daily-review"]], ["skipNext", ["daily-review", "2026-12-19T15:00:00.000Z"]], ["status", ["daily-review"]],
 ];
@@ -40,7 +40,7 @@ it("validates untrusted payloads through the main process store", async () => {
     expect(await f.invoke("schedules:update", "daily-review", input)).toEqual({ ok: false, code: "invalid" });
   }
   expect(await f.invoke("schedules:setEnabled", "daily-review", "true")).toEqual({ ok: false, code: "invalid" });
-  for (const [method, args] of calls.slice(2)) expect(await f.invoke(`schedules:${method}`, "../private", ...args.slice(1))).toEqual({ ok: false, code: "invalid" });
+  for (const [method, args] of calls.slice(3)) expect(await f.invoke(`schedules:${method}`, "../private", ...args.slice(1))).toEqual({ ok: false, code: "invalid" });
   expect(await store.list()).toEqual([]);
 });
 it("round trips CRUD, toggle and empty run history without exposing filesystem errors", async () => {
@@ -51,7 +51,7 @@ it("round trips CRUD, toggle and empty run history without exposing filesystem e
   expect(await f.invoke("schedules:setEnabled", "daily-review", false)).toMatchObject({ ok: true, value: { enabled: false } });
   expect(await f.invoke("schedules:listRuns", "daily-review")).toEqual({ ok: true, value: [] });
   expect(await f.invoke("schedules:delete", "daily-review")).toEqual({ ok: true, value: undefined });
-  for (const [method, args] of calls.slice(0, 6)) {
+  for (const [method, args] of calls.slice(1, 7)) {
     vi.spyOn(store, method as keyof ScheduleFileStore).mockRejectedValueOnce(new Error("/private/path: filesystem error"));
     expect(await f.invoke(`schedules:${method}`, ...args)).toEqual({ ok: false, code: "storage" });
   }
@@ -85,4 +85,13 @@ it("rejects invalid expected slots before calling the scheduler", async () => {
     expect(await f.invoke("schedules:skipNext", "daily-review", slot)).toEqual({ ok: false, code: "invalid" });
   }
   expect(scheduler.skipNext).not.toHaveBeenCalled();
+});
+
+it("returns a field error for invalid output paths and projects without local folders", async () => {
+  const f = ipcFixture({ schedules: store });
+  const saved = await store.create(scheduleInput());
+  for (const input of [scheduleInput({ output: { file: "../private" } }), scheduleInput({ output: { file: "notes/log.md" } })]) {
+    expect(await f.invoke("schedules:create", input)).toEqual({ ok: false, code: "invalid", field: "output.file" });
+    expect(await f.invoke("schedules:update", saved.id, input)).toEqual({ ok: false, code: "invalid", field: "output.file" });
+  }
 });

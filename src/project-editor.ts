@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
-import { basename, dirname, isAbsolute, join, win32 } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { isUtf8 } from "node:buffer";
 import { looksBinary, readBounded } from "./bounded-file-reader.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -9,44 +9,15 @@ import { StorageError } from "./storage-result.js";
 import { validSlugId } from "./text-validation.js";
 import { MAX_EDITOR_BYTES, MAX_EDITOR_ENTRIES, type EditorEntry, type EditorListing, type EditorRead, type EditorWrite } from "./projects/editor.js";
 
-const DISALLOWED_NAME = /[\\\0:]/;
+import { DISALLOWED_NAME, relativePath } from "./relative-path.js";
+import { sameIdentity, walk } from "./project-path.js";
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 // Unlike TEMP_PREFIX, these temporary files live in the user's project, not Loom's data folder.
 const EDITOR_TEMP_PREFIX = ".loom-tmp-";
 
-function relativePath(input: unknown, rootAllowed = false): string {
-  if (rootAllowed && input === "") return "";
-  if (typeof input !== "string" || !input || input.length > 4096 || DISALLOWED_NAME.test(input)
-    || isAbsolute(input) || win32.isAbsolute(input) || input.split("/").some((part) => !part || part === "." || part === "..")) {
-    throw new StorageError("invalid");
-  }
-  return input;
-}
-
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const writable = (target: string) => fs.access(target, constants.W_OK).then(() => true, () => false);
 const targetGone = (error: unknown) => ["ENOENT", "ENOTDIR", "ELOOP", "EISDIR"].includes((error as NodeJS.ErrnoException)?.code ?? "");
-const sameIdentity = (a: { dev: number; ino: number }, b: { dev: number; ino: number }) => a.dev === b.dev && a.ino === b.ino;
-
-/** Validate every component, including a root that might have been replaced since realpath. */
-async function walk(root: string, path: string, directory = false) {
-  let target = root;
-  let info = await fs.lstat(root);
-  if (!info.isDirectory() || info.isSymbolicLink()) throw new StorageError("invalid");
-  let parent = info;
-  const parts = path ? path.split("/") : [];
-  for (let i = 0; i < parts.length; i++) {
-    parent = info;
-    target = join(target, parts[i]);
-    info = await fs.lstat(target);
-    if (info.isSymbolicLink() || ((directory || i < parts.length - 1) ? !info.isDirectory() : !info.isFile())) {
-      throw new StorageError("invalid");
-    }
-  }
-  // Also detect replacement of an ancestor of the canonical root.
-  if (await fs.realpath(target) !== target) throw new StorageError("invalid");
-  return { target, info, parent };
-}
 
 async function snapshot(root: string, path: string) {
   const { target, info, parent } = await walk(root, path);
