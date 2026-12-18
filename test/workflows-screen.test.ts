@@ -84,14 +84,14 @@ it("moves steps with the keyboard, follows focus and announces positions while p
   screen.getByRole("button", { name: text.moveStepUp(2) }).focus(); await f.user.keyboard("{Enter}");
   expect([prompt(1).value, prompt(2).value, prompt(3).value]).toEqual(["Second", "First", "Third"]);
   expect(document.activeElement).toBe(group(1));
-  expect(screen.getByRole("status").textContent).toBe(text.moved(2, 1));
-  expect(screen.getByRole("status").getAttribute("aria-live")).toBe("polite");
+  expect(within(textbox(text.form.name).closest("form")!).getByRole("status").textContent).toBe(text.moved(2, 1));
+  expect(within(textbox(text.form.name).closest("form")!).getByRole("status").getAttribute("aria-live")).toBe("polite");
   expect(disabled(screen.getByRole("button", { name: text.moveStepUp(1) }))).toBe(true);
   expect(step(1).getByText(text.firstOutputHint)).toBeTruthy();
   screen.getByRole("button", { name: text.moveStepDown(1) }).focus(); await f.user.keyboard(" ");
-  expect(document.activeElement).toBe(button(text.moveStepDown(2))); expect(screen.getByRole("status").textContent).toBe(text.moved(1, 2));
+  expect(document.activeElement).toBe(button(text.moveStepDown(2))); expect(within(textbox(text.form.name).closest("form")!).getByRole("status").textContent).toBe(text.moved(1, 2));
   await f.user.click(screen.getByRole("button", { name: text.moveStepDown(2) }));
-  expect(document.activeElement).toBe(group(3)); expect(screen.getByRole("status").textContent).toBe(text.moved(2, 3));
+  expect(document.activeElement).toBe(group(3)); expect(within(textbox(text.form.name).closest("form")!).getByRole("status").textContent).toBe(text.moved(2, 3));
   expect(disabled(screen.getByRole("button", { name: text.moveStepDown(3) }))).toBe(true);
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
   expect((await f.workflowStore.get(f.saved.id))?.steps).toEqual([steps[0], steps[2], steps[1]]);
@@ -106,14 +106,14 @@ it("limits adding to twenty steps, allows removing, and keeps one step", async (
 });
 it("replaces the live announcement content for two identical moves", async () => {
   const f = await editing({ steps: [workflowStep(), workflowStep({ id: "second" })] });
-  const status = screen.getByRole("status");
+  const status = within(textbox(text.form.name).closest("form")!).getByRole("status");
   const emptyAnnouncement = status.firstElementChild;
   await f.user.click(button(text.moveStepUp(2)));
   const firstAnnouncement = status.firstElementChild;
   expect(firstAnnouncement).not.toBe(emptyAnnouncement);
   expect(firstAnnouncement?.textContent).toBe(text.moved(2, 1));
   await f.user.click(button(text.moveStepUp(2)));
-  expect(screen.getByRole("status")).toBe(status);
+  expect(within(textbox(text.form.name).closest("form")!).getByRole("status")).toBe(status);
   expect(status.firstElementChild).not.toBe(firstAnnouncement);
   expect(firstAnnouncement?.isConnected).toBe(false);
   expect(status.textContent).toBe(text.moved(2, 1));
@@ -268,7 +268,7 @@ it("renders live step status, errors, cancellations and session links with conci
   expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
   const latest = within(screen.getByRole("region", { name: text.latestRun }));
   expect(latest.getAllByText(text.status.pending)).toHaveLength(3); expect(latest.getAllByText("Ada")).toHaveLength(3);
-  const progress = screen.getByLabelText(text.progress); expect(progress.getAttribute("aria-live")).toBe("polite"); expect(progress.getAttribute("aria-atomic")).toBe("true");
+  const progress = screen.getByRole("status", { name: text.progress }); expect(progress.getAttribute("aria-live")).toBe("polite"); expect(progress.getAttribute("aria-atomic")).toBe("true");
   run.steps[0] = { ...run.steps[0], status: "running" };
   act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: structuredClone(run) }));
   expect(latest.getByText(text.status.running)).toBeTruthy(); expect(progress.textContent).toBe(text.announcement(1, text.status.running));
@@ -303,10 +303,10 @@ it.each(["notFound", "alreadyRunning", "limit", "notRunning"] as const)("shows t
   const f = await editing(); await waitFor(() => expect(button(text.run).disabled).toBe(false));
   f.workflows.run.mockResolvedValueOnce({ ok: true, value: { ok: false, reason } }); await f.user.click(button(text.run)); await screen.findByText(text.runReasons[reason]);
 });
-it("keeps controls disabled on history read failure and retries without losing the draft", async () => {
+it("keeps Run disabled and Delete enabled on history read failure and retries without losing the draft", async () => {
   const f = await fixture(); const saved = await f.workflowStore.create(workflowInput()); f.workflows.listRuns.mockResolvedValueOnce({ ok: false, code: "storage" });
   f.open(workflowPath(saved.id)); await screen.findByText(S.schedules.history.loadError);
-  expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
+  expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(false);
   await f.user.click(button(S.common.retry)); await waitFor(() => expect(button(text.run).disabled).toBe(false));
   f.workflows.run.mockRejectedValueOnce(new Error()); await f.user.click(button(text.run)); await screen.findByText(text.runError);
 });

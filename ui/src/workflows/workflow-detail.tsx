@@ -7,12 +7,11 @@ import { Hint, ProfileCard, RetryHint } from "../shared";
 import { listWorkflowRuns, onWorkflowRunChanged, runWorkflow } from "../lib/workflow-store";
 import { mergeById } from "../lib/use-saved-list";
 import { sessionPath } from "../lib/hash-router";
-import { relativeRunTime } from "../schedules/run-history";
+import { RunHistoryRow } from "../schedules/run-history";
 import { WorkflowForm, type WorkflowResources } from "./workflow-form";
 
 const text = S.workflows;
 const history = S.schedules.history;
-const absolute = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const compare = (a: WorkflowRun, b: WorkflowRun) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id);
 
 function RunSteps({ run, resources }: { run: WorkflowRun; resources: WorkflowResources }) {
@@ -42,7 +41,6 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
   const [loadError, setLoadError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [announcement, setAnnouncement] = useState("");
-  const inFlight = useRef(false);
   const changed = useCallback((dirty: boolean) => { setDirty(dirty); onDirtyChange(dirty); }, [onDirtyChange]);
   const id = initial?.id;
   useEffect(() => {
@@ -73,35 +71,32 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
   const running = runs.some((run) => run.status === "running");
   const latest = runs.find((run) => run.status === "running") ?? runs[0];
   async function run() {
-    if (!id || dirty || running || inFlight.current || loading || loadError) return;
-    inFlight.current = true; setStarting(true); setRunError(undefined);
+    if (!id || dirty || running || starting || loading || loadError) return;
+    setStarting(true); setRunError(undefined);
     try {
       const result = await runWorkflow(id);
       if (!result.ok) setRunError(text.runReasons[result.reason]);
       // Refresh also covers a completed run whose events arrived before this reply.
       setRevision((value) => value + 1);
     } catch { setRunError(text.runError); }
-    finally { inFlight.current = false; setStarting(false); }
+    finally { setStarting(false); }
   }
   return <>
     <WorkflowForm initial={initial} resources={resources} onSave={onSave} onDelete={onDelete}
-      onDirtyChange={changed} running={running || starting || loading || loadError} />
+      onDirtyChange={changed} deleteDisabled={running || starting} />
     <div className="form">
       <Button type="button" className="self-start" disabled={!initial || dirty || running || starting || loading || loadError} onClick={() => { void run(); }}>{text.run}</Button>
       {runError && <Hint error>{runError}</Hint>}
-      <p aria-label={text.progress} aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
+      <p role="status" aria-label={text.progress} aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
       {latest && <ProfileCard title={text.latestRun}><RunSteps run={latest} resources={resources} /></ProfileCard>}
       {initial && <ProfileCard title={history.count(runs.length)}>
         <div className="form">
           {loading && !runs.length && <Hint>{history.loading}</Hint>}
           {loadError && <RetryHint onRetry={() => setRevision((value) => value + 1)}>{history.loadError}</RetryHint>}
           {!loading && !loadError && !runs.length && <Hint>{text.history.empty}</Hint>}
-          {runs.map((run) => <details key={run.id} className="schedule-run">
-            <summary><time dateTime={run.startedAt}>{absolute.format(new Date(run.startedAt))}</time>
-              <span className="hint">{relativeRunTime(run.startedAt)}</span><Badge>{text.status[run.status]}</Badge>
-            </summary>
-            <div className="profile-disclosure-content"><RunSteps run={run} resources={resources} /></div>
-          </details>)}
+          {runs.map((run) => <RunHistoryRow key={run.id} startedAt={run.startedAt} summary={<Badge>{text.status[run.status]}</Badge>}>
+            <RunSteps run={run} resources={resources} />
+          </RunHistoryRow>)}
         </div>
       </ProfileCard>}
     </div>

@@ -8,6 +8,7 @@ import { createSessionRunner } from "../src/session-runner.js";
 import { RUN_TIMEOUT_MS } from "../src/run-resources.js";
 import { claudeFixture, codexFixture, geminiFixture, sessionSpawnFixture } from "./cli-fixtures.js";
 import { createWorkflowRunner } from "../src/workflow-runner.js";
+import { MAX_RUNS_BYTES } from "../src/run-file-reader.js";
 import { MAX_REPLY_TEXT } from "../src/sessions/session.js";
 import { S } from "../src/strings.js";
 import { deferred, savedAgent } from "./agent-fixtures.js";
@@ -64,7 +65,7 @@ it.each(["pending", "running", "between"])("recovers an interrupted %s run in pl
   if (kind === "running") run.steps[1] = { ...run.steps[1], status: "running", prompt: "  Actual prompt  ", sessionId: "session-two" };
   await store.writeRun(saved.id, run, saved.createdAt);
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime("2026-12-20T00:00:00.000Z");
-  const restarted = new WorkflowFileStore(root, async () => true, async () => true); await restarted.initialize();
+  const restarted = new WorkflowFileStore(root, async () => true, async () => true, () => false); await restarted.initialize();
   const [recovered] = await restarted.listRuns(saved.id);
   expect(recovered).toMatchObject({ id: run.id, status: "failed", finishedAt: "2026-12-20T00:00:00.000Z" });
   const index = kind === "pending" ? 0 : 1;
@@ -75,6 +76,92 @@ it.each(["pending", "running", "between"])("recovers an interrupted %s run in pl
   expect(await fs.readFile(join(folder(saved.id), "workflow.json"), "utf8")).toBe(original);
   const before = await fs.readFile(join(folder(saved.id), "runs", filename(run)), "utf8");
   await restarted.initialize(); expect(await fs.readFile(join(folder(saved.id), "runs", filename(run)), "utf8")).toBe(before);
+});
+it.each(["file", "symlink", "unreadable"])("isolates a workflow whose runs directory is a %s during startup", async (kind) => {
+  const broken = await store.create(workflowInput({ name: "Broken" }));
+  const healthy = await store.create(workflowInput({ name: "Healthy" }));
+  const run = workflowRun();
+  await store.writeRun(broken.id, run, broken.createdAt); await store.writeRun(healthy.id, run, healthy.createdAt);
+  const directory = join(folder(broken.id), "runs"); const target = join(root, "original-runs");
+  const original = await fs.readFile(join(directory, filename(run)), "utf8");
+  if (kind === "unreadable") {
+    const lstat = fs.lstat.bind(fs);
+    vi.spyOn(fs, "lstat").mockImplementation((async (...args: Parameters<typeof lstat>) => {
+      if (args[0] === directory) throw Object.assign(new Error("unreadable"), { code: "EACCES" });
+      return lstat(...args);
+    }) as typeof fs.lstat);
+  } else {
+    await fs.rename(directory, target);
+    if (kind === "file") await fs.writeFile(directory, "leave alone");
+    else await fs.symlink(target, directory);
+  }
+  await expect(store.initialize()).resolves.toBeUndefined();
+  expect((await store.listRuns(healthy.id))[0].status).toBe("failed");
+  vi.restoreAllMocks();
+  expect(await fs.readFile(join(kind === "unreadable" ? directory : target, filename(run)), "utf8")).toBe(original);
+  if (kind === "file") expect(await fs.readFile(directory, "utf8")).toBe("leave alone");
+  if (kind === "symlink") expect(await fs.readlink(directory)).toBe(target);
+});
+it.each(["ENOSPC", "EACCES"])("continues recovery in the same and other workflows after a rewrite fails with %s", async (code) => {
+  const broken = await store.create(workflowInput({ name: "Broken" }));
+  const healthy = await store.create(workflowInput({ name: "Healthy" }));
+  const run = workflowRun(); const newer = workflowRun({ id: "newer", startedAt: "2026-12-19T00:00:00.000Z" });
+  await store.writeRun(broken.id, run, broken.createdAt); await store.writeRun(broken.id, newer, broken.createdAt);
+  await store.writeRun(healthy.id, run, healthy.createdAt);
+  const path = join(folder(broken.id), "runs", filename(newer)); const original = await fs.readFile(path, "utf8");
+  const rename = fs.rename.bind(fs);
+  vi.spyOn(fs, "rename").mockImplementation(async (...args) => {
+    if (args[1] === path) throw Object.assign(new Error("rewrite failed"), { code });
+    return rename(...args);
+  });
+  await expect(store.initialize()).resolves.toBeUndefined();
+  expect(await fs.readFile(path, "utf8")).toBe(original);
+  expect((await store.listRuns(broken.id)).map((run) => run.status)).toEqual(["running", "failed"]);
+  expect((await store.listRuns(healthy.id))[0].status).toBe("failed");
+});
+it.each([false, true])("prunes the oldest other file on the 201st run, including a backdated new run: %s", async (backdated) => {
+  const saved = await store.create(workflowInput()); const directory = join(folder(saved.id), "runs");
+  await fs.mkdir(directory);
+  const runs = Array.from({ length: 200 }, (_, index) => workflowRun({ id: `run-${index}`,
+    startedAt: new Date(Date.parse(workflowDate) + index * 1000).toISOString() }));
+  await Promise.all(runs.map((run) => fs.writeFile(join(directory, filename(run)), JSON.stringify(run))));
+  const newRun = workflowRun({ id: "new-run", startedAt: backdated ? "2026-01-01T00:00:00.000Z" : "2026-12-19T00:00:00.000Z" });
+  await store.writeRun(saved.id, newRun, saved.createdAt);
+  const names = await fs.readdir(directory);
+  expect(names).toHaveLength(200); expect(names).not.toContain(filename(runs[0])); expect(names).toContain(filename(newRun));
+  newRun.steps[0].status = "running"; await store.writeRun(saved.id, newRun, saved.createdAt);
+  expect((await store.listRuns(saved.id)).find((run) => run.id === newRun.id)).toEqual(newRun);
+  expect(await fs.readdir(directory)).toHaveLength(200);
+});
+it("bounds history reads to 10 MiB newest first, counting invalid files toward the budget", async () => {
+  const saved = await store.create(workflowInput()); const directory = join(folder(saved.id), "runs");
+  await fs.mkdir(directory);
+  const size = 1024 * 1024;
+  const runs = Array.from({ length: 12 }, (_, index) => workflowRun({ id: `run-${index}`,
+    startedAt: new Date(Date.parse(workflowDate) + index * 1000).toISOString() }));
+  await Promise.all(runs.map((run, index) => fs.writeFile(join(directory, filename(run)), (index === 10 ? "{" : JSON.stringify(run)).padEnd(size, " "))));
+  const open = fs.open.bind(fs); let total = 0;
+  vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+    const handle = await open(...args); const read = handle.read.bind(handle);
+    vi.spyOn(handle, "read").mockImplementation((async (...args: Parameters<typeof read>) => {
+      const result = await read(...args); total += result.bytesRead; return result;
+    }) as typeof handle.read);
+    return handle;
+  });
+  expect(await store.listRuns(saved.id)).toEqual(runs.slice(3).reverse().filter((run) => run.id !== "run-10"));
+  expect(total).toBe(9 * size); expect(total).toBeLessThanOrEqual(MAX_RUNS_BYTES);
+  expect(fs.open).toHaveBeenCalledTimes(9);
+});
+it("recovers only the newest five files and leaves an older running record unchanged", async () => {
+  const saved = await store.create(workflowInput());
+  const runs = Array.from({ length: 6 }, (_, index) => workflowRun({ id: `run-${index}`,
+    startedAt: new Date(Date.parse(workflowDate) + index * 1000).toISOString() }));
+  for (const run of runs) await store.writeRun(saved.id, run, saved.createdAt);
+  const oldest = join(folder(saved.id), "runs", filename(runs[0])); const original = await fs.readFile(oldest, "utf8");
+  const open = vi.spyOn(fs, "open");
+  await store.initialize(); expect(open).toHaveBeenCalledTimes(5);
+  expect(await fs.readFile(oldest, "utf8")).toBe(original);
+  expect((await store.listRuns(saved.id)).map((run) => run.status)).toEqual(["failed", "failed", "failed", "failed", "failed", "running"]);
 });
 it("refuses deleting a running workflow within the same queue and allows deletion after it finishes", async () => {
   const saved = await store.create(workflowInput()); const gate = deferred(); const started = deferred(); const write = fs.writeFile;

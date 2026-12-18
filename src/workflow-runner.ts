@@ -52,7 +52,9 @@ export function createWorkflowRunner(options: {
     if ("sessionId" in result) {
       step.sessionId = result.sessionId;
       if (!stopped) {
-        if (!await write(workflow, run)) throw new Error();
+        // The session is already live. Keep its slot until a terminal event even
+        // if this intermediate save fails; the outcome save retries the session id.
+        try { await write(workflow, run); } catch { /* Persist the outcome after completion. */ }
       }
     } else outcome = { error: S.schedules.reasons[result.error] };
     if (stopped) return { error: errors.closedDuringRun };

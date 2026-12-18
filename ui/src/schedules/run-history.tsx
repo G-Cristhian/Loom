@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ScheduleRun } from "../../../src/schedules/schedule.js";
 import { sessionPath } from "../lib/hash-router";
 import { S } from "../../../src/strings.js";
@@ -32,6 +32,17 @@ export function relativeRunTime(startedAt: string, now = Date.now()): string {
   return (future ? text.inDays : text.daysAgo)(Math.floor(hours / 24));
 }
 
+export function RunHistoryRow({ startedAt, summary, children, contentClassName = "profile-disclosure-content" }: {
+  startedAt: string; summary: ReactNode; children: ReactNode; contentClassName?: string;
+}) {
+  return <details className="schedule-run">
+    <summary><time dateTime={startedAt}>{absolute.format(new Date(startedAt))}</time>
+      <span className="hint">{relativeRunTime(startedAt)}</span>{summary}
+    </summary>
+    <div className={contentClassName}>{children}</div>
+  </details>;
+}
+
 export function RunHistory({ id }: { id: string }) {
   const [runs, setRuns] = useState<ScheduleRun[]>();
   const [loading, setLoading] = useState(true);
@@ -55,21 +66,17 @@ export function RunHistory({ id }: { id: string }) {
       {runs?.map((run) => {
         const preview = runPreview(run);
         const status = statuses[run.status];
-        return <details key={run.id} className="schedule-run">
-          <summary><time dateTime={run.startedAt}>{absolute.format(new Date(run.startedAt))}</time>
-            <span className="hint">{relativeRunTime(run.startedAt)}</span>
-            <Badge className={status.className}>{status.label}</Badge>
-            {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
-            <span className="schedule-run-preview">{preview}</span>
-            {run.outputError && <span className="hint w-full break-words">{run.outputError}</span>}
-          </summary>
-          <div className="form profile-disclosure-content">
-            {run.outputError && <div><h3>{text.outputError}</h3><Hint>{run.outputError}</Hint></div>}
-            {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
-            <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
-            <div><h3>{status.heading}</h3><pre>{run[status.field]}</pre></div>
-          </div>
-        </details>;
+        return <RunHistoryRow key={run.id} startedAt={run.startedAt} contentClassName="form profile-disclosure-content" summary={<>
+          <Badge className={status.className}>{status.label}</Badge>
+          {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
+          <span className="schedule-run-preview">{preview}</span>
+          {run.outputError && <span className="hint w-full break-words">{run.outputError}</span>}
+        </>}>
+          {run.outputError && <div><h3>{text.outputError}</h3><Hint>{run.outputError}</Hint></div>}
+          {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
+          <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
+          <div><h3>{status.heading}</h3><pre>{run[status.field]}</pre></div>
+        </RunHistoryRow>;
       })}
     </div>
   </ProfileCard>;

@@ -10,7 +10,7 @@ let root: string;
 let store: WorkflowFileStore;
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-workflow-ipc-"));
-  store = new WorkflowFileStore(root, async (id) => id === "ada", async (id) => id === "app"); await store.initialize();
+  store = new WorkflowFileStore(root, async (id) => id === "ada", async (id) => id === "app", () => false); await store.initialize();
 });
 afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
 const calls: ["list" | "create" | "update" | "delete" | "run" | "listRuns", unknown[]][] = [

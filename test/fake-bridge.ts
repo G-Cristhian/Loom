@@ -64,7 +64,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   for (const project of initialProjects) await projectStore.create(project);
   const templateStore = new TemplateFileStore(root);
   await templateStore.initialize();
-  const workflowStore = new WorkflowFileStore(root, (id) => store.has(id), async (id) => !!await projectStore.get(id));
+  const workflowStore = new WorkflowFileStore(root, (id) => store.has(id), async (id) => !!await projectStore.get(id), () => false);
   await workflowStore.initialize();
   const scheduleStore = new ScheduleFileStore(root, { projects: projectStore });
   await scheduleStore.initialize();

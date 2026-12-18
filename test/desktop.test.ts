@@ -415,3 +415,17 @@ it("forwards workflow and session events and waits for workflow saves within the
   await vi.advanceTimersByTimeAsync(4999); expect(f.app.quit).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1); expect(f.app.quit).toHaveBeenCalledOnce();
 });
+
+it("wires the workflow runner into the delete guard and returns busy through desktop IPC", async () => {
+  const workflow = { run: vi.fn(), isRunning: vi.fn(() => true), stop: vi.fn(async () => {}) };
+  vi.spyOn(workflowRunnerModule, "createWorkflowRunner").mockReturnValueOnce(workflow);
+  const f = fixture(); await runDesktop(f.electron);
+  const handler = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "workflows:delete")!;
+  const contents = f.Window.instances[0].webContents;
+  expect(await handler[1]({ sender: contents, senderFrame: contents.mainFrame }, "review"))
+    .toEqual({ ok: false, code: "busy" });
+  expect(workflow.isRunning).toHaveBeenCalledWith("review");
+  workflow.isRunning.mockReturnValue(false);
+  expect(await handler[1]({ sender: contents, senderFrame: contents.mainFrame }, "review"))
+    .toEqual({ ok: true, value: undefined });
+});

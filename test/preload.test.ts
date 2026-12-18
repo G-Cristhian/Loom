@@ -49,7 +49,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await projects.initialize();
     const templates = new TemplateFileStore(root);
     await templates.initialize();
-    const workflows = new WorkflowFileStore(root, (id) => store.has(id), async (id) => !!await projects.get(id));
+    const workflows = new WorkflowFileStore(root, (id) => store.has(id), async (id) => !!await projects.get(id), () => false);
     await workflows.initialize();
     const schedules = new ScheduleFileStore(root);
     await schedules.initialize();

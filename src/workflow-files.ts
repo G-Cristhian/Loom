@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
-import { constants } from "node:fs";
-import { readBounded } from "./bounded-file-reader.js";
+import { MAX_RUNS_BYTES, MAX_RUNS_KEPT, readRunFiles, runFiles } from "./run-file-reader.js";
 import { StorageError } from "./storage-result.js";
 import { S } from "./strings.js";
 import { normalizeWorkflowRun } from "./workflows/workflow-run-validation.js";
@@ -12,13 +11,15 @@ import { compareByCreatedAtThenName } from "./saved-items.js";
 import type { SavedWorkflow, WorkflowInput, WorkflowRun } from "./workflows/workflow.js";
 import { normalizeSavedWorkflow, normalizeWorkflow, workflowId } from "./workflows/workflow-validation.js";
 
+const runFileName = (name: string) => /^\d{8}T\d{9}Z-[a-z0-9-]+\.json$/.test(name);
+
 const agentIds = (workflow: WorkflowInput) => workflow.steps.map((step) => step.agentId);
 const projectIds = (workflow: WorkflowInput) => workflow.steps.flatMap((step) => step.projectId ? [step.projectId] : []);
 
 export class WorkflowFileStore extends SafeDirectory {
   private readonly directory: string;
   constructor(root: string, private readonly agentExists: (id: string) => Promise<boolean>, private readonly projectExists: (id: string) => Promise<boolean>,
-    private readonly isRunning: (id: string) => boolean = () => false) {
+    private readonly isRunning: (id: string) => boolean) {
     super(root);
     this.directory = join(this.root, "workflows");
   }
@@ -28,16 +29,22 @@ export class WorkflowFileStore extends SafeDirectory {
       const entries = await fs.readdir(this.directory, { withFileTypes: true });
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
-        try { workflowId(entry.name); } catch { continue; }
-        const directory = join(this.directory, entry.name, "runs");
-        for (const { name, run } of await this.readRuns(directory)) {
-          if (run.status !== "running") continue;
-          const current = run.steps.find((step) => step.status !== "done")!;
-          current.status = "failed"; current.error = S.workflows.runErrors.closedDuringRun;
-          for (const step of run.steps) if (step.status === "pending") step.status = "cancelled";
-          run.status = "failed"; run.finishedAt = new Date().toISOString();
-          await this.replaceFiles(this.directory, directory, { [name]: json(run) });
-        }
+        try {
+          workflowId(entry.name);
+          const directory = join(this.directory, entry.name, "runs");
+          // Only one run can be active. Bound recovery to the newest five files;
+          // older running records are left unchanged, including hand-edited history.
+          for (const { name, run } of await this.readRuns(directory, 5)) {
+            if (run.status !== "running") continue;
+            try {
+              const current = run.steps.find((step) => step.status !== "done")!;
+              current.status = "failed"; current.error = S.workflows.runErrors.closedDuringRun;
+              for (const step of run.steps) if (step.status === "pending") step.status = "cancelled";
+              run.status = "failed"; run.finishedAt = new Date().toISOString();
+              await this.replaceFiles(this.directory, directory, { [name]: json(run) });
+            } catch { /* Leave this run on disk for recovery at the next startup. */ }
+          }
+        } catch { /* A broken workflow folder must not prevent other workflows from recovering. */ }
       }
     });
   }
@@ -100,45 +107,24 @@ export class WorkflowFileStore extends SafeDirectory {
       await this.ensureDirectory(directory);
       // A stable suffix lets every transition atomically replace the same run file.
       const name = `${run.startedAt.replace(/[-:.]/g, "")}-${run.id}.json`;
+      const exists = !!await this.stat(join(directory, name));
       await this.replaceFiles(this.directory, directory, { [name]: json(run) });
+      if (!exists) {
+        const others = (await runFiles(directory, runFileName)).filter((entry) => entry.name !== name);
+        for (const entry of others.slice(MAX_RUNS_KEPT - 1)) await this.remove(join(directory, entry.name));
+      }
       return true;
     });
   }
   async listRuns(rawId: unknown): Promise<WorkflowRun[]> {
     const id = workflowId(rawId);
-    return this.queued(async () => {
-      const seen = new Set<string>();
-      return (await this.readRuns(join(this.directory, id, "runs"))).map(({ run }) => run)
-        .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id))
-        .filter((run) => { if (seen.has(run.id)) return false; seen.add(run.id); return true; });
-    });
+    return this.queued(async () => (await this.readRuns(join(this.directory, id, "runs"))).map(({ run }) => run));
   }
-  private async readRuns(directory: string): Promise<{ name: string; run: WorkflowRun }[]> {
-    const info = await this.stat(directory);
-    if (!info) return [];
-    if (!info.isDirectory()) throw new StorageError("storage");
-    const entries = (await fs.readdir(directory, { withFileTypes: true }))
-      .filter((entry) => entry.isFile() && /^\d{8}T\d{9}Z-[a-z0-9-]+\.json$/.test(entry.name))
-      .sort((a, b) => b.name.localeCompare(a.name));
+  private readRuns(directory: string, maxFiles?: number): Promise<{ name: string; run: WorkflowRun }[]> {
     // Twenty capped replies and prompts, even with JSON escaping, fit in 32 MiB.
-    const limit = 32 * 1024 * 1024;
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    const runs: { name: string; run: WorkflowRun }[] = [];
-    for (const entry of entries) {
-      try {
-        const path = join(directory, entry.name);
-        const info = await this.stat(path);
-        if (!info?.isFile() || info.size > limit) continue;
-        const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-        try {
-          const current = await file.stat();
-          if (!current.isFile()) continue;
-          const bytes = await readBounded(file, limit, current.size);
-          if (bytes.length > limit) continue;
-          runs.push({ name: entry.name, run: normalizeWorkflowRun(JSON.parse(decoder.decode(bytes))) });
-        } finally { await file.close(); }
-      } catch { /* Bad run files must not hide the rest of the history. */ }
-    }
-    return runs;
+    return readRunFiles(directory, {
+      stat: (path) => this.stat(path), normalize: normalizeWorkflowRun, accept: runFileName,
+      maxFileBytes: 32 * 1024 * 1024, maxBytes: MAX_RUNS_BYTES, maxFiles,
+    });
   }
 }

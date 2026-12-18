@@ -74,6 +74,18 @@ it("rejects an oversized substituted prompt before sending it and cancels the re
   expect(f.send).toHaveBeenCalledTimes(1);
   expect(f.latest()).toMatchObject({ status: "failed", steps: [{ status: "done" }, { status: "failed", error: S.workflows.runErrors.promptTooLong }, { status: "cancelled", prompt: "Finish {{output}}" }] });
 });
+it.each([MAX_MESSAGE_TEXT, MAX_MESSAGE_TEXT + 1])("checks the substituted prompt boundary at %s characters", async (length) => {
+  const f = fixture(); f.saved.steps[1].prompt = "{{output}}";
+  await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0, "x".repeat(length));
+  if (length === MAX_MESSAGE_TEXT) {
+    await f.waitSend(2); expect(f.send.mock.calls[1][1]).toMatchObject({ text: "x".repeat(MAX_MESSAGE_TEXT) });
+    f.done(1); await f.waitSend(3); f.done(2); await f.waitEnd(); expect(f.latest().status).toBe("done");
+  } else {
+    await f.waitEnd(); expect(f.send).toHaveBeenCalledTimes(1);
+    expect(f.latest()).toMatchObject({ status: "failed", steps: [{ status: "done" },
+      { status: "failed", error: S.workflows.runErrors.promptTooLong }, { status: "cancelled" }] });
+  }
+});
 it("fails a first prompt made empty by substitution", async () => {
   const f = fixture(); f.saved.steps[0].prompt = "  {{output}}  "; await f.engine.run(f.saved.id); await f.waitEnd();
   expect(f.send).not.toHaveBeenCalled(); expect(f.latest().steps[0]).toMatchObject({ prompt: "    ", status: "failed", error: S.workflows.runErrors.promptEmpty });
@@ -167,6 +179,25 @@ it("fails a rejected send without retaining setup ids or exposing internal error
   const f = fixture(); f.send.mockRejectedValueOnce(new Error("private filesystem path"));
   await f.engine.run(f.saved.id); await f.waitEnd();
   expect(f.latest().steps[0]).toMatchObject({ status: "failed", error: S.schedules.reasons.failed }); expect(f.latest().steps[0].sessionId).toBeUndefined();
+});
+it.each(["done", "failed", "timeout"] as const)("keeps the slot after a session-id save failure until %s, then saves the outcome", async (outcome) => {
+  const f = fixture(); f.saved.steps = [f.saved.steps[0]];
+  const write = f.workflows.writeRun.getMockImplementation()!; let rejected = false;
+  f.workflows.writeRun.mockImplementation(async (...args) => {
+    if (!rejected && args[1].steps[0].sessionId) { rejected = true; throw new Error("disk"); }
+    return write(...args);
+  });
+  await f.engine.run(f.saved.id); await f.waitSend(1);
+  await vi.waitFor(() => expect(rejected).toBe(true), { interval: 1 }); await vi.advanceTimersByTimeAsync(1);
+  expect(f.engine.isRunning(f.saved.id)).toBe(true);
+  expect(await f.engine.run(f.saved.id)).toEqual({ ok: false, reason: "alreadyRunning" });
+  if (outcome === "done") f.done(0, "Finished");
+  else f.callbacks[0]({ type: "error", code: outcome, sessionId: "session-1" });
+  await f.waitEnd();
+  expect(f.latest()).toMatchObject({ status: outcome === "done" ? "done" : "failed", steps: [{
+    sessionId: "session-1", status: outcome === "done" ? "done" : "failed",
+    ...(outcome === "done" ? { response: "Finished" } : { error: S.schedules.reasons[outcome] }),
+  }] });
 });
 it("stops if a transition cannot be saved and retries a failed run record", async () => {
   const f = fixture(); await f.engine.run(f.saved.id); await f.waitSend(1);
