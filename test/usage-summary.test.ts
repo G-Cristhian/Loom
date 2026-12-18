@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { S } from "../src/strings.js";
 import { summarizeUsage, type UsagePeriod } from "../ui/src/usage/usage-summary";
 import { usageDay, usageNow as now, usageSession as session } from "./usage-fixtures.js";
@@ -9,10 +9,10 @@ const priced = { tokensIn: 12, tokensOut: 3, model: "retired-model", estimatedCo
 
 it.each<[UsagePeriod, number]>([
   ["today", new Date(2026, 2, 10).getTime()], ["week", now - 7 * usageDay], ["month", now - 30 * usageDay],
-])("includes both boundaries of %s and excludes a millisecond outside either boundary", (period, start) => {
+])("includes the start of %s and future activity but excludes a millisecond before the start", (period, start) => {
   const sessions = [start - 1, start, now, now + 1].map((time, index) => session({ id: `session-${index}`, updatedAt: new Date(time).toISOString(), usage: priced }));
   const result = summarizeUsage(sessions, period, now, agents, projects);
-  expect(result.totals).toEqual({ sessions: 2, tokensIn: 24, tokensOut: 6, estimatedCost: 0.2 });
+  expect(result.totals).toEqual({ sessions: 3, tokensIn: 36, tokensOut: 9, estimatedCost: 0.3 });
 });
 
 it("includes every session for all time, including old and future timestamps", () => {
@@ -71,7 +71,7 @@ it("sorts both breakdowns by estimated cost, tokens, locale name, then id with u
   expect(result.byProject.map((row) => row.id)).toEqual(expected);
 });
 
-it("uses current names, groups deleted ids separately, and uses the latest saved name for deleted agents", () => {
+it("uses current names, merges deleted projects, and keeps the latest saved name per deleted agent", () => {
   const sessions = [
     session({ projectId: "app" }),
     session({ id: "old", agentId: "removed", agentName: "Old name", projectId: "gone-a", updatedAt: new Date(now - usageDay).toISOString() }),
@@ -83,8 +83,8 @@ it("uses current names, groups deleted ids separately, and uses the latest saved
     { id: "ada", name: "Current Ada", sessions: 1 }, { id: "removed", name: "Latest name (deleted)", sessions: 2 },
     { id: "removed-other", name: "Other name (deleted)", sessions: 1 },
   ]);
-  expect(result.byProject.map(({ id, name }) => [id, name])).toEqual([
-    ["app", "Current project"], ["gone-a", "Deleted project"], ["gone-b", "Deleted project"], ["", "No project"],
+  expect(result.byProject.map(({ id, name, sessions }) => [id, name, sessions])).toEqual([
+    ["app", "Current project", 1], [":deleted", "Deleted project", 2], ["", "No project", 1],
   ]);
   expect(summarizeUsage([...sessions].reverse(), "all", now, agents, projects)).toEqual(result);
 });
@@ -114,4 +114,42 @@ it("does not mutate inputs or expose them through its result", () => {
   result.byAgent[0].tokensIn = 100;
   expect(summarizeUsage(input, "all", now, agents, projects).byAgent[0]).toMatchObject({ name: "Current Ada", tokensIn: 12 });
   expect(input[0].usage).toEqual(priced);
+});
+
+it("breaks latest deleted agent name ties by session id regardless of input order", () => {
+  const sessions = [
+    session({ id: "b", agentName: "Second" }), session({ id: "a", agentName: "First" }),
+    session({ id: "older", agentName: "Old", updatedAt: new Date(now - usageDay).toISOString() }),
+  ];
+  const result = summarizeUsage(sessions, "all", now, [], []);
+  expect(result.byAgent[0]).toMatchObject({ name: "First (deleted)", sessions: 3 });
+  expect(summarizeUsage([...sessions].reverse(), "all", now, [], [])).toEqual(result);
+});
+
+it("keeps reserved project groups separate from similarly named real project ids", () => {
+  const projects = [{ id: "deleted", name: "Existing deleted" }, { id: "no-project", name: "Existing no-project" }];
+  const result = summarizeUsage([
+    session({ projectId: "deleted" }), session({ projectId: "no-project" }),
+    session({ projectId: "gone-a" }), session({ projectId: "gone-b" }), session(),
+  ], "all", now, [], projects);
+  expect(result.byProject.map(({ id, sessions }) => [id, sessions])).toEqual([
+    [":deleted", 2], ["deleted", 1], ["no-project", 1], ["", 1],
+  ]);
+});
+
+it("starts Today at local midnight across the spring-forward DST shift", () => {
+  vi.stubEnv("TZ", "America/New_York");
+  try {
+    const midnight = Date.parse("2026-03-08T05:00:00.000Z");
+    const afternoon = Date.parse("2026-03-08T16:00:00.000Z");
+    expect(new Date(midnight).getHours()).toBe(0);
+    expect(new Date(midnight).getTimezoneOffset()).toBe(300);
+    expect(new Date(afternoon).getHours()).toBe(12);
+    expect(new Date(afternoon).getTimezoneOffset()).toBe(240);
+    const sessions = [midnight - 1, midnight, afternoon].map((time, index) => session({
+      id: `dst-${index}`, updatedAt: new Date(time).toISOString(), usage: priced,
+    }));
+    expect(summarizeUsage(sessions, "today", afternoon, [], []).totals)
+      .toEqual({ sessions: 2, tokensIn: 24, tokensOut: 6, estimatedCost: 0.2 });
+  } finally { vi.unstubAllEnvs(); }
 });

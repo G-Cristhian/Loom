@@ -49,28 +49,35 @@ export function summarizeUsage(sessions: readonly SessionSummary[], period: Usag
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
   const start = period === "today" ? midnight.getTime() : now - (period === "week" ? 7 : 30) * 86_400_000;
-  const included = sessions.filter((session) => period === "all"
-    || (Date.parse(session.updatedAt) >= start && Date.parse(session.updatedAt) <= now))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
   const agentNames = new Map(agents.map((agent) => [agent.id, agent.identity.name]));
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
   const byAgent = new Map<string, UsageRow>();
   const byProject = new Map<string, UsageRow>();
+  const latestAgentSession = new Map<string, { updatedAt: number; id: string }>();
   const totals = emptyTotals();
   let missingUsage = 0;
   let missingPrice = 0;
-  for (const session of included) {
+  for (const session of sessions) {
+    const updatedAt = Date.parse(session.updatedAt);
+    if (period !== "all" && !(updatedAt >= start)) continue;
     addSession(totals, session);
     if (!session.usage) missingUsage += 1;
     else if (session.usage.estimatedCost === undefined) missingPrice += 1;
     const agent = byAgent.get(session.agentId) ?? { ...emptyTotals(), id: session.agentId,
       name: agentNames.get(session.agentId) ?? S.usage.deletedAgent(session.agentName) };
+    if (!agentNames.has(session.agentId)) {
+      const latest = latestAgentSession.get(session.agentId);
+      if (!latest || updatedAt > latest.updatedAt || (updatedAt === latest.updatedAt && session.id.localeCompare(latest.id) < 0)) {
+        agent.name = S.usage.deletedAgent(session.agentName);
+        latestAgentSession.set(session.agentId, { updatedAt, id: session.id });
+      }
+    }
     addSession(agent, session);
     byAgent.set(agent.id, agent);
-    // Saved IDs are nonempty, so the empty key cannot collide with a project.
-    const projectId = session.projectId ?? "";
+    // Saved IDs are nonempty slugs, so neither reserved key can collide with a project.
+    const projectId = !session.projectId ? "" : projectNames.has(session.projectId) ? session.projectId : ":deleted";
     const project = byProject.get(projectId) ?? { ...emptyTotals(), id: projectId,
-      name: session.projectId ? projectNames.get(projectId) ?? S.usage.deletedProject : S.usage.noProject };
+      name: projectNames.get(projectId) ?? (session.projectId ? S.usage.deletedProject : S.usage.noProject) };
     addSession(project, session);
     byProject.set(project.id, project);
   }

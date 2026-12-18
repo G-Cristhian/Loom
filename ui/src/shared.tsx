@@ -70,11 +70,11 @@ export function Hint({ children, error = false, className, ...props }: Component
   return <p {...props} className={cn(error ? "error" : "hint", className)} role={error ? "alert" : undefined}>{children}</p>;
 }
 
-export function RetryHint({ children, onRetry, size }: {
-  children: ReactNode; onRetry: () => unknown; size?: ComponentProps<typeof Button>["size"];
+export function RetryHint({ children, onRetry, size, disabled }: {
+  children: ReactNode; onRetry: () => unknown; size?: ComponentProps<typeof Button>["size"]; disabled?: boolean;
 }) {
   return <><Hint error>{children}</Hint>
-    <Button className="self-start" variant="outline" size={size} onClick={() => void onRetry()}>{S.common.retry}</Button>
+    <Button className="self-start" variant="outline" size={size} disabled={disabled} onClick={() => void onRetry()}>{S.common.retry}</Button>
   </>;
 }
 
