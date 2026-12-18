@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
+import fs from "node:fs/promises";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -7,6 +9,7 @@ import { App } from "../ui/src/App";
 import { SessionChat } from "../ui/src/sessions/session-chat";
 import { S } from "../src/strings.js";
 import type { SessionErrorCode } from "../src/sessions/session.js";
+import { normalizeSession } from "../src/sessions/session.js";
 import { NEW_SESSION_ROUTE, parseSessionRoute, sessionPath } from "../ui/src/lib/hash-router";
 import { installFakeBridge, button, select, textbox } from "./fake-bridge.js";
 import { deferred, savedAgent, unsupportedAgent } from "./agent-fixtures.js";
@@ -403,4 +406,102 @@ it("reloads the Sessions list when a scheduled session starts outside the render
   expect(f.sessions.list).toHaveBeenCalledTimes(2);
   await userEvent.setup().click(row);
   await screen.findByRole("heading", { name: "Morning review" });
+});
+
+it("formats every agent reply, preserves plain messages and notices, and toggles source while streaming", async () => {
+  const f = await fixture();
+  const userText = "# User heading\n\n**User text**";
+  const notice = "**Notice** with `code`";
+  const saved = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: userText }, [notice]);
+  const raw = "## Saved reply\n\n**Bold reply**  \n\n  trailing spaces  \n";
+  const partial = "*Partial reply*";
+  for (const [id, text, failed] of [["reply", raw, false], ["partial", partial, true]] as const) {
+    await f.sessionStore.appendMessage(saved.id, { id, role: "agent", text, createdAt: saved.createdAt, ...(failed ? { failed: true } : {}) });
+  }
+  f.open(sessionPath(saved.id));
+  const feed = await screen.findByRole("log");
+  const log = within(feed);
+  expect(await log.findByRole("heading", { name: "Saved reply", level: 2 })).toBeTruthy();
+  expect(log.getByText("Bold reply").tagName).toBe("STRONG");
+  expect(log.getByText("Partial reply").tagName).toBe("EM");
+  expect(log.getByText(S.sessions.incomplete)).toBeTruthy();
+  expect(feed.querySelector(".session-user")?.textContent).toBe(userText);
+  expect(log.getByText(notice).tagName).toBe("P");
+  expect(log.queryByRole("heading", { name: "User heading" })).toBeNull();
+  const user = userEvent.setup();
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const replies = () => [...feed.querySelectorAll(".session-reply")];
+  await user.click(within(replies()[0] as HTMLElement).getByRole("button"));
+  expect(copy).toHaveBeenLastCalledWith(raw);
+  const streaming = "### Streaming reply\n\n*Live text*";
+  await act(async () => {
+    f.emitSession({ sessionId: saved.id, type: "started" });
+    f.emitSession({ sessionId: saved.id, type: "delta", text: streaming });
+  });
+  expect(await log.findByRole("heading", { name: "Streaming reply", level: 3 })).toBeTruthy();
+  expect(log.getByText("Live text").tagName).toBe("EM");
+  expect(button(S.sessions.viewSource).getAttribute("aria-pressed")).toBe("false");
+  await user.click(button(S.sessions.viewSource));
+  expect(button(S.sessions.viewFormatted).getAttribute("aria-pressed")).toBe("true");
+  expect(feed.querySelector(".markdown-reply")).toBeNull();
+  expect(replies().map((reply) => reply.querySelector(".profile-text")?.textContent)).toEqual([raw, partial, streaming]);
+  await user.click(within(replies()[0] as HTMLElement).getByRole("button"));
+  expect(copy).toHaveBeenCalledTimes(2);
+  expect(copy).toHaveBeenLastCalledWith(raw);
+  await act(async () => f.emitSession({ sessionId: saved.id, type: "delta", text: " more" }));
+  expect(replies()[2].querySelector(".profile-text")?.textContent).toBe(streaming + " more");
+  await user.click(button(S.sessions.viewFormatted));
+  expect(button(S.sessions.viewSource).getAttribute("aria-pressed")).toBe("false");
+  expect(feed.querySelectorAll(".markdown-reply")).toHaveLength(3);
+  expect(log.getByRole("heading", { name: "Saved reply" })).toBeTruthy();
+  expect(log.getByRole("heading", { name: "Streaming reply" })).toBeTruthy();
+  expect(log.getByText("Partial reply").tagName).toBe("EM");
+  expect(feed.querySelector(".session-user")?.textContent).toBe(userText);
+  expect(log.getByText(notice).tagName).toBe("P");
+});
+
+it("resets View source when another session is opened, including when returning", async () => {
+  const f = await fixture();
+  const first = await f.saved("First"); const second = await f.saved("Second");
+  for (const saved of [first, second]) await f.sessionStore.appendMessage(saved.id, {
+    id: "reply", role: "agent", text: "**Formatted answer**", createdAt: saved.createdAt,
+  });
+  f.open(sessionPath(first.id));
+  await screen.findByRole("heading", { name: "First" });
+  const user = userEvent.setup();
+  await user.click(button(S.sessions.viewSource));
+  for (const title of ["Second", "First"]) {
+    await user.click(screen.getByRole("link", { name: `Ada ${title}` }));
+    await screen.findByRole("heading", { name: title });
+    expect(button(S.sessions.viewSource).getAttribute("aria-pressed")).toBe("false");
+    expect(within(screen.getByRole("log")).getByText("Formatted answer").tagName).toBe("STRONG");
+  }
+});
+
+it("loads Markdown from an existing session file without writing it", async () => {
+  const f = await fixture();
+  const original = await fs.readFile(join(process.cwd(), "test/fixtures/markdown-session.json"), "utf8");
+  const saved = normalizeSession(JSON.parse(original));
+  const folder = join(f.root, "sessions", saved.id);
+  const file = join(folder, "session.json");
+  await fs.mkdir(folder);
+  await fs.writeFile(file, original);
+  const before = await fs.stat(file);
+  const write = vi.spyOn(fs, "writeFile");
+  const rename = vi.spyOn(fs, "rename");
+  f.open(sessionPath(saved.id));
+  const feed = within(await screen.findByRole("log"));
+  expect(await feed.findByRole("heading", { name: "Saved Markdown" })).toBeTruthy();
+  expect(feed.getByText("Existing reply").tagName).toBe("STRONG");
+  const user = userEvent.setup();
+  await user.click(button(S.sessions.viewSource));
+  expect(feed.getByText(saved.messages[1].text, { exact: true, normalizer: (text) => text })).toBeTruthy();
+  await user.click(button(S.sessions.viewFormatted));
+  expect(feed.getByRole("heading", { name: "Saved Markdown" })).toBeTruthy();
+  expect(await fs.readFile(file, "utf8")).toBe(original);
+  const after = await fs.stat(file);
+  expect([after.mtimeMs, after.ctimeMs, after.ino]).toEqual([before.mtimeMs, before.ctimeMs, before.ino]);
+  expect(write).not.toHaveBeenCalled();
+  expect(rename).not.toHaveBeenCalled();
+  expect(f.sessions.send).not.toHaveBeenCalled();
 });

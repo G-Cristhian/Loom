@@ -23,6 +23,7 @@ function validSessionEvent(input: unknown): input is import("./sessions/session.
     && (m.failed === undefined || m.failed === true);
 }
 const bridge: LoomBridge = {
+  links: { open: (url) => ipcRenderer.invoke("links:open", url) },
   editor: {
     list: (id, dir) => ipcRenderer.invoke("editor:list", id, dir),
     read: (id, path) => ipcRenderer.invoke("editor:read", id, path),

@@ -2,6 +2,7 @@ import { registerWorkflowHandlers } from "../src/workflow-ipc.js";
 import { registerProfileHandlers } from "../src/profile-ipc.js";
 import { registerTemplateHandlers } from "../src/template-ipc.js";
 import { registerSettingsHandlers } from "../src/settings-ipc.js";
+import { registerLinksHandlers } from "../src/links-ipc.js";
 import { registerContextFilesHandlers } from "../src/context-files-ipc.js";
 import type { SessionFileStore } from "../src/session-files.js";
 import { sessionInput } from "../src/sessions/session.js";
@@ -66,7 +67,8 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, templates, teams, workflows, workflowRunner, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile }: {
+export function ipcFixture({ store, projects, templates, teams, workflows, workflowRunner, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile, links }: {
+  links?: boolean;
   profile?: Omit<Parameters<typeof registerProfileHandlers>[2], "window" | "dialog">;
   settings?: Omit<Parameters<typeof registerSettingsHandlers>[2], "shell" | "window" | "dialog">;
   sessions?: Parameters<typeof registerSessionHandlers>[2];
@@ -105,6 +107,7 @@ export function ipcFixture({ store, projects, templates, teams, workflows, workf
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };
+  if (links) registerLinksHandlers(ipcMain, contents as unknown as WebContents, external);
   if (claude) registerClaudeHandlers(ipcMain, contents as unknown as WebContents, claude, external);
   if (codex) registerCodexHandlers(ipcMain, contents as unknown as WebContents, codex, external);
   if (gemini) registerGeminiHandlers(ipcMain, contents as unknown as WebContents, gemini, external);

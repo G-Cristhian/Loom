@@ -150,9 +150,14 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
     "sessions:clear", "sessions:list", "sessions:get", "sessions:send",
+    "links:open",
     "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
+  const openLink = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "links:open")![1];
+  expect(await openLink({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, "https://example.com"))
+    .toEqual({ ok: true, value: undefined });
+  expect(f.electron.shell.openExternal).toHaveBeenCalledExactlyOnceWith("https://example.com/");
   expect(window.options).toEqual({
     title: S.app.name,
     width: 1200,
