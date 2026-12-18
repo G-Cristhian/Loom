@@ -49,7 +49,7 @@ describe.each(providers)("$name usage from fake result lines", ({ adapter, resul
   }
 });
 
-it("adds Claude cache creation and cache read counts and ignores the provider cost", () => {
+it("preserves a retired Claude report, adds cache counts, and ignores the provider cost", () => {
   expect(claude.parse(JSON.stringify({ type: "result", subtype: "success", result: "Answer", total_cost_usd: 999,
     usage: { input_tokens: 12, output_tokens: 7, cache_creation_input_tokens: 5, cache_read_input_tokens: 3 },
     modelUsage: { "claude-sonnet-4-20250514": {} } }))).toEqual([

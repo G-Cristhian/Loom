@@ -8,22 +8,33 @@ export interface BackendDefinition {
 
 export const BACKENDS = {
   claude: { label: S.backend.names.claude, authMethod: "cli", models: [
-    { id: "claude-sonnet-4", label: S.backend.models.sonnet },
-    { id: "claude-opus-4", label: S.backend.models.opus },
+    { id: "claude-sonnet-5-5", label: S.backend.models.sonnet55 },
+    { id: "claude-opus-5-5", label: S.backend.models.opus55 },
   ] },
   codex: { label: S.backend.names.codex, authMethod: "cli", models: [
-    { id: "gpt-5-codex", label: S.backend.models.codex },
-    { id: "gpt-5.1-codex", label: S.backend.models.codex51 },
+    { id: "gpt-6.2-sol", label: S.backend.models.sol62 },
+    { id: "gpt-6.3-astra", label: S.backend.models.astra63 },
   ] },
   gemini: { label: S.backend.names.gemini, authMethod: "cli", models: [
-    { id: "gemini-2.5-pro", label: S.backend.models.geminiPro },
-    { id: "gemini-2.5-flash", label: S.backend.models.geminiFlash },
+    { id: "gemini-3.8-flash", label: S.backend.models.gemini38Flash },
+    { id: "gemini-3.5-flash-lite", label: S.backend.models.gemini35FlashLite },
   ] },
   gpt: { label: S.backend.names.gpt, models: [
     { id: "gpt-4.1", label: S.backend.models.gpt41 },
     { id: "gpt-4.1-mini", label: S.backend.models.gpt41mini },
   ] },
 } as const satisfies Record<string, BackendDefinition>;
+
+// Applied while recovering an agent, only when the target is in the saved backend's list;
+// normal saves persist the recovered id.
+export const RETIRED_MODELS: Readonly<Record<string, (typeof BACKENDS)[BackendId]["models"][number]["id"]>> = {
+  "claude-sonnet-4": "claude-sonnet-5-5",
+  "claude-opus-4": "claude-opus-5-5",
+  "gpt-5-codex": "gpt-6.2-sol",
+  "gpt-5.1-codex": "gpt-6.2-sol",
+  "gemini-2.5-pro": "gemini-3.8-flash",
+  "gemini-2.5-flash": "gemini-3.5-flash-lite",
+};
 
 export function backendFor(id: BackendId, model: string): { id: BackendId; model: string; authMethod?: "cli" } {
   const backend: BackendDefinition = BACKENDS[id];

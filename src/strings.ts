@@ -1,13 +1,18 @@
 // Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
 export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
-  "claude-sonnet-4": { input: 0.003, output: 0.015 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud.
-  "claude-opus-4": { input: 0.015, output: 0.075 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud.
-  "gpt-5-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5-codex checked 2026-12-18; shut down.
-  "gpt-5.1-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5.1-codex checked 2026-12-18; shut down.
+  "claude-sonnet-4": { input: 0.003, output: 0.015 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud; kept so sessions that still report it get a cost.
+  "claude-opus-4": { input: 0.015, output: 0.075 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud; kept so sessions that still report it get a cost.
+  "gpt-5-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5-codex checked 2026-12-18; shut down; kept so sessions that still report it get a cost.
+  "gpt-5.1-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5.1-codex checked 2026-12-18; shut down; kept so sessions that still report it get a cost.
+  "claude-sonnet-5-5": { input: 0.002, output: 0.01 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; $2 / $10 per MTok.
+  "claude-opus-5-5": { input: 0.004, output: 0.02 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; $4 / $20 per MTok.
+  "gpt-6.2-sol": { input: 0.002, output: 0.01 }, // https://developers.openai.com/api/docs/pricing checked 2026-12-18; $2 / $10 per 1M, standard tier, short context.
+  "gpt-6.3-astra": { input: 0.008, output: 0.04 }, // https://developers.openai.com/api/docs/pricing checked 2026-12-18; $8 / $40 per 1M, standard tier, short context.
+  "gemini-3.8-flash": { input: 0.0015, output: 0.0075 }, // https://aistudio.google.com/docs/pricing checked 2026-12-18; Google lists $0.75 / $3.75 per 1M through 2026-12-31 and $1.50 / $7.50 from 2027-01-01; the 2027 rate is stored so the estimate errs high.
+  "gemini-3.5-flash-lite": { input: 0.0003, output: 0.0025 }, // https://aistudio.google.com/docs/pricing checked 2026-12-18; $0.30 / $2.50 per 1M.
 };
-// gemini-2.5-pro is deprecated and Google routes it to gemini-3.8-flash at that model's rates;
-// gemini-2.5-flash is not on https://aistudio.google.com/docs/pricing (checked 2026-12-18).
-// Gemini sessions save tokens with no cost until a row is added.
+// Retired Gemini 2.5 ids have no verified price rows; sessions reporting them keep tokens without a cost.
+// OpenAI charges more above 272K input tokens; the table uses the short-context rate, so estimates for very long prompts run low.
 
 export function scheduleDateTime(time: number | string): string {
   return new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -381,10 +386,10 @@ export const S = {
     savedApiKeyHint: "An API key is already saved. Leave this field blank to keep it.",
     names: { claude: "Claude", codex: "Codex", gpt: "GPT", gemini: "Gemini" },
     models: {
-      sonnet: "Claude Sonnet 4", opus: "Claude Opus 4",
-      codex: "GPT-5 Codex", codex51: "GPT-5.1 Codex",
+      sonnet55: "Claude Sonnet 5.5", opus55: "Claude Opus 5.5",
+      sol62: "GPT-6.2 Sol", astra63: "GPT-6.3 Astra",
       gpt41: "GPT-4.1", gpt41mini: "GPT-4.1 Mini",
-      geminiPro: "Gemini 2.5 Pro", geminiFlash: "Gemini 2.5 Flash",
+      gemini38Flash: "Gemini 3.8 Flash", gemini35FlashLite: "Gemini 3.5 Flash-Lite",
     },
   },
   harness: {

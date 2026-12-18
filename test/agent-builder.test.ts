@@ -47,18 +47,36 @@ it("fills identity and resets the model when changing backends", async () => {
   await user.type(textbox(S.identity.role), "Code helper");
   await user.click(screen.getByRole("radio", { name: S.identity.colors.violet }));
   await user.click(section("backend"));
-  for (const [backend, model] of [["claude", "claude-opus-4"], ["codex", "gpt-5.1-codex"], ["gpt", "gpt-4.1-mini"]]) {
+  for (const [backend, model] of [["claude", "claude-opus-5-5"], ["codex", "gpt-6.3-astra"], ["gpt", "gpt-4.1-mini"]]) {
     await user.selectOptions(select(S.backend.picker), backend);
     await user.selectOptions(select(S.backend.model), model);
     expect(select(S.backend.model).value).toBe(model);
   }
   await user.selectOptions(select(S.backend.picker), "codex");
-  expect(select(S.backend.model).value).toBe("gpt-5-codex");
+  expect(select(S.backend.model).value).toBe("gpt-6.2-sol");
   expect(screen.queryByRole("option", { name: S.backend.models.gpt41mini })).toBeNull();
   await user.click(section("identity"));
   expect(textbox(S.identity.name).value).toBe("Ada");
   expect(textbox(S.identity.role).value).toBe("Code helper");
   expect(screen.getByRole("radio", { name: S.identity.colors.violet }).getAttribute("aria-checked")).toBe("true");
+});
+
+it.each([
+  ["claude", [["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-opus-5-5", "Claude Opus 5.5"]]],
+  ["codex", [["gpt-6.2-sol", "GPT-6.2 Sol"], ["gpt-6.3-astra", "GPT-6.3 Astra"]]],
+  ["gemini", [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"]]],
+  ["gpt", [["gpt-4.1", "GPT-4.1"], ["gpt-4.1-mini", "GPT-4.1 Mini"]]],
+] as const)("shows the approved %s models in order and saves the first by default", async (backend, models) => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Ada");
+  await user.click(section("backend"));
+  expect(select(S.backend.model).value).toBe("claude-sonnet-5-5");
+  await user.selectOptions(select(S.backend.picker), backend);
+  expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual(models);
+  expect(select(S.backend.model).value).toBe(models[0][0]);
+  await user.click(button(S.builder.save));
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(bridge.save.mock.calls[0][0].backend.model).toBe(models[0][0]);
 });
 
 it("requires a name, jumps to Identity, and focuses the inline error field", async () => {
@@ -247,13 +265,13 @@ it("saves a card with name, role, and model, hides the home empty state, and rel
   await user.type(textbox(S.identity.role), "Code helper");
   await user.click(section("backend"));
   await user.selectOptions(select(S.backend.picker), "codex");
-  await user.selectOptions(select(S.backend.model), "gpt-5.1-codex");
+  await user.selectOptions(select(S.backend.model), "gpt-6.3-astra");
   await user.click(button(S.builder.save));
   await waitFor(() => expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull());
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
   const saved = (await listAgents())[0];
   expect(saved.identity.name).toBe("Ada");
-  expect(saved.backend).toEqual({ id: "codex", model: "gpt-5.1-codex", authMethod: "cli" });
+  expect(saved.backend).toEqual({ id: "codex", model: "gpt-6.3-astra", authMethod: "cli" });
   expect(saved.id).toBeTruthy();
   expect(Number.isFinite(Date.parse(saved.createdAt))).toBe(true);
   function checkCard() {
@@ -261,7 +279,7 @@ it("saves a card with name, role, and model, hides the home empty state, and rel
     expect(library.getByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
     const card = library.getByRole("heading", { name: "Ada" }).closest("li")!;
     expect(within(card).getByText("Code helper")).toBeTruthy();
-    expect(within(card).getByText(S.backend.models.codex51)).toBeTruthy();
+    expect(within(card).getByText(S.backend.models.astra63)).toBeTruthy();
   }
   checkCard();
   unmount();
@@ -537,21 +555,21 @@ it("uses the saved result without another library load", async () => {
 
 it("offers Gemini's two stable models and shared connection panel without a per-agent key", async () => {
   const { user } = await openBuilder();
-  await user.type(textbox(S.identity.name), "Gemini helper");
+  await user.type(textbox(S.identity.name), "Gemini Agent");
   await user.click(section("backend"));
   expect(screen.getByRole("option", { name: S.backend.names.gemini }).getAttribute("value")).toBe("gemini");
   await user.selectOptions(select(S.backend.picker), "gemini");
-  expect(select(S.backend.model).value).toBe("gemini-2.5-pro");
-  expect([...select(S.backend.model).options].map((option) => option.value)).toEqual(["gemini-2.5-pro", "gemini-2.5-flash"]);
+  expect(select(S.backend.model).value).toBe("gemini-3.8-flash");
+  expect([...select(S.backend.model).options].map((option) => option.value)).toEqual(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
   await screen.findByText(S.settings.geminiKey.disconnected);
   expect(screen.getByRole("button", { name: S.settings.geminiKey.save })).toBeTruthy();
   expect(screen.getByRole("link", { name: S.settings.geminiKey.keyPage })).toBeTruthy();
   expect(screen.queryByText(S.backend.apiKeyHint)).toBeNull();
-  await user.selectOptions(select(S.backend.model), "gemini-2.5-flash");
+  await user.selectOptions(select(S.backend.model), "gemini-3.5-flash-lite");
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: "Gemini helper" });
+  await screen.findByRole("heading", { name: "Gemini Agent" });
   expect(bridge.save).toHaveBeenCalledOnce();
-  expect(bridge.save.mock.calls[0][0].backend).toEqual({ id: "gemini", model: "gemini-2.5-flash", authMethod: "cli" });
+  expect(bridge.save.mock.calls[0][0].backend).toEqual({ id: "gemini", model: "gemini-3.5-flash-lite", authMethod: "cli" });
   expect(bridge.save.mock.calls[0][1]).toBeUndefined();
   expect(bridge.keychain.set).not.toHaveBeenCalled();
 });

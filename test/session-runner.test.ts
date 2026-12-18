@@ -508,10 +508,10 @@ it("omits notices when needed to save the user message and reserve room for a re
 
 it("runs and resumes Gemini through fake spawns, saves its init ID, and sends instructions only in the first stdin", async () => {
   const f = await fixture("gemini");
-  f.agent.backend.model = "gemini-2.5-pro";
+  f.agent.backend.model = "gemini-3.8-flash";
   const cliId = "38fe339a-c008-467b-9055-665f770c3f04";
   const { sessionId } = await f.send(null, "First question"); await f.spawned();
-  const args = ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", "gemini-2.5-pro"];
+  const args = ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", "gemini-3.8-flash"];
   expect(f.start.mock.calls[0]).toEqual(["/fake/bin/gemini", args, {
     cwd: f.workspace, detached: true, shell: false, stdio: ["pipe", "pipe", "ignore"],
     env: expect.objectContaining({ GEMINI_API_KEY: "test-key-123", GEMINI_CLI_HOME: f.gemini.cliHome,
@@ -606,7 +606,7 @@ it("applies a timeout override only to that call and leaves the manual default a
 });
 
 it.each([
-  ["claude", "claude-sonnet-4", 0.000141], ["codex", "gpt-5-codex", 0.000085], ["gemini", "gemini-2.5-pro", undefined],
+  ["claude", "claude-sonnet-5-5", 0.000094], ["codex", "gpt-6.2-sol", 0.000094], ["gemini", "gemini-3.8-flash", 0.000071],
 ] as const)("persists %s usage with the configured model through fake result lines", async (backend, model, estimatedCost) => {
   const f = await fixture(backend);
   f.agent.backend.model = model;
@@ -630,7 +630,7 @@ it.each([
 
 it.each(["claude", "gemini"] as const)("%s uses a single reported model and falls back for multiple or absent models", async (backend) => {
   const f = await fixture(backend);
-  f.agent.backend.model = backend === "claude" ? "claude-sonnet-4" : "gemini-2.5-pro";
+  f.agent.backend.model = backend === "claude" ? "claude-sonnet-5-5" : "gemini-3.8-flash";
   let sessionId: string | null = null;
   const cases = [{ models: { "reported-model": {} }, expected: "reported-model" },
     { models: { one: {}, two: {} }, expected: f.agent.backend.model }, { models: undefined, expected: f.agent.backend.model }];
@@ -647,9 +647,9 @@ it.each(["claude", "gemini"] as const)("%s uses a single reported model and fall
 });
 
 for (const backend of ["claude", "gemini"] as const) {
-  it.each(["", "   ", "m".repeat(300), "model\nname", "claude-sonnet-4\t"])(`${backend} preserves usage with an invalid reported model %#`, async (reported) => {
+  it.each(["", "   ", "m".repeat(300), "model\nname", "claude-sonnet-5-5\t"])(`${backend} preserves usage with an invalid reported model %#`, async (reported) => {
     const f = await fixture(backend);
-    const model = backend === "claude" ? "claude-sonnet-4" : "gemini-2.5-pro";
+    const model = backend === "claude" ? "claude-sonnet-5-5" : "gemini-3.8-flash";
     f.agent.backend.model = model;
     const { sessionId } = await f.send(); await f.spawned();
     f.agent.backend.model = "changed-after-spawn";
@@ -661,7 +661,7 @@ for (const backend of ["claude", "gemini"] as const) {
     }
     await f.done();
     expect((await new SessionFileStore(root).get(sessionId)).usage)
-      .toEqual({ tokensIn: 12, tokensOut: 7, model, ...(backend === "claude" ? { estimatedCost: 0.000141 } : {}) });
+      .toEqual({ tokensIn: 12, tokensOut: 7, model, estimatedCost: backend === "claude" ? 0.000094 : 0.000071 });
     expect(f.events.at(-1)?.type).toBe("done");
   });
 }
@@ -669,10 +669,10 @@ for (const backend of ["claude", "gemini"] as const) {
 it("stores and prices a trimmed reported model", async () => {
   const f = await fixture();
   const { sessionId } = await f.send(); await f.spawned();
-  f.line({ type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 }, modelUsage: { "claude-sonnet-4 ": {} } });
+  f.line({ type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 }, modelUsage: { "claude-sonnet-5-5 ": {} } });
   await f.done();
   expect(JSON.parse(await fs.readFile(join(root, "sessions", sessionId, "session.json"), "utf8")).usage)
-    .toEqual({ tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 });
+    .toEqual({ tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 });
 });
 
 it("does not record Gemini usage from only input/output aliases", async () => {
@@ -687,7 +687,7 @@ it("does not record Gemini usage from only input/output aliases", async () => {
 
 it("writes the reply, CLI ID, and usage together in one session.json write", async () => {
   const f = await fixture();
-  f.agent.backend.model = "claude-sonnet-4";
+  f.agent.backend.model = "claude-sonnet-5-5";
   const { sessionId } = await f.send(); await f.spawned();
   const write = vi.spyOn(fs, "writeFile");
   const record = vi.spyOn(f.sessions, "recordUsage");
@@ -697,7 +697,7 @@ it("writes the reply, CLI ID, and usage together in one session.json write", asy
   expect(await fs.readFile(join(root, "sessions", sessionId, "session.json"), "utf8")).toBe(write.mock.calls[0][1]);
   expect(JSON.parse(write.mock.calls[0][1] as string)).toMatchObject({
     cliSessionId: "new-thread", messages: [expect.objectContaining({ role: "user" }), expect.objectContaining({ role: "agent", text: "Answer" })],
-    usage: { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 },
+    usage: { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 },
   });
   expect(record).not.toHaveBeenCalled();
   expect(f.events.at(-1)?.type).toBe("done");
@@ -717,7 +717,7 @@ it("writes usage with a new CLI ID once when there is no reply", async () => {
   expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
 });
 
-it("adds two turns, counts Claude caches, uses the latest model, and prices a date suffix", async () => {
+it("preserves retired CLI-reported models across turns, counts caches, and prices a date suffix", async () => {
   const f = await fixture();
   const { sessionId } = await f.send(); await f.spawned();
   f.line({ type: "result", subtype: "success", result: "First", usage: { input_tokens: 10, output_tokens: 7,
@@ -733,9 +733,11 @@ it("adds two turns, counts Claude caches, uses the latest model, and prices a da
 
 it("rounds stored costs after each turn and only applies a changed rate to subsequent turns", async () => {
   const f = await fixture("codex");
-  f.agent.backend.model = "gpt-5-codex";
-  const rate = SESSION_MODEL_PRICING["gpt-5-codex"];
+  f.agent.backend.model = "gpt-6.2-sol";
+  const rate = SESSION_MODEL_PRICING["gpt-6.2-sol"];
   const original = rate.input;
+  // A fractional fixture rate exercises rounding with the current model id.
+  rate.input = 0.00125;
   const finish = () => {
     f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } });
     f.line({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 0 } });
@@ -754,13 +756,13 @@ it("rounds stored costs after each turn and only applies a changed rate to subse
     finish();
     rate.input = 2;
     pending.resolve(); await f.done(3);
-    expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 3, tokensOut: 0, model: "gpt-5-codex", estimatedCost: 0.001002 });
+    expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 3, tokensOut: 0, model: "gpt-6.2-sol", estimatedCost: 0.001002 });
   } finally { rate.input = original; }
 });
 
 it.each([true, false])("keeps cost absent after an unknown model even on later known turns, unknown first=%s", async (unknownFirst) => {
   const f = await fixture();
-  const models = unknownFirst ? ["unknown-model", "claude-sonnet-4"] : ["claude-sonnet-4", "unknown-model", "claude-opus-4"];
+  const models = unknownFirst ? ["unknown-model", "claude-sonnet-5-5"] : ["claude-sonnet-5-5", "unknown-model", "claude-opus-5-5"];
   let sessionId: string | null = null;
   for (const [index, model] of models.entries()) {
     f.agent.backend.model = model;
@@ -769,13 +771,13 @@ it.each([true, false])("keeps cost absent after an unknown model even on later k
     await f.done(index + 1);
     const usage = (await new SessionFileStore(root).get(sessionId)).usage;
     expect(usage).toEqual({ tokensIn: 1000 * (index + 1), tokensOut: 1000 * (index + 1), model,
-      ...(!unknownFirst && index === 0 ? { estimatedCost: 0.018 } : {}) });
+      ...(!unknownFirst && index === 0 ? { estimatedCost: 0.012 } : {}) });
   }
 });
 
 it("never writes placeholder usage and leaves existing totals and model unchanged on missing or bad usage", async () => {
   const f = await fixture();
-  f.agent.backend.model = "claude-sonnet-4";
+  f.agent.backend.model = "claude-sonnet-5-5";
   const { sessionId } = await f.send(); await f.spawned(); f.result(); await f.done();
   expect(await f.sessions.get(sessionId)).not.toHaveProperty("usage");
   await f.send(sessionId); await f.spawned(2);
@@ -854,11 +856,11 @@ it.each([false, true])("does not retry usage when the combined write fails, repl
 
 it("counts a terminal result once when duplicate results and process close arrive during persistence", async () => {
   const f = await fixture();
-  f.agent.backend.model = "claude-sonnet-4";
+  f.agent.backend.model = "claude-sonnet-5-5";
   const { sessionId } = await f.send(); await f.spawned();
   const result = { type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 } };
   f.line(result); f.line(result); f.children[0].emit("close", 0);
   await f.done();
-  expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 });
+  expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 });
   expect(f.events.at(-1)?.type).toBe("done");
 });
