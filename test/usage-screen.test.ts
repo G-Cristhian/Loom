@@ -242,3 +242,54 @@ it("updates resource names from props without loading resources or sessions agai
   expect(f.list).not.toHaveBeenCalled();
   expect(f.projects.list).not.toHaveBeenCalled();
 });
+
+it("renders forecast and performance below the current tables and keeps forecast independent of the period", async () => {
+  const user = userEvent.setup();
+  const started = new Date(usageNow - 2 * usageDay).toISOString();
+  f.sessions.list.mockResolvedValue({ ok: true, value: [
+    usageSession({ id: "history", createdAt: new Date(usageNow - 14 * usageDay).toISOString(), updatedAt: started,
+      usage: { tokensIn: 1000, tokensOut: 200, model: "fixture", estimatedCost: 14 },
+      runs: [{ started, durationMs: 42_000, failed: false }, { started, failed: true }] }),
+    usageSession({ id: "deleted", agentId: "gone", agentName: "Gone", updatedAt: started,
+      usage: { tokensIn: 2, tokensOut: 3, model: "fixture", estimatedCost: 7 }, runs: [{ started, failed: true }] }),
+    usageSession({ id: "unpriced", updatedAt: started, usage: { tokensIn: 1, tokensOut: 1, model: "unknown" } }),
+  ] });
+  render(createElement(UsageScreen, usageProps()));
+  const forecast = await screen.findByRole("table", { name: S.usage.forecast });
+  const performance = screen.getByRole("table", { name: S.usage.performance });
+  expect(screen.getAllByRole("table").map((table) => table.getAttribute("aria-labelledby")))
+    .toEqual([S.usage.byAgent, S.usage.byProject, S.usage.forecast, S.usage.performance]
+      .map((name) => screen.getByRole("heading", { name }).id));
+  expect(screen.getByText("Based on the last 14 days")).toBeTruthy();
+  expect(screen.getByText(S.usage.forecastNote)).toBeTruthy();
+  expect(within(forecast).getByRole("columnheader", { name: S.usage.forecastEstimate })).toBeTruthy();
+  expect(within(forecast).getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(["Ada", "Gone (deleted)", "Total"]);
+  expect(within(forecast).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["$30.00", "$15.00", "$45.00"]);
+  const ada = within(performance).getByRole("rowheader", { name: "Ada" }).closest("tr")!;
+  expect(within(ada).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2", "42s", "50%", "1,202"]);
+  expect(within(forecast.closest("section")!).getByText(S.usage.missingPrice(1))).toBeTruthy();
+  const forecastBefore = forecast.textContent;
+  await user.click(screen.getByRole("button", { name: S.usage.periods.today }));
+  expect(screen.getByText(S.usage.performanceEmpty)).toBeTruthy();
+  expect(screen.getByRole("table", { name: S.usage.forecast }).textContent).toBe(forecastBefore);
+  await user.click(screen.getByRole("button", { name: S.usage.periods.all }));
+  expect(screen.getByRole("table", { name: S.usage.performance })).toBeTruthy();
+});
+
+it("shows both new empty states when there are no sessions", async () => {
+  render(createElement(UsageScreen, usageProps()));
+  expect(await screen.findByText("Forecasts appear after 7 days of usage.")).toBeTruthy();
+  expect(screen.getByText("No finished runs in this period.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: S.usage.forecast })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: S.usage.performance })).toBeTruthy();
+});
+
+it("shows an empty forecast with its missing-price count when enough history has no priced usage", async () => {
+  f.sessions.list.mockResolvedValue({ ok: true, value: [usageSession({ createdAt: new Date(usageNow - 7 * usageDay).toISOString(),
+    usage: { tokensIn: 1, tokensOut: 2, model: "unknown" } })] });
+  render(createElement(UsageScreen, usageProps()));
+  const empty = await screen.findByText(S.usage.forecastNoCost);
+  const section = within(empty.closest("section")!);
+  expect(section.getByText(S.usage.missingPrice(1))).toBeTruthy();
+  expect(section.getByText("Based on the last 7 days")).toBeTruthy();
+});

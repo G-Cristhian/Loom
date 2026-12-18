@@ -4,6 +4,32 @@ import type { SessionSummary } from "../../../src/sessions/session";
 import { S } from "../../../src/strings";
 
 export type UsagePeriod = keyof typeof S.usage.periods;
+export type UsageAgent = { id: SavedAgent["id"]; identity: Pick<SavedAgent["identity"], "name"> };
+export const USAGE_DAY_MS = 86_400_000;
+
+export function usagePeriodStart(period: UsagePeriod, now: number): number {
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  return period === "all" ? -Infinity : period === "today" ? midnight.getTime()
+    : now - (period === "week" ? 7 : 30) * USAGE_DAY_MS;
+}
+
+export function usageAgentNames(sessions: readonly SessionSummary[], agents: readonly UsageAgent[]): Map<string, string> {
+  const names = new Map(agents.map((agent) => [agent.id, agent.identity.name]));
+  const currentIds = new Set(names.keys());
+  const latest = new Map<string, SessionSummary>();
+  for (const session of sessions) {
+    if (currentIds.has(session.agentId)) continue;
+    const previous = latest.get(session.agentId);
+    const time = Date.parse(session.updatedAt);
+    const previousTime = previous ? Date.parse(previous.updatedAt) : -Infinity;
+    if (!previous || time > previousTime || (time === previousTime && session.id.localeCompare(previous.id) < 0)) {
+      latest.set(session.agentId, session);
+      names.set(session.agentId, S.usage.deletedAgent(session.agentName));
+    }
+  }
+  return names;
+}
 export interface UsageTotals {
   sessions: number;
   tokensIn: number;
@@ -44,34 +70,23 @@ function sortedRows(rows: Map<string, UsageRow>): UsageRow[] {
 
 /** Usage is a session total attributed to updatedAt, never apportioned across days. */
 export function summarizeUsage(sessions: readonly SessionSummary[], period: UsagePeriod, now: number,
-  agents: readonly { id: SavedAgent["id"]; identity: Pick<SavedAgent["identity"], "name"> }[],
+  agents: readonly UsageAgent[],
   projects: readonly Pick<SavedProject, "id" | "name">[]): UsageSummary {
-  const midnight = new Date(now);
-  midnight.setHours(0, 0, 0, 0);
-  const start = period === "today" ? midnight.getTime() : now - (period === "week" ? 7 : 30) * 86_400_000;
-  const agentNames = new Map(agents.map((agent) => [agent.id, agent.identity.name]));
+  const start = usagePeriodStart(period, now);
+  const inPeriod = sessions.filter((session) => period === "all" || Date.parse(session.updatedAt) >= start);
+  const agentNames = usageAgentNames(inPeriod, agents);
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
   const byAgent = new Map<string, UsageRow>();
   const byProject = new Map<string, UsageRow>();
-  const latestAgentSession = new Map<string, { updatedAt: number; id: string }>();
   const totals = emptyTotals();
   let missingUsage = 0;
   let missingPrice = 0;
-  for (const session of sessions) {
-    const updatedAt = Date.parse(session.updatedAt);
-    if (period !== "all" && !(updatedAt >= start)) continue;
+  for (const session of inPeriod) {
     addSession(totals, session);
     if (!session.usage) missingUsage += 1;
     else if (session.usage.estimatedCost === undefined) missingPrice += 1;
     const agent = byAgent.get(session.agentId) ?? { ...emptyTotals(), id: session.agentId,
-      name: agentNames.get(session.agentId) ?? S.usage.deletedAgent(session.agentName) };
-    if (!agentNames.has(session.agentId)) {
-      const latest = latestAgentSession.get(session.agentId);
-      if (!latest || updatedAt > latest.updatedAt || (updatedAt === latest.updatedAt && session.id.localeCompare(latest.id) < 0)) {
-        agent.name = S.usage.deletedAgent(session.agentName);
-        latestAgentSession.set(session.agentId, { updatedAt, id: session.id });
-      }
-    }
+      name: agentNames.get(session.agentId)! };
     addSession(agent, session);
     byAgent.set(agent.id, agent);
     // Saved IDs are nonempty slugs, so neither reserved key can collide with a project.

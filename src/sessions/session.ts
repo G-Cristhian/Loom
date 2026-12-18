@@ -6,6 +6,8 @@ export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
 export const MAX_SESSION_MESSAGES = 1_000;
 export const MAX_NOTICE_TEXT = 1_000;
+// Manual turns use 10 minutes; schedules and workflows use RUN_TIMEOUT_MS (15 minutes).
+export const LONGEST_TURN_TIMEOUT_MS = 15 * 60_000;
 export type SessionMessage = { id: string; text: string; createdAt: string } & (
   { role: "user" | "notice"; failed?: never } | { role: "agent"; failed?: true }
 );
@@ -15,7 +17,11 @@ export interface Session {
   messages: SessionMessage[];
   usage?: SessionUsage;
 }
-export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "updatedAt" | "usage"> & { preview: string };
+export interface SessionRunSummary { started: string; durationMs?: number; failed: boolean }
+export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "createdAt" | "updatedAt" | "usage"> & {
+  preview: string; runs: SessionRunSummary[];
+};
+export interface CachedSessionSummary { summary: SessionSummary; unansweredRunStarted?: string }
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
@@ -64,9 +70,36 @@ export function normalizeSession(input: unknown): Session {
     ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }),
     ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }) };
 }
-export function sessionSummary(session: Session): SessionSummary {
-  const { id, agentId, agentName, projectId, title, updatedAt } = session;
-  return { id, agentId, agentName, ...(projectId ? { projectId } : {}), title, updatedAt,
+/** One pass; the existing MAX_SESSION_MESSAGES limit also bounds the run array. */
+export function cacheSessionSummary(session: Session): CachedSessionSummary {
+  const { id, agentId, agentName, projectId, title, createdAt, updatedAt } = session;
+  const runs: SessionRunSummary[] = [];
+  let pending: SessionMessage | undefined;
+  let preview: string | undefined;
+  for (const message of session.messages) {
+    if (message.role === "notice") continue;
+    if (pending) {
+      const duration = message.role === "agent" ? Date.parse(message.createdAt) - Date.parse(pending.createdAt) : NaN;
+      runs.push({ started: pending.createdAt, failed: message.role !== "agent" || message.failed === true,
+        ...(Number.isFinite(duration) && duration >= 0 ? { durationMs: duration } : {}) });
+    }
+    pending = message.role === "user" ? message : undefined;
+    if (message.role === "user") preview ??= message.text.slice(0, 120);
+  }
+  return { summary: { id, agentId, agentName, ...(projectId ? { projectId } : {}), title, createdAt, updatedAt,
     ...(session.usage ? { usage: { ...session.usage } } : {}),
-    preview: (session.messages.find((message) => message.role === "user")?.text ?? "").slice(0, 120) };
+    preview: preview ?? "", runs }, ...(pending ? { unansweredRunStarted: pending.createdAt } : {}) };
+}
+
+/** Resolve the time-dependent last run on every list, without rereading or writing files. */
+export function readSessionSummary({ summary, unansweredRunStarted }: CachedSessionSummary, now = Date.now()): SessionSummary {
+  const runs = summary.runs.map((run) => ({ ...run }));
+  if (unansweredRunStarted !== undefined && !(now - Date.parse(unansweredRunStarted) < LONGEST_TURN_TIMEOUT_MS)) {
+    runs.push({ started: unansweredRunStarted, failed: true });
+  }
+  return { ...summary, runs, ...(summary.usage ? { usage: { ...summary.usage } } : {}) };
+}
+
+export function sessionSummary(session: Session, now = Date.now()): SessionSummary {
+  return readSessionSummary(cacheSessionSummary(session), now);
 }

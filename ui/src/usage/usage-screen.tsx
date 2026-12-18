@@ -7,13 +7,14 @@ import { Card } from "../components/ui/card";
 import { EmptyState, Hint, RetryHint } from "../shared";
 import { listSessions } from "../lib/session-store";
 import { summarizeUsage, type UsagePeriod, type UsageRow } from "./usage-summary";
+import { forecastUsage } from "./usage-forecast";
+import { UsageForecastCard } from "./usage-forecast-card";
+import { summarizePerformance } from "./usage-performance";
+import { UsagePerformanceTable } from "./usage-performance-table";
+import { countFormat, formatCost } from "./usage-format";
 
 const text = S.usage;
 const periods = Object.keys(text.periods) as UsagePeriod[];
-const countFormat = new Intl.NumberFormat("en-US");
-const costFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const formatCost = (cost: number | undefined) => cost === undefined ? text.noEstimate
-  : cost > 0 && cost < 0.01 ? text.smallEstimate : costFormat.format(cost);
 
 function UsageTable({ title, rows }: { title: string; rows: UsageRow[] }) {
   const titleId = useId();
@@ -62,6 +63,8 @@ export function UsageScreen({ agents, projects, loadingResources, resourcesError
   const summary = useMemo(() => sessions && !loadingResources && !resourcesError
     ? summarizeUsage(sessions, period, now, agents, projects) : undefined,
   [sessions, period, now, agents, projects, loadingResources, resourcesError]);
+  const forecast = useMemo(() => sessions ? forecastUsage(sessions, now, agents) : undefined, [sessions, now, agents]);
+  const performance = useMemo(() => sessions ? summarizePerformance(sessions, period, now, agents) : [], [sessions, period, now, agents]);
   return <>
     <header className="page-head">
       <div><h1>{text.title}</h1><Hint>{text.hint}</Hint></div>
@@ -93,6 +96,8 @@ export function UsageScreen({ agents, projects, loadingResources, resourcesError
         {summary.missingUsage > 0 && <Hint>{text.missingUsage(summary.missingUsage)}</Hint>}
         {summary.missingPrice > 0 && <Hint>{text.missingPrice(summary.missingPrice)}</Hint>}
       </>}
+      <UsageForecastCard forecast={forecast} />
+      <UsagePerformanceTable rows={performance} />
     </>}
   </>;
 }
