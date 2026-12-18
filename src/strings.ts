@@ -255,6 +255,7 @@ export const S = {
     send: "Send", noAgents: "Save an agent to start a conversation.", createAgent: "Create an agent",
     resourcesLoading: "Loading agents and projects...", resourcesError: "Agents or projects could not be loaded. Reopen Loom to try again.",
     copy: "Copy", copied: "Copied", copyError: "The reply could not be copied.",
+    viewSource: "View source", viewFormatted: "View formatted", linkError: "The link could not be opened.",
     incomplete: "This reply did not finish.", deletedAgent: "This agent was deleted. You can still read this conversation.",
     backend: "Open agent Backend settings", running: "Reply in progress", feed: "Conversation",
     limit: "This session has reached its message limit. Start a new session to continue.",

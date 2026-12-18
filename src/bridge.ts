@@ -12,5 +12,6 @@ import type { CodexBridge } from "./codex-bridge.js";
 import type { ContextFilesBridge } from "./context-files.js";
 import type { EditorBridge } from "./projects/editor.js";
 import type { GeminiBridge } from "./gemini-bridge.js";
+import type { LinksBridge } from "./links-bridge.js";
 
-export interface LoomBridge { workflows: WorkflowBridge; schedules: ScheduleBridge; editor: EditorBridge; profile: ProfileBridge; templates: TemplateBridge; contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge; gemini: GeminiBridge }
+export interface LoomBridge { links: LinksBridge; workflows: WorkflowBridge; schedules: ScheduleBridge; editor: EditorBridge; profile: ProfileBridge; templates: TemplateBridge; contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge; gemini: GeminiBridge }

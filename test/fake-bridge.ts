@@ -89,7 +89,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
     claudeCli: claudeFake.cli, codexCli: codexFake.cli, geminiCli: geminiFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
-  const { invoke, external, contents, dialog } = ipcFixture({ gemini: geminiFake.key, profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, schedules: scheduleStore, workflows: workflowStore, claude: claudeFake.cli, codex: codexFake.cli,
+  const { invoke, external, contents, dialog } = ipcFixture({ links: true, gemini: geminiFake.key, profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, schedules: scheduleStore, workflows: workflowStore, claude: claudeFake.cli, codex: codexFake.cli,
     sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli, gemini: geminiFake.cli } });
   const listeners = new Set<(event: SessionEvent) => void>();
@@ -212,7 +212,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     read: vi.fn((id: string, path: string) => invoke<EditorRead>("editor:read", id, path)),
     write: vi.fn((id: string, path: string, content: string, version: string, force = false) => invoke<EditorWrite>("editor:write", id, path, content, version, force)),
   } satisfies EditorBridge;
-  window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
+  const links = { open: vi.fn((url: string) => invoke<void>("links:open", url)) };
+  window.loom = { links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
   await loadTheme();
   return { ...bridge, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import { S } from "../../../src/strings";
 import { MAX_MESSAGE_TEXT, sessionAtLimit, type Session, type SessionErrorCode, type SessionMessage } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
@@ -11,6 +11,26 @@ import { request } from "../lib/bridge-request";
 import { GEMINI_INSTALL_URL } from "../../../src/gemini-bridge";
 import type { SessionTurn } from "./use-session-events";
 import { useGeminiConnection } from "./use-gemini-connection";
+
+const MarkdownReply = lazy(() => import("./markdown-reply").then((module) => ({ default: module.MarkdownReply })));
+export const STREAMING_MARKDOWN_LIMIT = 20_000;
+export const STREAMING_MARKDOWN_INTERVAL_MS = 250;
+
+function FormattedReply({ text }: { text: string }) {
+  return <Suspense fallback={<p className="profile-text">{text}</p>}><MarkdownReply text={text} /></Suspense>;
+}
+
+function useStreamingText(text: string, running: boolean) {
+  const latest = useRef(text);
+  const [visible, setVisible] = useState(text);
+  useEffect(() => { latest.current = text; }, [text]);
+  useEffect(() => {
+    if (!running) { setVisible(""); return; }
+    const timer = setInterval(() => setVisible(latest.current), STREAMING_MARKDOWN_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [running]);
+  return visible;
+}
 
 export function SessionError({ code, agentId, backend }: { code: SessionErrorCode; agentId: string; backend?: string }) {
   const [installError, setInstallError] = useState(false);
@@ -47,12 +67,13 @@ export function Composer({ disabled, canSend = true, onSend, value, onChange }: 
     <Button type="submit" disabled={disabled || !canSend || !text.trim()}>{S.sessions.send}</Button>
   </form>;
 }
-const Reply = memo(function Reply({ message, name }: { message: SessionMessage; name: string }) {
+const Reply = memo(function Reply({ message, name, source }: { message: SessionMessage; name: string; source: boolean }) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => { if (copied) { const timer = setTimeout(() => setCopied(false), 2000); return () => clearTimeout(timer); } }, [copied]);
   return <article className="session-reply">
-    <strong>{name}</strong><p className="profile-text">{message.text}</p>
+    <strong>{name}</strong>
+    {source ? <p className="profile-text">{message.text}</p> : <FormattedReply text={message.text} />}
     {message.failed && <Hint>{S.sessions.incomplete}</Hint>}
     <Button size="sm" variant="ghost" onClick={async () => {
       try { await navigator.clipboard.writeText(message.text); setCopied(true); setFailed(false); }
@@ -61,9 +82,9 @@ const Reply = memo(function Reply({ message, name }: { message: SessionMessage; 
     {failed && <Hint error>{S.sessions.copyError}</Hint>}
   </article>;
 });
-const Message = memo(function Message({ message, name }: { message: SessionMessage; name: string }) {
+const Message = memo(function Message({ message, name, source }: { message: SessionMessage; name: string; source: boolean }) {
   if (message.role === "notice") return <p className="text-muted-foreground text-sm truncate" title={message.text}>{message.text}</p>;
-  return message.role === "user" ? <p className="session-user profile-text">{message.text}</p> : <Reply message={message} name={name} />;
+  return message.role === "user" ? <p className="session-user profile-text">{message.text}</p> : <Reply message={message} name={name} source={source} />;
 });
 export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error }: {
   session: Session; agent?: SavedAgent; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
@@ -71,28 +92,51 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
 }) {
   const feed = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const streaming = turn?.text;
+  const [source, setSource] = useState(false);
+  const [streamingTooLong, setStreamingTooLong] = useState(false);
+  const streaming = turn?.text ?? "";
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      if (follow.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [session.messages, streaming, turn?.running]);
+    if (!turn?.running) setStreamingTooLong(false);
+    else if (streaming.length > STREAMING_MARKDOWN_LIMIT) setStreamingTooLong(true);
+  }, [streaming.length, turn?.running]);
+  const plainStreaming = source || streamingTooLong || streaming.length > STREAMING_MARKDOWN_LIMIT;
+  const throttledStreaming = useStreamingText(plainStreaming ? "" : streaming, !!turn?.running && !plainStreaming);
+  const visibleStreaming = plainStreaming ? streaming : throttledStreaming;
+  useEffect(() => {
+    let frame: number;
+    const scroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (follow.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+      });
+    };
+    // Follow committed text, including the lazy renderer replacing its fallback.
+    const observer = new MutationObserver(scroll);
+    observer.observe(feed.current!, { childList: true, characterData: true, subtree: true });
+    scroll();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, []);
   const atLimit = sessionAtLimit(session);
   const isGemini = session.agentBackend === "gemini";
   const gemini = useGeminiConnection(isGemini, turn?.error);
   const connectionError = gemini.error ?? (isGemini && turn?.error === "notConnected" ? undefined : turn?.error);
   return <div className="session-chat">
     <header className="session-header"><h1>{session.title}</h1>
-      <Badge className="gap-2">{agent ? <AgentLabel agent={{ ...agent, identity: { ...agent.identity, name: session.agentName } }} /> : session.agentName}</Badge>
+      <div className="button-row">
+        <Badge className="gap-2">{agent ? <AgentLabel agent={{ ...agent, identity: { ...agent.identity, name: session.agentName } }} /> : session.agentName}</Badge>
+        <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource((value) => !value)}>
+          {source ? S.sessions.viewFormatted : S.sessions.viewSource}
+        </Button>
+      </div>
     </header>
     <div ref={feed} className="session-feed" role="log" aria-label={S.sessions.feed} onScroll={() => {
       const element = feed.current!;
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 64;
     }}>
-      {session.messages.map((message) => <Message key={message.id} message={message} name={session.agentName} />)}
+      {session.messages.map((message) => <Message key={message.id} message={message} name={session.agentName} source={source} />)}
       {turn?.running && <article className="session-reply"><strong>{session.agentName}</strong>
-        <p className="profile-text">{streaming}<span className="session-pulse" role="status" aria-label={S.sessions.running} /></p>
+        {plainStreaming ? <p className="profile-text">{visibleStreaming}<span className="session-pulse" role="status" aria-label={S.sessions.running} /></p>
+          : <><FormattedReply text={visibleStreaming} /><span className="session-pulse" role="status" aria-label={S.sessions.running} /></>}
       </article>}
     </div>
     <div className="session-footer">

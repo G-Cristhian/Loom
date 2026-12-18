@@ -64,7 +64,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await profile.initialize();
     const settings = new SettingsFileStore(root);
     await settings.initialize();
-    const { invoke, external, contents, dialog } = ipcFixture({ gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, workflows, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+    const { invoke, external, contents, dialog } = ipcFixture({ links: true, gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, workflows, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli, gemini: { detected: () => "/fake/gemini" } } });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
@@ -82,7 +82,13 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["editor", "profile", "settings", "agents", "projects", "templates", "workflows", "schedules", "teams", "contextFiles", "claude", "sessions", "codex", "gemini"]);
+    expect(Object.keys(bridge)).toEqual(["links", "editor", "profile", "settings", "agents", "projects", "templates", "workflows", "schedules", "teams", "contextFiles", "claude", "sessions", "codex", "gemini"]);
+    expect(Object.keys(bridge.links)).toEqual(["open"]);
+    expect(await bridge.links.open("https://example.com/docs")).toEqual({ ok: true, value: undefined });
+    expect(external.openExternal).toHaveBeenCalledExactlyOnceWith("https://example.com/docs");
+    expect(await bridge.links.open("file:///tmp/fixture")).toEqual({ ok: false, code: "invalid" });
+    expect(external.openExternal).toHaveBeenCalledOnce();
+    external.openExternal.mockClear();
     expect(Object.keys(bridge.editor)).toEqual(["list", "read", "write"]);
     const folder = join(root, "editor-fixture"); await fs.mkdir(folder);
     await fs.writeFile(join(folder, "hello.txt"), "Hello");
