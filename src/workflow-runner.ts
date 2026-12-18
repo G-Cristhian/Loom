@@ -12,7 +12,7 @@ const errors = S.workflows.runErrors;
 type Outcome = { response: string } | { error: string };
 
 export function createWorkflowRunner(options: {
-  workflows: Pick<WorkflowFileStore, "get" | "writeRun" | "listRuns">;
+  workflows: Pick<WorkflowFileStore, "get" | "writeRun" | "latestRun">;
   runner: Pick<ReturnType<typeof createSessionRunner>, "send">;
   agents: Pick<AgentFileStore, "get">;
   projects: Pick<ProjectFileStore, "get">;
@@ -123,47 +123,48 @@ export function createWorkflowRunner(options: {
     pending.add(work);
     return started;
   }
-  async function review(id: string, runId: string, resume: boolean): Promise<WorkflowControlResult> {
-    return control(id, "notPaused", async (): Promise<WorkflowControlResult> => {
-      const saved = await options.workflows.get(id);
-      if (stopped) return { ok: false, reason: "notRunning" };
-      if (!saved) return { ok: false, reason: "notFound" };
-      const workflow = structuredClone(saved);
-      const [latest] = await options.workflows.listRuns(id);
-      if (stopped) return { ok: false, reason: "notRunning" };
+  async function withLatest<T>(id: string, action: (workflow: SavedWorkflow, latest: WorkflowRun | undefined) => Promise<T>): Promise<T | WorkflowRunFailure> {
+    const saved = await options.workflows.get(id);
+    if (stopped) return { ok: false, reason: "notRunning" };
+    if (!saved) return { ok: false, reason: "notFound" };
+    const workflow = structuredClone(saved);
+    const latest = await options.workflows.latestRun(id);
+    if (stopped) return { ok: false, reason: "notRunning" };
+    return action(workflow, latest);
+  }
+  async function continueRun(id: string, runId: string): Promise<WorkflowControlResult> {
+    return control(id, "notPaused", () => withLatest(id, async (workflow, latest): Promise<WorkflowControlResult> => {
+      if (latest?.id !== runId || latest.status !== "paused") return { ok: false, reason: "notPaused" };
+      if (active.size >= 2) return { ok: false, reason: "limit" };
+      const run = structuredClone(latest);
+      run.status = "running";
+      return await start(workflow, run) ? { ok: true } : { ok: false, reason: "notFound" };
+    }));
+  }
+  async function stopRun(id: string, runId: string): Promise<WorkflowControlResult> {
+    return control(id, "notPaused", () => withLatest(id, async (workflow, latest): Promise<WorkflowControlResult> => {
       if (latest?.id !== runId || latest.status !== "paused") return { ok: false, reason: "notPaused" };
       const run = structuredClone(latest);
-      if (resume) {
-        if (active.size >= 2) return { ok: false, reason: "limit" };
-        run.status = "running";
-        return await start(workflow, run) ? { ok: true } : { ok: false, reason: "notFound" };
-      }
       for (const step of run.steps) if (step.status === "pending") step.status = "cancelled";
       run.status = "stopped"; run.finishedAt = new Date(now()).toISOString();
       return await write(workflow, run) ? { ok: true } : { ok: false, reason: "notFound" };
-    });
+    }));
   }
   return {
     isRunning: (id: string) => active.has(id),
     async run(id: string): Promise<WorkflowRunResult> {
-      return control(id, "alreadyRunning", async (): Promise<WorkflowRunResult> => {
-        const saved = await options.workflows.get(id);
-        if (stopped) return { ok: false, reason: "notRunning" };
-        if (!saved) return { ok: false, reason: "notFound" };
-        const workflow = structuredClone(saved);
-        const [latest] = await options.workflows.listRuns(id);
-        if (stopped) return { ok: false, reason: "notRunning" };
+      return control(id, "alreadyRunning", () => withLatest(id, async (workflow, latest): Promise<WorkflowRunResult> => {
         if (latest?.status === "paused") return { ok: false, reason: "alreadyRunning" };
         if (active.size >= 2) return { ok: false, reason: "limit" };
-        const run: WorkflowRun = { id: randomUUID(), startedAt: new Date(now()).toISOString(), status: "running",
+        const run: WorkflowRun = { id: randomUUID(), startedAt: new Date(Math.max(now(), latest ? Date.parse(latest.startedAt) + 1 : -Infinity)).toISOString(), status: "running",
           steps: workflow.steps.map((step) => ({ stepId: step.id, agentId: step.agentId,
             ...(step.projectId ? { projectId: step.projectId } : {}), ...(step.pauseForReview ? { pauseForReview: true } : {}),
             prompt: step.prompt, status: "pending" })) };
         return await start(workflow, run) ? { ok: true, runId: run.id } : { ok: false, reason: "notFound" };
-      });
+      }));
     },
-    continue: (id: string, runId: string) => review(id, runId, true),
-    stopRun: (id: string, runId: string) => review(id, runId, false),
+    continue: continueRun,
+    stopRun,
     stop(): Promise<void> {
       stopped = true;
       for (const close of interruptions) close();

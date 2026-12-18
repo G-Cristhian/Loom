@@ -12,11 +12,14 @@ import { WorkflowForm, type WorkflowResources } from "./workflow-form";
 
 const text = S.workflows;
 const history = S.schedules.history;
+const historyLabels = { ...text.status, paused: text.history.paused };
+const latestRun = (runs: WorkflowRun[]) => runs.find((run) => run.status === "running" || run.status === "paused") ?? runs[0];
 const compare = (a: WorkflowRun, b: WorkflowRun) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id);
 
 const pausedStep = (run: WorkflowRun) => run.steps.findIndex((step) => step.status === "pending") - 1;
 
 function RunSteps({ run, resources, reviewControls }: { run: WorkflowRun; resources: WorkflowResources; reviewControls?: ReactNode }) {
+  const reviewStep = run.status === "paused" && reviewControls ? pausedStep(run) : -1;
   return <ol className="form">
     {run.steps.map((step, index) => <li key={step.stepId} className="form">
       <div className="button-row"><strong>{text.step(index + 1)}</strong>
@@ -26,8 +29,10 @@ function RunSteps({ run, resources, reviewControls }: { run: WorkflowRun; resour
       </div>
       {step.error && <p className="error">{step.error}</p>}
       {step.sessionId && <a href={sessionPath(step.sessionId)}>{history.openSession}</a>}
-      {step.response !== undefined && <div className="whitespace-pre-wrap break-words">{step.response}</div>}
-      {run.status === "paused" && index === pausedStep(run) && reviewControls}
+      {index === reviewStep && <>
+        <div className="whitespace-pre-wrap break-words">{step.response}</div>
+        {reviewControls}
+      </>}
     </li>)}
   </ol>;
 }
@@ -77,13 +82,14 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       if (!cancelled) {
         const merged = mergeById(saved, [...updates.values()], compare);
         update(merged);
-        if (!updates.size && merged[0]?.status === "paused") setAnnouncement(text.pausedAnnouncement(pausedStep(merged[0]) + 1));
+        const latest = latestRun(merged);
+        if (!updates.size && latest?.status === "paused") setAnnouncement(text.pausedAnnouncement(pausedStep(latest) + 1));
       }
     }).catch(() => { if (!cancelled) setLoadError(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; unsubscribe(); };
   }, [id, revision]);
-  const latest = runs[0];
+  const latest = latestRun(runs);
   const running = latest?.status === "running";
   const paused = latest?.status === "paused";
   async function run() {
@@ -103,7 +109,6 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
     try {
       const result = await (resume ? continueWorkflow : stopWorkflow)(id, latest.id);
       if (!result.ok) setRunError(text.runReasons[result.reason]);
-      else setAnnouncement(resume ? text.continuedAnnouncement : text.stoppedAnnouncement);
       setRevision((value) => value + 1);
     } catch { setRunError(text.reviewError); }
     finally { reviewPending.current = false; setReviewing(false); }
@@ -128,7 +133,7 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
           {loading && !runs.length && <Hint>{history.loading}</Hint>}
           {loadError && <RetryHint onRetry={() => setRevision((value) => value + 1)}>{history.loadError}</RetryHint>}
           {!loading && !loadError && !runs.length && <Hint>{text.history.empty}</Hint>}
-          {runs.map((run) => <RunHistoryRow key={run.id} startedAt={run.startedAt} summary={<Badge>{run.status === "paused" ? text.history.paused : text.status[run.status]}</Badge>}>
+          {runs.map((run) => <RunHistoryRow key={run.id} startedAt={run.startedAt} summary={<Badge>{historyLabels[run.status]}</Badge>}>
             <RunSteps run={run} resources={resources} />
           </RunHistoryRow>)}
         </div>

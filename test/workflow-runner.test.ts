@@ -27,7 +27,7 @@ function fixture() {
   const writes: WorkflowRun[] = [];
   const runs = new Map<string, WorkflowRun>();
   const workflows = {
-    listRuns: vi.fn(async (id: unknown) => runs.has(id as string) ? [structuredClone(runs.get(id as string)!)] : []),
+    latestRun: vi.fn(async (id: unknown) => runs.has(id as string) ? structuredClone(runs.get(id as string)!) : undefined),
     get: vi.fn(async (id: unknown) => items.get(id as string)),
     writeRun: vi.fn(async (_id: unknown, run: WorkflowRun, _createdAt: string) => { writes.push(structuredClone(run)); runs.set(_id as string, structuredClone(run)); return true; }),
   };
@@ -255,6 +255,19 @@ it("continues using the saved reply, pauses again and finishes a flagged last st
   expect(f.send.mock.calls[2][1]).toMatchObject({ text: "Finish Second" }); f.done(2, "Last"); await f.waitEnd();
   expect(f.latest()).toMatchObject({ id: runId, status: "done", finishedAt: expect.any(String) });
 });
+it("continues after a limit refusal once another workflow finishes", async () => {
+  const f = await pausedFixture(); const paused = structuredClone(f.latest());
+  for (const id of ["second", "third"]) f.items.set(id, { ...f.saved, id, steps: [workflowStep({ prompt: "Finish" })] });
+  await f.engine.run("second"); await f.engine.run("third"); await f.waitSend(3);
+  expect(await f.engine.continue(f.saved.id, paused.id)).toEqual({ ok: false, reason: "limit" });
+  expect(f.runs.get(f.saved.id)).toEqual(paused);
+  f.done(1);
+  await vi.waitFor(() => expect(f.engine.isRunning("second")).toBe(false), { interval: 1 });
+  expect(f.runs.get("second")?.status).toBe("done");
+  expect(await f.engine.continue(f.saved.id, paused.id)).toEqual({ ok: true }); await f.waitSend(4);
+  expect(f.send.mock.calls[3][1]).toMatchObject({ text: "  First\nreply   then   First\nreply  " });
+  expect(f.engine.isRunning("third")).toBe(true);
+});
 it("finishes a single flagged step without pausing", async () => {
   const f = fixture(); f.saved.steps = [workflowStep({ pauseForReview: true })];
   await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0); await f.waitEnd();
@@ -290,7 +303,7 @@ it.each(["continue", "stopRun"] as const)("refuses %s for running, done, missing
   expect(await f.engine[method](f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
   expect(await f.engine[method](f.saved.id, "missing-run")).toEqual({ ok: false, reason: "notPaused" });
   expect(await f.engine[method]("missing", id)).toEqual({ ok: false, reason: "notFound" });
-  f.workflows.listRuns.mockResolvedValueOnce([{ ...f.latest(), id: "newer" }, { ...f.latest(), status: "paused" }]);
+  f.workflows.latestRun.mockResolvedValueOnce({ ...f.latest(), id: "newer" });
   expect(await f.engine[method](f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
 });
 it("continues with the run snapshot after workflow edits replace prompts, agents, projects and pause flags", async () => {
@@ -338,10 +351,10 @@ it.each(["continue", "stopRun"] as const)("keeps the pause when %s cannot save, 
   expect(await f.engine[method](f.saved.id, paused.id)).toEqual({ ok: true });
 });
 it("rejects Stop and Run during a pending Continue without overwriting progress", async () => {
-  const f = await pausedFixture(); const id = f.latest().id; const read = deferred<WorkflowRun[]>();
-  f.workflows.listRuns.mockReturnValueOnce(read.promise);
+  const f = await pausedFixture(); const id = f.latest().id; const read = deferred<WorkflowRun | undefined>();
+  f.workflows.latestRun.mockReturnValueOnce(read.promise);
   const continuing = f.engine.continue(f.saved.id, id);
   expect(await f.engine.stopRun(f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
   expect(await f.engine.run(f.saved.id)).toEqual({ ok: false, reason: "alreadyRunning" });
-  read.resolve([f.latest()]); expect(await continuing).toEqual({ ok: true }); await f.waitSend(2);
+  read.resolve(f.latest()); expect(await continuing).toEqual({ ok: true }); await f.waitSend(2);
 });
