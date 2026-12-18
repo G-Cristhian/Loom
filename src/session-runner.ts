@@ -171,7 +171,7 @@ export function createSessionRunner(options: {
   }
   return {
     busy: () => active.size > 0,
-    async send(id: unknown, input: unknown, callback: Emit): Promise<SessionSendResult> {
+    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string } = {}): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
       if (stopped) throw new StorageError("storage");
@@ -197,12 +197,12 @@ export function createSessionRunner(options: {
         if (session) {
           session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices);
         } else {
-          session = await options.sessions.create({ ...request, agentName: agent.identity.name, agentBackend: backend }, contextFiles.notices);
+          session = await options.sessions.create({ ...request, title: call.title, agentName: agent.identity.name, agentBackend: backend }, contextFiles.notices);
           active.delete(turn.id); turn.id = session.id; active.set(turn.id, turn);
         }
         if (stopped || turn.ended) { active.delete(turn.id); return { sessionId: session.id }; }
         emit(turn, { sessionId: turn.id, type: "started" });
-        turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, options.timeoutMs ?? 10 * 60_000);
+        turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000);
         void run(turn, session, agent, contextFiles.prefix + request.text, project);
         return { sessionId: session.id };
       } catch (error) { active.delete(turn.id); throw error instanceof StorageError ? error : new StorageError("storage"); }

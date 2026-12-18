@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { MAX_CRON_LENGTH, validCron } from "../src/schedules/cron.js";
+import { MAX_CRON_LENGTH, validCron, matchesCron } from "../src/schedules/cron.js";
 
 it.each([
   "* * * * *", "0 0 1 1 0", "59 23 31 12 7", "*/5 */2 */3 */2 */1", "1-59/5 0-23/2 1-31/2 1-12/2 0-7/2",
@@ -24,4 +24,22 @@ it("accepts all month and weekday names case insensitively", () => {
   for (const month of "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ")) {
     for (const day of "SUN MON TUE WED THU FRI SAT".split(" ")) expect(validCron(`0 0 * ${month.toLowerCase()} ${day}`)).toBe(true);
   }
+});
+
+it.each([
+  ["* * * * *", true], ["15 9 16 12 3", true], ["15 9 * DEC WED", true],
+  ["10-20/5 8-10 1-31 1-12 MON-FRI", true], ["0,15,30 7,9 1,16 JAN,DEC SUN,WED", true],
+  ["*/5 */3 */3 */1 *", true], ["*/10 * * * *", false], ["* 10 * * *", false],
+  ["* * 17 * *", false], ["* * * JAN *", false], ["* * * * MON", false],
+  ["0 0 * * *", false], ["* * * *", false], ["* * * * 8", false], ["@daily", false],
+  ["* * 16 * MON", true], ["* * 17 * WED", true], ["* * 17 * MON", false],
+])("matches local fields and the day OR rule: %s", (expression, expected) => {
+  expect(matchesCron(expression, new Date(2026, 11, 16, 9, 15))).toBe(expected);
+});
+it.each(["0", "7", "SUN", "6-7", "MON-SUN", "0,7"])("handles Sunday %s", (dow) => {
+  expect(matchesCron(`0 9 * * ${dow}`, new Date(2026, 11, 20, 9))).toBe(dow !== "MON-SUN");
+});
+it("does not match invalid dates or expressions", () => {
+  expect(matchesCron("* * * * *", new Date(NaN))).toBe(false);
+  for (const value of [undefined, null, {}, "*/0 * * * *", "61 24 * * *"]) expect(matchesCron(value, new Date())).toBe(false);
 });

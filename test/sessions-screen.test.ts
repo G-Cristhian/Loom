@@ -393,3 +393,14 @@ it("allows a Gemini session to recover through Settings after its key was remove
   await screen.findByText("Recovered");
   await waitFor(() => expect(f.sessionRunner.busy()).toBe(false));
 });
+
+it("reloads the Sessions list when a scheduled session starts outside the renderer", async () => {
+  const f = await fixture(); f.open(); await screen.findByRole("heading", { name: S.sessions.empty });
+  const saved = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Scheduled prompt", title: "Morning review" });
+  act(() => f.emitSession({ type: "started", sessionId: saved.id }));
+  const row = await screen.findByRole("link", { name: "Ada Scheduled prompt" });
+  expect(row.getAttribute("href")).toBe(sessionPath(saved.id));
+  expect(f.sessions.list).toHaveBeenCalledTimes(2);
+  await userEvent.setup().click(row);
+  await screen.findByRole("heading", { name: "Morning review" });
+});

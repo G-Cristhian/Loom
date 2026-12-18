@@ -31,6 +31,7 @@ async function fixture() {
     "templates/empty.md": Buffer.alloc(0),
     "templates/binary.md": Buffer.from([0, 255, 128, 42]),
     "settings.json": Buffer.from('{"theme":"dark"}'),
+    "scheduler.json": Buffer.from('{"lastTick":"2026-12-16T12:00:00.000Z"}'),
     "profile.json": Buffer.from('{"displayName":"Ada"}'),
   };
   for (const [name, content] of Object.entries(entries)) await put(name, content);

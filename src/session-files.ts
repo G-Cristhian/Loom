@@ -49,11 +49,11 @@ export class SessionFileStore extends SafeDirectory {
     if (saved.id !== id) throw new StorageError("invalid");
     return saved;
   }
-  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId"> & { text: string }, notices: string[] = []): Promise<Session> {
+  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId"> & { text: string; title?: string }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();
     const id = randomUUID();
     const text = sessionText(input.text);
-    const session = normalizeSession({ ...input, id, title: text.trim().replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").slice(0, 60), createdAt: now, updatedAt: now,
+    const session = normalizeSession({ ...input, id, title: (input.title ?? text).trim().replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").slice(0, 60), createdAt: now, updatedAt: now,
       messages: [...this.notices(notices, now), { id: randomUUID(), role: "user", text, createdAt: now }] });
     return this.queued(async () => {
       await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });

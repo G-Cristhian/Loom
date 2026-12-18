@@ -27,6 +27,8 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   turns: Record<string, SessionTurn>; navigate: (path: string) => void;
 }) {
   const [items, setItems] = useState<SessionSummary[]>([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState(false);
   const [retryList, setRetryList] = useState(0);
@@ -68,7 +70,9 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   useEffect(() => {
     let cancelled = false;
     const unsubscribe = onSessionEvent((event) => {
-      if (event.type === "done") {
+      if (event.type === "started") {
+        if (!itemsRef.current.some((item) => item.id === event.sessionId)) setRetryList((value) => value + 1);
+      } else if (event.type === "done") {
         replies.current.set(event.sessionId, event.message);
         setSession((current) => current?.id === event.sessionId ? withReply(current, event.message) : current);
         setItems((current) => sortItems(current.map((item) => item.id === event.sessionId ? { ...item, updatedAt: event.message.createdAt } : item)));

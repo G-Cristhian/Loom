@@ -1,9 +1,11 @@
+import { useEffect, useRef, useState } from "react";
+import type { ScheduleRun } from "../../../src/schedules/schedule.js";
+import { sessionPath } from "../lib/hash-router";
 import { S } from "../../../src/strings.js";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
 import { Hint, RetryHint } from "../shared";
-import { listScheduleRuns } from "../lib/schedule-store";
-import { useLoadOnce } from "../lib/use-load-once";
+import { listScheduleRuns, onScheduleRunsChanged } from "../lib/schedule-store";
 
 const text = S.schedules.history;
 const statuses = {
@@ -25,8 +27,23 @@ export function relativeRunTime(startedAt: string, now = Date.now()): string {
 }
 
 export function RunHistory({ id }: { id: string }) {
-  const { value: runs, loading, error, load, loadOnce } = useLoadOnce(() => listScheduleRuns(id));
-  return <Card className="panel"><details onToggle={(event) => { if (event.currentTarget.open) loadOnce(); }}>
+  const loaded = useRef<{ id: string; revision: number } | undefined>(undefined);
+  const [open, setOpen] = useState(false);
+  const [runs, setRuns] = useState<ScheduleRun[]>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const load = () => setRevision((value) => value + 1);
+  useEffect(() => onScheduleRunsChanged((changed) => { if (changed === id) setRevision((value) => value + 1); }), [id]);
+  useEffect(() => {
+    if (!open || (loaded.current?.id === id && loaded.current.revision === revision)) return;
+    let cancelled = false;
+    setLoading(true); setError(false);
+    void listScheduleRuns(id).then((saved) => { if (!cancelled) setRuns(saved); })
+      .catch(() => { if (!cancelled) setError(true); }).finally(() => { if (!cancelled) { loaded.current = { id, revision }; setLoading(false); } });
+    return () => { cancelled = true; };
+  }, [id, open, revision]);
+  return <Card className="panel"><details onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary className="profile-summary"><h2>{runs?.length ? text.count(runs.length) : text.title}</h2></summary>
     <div className="form profile-disclosure-content">
       {loading && <Hint>{text.loading}</Hint>}
@@ -39,6 +56,7 @@ export function RunHistory({ id }: { id: string }) {
           <span className="schedule-run-preview">{run.status === "ran" ? run.response : run.status === "failed" ? run.error : run.reason}</span>
         </summary>
         <div className="form profile-disclosure-content">
+          {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
           <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
           {run.status === "ran" && <div><h3>{text.response}</h3><pre>{run.response}</pre></div>}
           {run.status === "failed" && <div><h3>{text.error}</h3><pre>{run.error}</pre></div>}

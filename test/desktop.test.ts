@@ -1,3 +1,4 @@
+import * as schedulerModule from "../src/scheduler.js";
 import { createCliRunner } from "../src/cli-runner.js";
 import * as sessionModule from "../src/session-runner.js";
 import fs from "node:fs/promises";
@@ -9,12 +10,13 @@ import * as codexModule from "../src/codex-cli.js";
 import { claudeFixture, codexFixture, geminiFixture, cliFixture } from "./cli-fixtures.js";
 import * as keychainModule from "../src/keychain.js";
 import { EventEmitter } from "node:events";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import * as geminiModule from "../src/gemini-cli.js";
 import { runDesktop } from "../src/desktop.js";
 import { S } from "../src/strings.js";
 
 let root: string;
+let createScheduler: MockInstance<typeof schedulerModule.createScheduler>;
 
 function fixture() {
   const paths = new Map([["userData", join(root, "Loom")]]);
@@ -35,6 +37,7 @@ function fixture() {
   class Window extends EventEmitter {
     static instances: Window[] = [];
     webContents = Object.assign(new EventEmitter(), {
+      send: vi.fn(),
       isDestroyed: () => this.destroyed,
       mainFrame: { url: "" },
       setWindowOpenHandler: vi.fn(),
@@ -70,9 +73,11 @@ beforeEach(async () => {
   vi.spyOn(claudeModule, "createClaudeCli").mockReturnValue(claudeFixture().cli);
   vi.spyOn(codexModule, "createCodexCli").mockReturnValue(codexFixture().cli);
   vi.spyOn(geminiModule, "createGeminiCli").mockReturnValue(geminiFixture().cli);
+  createScheduler = vi.spyOn(schedulerModule, "createScheduler");
   originalSignals = new Map(signals.map((signal) => [signal, process.listeners(signal)]));
 });
 afterEach(async () => {
+  for (const result of createScheduler.mock.results) if (result.type === "return") result.value.stop();
   vi.restoreAllMocks();
   await fs.rm(root, { recursive: true, force: true });
   for (const [signal, original] of originalSignals) {
@@ -89,12 +94,26 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   f.app.emit("second-instance");
   await opening;
   const window = f.Window.instances[0];
+  const stopScheduler = vi.spyOn(createScheduler.mock.results[0].value, "stop");
   const stopAll = vi.spyOn(createRunner.mock.results[0].value, "stopAll");
   expect(createRunner.mock.calls[0][0].geminiCli).toBe(vi.mocked(geminiModule.createGeminiCli).mock.results[0].value);
   const cancelClaude = vi.spyOn(vi.mocked(claudeModule.createClaudeCli).mock.results[0].value, "cancelLogin");
   const cancelCodex = vi.spyOn(vi.mocked(codexModule.createCodexCli).mock.results[0].value, "cancelLogin");
-  f.app.emit("before-quit");
+  const schedulerOptions = createScheduler.mock.calls[0][0];
+  expect(schedulerOptions.isWindowOpen()).toBe(true);
+  schedulerOptions.onSessionEvent?.({ type: "started", sessionId: "scheduled-session" });
+  schedulerOptions.onRunsChanged?.("daily-review");
+  expect(window.webContents.send.mock.calls).toEqual([
+    ["sessions:event", { type: "started", sessionId: "scheduled-session" }], ["schedules:runsChanged", "daily-review"],
+  ]);
+  const quitting = { preventDefault: vi.fn() };
+  f.app.emit("before-quit", quitting);
+  expect(quitting.preventDefault).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(f.app.quit).toHaveBeenCalledOnce());
+  f.app.quit.mockClear();
   expect(stopAll).toHaveBeenCalledOnce();
+  expect(stopScheduler).toHaveBeenCalledOnce();
+  expect(stopScheduler.mock.invocationCallOrder[0]).toBeLessThan(stopAll.mock.invocationCallOrder[0]);
   expect(cancelClaude).toHaveBeenCalledOnce();
   expect(cancelCodex).toHaveBeenCalledOnce();
   expect(f.app.setName).toHaveBeenCalledWith(S.app.name);
@@ -103,7 +122,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(S.app.name).toBe(manifest.productName);
   expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
   expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
-  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "schedules", "session-workspace", "sessions", "teams", "templates"]);
+  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "scheduler.json", "schedules", "session-workspace", "sessions", "teams", "templates"]);
   expect(await fs.readdir(join(root, "Loom", "projects"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "teams"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "schedules"))).toEqual([]);
@@ -154,6 +173,9 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(window.focus).toHaveBeenCalledOnce();
   expect(f.Window.instances).toHaveLength(1);
   window.destroyed = true;
+  expect(schedulerOptions.isWindowOpen()).toBe(false);
+  schedulerOptions.onRunsChanged?.("daily-review");
+  expect(window.webContents.send).toHaveBeenCalledTimes(2);
   f.app.emit("second-instance");
   expect(window.focus).toHaveBeenCalledOnce();
   f.app.emit("window-all-closed");
@@ -273,4 +295,23 @@ it.each(["broken", "unreadable"])("starts normally when profile.json is %s and r
   const contents = f.Window.instances[0].webContents;
   const get = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "profile:get")![1];
   expect(await get({ sender: contents, senderFrame: contents.mainFrame })).toEqual({ ok: true, value: { loadFailed: true } });
+});
+
+it("defers quitting until scheduled log writes settle and guards repeated quit requests", async () => {
+  const f = fixture();
+  let resolve!: () => void;
+  const pending = new Promise<void>((done) => { resolve = done; });
+  const scheduler = { start: vi.fn(async () => {}), stop: vi.fn(() => pending) };
+  createScheduler.mockReturnValueOnce(scheduler);
+  const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
+  await runDesktop(f.electron);
+  const stopAll = vi.spyOn(createRunner.mock.results[0].value, "stopAll");
+  const event = { preventDefault: vi.fn() };
+  f.app.emit("before-quit", event); f.app.emit("before-quit", event);
+  expect(event.preventDefault).toHaveBeenCalledTimes(2);
+  expect(scheduler.stop).toHaveBeenCalledOnce(); expect(stopAll).toHaveBeenCalledOnce();
+  expect(f.app.quit).not.toHaveBeenCalled();
+  resolve(); await vi.waitFor(() => expect(f.app.quit).toHaveBeenCalledOnce());
+  event.preventDefault.mockClear(); f.app.emit("before-quit", event);
+  expect(event.preventDefault).not.toHaveBeenCalled(); expect(stopAll).toHaveBeenCalledOnce();
 });

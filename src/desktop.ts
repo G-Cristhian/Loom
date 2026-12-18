@@ -1,3 +1,5 @@
+import { createScheduler } from "./scheduler.js";
+import { SchedulerStateStore } from "./scheduler-state.js";
 import { TemplateFileStore } from "./template-files.js";
 import { ProfileFileStore } from "./profile-files.js";
 import { registerProfileHandlers } from "./profile-ipc.js";
@@ -73,11 +75,30 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
       workspace: await sessions.ensureWorkspace() });
-    app.on("before-quit", () => {
+    const state = new SchedulerStateStore(root);
+    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
+      isWindowOpen: () => !!window && !window.isDestroyed(),
+      onSessionEvent: (event) => {
+        if (window && !window.webContents.isDestroyed()) window.webContents.send("sessions:event", event);
+      },
+      onRunsChanged: (id) => {
+        if (window && !window.webContents.isDestroyed()) window.webContents.send("schedules:runsChanged", id);
+      },
+    });
+    let closing = false;
+    let readyToQuit = false;
+    app.on("before-quit", (event) => {
+      if (readyToQuit) return;
+      event.preventDefault();
+      if (closing) return;
+      closing = true;
+      const stopped = scheduler.stop();
       sessionRunner.stopAll();
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
+      // Let cancelled scheduled turns finish their run logs before Electron exits.
+      void stopped.finally(() => { readyToQuit = true; app.quit(); });
     });
-    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), schedules.initialize(), sessions.initialize()]);
+    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), schedules.initialize(), sessions.initialize(), state.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -116,7 +137,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     await window.loadFile(fileURLToPath(page), { query: { theme: settings.current.theme ?? "light" } });
-    if (!window.isDestroyed()) window.show();
+    if (!window.isDestroyed()) {
+      window.show();
+      await scheduler.start();
+    }
   } catch {
     dialog.showErrorBox(S.app.name, S.app.openFailed);
     app.exit(1);

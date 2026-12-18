@@ -221,3 +221,72 @@ it.each([
   await fs.writeFile(join(folder(saved.id), "runs", "invalid.json"), JSON.stringify({ ...valid, id: "invalid", [key]: undefined }));
   expect(await store.listRuns(saved.id)).toEqual([valid]);
 });
+
+it("writes runs atomically with sortable UTC filenames and retains the newest 200", async () => {
+  const saved = await store.create(scheduleInput()); const runs = join(folder(saved.id), "runs");
+  const rename = vi.spyOn(fs, "rename"); const write = vi.spyOn(fs, "writeFile");
+  for (let index = 0; index < 203; index++) {
+    const startedAt = new Date(Date.parse(scheduleDate) + index * 60_000).toISOString();
+    await store.writeRun(saved.id, scheduleRun({ id: `run-${index}`, startedAt, sessionId: "session-one" }), saved.createdAt);
+  }
+  const names = (await fs.readdir(runs)).sort();
+  expect(names).toHaveLength(200);
+  expect(names.every((name) => /^\d{8}T\d{9}Z-[a-z0-9-]+\.json$/.test(name))).toBe(true);
+  expect(names[0]).toMatch(/^20261216T120300000Z-/);
+  expect(names.at(-1)).toMatch(/^20261216T152200000Z-/);
+  expect(rename).toHaveBeenCalledWith(expect.stringContaining(".tmp-"), expect.stringContaining("/runs/"));
+  expect(write).toHaveBeenCalledWith(expect.stringContaining(".tmp-"), expect.any(String), { encoding: "utf8", flag: "wx", mode: 0o600 });
+  expect((await store.listRuns(saved.id)).map((run) => run.id)).toEqual(Array.from({ length: 200 }, (_, i) => `run-${202 - i}`));
+});
+it.each(["schedule", "runs", "file"])("refuses run writes through a linked %s", async (kind) => {
+  const saved = await store.create(scheduleInput());
+  const path = kind === "schedule" ? folder(saved.id) : join(folder(saved.id), kind === "file" ? "schedule.json" : "runs");
+  const target = join(root, "target"); await fs.rename(path, target); await fs.symlink(target, path);
+  await expect(store.writeRun(saved.id, scheduleRun(), saved.createdAt)).rejects.toMatchObject({ code: "storage" });
+  expect(await fs.readlink(path)).toBe(target);
+});
+it("refuses a colliding run symlink without modifying its target", async () => {
+  const saved = await store.create(scheduleInput()); const target = join(root, "target"); await fs.writeFile(target, "private");
+  const rename = fs.rename.bind(fs);
+  vi.spyOn(fs, "rename").mockImplementation(async (...args) => {
+    // Atomic rename replaces an entry itself; it never follows a final-component link.
+    if (String(args[1]).includes("/runs/")) await fs.symlink(target, args[1]);
+    return rename(...args);
+  });
+  await store.writeRun(saved.id, scheduleRun(), saved.createdAt);
+  expect(await fs.readFile(target, "utf8")).toBe("private");
+  expect(await store.listRuns(saved.id)).toEqual([scheduleRun()]);
+});
+it("never recreates a deleted schedule, including a new schedule with the same slug", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(scheduleDate);
+  const saved = await store.create(scheduleInput()); await store.delete(saved.id);
+  expect(await store.writeRun(saved.id, scheduleRun(), saved.createdAt)).toBe(false);
+  expect(await fs.readdir(join(root, "schedules"))).toEqual([]);
+  vi.setSystemTime("2026-12-17T00:00:00.000Z");
+  const replacement = await store.create(scheduleInput()); expect(replacement.id).toBe(saved.id);
+  expect(await store.writeRun(saved.id, scheduleRun(), saved.createdAt)).toBe(false);
+  expect(await store.listRuns(saved.id)).toEqual([]);
+});
+it("validates optional session IDs and preserves the existing reply cap", async () => {
+  const saved = await store.create(scheduleInput());
+  for (const sessionId of ["../bad", "", "A", "bad_id"]) {
+    await expect(store.writeRun(saved.id, scheduleRun({ sessionId }), saved.createdAt)).rejects.toMatchObject({ code: "invalid" });
+  }
+  await expect(store.writeRun(saved.id, scheduleRun({ response: "x".repeat(200_001) }), saved.createdAt)).rejects.toMatchObject({ code: "invalid" });
+  const run = scheduleRun({ response: "x".repeat(200_000), sessionId: "valid-session-2" });
+  await store.writeRun(saved.id, run, saved.createdAt);
+  expect(await store.listRuns(saved.id)).toEqual([run]);
+});
+it("preserves history after a failed atomic run write", async () => {
+  const saved = await store.create(scheduleInput()); await store.writeRun(saved.id, scheduleRun(), saved.createdAt);
+  vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("failure"));
+  await expect(store.writeRun(saved.id, scheduleRun({ id: "second" }), saved.createdAt)).rejects.toThrow();
+  expect(await store.listRuns(saved.id)).toEqual([scheduleRun()]);
+  expect(await fs.readdir(join(root, "schedules"))).toEqual([saved.id]);
+});
+it("preserves the complete runner reply without trimming its formatting", async () => {
+  const saved = await store.create(scheduleInput());
+  const response = "  Indented reply\n\tSecond line\n";
+  await store.writeRun(saved.id, scheduleRun({ response }), saved.createdAt);
+  expect((await store.listRuns(saved.id))[0].response).toBe(response);
+});

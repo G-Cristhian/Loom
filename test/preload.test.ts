@@ -226,7 +226,15 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [assigned.ok && assigned.value] });
     expect(await bridge.projects.setAgents(assignedProject.value.id, ["missing"])).toEqual({ ok: false, code: "invalid" });
     await bridge.projects.delete(assignedProject.value.id);
-    expect(Object.keys(bridge.schedules)).toEqual(["list", "create", "update", "setEnabled", "delete", "listRuns"]);
+    expect(Object.keys(bridge.schedules)).toEqual(["list", "create", "update", "setEnabled", "delete", "listRuns", "onRunsChanged"]);
+    const changed = vi.fn();
+    const offRuns = bridge.schedules.onRunsChanged(changed);
+    for (const id of ["review", "a".repeat(64) + "-2", "../bad", "A", "", null, {}]) {
+      renderer.emit("schedules:runsChanged", {}, id);
+    }
+    expect(changed.mock.calls).toEqual([["review"], ["a".repeat(64) + "-2"]]);
+    offRuns(); renderer.emit("schedules:runsChanged", {}, "review");
+    expect(changed).toHaveBeenCalledTimes(2);
     expect(await bridge.schedules.list()).toEqual({ ok: true, value: [] });
     const schedule = await bridge.schedules.create(scheduleInput());
     if (!schedule.ok) throw new Error("Create failed");

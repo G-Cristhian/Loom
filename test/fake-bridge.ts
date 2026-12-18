@@ -88,7 +88,12 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli, gemini: geminiFake.cli } });
   const listeners = new Set<(event: SessionEvent) => void>();
   const emitSession = (event: SessionEvent) => listeners.forEach((callback) => callback(event));
-  contents.send.mockImplementation((_channel, event) => emitSession(event));
+  const runListeners = new Set<(id: string) => void>();
+  const emitRunsChanged = (id: string) => runListeners.forEach((callback) => callback(id));
+  contents.send.mockImplementation((channel, event) => {
+    if (channel === "sessions:event") emitSession(event);
+    if (channel === "schedules:runsChanged") emitRunsChanged(event);
+  });
   const profile = {
     get: vi.fn(() => invoke<SavedProfile>("profile:get")),
     save: vi.fn((changes: Profile) => invoke<SavedProfile>("profile:save", changes)),
@@ -161,6 +166,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     setEnabled: vi.fn((id: string, enabled: boolean) => invoke<SavedSchedule>("schedules:setEnabled", id, enabled)),
     delete: vi.fn((id: string) => invoke<void>("schedules:delete", id)),
     listRuns: vi.fn((id: string) => invoke<ScheduleRun[]>("schedules:listRuns", id)),
+    onRunsChanged: vi.fn((callback: (id: string) => void) => { runListeners.add(callback); return () => { runListeners.delete(callback); }; }),
   } satisfies ScheduleBridge;
   const teams = {
     list: vi.fn(() => invoke<SavedTeam[]>("teams:list")),
@@ -176,7 +182,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   } satisfies EditorBridge;
   window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, schedules, claude, codex, gemini, sessions };
   await loadTheme();
-  return { ...bridge, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, emitRunsChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

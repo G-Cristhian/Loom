@@ -99,6 +99,16 @@ export class AgentFileStore extends SafeDirectory {
     });
   }
 
+  get(id: unknown): Promise<SavedAgent | undefined> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.stat(this.folder(id)))) return undefined;
+      const agent = await this.readAgent(id);
+      if (!agent) throw new StorageError("storage");
+      return agent;
+    });
+  }
+
   async has(id: unknown): Promise<boolean> {
     if (!validSlugId(id)) return false;
     try {

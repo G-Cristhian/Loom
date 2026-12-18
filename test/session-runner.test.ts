@@ -37,7 +37,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   const child = sessionSpawnFixture();
   const workspace = await sessions.ensureWorkspace();
   const kill = vi.fn<typeof process.kill>(() => true);
-  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, timeoutMs: 600_000 });
+  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform });
   runners.push(runner);
   const events: SessionEvent[] = [];
   const emit = (event: SessionEvent) => { events.push(event); };
@@ -584,4 +584,22 @@ it("fails a Gemini error result even when the process later exits successfully",
   f.line({ type: "result", status: "error", message: "private fixture failure" });
   f.children[0].emit("close", 0); await f.done();
   expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed" });
+});
+
+it("applies a timeout override only to that call and leaves the manual default at ten minutes", async () => {
+  const f = await fixture();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const scheduled = await f.runner.send(null, { agentId: "ada", text: "Scheduled" }, f.emit, { timeoutMs: 900_000, title: "Scheduled title" });
+  const manual = await f.send(); await f.spawned(2);
+  await vi.advanceTimersByTimeAsync(599_000);
+  expect(f.events.filter((event) => event.type === "error")).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1_000); await f.done();
+  expect(f.events.at(-1)).toMatchObject({ sessionId: manual.sessionId, type: "error", code: "timeout" });
+  await vi.advanceTimersByTimeAsync(299_000);
+  expect(f.events.filter((event) => event.type === "error")).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1_000); await f.done(2);
+  expect(f.events.at(-1)).toMatchObject({ ...scheduled, type: "error", code: "timeout" });
+  if (!("sessionId" in scheduled)) throw new Error("Expected session");
+  expect((await f.sessions.get(scheduled.sessionId)).title).toBe("Scheduled title");
+  expect((await f.sessions.get(manual.sessionId)).title).toBe("Hello");
 });
