@@ -5,12 +5,13 @@ import { isAbsolute } from "node:path";
 import type { AgentFileStore } from "./agent-files.js";
 import type { ProjectFileStore } from "./project-files.js";
 import type { ScheduleFileStore } from "./schedule-files.js";
-import type { SchedulerStateStore } from "./scheduler-state.js";
+import type { SchedulerState, SchedulerStateStore } from "./scheduler-state.js";
 import type { createSessionRunner } from "./session-runner.js";
 import { withFileTimeout } from "./context-file-reader.js";
 import { MAX_REPLY_TEXT, type SessionEvent } from "./sessions/session.js";
-import type { SavedSchedule, ScheduleRun } from "./schedules/schedule.js";
-import { MINUTE, minute, scheduleSlots, type Slots } from "./schedules/slots.js";
+import type { RunNowResult, SavedSchedule, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedules/schedule.js";
+import { MAX_MISSED_SLOTS, MINUTE, minute, scheduleSlots, type Slots } from "./schedules/slots.js";
+import { scheduleId } from "./schedules/schedule-validation.js";
 import { S } from "./strings.js";
 
 export const SCHEDULE_TIMEOUT_MS = 15 * MINUTE;
@@ -29,6 +30,7 @@ export function createScheduler(options: {
   isWindowOpen: () => boolean;
   onSessionEvent?: (event: SessionEvent) => void;
   onRunsChanged?: (id: string) => void;
+  onStatusChanged?: (id: string) => void;
 }) {
   const now = options.now ?? Date.now;
   const setTimer = options.setTimer ?? setTimeout;
@@ -43,28 +45,86 @@ export function createScheduler(options: {
   let lastTick: number | undefined;
   let lastWake: number | undefined;
   let launch = true;
+  let skips: SchedulerState["skips"] = {};
+  let loaded: Promise<void> | undefined;
+  let stateQueue = Promise.resolve();
+
+  function changed(id: string) {
+    try { options.onStatusChanged?.(id); } catch { /* Renderer failures must not interrupt the scheduler. */ }
+  }
+  function track<T>(work: Promise<T>): Promise<T> {
+    const settled = work.then(() => {}, () => {});
+    pending.add(settled);
+    void settled.then(() => pending.delete(settled));
+    return work;
+  }
+  function serialized<T>(action: () => Promise<T>): Promise<T> {
+    const work = stateQueue.then(action);
+    stateQueue = work.then(() => {}, () => {});
+    return track(work);
+  }
+  function loadState() {
+    return loaded ??= options.state.get().then((saved) => {
+      skips = saved.skips;
+      lastTick = saved.lastTick === undefined ? undefined : Date.parse(saved.lastTick);
+      if (lastTick !== undefined && lastTick > now() + 5 * MINUTE) lastTick = undefined;
+    });
+  }
+  async function saveState() {
+    for (const id of Object.keys(skips)) {
+      try {
+        const schedule = await options.schedules.get(id);
+        if (!schedule || !matchingSkip(schedule) || Date.parse(skips[id].slot) <= Math.min(lastTick ?? -Infinity, now())) clearSkip(id);
+      } catch { /* Preserve an unreadable schedule's skip without blocking the tick save. */ }
+    }
+    return options.state.set({ ...(lastTick === undefined ? {} : { lastTick: new Date(lastTick).toISOString() }), skips });
+  }
+  function clearSkip(id: string) {
+    if (!Object.hasOwn(skips, id)) return;
+    delete skips[id];
+    changed(id);
+  }
+  function matchingSkip(schedule: SavedSchedule) {
+    const skip = Object.hasOwn(skips, schedule.id) ? skips[schedule.id] : undefined;
+    return schedule.enabled && skip?.updatedAt === schedule.updatedAt ? skip : undefined;
+  }
+  function nextSlot(schedule: SavedSchedule, time: number) {
+    return schedule.enabled ? scheduleSlots(schedule, time, time + 366 * 24 * 60 * MINUTE).first : undefined;
+  }
+  function slotsWithoutSkip(schedule: SavedSchedule, after: number, through: number): Slots {
+    const skip = matchingSkip(schedule);
+    const slot = skip ? Date.parse(skip.slot) : undefined;
+    if (slot === undefined || slot <= after || slot > through) return scheduleSlots(schedule, after, through);
+    const before = scheduleSlots(schedule, after, slot - MINUTE);
+    const beyond = scheduleSlots(schedule, slot, through);
+    return { count: Math.min(MAX_MISSED_SLOTS, before.count + beyond.count),
+      capped: before.capped || beyond.capped || before.count + beyond.count > MAX_MISSED_SLOTS,
+      first: before.first ?? beyond.first, last: beyond.last ?? before.last };
+  }
 
   async function write(schedule: SavedSchedule, run: ScheduleRun) {
     try {
       if (await options.schedules.writeRun(schedule.id, run, schedule.createdAt)) options.onRunsChanged?.(schedule.id);
     } catch { /* Drop a failed log write so the other slots can still run. */ }
   }
-  function base(schedule: SavedSchedule, at: number): Pick<ScheduleRun, "id" | "startedAt" | "prompt"> {
-    return { id: randomUUID(), startedAt: new Date(at).toISOString(), prompt: schedule.prompt };
+  function base(schedule: SavedSchedule, at: number, manual = false): Pick<ScheduleRun, "id" | "startedAt" | "prompt" | "trigger"> {
+    return { id: randomUUID(), startedAt: new Date(at).toISOString(), prompt: schedule.prompt, ...(manual ? { trigger: "manual" } : {}) };
   }
-  async function skipped(schedule: SavedSchedule, at: number, reason: string) {
-    await write(schedule, { ...base(schedule, at), status: "skipped", reason });
+  async function skipped(schedule: SavedSchedule, at: number, reason: string, manual = false) {
+    await write(schedule, { ...base(schedule, at, manual), status: "skipped", reason });
   }
   async function missed(schedule: SavedSchedule, slots: Slots, cause: string, through: number) {
     if (!slots.count) return;
+    const skip = matchingSkip(schedule);
+    if (skip && Date.parse(skip.slot) === minute(through)) through = Date.parse(skip.slot) - MINUTE;
     await skipped(schedule, slots.first!, reasons.missed(slots.count, slots.capped, cause,
       localTime(slots.first!), localTime(slots.capped ? through : slots.last!)));
   }
-  async function fire(schedule: SavedSchedule, at: number) {
+  async function fire(schedule: SavedSchedule, at: number, manual = false) {
     if (!running) return;
-    if (active.has(schedule.id)) { await skipped(schedule, at, reasons.stillRunning); return; }
-    if (active.size >= 2) { await skipped(schedule, at, reasons.limit); return; }
-    const run = base(schedule, at);
+    if (active.has(schedule.id)) { await skipped(schedule, at, reasons.stillRunning, manual); return; }
+    if (active.size >= 2) { await skipped(schedule, at, reasons.limit, manual); return; }
+    const run = base(schedule, at, manual);
     let sessionId: string | undefined;
     let sending = true;
     let outcome: Pick<ScheduleRun, "status" | "error" | "reason" | "response"> | undefined;
@@ -73,7 +133,8 @@ export function createScheduler(options: {
     const completion = new Promise<void>((done) => { resolve = done; });
     pending.add(completion);
     active.add(schedule.id);
-    const release = () => { active.delete(schedule.id); pending.delete(completion); resolve(); };
+    changed(schedule.id);
+    const release = () => { active.delete(schedule.id); pending.delete(completion); resolve(); changed(schedule.id); };
     const finish = async (result: Pick<ScheduleRun, "status" | "error" | "reason" | "response">) => {
       if (ended) return;
       ended = true;
@@ -108,16 +169,19 @@ export function createScheduler(options: {
       // Resource checks can yield to a toggle, edit, deletion or shutdown.
       const current = await options.schedules.get(schedule.id);
       if (!running) { await finish({ status: "failed", error: reasons.closedDuringRun }); return; }
-      if (!current?.enabled || current.updatedAt !== schedule.updatedAt || current.createdAt !== schedule.createdAt) {
+      if (!current || current.createdAt !== schedule.createdAt
+        || (!manual && (!current.enabled || current.updatedAt !== schedule.updatedAt))) {
         release(); return;
       }
-      if (!options.isWindowOpen()) {
+      if (!manual && !options.isWindowOpen()) {
         try { await missed(schedule, { count: 1, capped: false, first: at, last: at }, reasons.windowClosed, at); }
         finally { release(); }
         return;
       }
-      if ((firedMinute.get(schedule.id) ?? -Infinity) >= minute(at)) { release(); return; }
-      firedMinute.set(schedule.id, minute(at));
+      if (!manual) {
+        if ((firedMinute.get(schedule.id) ?? -Infinity) >= minute(at)) { release(); return; }
+        firedMinute.set(schedule.id, minute(at));
+      }
       const result = await options.runner.send(null, { agentId: schedule.agentId, projectId: schedule.projectId, text: schedule.prompt }, (event) => {
         try { options.onSessionEvent?.(event); } catch { /* A renderer failure must not lose the run result. */ }
         if (event.type === "done") {
@@ -126,7 +190,7 @@ export function createScheduler(options: {
           outcome = { status: "failed", error: event.code === "busy" ? reasons.failed : reasons[event.code] };
         }
         if (outcome && !sending) void finish(outcome).catch(() => {});
-      }, { timeoutMs: SCHEDULE_TIMEOUT_MS, title: S.schedules.sessionTitle(schedule.name, localTime(at)) });
+      }, { timeoutMs: SCHEDULE_TIMEOUT_MS, title: (manual ? S.schedules.manualSessionTitle : S.schedules.sessionTitle)(schedule.name, localTime(at)) });
       // Events during setup may carry a temporary ID. Only send's result confirms a saved session.
       sending = false;
       if ("sessionId" in result) sessionId = result.sessionId;
@@ -138,39 +202,41 @@ export function createScheduler(options: {
   async function tick(time: number, asleep: boolean) {
     evaluating = true;
     try {
-      if (launch) {
-        const saved = await options.state.get();
-        lastTick = saved === undefined ? undefined : Date.parse(saved);
-        if (lastTick !== undefined && lastTick > time + 5 * MINUTE) lastTick = undefined;
-      }
-      if (lastTick !== undefined && time > lastTick) {
+      await loadState();
+      if ((lastTick !== undefined && time > lastTick) || Object.keys(skips).length) {
         const cause = launch || !options.isWindowOpen() ? reasons.windowClosed : asleep ? reasons.asleep : undefined;
         const schedules = await options.schedules.list();
         for (const listed of schedules) {
           if (!running) return;
-          if (!listed.enabled) continue;
+          if (!listed.enabled || !matchingSkip(listed)) clearSkip(listed.id);
+          if (!listed.enabled || lastTick === undefined || time <= lastTick) continue;
           try {
             const slots = scheduleSlots(listed, lastTick, time);
             if (!slots.count) continue;
             const schedule = await options.schedules.get(listed.id);
             if (!running) return;
-            if (!schedule?.enabled || schedule.updatedAt !== listed.updatedAt || schedule.createdAt !== listed.createdAt) continue;
-            if (cause) await missed(schedule, slots, cause, time);
+            if (!schedule?.enabled || schedule.updatedAt !== listed.updatedAt || schedule.createdAt !== listed.createdAt) {
+              clearSkip(listed.id); continue;
+            }
+            if (cause) await missed(schedule, slotsWithoutSkip(schedule, lastTick, time), cause, time);
             else {
-              if (slots.count > 1) await missed(schedule, scheduleSlots(schedule, lastTick, slots.last! - MINUTE), reasons.delayed, time);
-              await fire(schedule, slots.last!);
+              if (slots.count > 1) await missed(schedule, slotsWithoutSkip(schedule, lastTick, slots.last! - MINUTE), reasons.delayed, slots.last! - MINUTE);
+              if (matchingSkip(schedule)?.slot !== new Date(slots.last!).toISOString()) await fire(schedule, slots.last!);
             }
           } catch { /* One failed read must not block the other schedules. */ }
         }
         const ids = new Set(schedules.map((schedule) => schedule.id));
         for (const id of firedMinute.keys()) if (!ids.has(id)) firedMinute.delete(id);
+        for (const [id, skip] of Object.entries(skips)) {
+          if (!ids.has(id) || Date.parse(skip.slot) <= time) clearSkip(id);
+        }
       }
     } catch { /* A failed evaluation must not repeat these slots on the next tick. */ }
     finally {
       // Do not move backwards if the system clock changes, even during shutdown.
       lastTick = Math.max(lastTick ?? time, time);
       launch = false;
-      try { await options.state.set(new Date(lastTick).toISOString()); }
+      try { await saveState(); }
       catch { /* Keep evaluating in memory and try saving again next tick. */ }
       evaluating = false;
     }
@@ -180,16 +246,73 @@ export function createScheduler(options: {
     const asleep = lastWake !== undefined && time - lastWake > 2.5 * MINUTE;
     lastWake = time;
     if (!running || evaluating) return Promise.resolve();
-    const work = tick(time, asleep);
-    pending.add(work);
-    void work.finally(() => pending.delete(work));
-    return work;
+    evaluating = true;
+    return serialized(() => tick(time, asleep));
   }
   function arm() {
     if (!running) return;
     timer = setTimer(() => { arm(); void runTick(); }, MINUTE - (now() % MINUTE) + 250);
   }
   return {
+    async runNow(rawId: string): Promise<RunNowResult> {
+      const id = scheduleId(rawId);
+      if (!running) return { ok: false, reason: "notRunning" };
+      const schedule = await options.schedules.get(id);
+      if (!running) return { ok: false, reason: "notRunning" };
+      if (!schedule) return { ok: false, reason: "notFound" };
+      if (active.has(id)) return { ok: false, reason: "alreadyRunning" };
+      void track(fire(schedule, now(), true));
+      return { ok: true };
+    },
+    skipNext(rawId: string): Promise<SkipNextResult> {
+      const id = scheduleId(rawId);
+      return serialized(async () => {
+        await loadState();
+        // Account for an expired skip before replacing it, including a window-closed gap.
+        if (Object.values(skips).some((skip) => Date.parse(skip.slot) <= now())) {
+          const time = now();
+          const asleep = lastWake !== undefined && time - lastWake > 2.5 * MINUTE;
+          lastWake = time;
+          await tick(time, asleep);
+        }
+        const schedule = await options.schedules.get(id);
+        if (!schedule) return { ok: false, reason: "notFound" };
+        if (!schedule.enabled) return { ok: false, reason: "disabled" };
+        const time = now();
+        if (matchingSkip(schedule)) return { ok: false, reason: "alreadySkipped" };
+        const next = nextSlot(schedule, time);
+        if (next === undefined) return { ok: false, reason: "noUpcomingSlot" };
+        const slot = new Date(next).toISOString();
+        const previous = Object.hasOwn(skips, id) ? skips[id] : undefined;
+        skips[id] = { slot, updatedAt: schedule.updatedAt };
+        try {
+          await saveState();
+          const written = await options.schedules.writeRun(id, { ...base(schedule, next, true), status: "skipped", reason: reasons.manualSkip }, schedule.createdAt);
+          if (!written) {
+            clearSkip(id); await saveState();
+            return { ok: false, reason: "notFound" };
+          }
+        } catch (error) {
+          if (previous) skips[id] = previous;
+          else delete skips[id];
+          await saveState();
+          throw error;
+        }
+        try { options.onRunsChanged?.(id); } catch { /* The skip is saved even if the renderer is unavailable. */ }
+        changed(id);
+        return { ok: true, slot };
+      });
+    },
+    async status(rawId: string): Promise<ScheduleStatus> {
+      const id = scheduleId(rawId);
+      await loadState();
+      const schedule = await options.schedules.get(id);
+      const time = now();
+      const next = schedule ? nextSlot(schedule, time) : undefined;
+      const skip = schedule ? matchingSkip(schedule) : undefined;
+      return { running: active.has(id), ...(next === undefined ? {} : { nextRun: new Date(next).toISOString() }),
+        ...(skip && Date.parse(skip.slot) > time ? { skippedRun: skip.slot } : {}) };
+    },
     async start() {
       if (running || stopped) return;
       running = true;

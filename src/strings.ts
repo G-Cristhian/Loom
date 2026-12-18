@@ -1,8 +1,28 @@
+function scheduleSlotTime(slot: string, now = Date.now()): string {
+  const date = new Date(slot);
+  const today = date.toDateString() === new Date(now).toDateString();
+  return new Intl.DateTimeFormat(undefined, {
+    ...(today ? {} : { month: "short", day: "numeric" } as const), hour: "numeric", minute: "2-digit",
+  }).format(date);
+}
+
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
   schedules: {
     sessionTitle: (name: string, date: string) => `${name} · ${date}`,
+    manualSessionTitle: (name: string, date: string) => `${name} · Manual · ${date}`,
+    controls: {
+      runNow: "Run now", running: "Running...",
+      skip: (slot: string, now?: number) => `Skip the ${scheduleSlotTime(slot, now)} run`,
+      skipped: (slot: string, now?: number) => `Next run skipped: ${scheduleSlotTime(slot, now)}`,
+      runError: "Couldn't start the run.", skipError: "Couldn't skip the run.",
+      statusError: "Couldn't load the run status.",
+      notFound: "This schedule no longer exists.", alreadyRunning: "This schedule is already running.",
+      notRunning: "The scheduler isn't running.", disabled: "This schedule is disabled.",
+      noUpcomingSlot: "There's no upcoming run to skip.", alreadySkipped: "The next run is already skipped.",
+    },
     reasons: {
+      manualSkip: "Skipped by hand",
       stillRunning: "Still running", limit: "Too many scheduled runs at once",
       agentDeleted: "Agent deleted", projectDeleted: "Project deleted",
       agentUnavailable: "Agent folder not usable", projectUnavailable: "Project folder not usable",
@@ -43,7 +63,7 @@ export const S = {
       enabledHint: "Disabled schedules won't fire until turned on.", save: "Save schedule", delete: "Delete schedule",
     },
     history: {
-      openSession: "Open session",
+      manual: "Manual", openSession: "Open session",
       title: "Run history", count: (count: number) => `Run history (${count})`, prompt: "Prompt", response: "Response",
       reason: "Skip reason", error: "Error", empty: "No runs yet. This schedule hasn't fired, or was just created.",
       loading: "Loading run history...", loadError: "Run history could not be loaded.",

@@ -25,9 +25,10 @@ function fixture(savedTick?: string) {
     get: vi.fn<Options["schedules"]["get"]>(async (id) => items.find((item) => item.id === id)),
     writeRun: vi.fn<Options["schedules"]["writeRun"]>(async (id, run) => { logs.push({ id: id as string, run }); return true; }),
   };
+  let savedState: Awaited<ReturnType<Options["state"]["get"]>> = { lastTick: savedTick, skips: {} };
   const state = {
-    get: vi.fn(async () => savedTick),
-    set: vi.fn(async (value: string) => { savedTick = value; }),
+    get: vi.fn(async () => structuredClone(savedState)),
+    set: vi.fn(async (value: typeof savedState) => { savedState = structuredClone(value); }),
   };
   const agents = { get: vi.fn<Options["agents"]["get"]>(async () => savedAgent()) };
   const projects = { get: vi.fn<Options["projects"]["get"]>(async () => undefined) };
@@ -60,7 +61,7 @@ it("drops failed run writes while another schedule fires normally every minute",
   expect(f.runs("second").map((run) => run.status)).toEqual(["skipped", "ran", "ran", "ran"]);
   expect(f.schedules.writeRun.mock.calls.filter(([id]) => id === f.saved.id)).toHaveLength(4);
   expect(f.state.get).toHaveBeenCalledOnce();
-  expect(await f.state.get()).toBe("2026-12-16T12:04:00.250Z");
+  expect((await f.state.get()).lastTick).toBe("2026-12-16T12:04:00.250Z");
 });
 it("keeps firing when scheduler.json is unwritable on first launch and retries each tick", async () => {
   const f = fixture();
@@ -74,7 +75,7 @@ it("keeps firing when scheduler.json is unwritable on first launch and retries e
   expect(f.state.get).toHaveBeenCalledOnce();
   f.state.set.mockImplementation(save);
   await vi.advanceTimersToNextTimerAsync();
-  expect(await f.state.get()).toBe("2026-12-16T12:03:00.250Z");
+  expect((await f.state.get()).lastTick).toBe("2026-12-16T12:03:00.250Z");
   expect(f.runs().map((run) => run.status)).toEqual(["ran", "ran", "ran"]);
 });
 it.each(["stat", "access"] as const)("fails a hung project %s after five seconds and keeps later ticks running", async (operation) => {
@@ -133,7 +134,7 @@ it("logs a real ten-minute sleep gap and resumes on the next minute", async () =
 it("resets a saved tick more than five minutes ahead to first launch", async () => {
   const f = fixture(new Date(anchor + 5 * MINUTE + 1).toISOString());
   await f.engine.start();
-  expect(await f.state.get()).toBe(scheduleDate);
+  expect((await f.state.get()).lastTick).toBe(scheduleDate);
   expect(f.runs()).toEqual([]);
   await vi.advanceTimersToNextTimerAsync();
   expect(f.runs()).toMatchObject([{ status: "ran", startedAt: "2026-12-16T12:01:00.000Z" }]);
@@ -142,7 +143,7 @@ it("does not reset a saved tick exactly five minutes ahead", async () => {
   const future = new Date(anchor + 5 * MINUTE).toISOString();
   const f = fixture(future); await f.engine.start();
   await vi.advanceTimersByTimeAsync(5 * MINUTE + 250);
-  expect(await f.state.get()).toBe("2026-12-16T12:05:00.250Z");
+  expect((await f.state.get()).lastTick).toBe("2026-12-16T12:05:00.250Z");
   expect(f.runner.send).not.toHaveBeenCalled();
   await vi.advanceTimersToNextTimerAsync(); expect(f.runner.send).toHaveBeenCalledOnce();
 });
@@ -160,7 +161,7 @@ it.each(["created", "failed"])("waits for send to confirm the session ID when se
   await stopping;
   expect(f.runs()).toMatchObject([{ status: "failed", error: "Loom was closed during the run" }]);
   expect(f.runs()[0].sessionId).toBe(setup === "created" ? "real-session" : undefined);
-  expect(await f.state.get()).toBe("2026-12-16T12:01:00.250Z");
+  expect((await f.state.get()).lastTick).toBe("2026-12-16T12:01:00.250Z");
   const restarted = createScheduler(f.options); engines.push(restarted);
   vi.setSystemTime(anchor + MINUTE + 500); await restarted.start();
   expect(f.runs()).toHaveLength(1);
@@ -173,7 +174,7 @@ it("saves the slot and logs shutdown when quitting during resource checks", asyn
   expect(f.runner.send).not.toHaveBeenCalled();
   expect(f.runs()).toMatchObject([{ status: "failed", error: "Loom was closed during the run" }]);
   expect(f.runs()[0].sessionId).toBeUndefined();
-  expect(await f.state.get()).toBe("2026-12-16T12:01:00.250Z");
+  expect((await f.state.get()).lastTick).toBe("2026-12-16T12:01:00.250Z");
 });
 it.each([10_000, 10_001])("labels a launch gap of %s slots", async (count) => {
   const f = fixture(scheduleDate); vi.setSystemTime(anchor + count * MINUTE);
@@ -201,4 +202,99 @@ it("does not fire slots calculated from a schedule edited after listing", async 
   });
   await f.engine.start(); await vi.advanceTimersToNextTimerAsync();
   expect(f.schedules.get).toHaveBeenCalledOnce(); expect(f.runner.send).not.toHaveBeenCalled(); expect(f.runs()).toEqual([]);
+});
+
+it.each(["edit", "disable", "delete"])("manual runs recheck deletion but continue through %s during resource checks", async (change) => {
+  const f = fixture(); await f.engine.start();
+  const checking = deferred<ReturnType<typeof savedAgent>>(); f.agents.get.mockReturnValueOnce(checking.promise);
+  expect(await f.engine.runNow(f.saved.id)).toEqual({ ok: true });
+  expect((await f.engine.status(f.saved.id)).running).toBe(true);
+  if (change === "edit") { f.saved.updatedAt = new Date(anchor + 1000).toISOString(); f.saved.prompt = "Edited prompt"; }
+  else if (change === "disable") f.saved.enabled = false;
+  else f.items.splice(0);
+  checking.resolve(savedAgent());
+  await vi.advanceTimersByTimeAsync(0);
+  if (change === "delete") { expect(f.runner.send).not.toHaveBeenCalled(); expect(f.logs).toEqual([]); }
+  else { expect(f.runner.send).toHaveBeenCalledOnce(); expect(f.runs()).toMatchObject([{ trigger: "manual", status: "ran" }]); }
+  expect((await f.engine.status(f.saved.id)).running).toBe(false);
+});
+it("returns notRunning when quitting during the initial Run now read", async () => {
+  const f = fixture(); await f.engine.start();
+  const reading = deferred<SavedSchedule>(); f.schedules.get.mockReturnValueOnce(reading.promise);
+  const result = f.engine.runNow(f.saved.id); const stopping = f.engine.stop();
+  reading.resolve(f.saved); await stopping;
+  expect(await result).toEqual({ ok: false, reason: "notRunning" });
+  expect(f.runner.send).not.toHaveBeenCalled(); expect(f.logs).toEqual([]);
+});
+it("marks a manual run as closed when quitting during checks", async () => {
+  const f = fixture(); await f.engine.start();
+  const checking = deferred<ReturnType<typeof savedAgent>>(); f.agents.get.mockReturnValueOnce(checking.promise);
+  await f.engine.runNow(f.saved.id); const stopping = f.engine.stop(); checking.resolve(savedAgent()); await stopping;
+  expect(f.runs()).toMatchObject([{ trigger: "manual", status: "failed", error: "Loom was closed during the run" }]);
+});
+it.each([10_001, 10_002])("applies the missed cap after excluding the skipped slot from %s slots", async (count) => {
+  const f = fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id); await f.engine.stop();
+  vi.setSystemTime(anchor + count * MINUTE);
+  const engine = createScheduler(f.options); engines.push(engine); await engine.start();
+  expect(f.runs()[1]).toMatchObject({ startedAt: new Date(anchor + 2 * MINUTE).toISOString(),
+    reason: expect.stringContaining(`${count === 10_001 ? "10,000" : "10,000+"} missed runs`) });
+  expect((await f.state.get()).skips).toEqual({});
+});
+it("excludes a skipped last slot from both ends of a gap range", async () => {
+  const f = fixture(scheduleDate);
+  await f.state.set({ lastTick: scheduleDate, skips: { [f.saved.id]: { slot: new Date(anchor + 3 * MINUTE).toISOString(), updatedAt: scheduleDate } } });
+  vi.setSystemTime(anchor + 3 * MINUTE); await f.engine.start();
+  const local = (minutes: number) => new Date(anchor + minutes * MINUTE).toLocaleString(undefined,
+    { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  expect(f.runs()).toMatchObject([{ reason: `2 missed runs (window closed), ${local(1)} to ${local(2)}` }]);
+});
+it("does not lose a skip saved while a tick is waiting for its schedule list", async () => {
+  const f = fixture(); await f.engine.start();
+  const listing = deferred<SavedSchedule[]>(); f.schedules.list.mockReturnValueOnce(listing.promise);
+  await vi.advanceTimersToNextTimerAsync();
+  const skipping = f.engine.skipNext(f.saved.id); listing.resolve(f.items);
+  expect(await skipping).toEqual({ ok: true, slot: new Date(anchor + 2 * MINUTE).toISOString() });
+  expect((await f.state.get()).skips[f.saved.id].slot).toBe(new Date(anchor + 2 * MINUTE).toISOString());
+  await vi.advanceTimersToNextTimerAsync();
+  expect(f.runner.send).toHaveBeenCalledOnce(); expect(f.runs()).toHaveLength(2);
+});
+it("accounts for an expired skip before saving the following slot", async () => {
+  const f = fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id);
+  vi.setSystemTime(anchor + MINUTE + 1);
+  expect((await f.engine.status(f.saved.id)).skippedRun).toBeUndefined();
+  expect(await f.engine.skipNext(f.saved.id)).toEqual({ ok: true, slot: new Date(anchor + 2 * MINUTE).toISOString() });
+  expect(f.runs().map((run) => run.trigger)).toEqual(["manual", "manual"]);
+  expect(f.runner.send).not.toHaveBeenCalled();
+});
+it("cleans a stale skip on the next save even when another schedule is skipped", async () => {
+  const f = fixture(); f.items.push({ ...f.saved, id: "second" }); await f.engine.start(); await f.engine.skipNext(f.saved.id);
+  f.saved.updatedAt = new Date(anchor + 1000).toISOString();
+  expect((await f.engine.status(f.saved.id)).skippedRun).toBeUndefined();
+  await f.engine.skipNext("second");
+  expect(Object.keys((await f.state.get()).skips)).toEqual(["second"]);
+});
+
+it("does not fire late after sleep when Skip is clicked before the timer wakes", async () => {
+  const f = fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id);
+  vi.setSystemTime(anchor + 5 * MINUTE);
+  expect(await f.engine.skipNext(f.saved.id)).toEqual({ ok: true, slot: new Date(anchor + 6 * MINUTE).toISOString() });
+  expect(f.runner.send).not.toHaveBeenCalled();
+  expect(f.runs()[1]).toMatchObject({ reason: expect.stringContaining("4 missed runs (computer asleep)") });
+});
+it("keeps a future skip when the saved tick is ahead after a clock correction", async () => {
+  const f = fixture(new Date(anchor + 3 * MINUTE).toISOString()); await f.engine.start();
+  const slot = new Date(anchor + MINUTE).toISOString();
+  expect(await f.engine.skipNext(f.saved.id)).toEqual({ ok: true, slot });
+  expect((await f.engine.status(f.saved.id)).skippedRun).toBe(slot);
+  expect((await f.state.get()).skips[f.saved.id].slot).toBe(slot);
+});
+it("preserves an unreadable schedule skip when saving another skip", async () => {
+  const f = fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id);
+  f.saved.trigger = { kind: "interval", every: 1, unit: "hours" };
+  f.schedules.get.mockRejectedValue(new Error("unreadable"));
+  await vi.advanceTimersByTimeAsync(1000);
+  const second = { ...f.saved, id: "second" }; f.items.push(second);
+  f.schedules.get.mockImplementation(async (id) => { if (id === f.saved.id) throw new Error("unreadable"); return second; });
+  await f.engine.skipNext(second.id);
+  expect(Object.keys((await f.state.get()).skips)).toEqual([f.saved.id, second.id]);
 });

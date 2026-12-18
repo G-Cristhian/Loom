@@ -13,6 +13,7 @@ afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: tru
 const calls: [string, unknown[]][] = [
   ["list", []], ["create", [scheduleInput()]], ["update", ["daily-review", scheduleInput()]],
   ["setEnabled", ["daily-review", false]], ["delete", ["daily-review"]], ["listRuns", ["daily-review"]],
+  ["runNow", ["daily-review"]], ["skipNext", ["daily-review"]], ["status", ["daily-review"]],
 ];
 it.each(["unknown", "subframe", "missing", "destroyed"])("rejects a %s sender on every schedule channel", async (kind) => {
   const f = ipcFixture({ schedules: store });
@@ -50,8 +51,25 @@ it("round trips CRUD, toggle and empty run history without exposing filesystem e
   expect(await f.invoke("schedules:setEnabled", "daily-review", false)).toMatchObject({ ok: true, value: { enabled: false } });
   expect(await f.invoke("schedules:listRuns", "daily-review")).toEqual({ ok: true, value: [] });
   expect(await f.invoke("schedules:delete", "daily-review")).toEqual({ ok: true, value: undefined });
-  for (const [method, args] of calls) {
+  for (const [method, args] of calls.slice(0, 6)) {
     vi.spyOn(store, method as keyof ScheduleFileStore).mockRejectedValueOnce(new Error("/private/path: filesystem error"));
     expect(await f.invoke(`schedules:${method}`, ...args)).toEqual({ ok: false, code: "storage" });
+  }
+});
+
+it("routes manual controls and status through the storage wrapper", async () => {
+  const scheduler: Parameters<typeof import("../src/schedule-ipc.js").registerScheduleHandlers>[3] = {
+    runNow: vi.fn(async () => ({ ok: false, reason: "alreadyRunning" } as const)),
+    skipNext: vi.fn(async () => ({ ok: true, slot: "2026-12-19T15:00:00.000Z" } as const)),
+    status: vi.fn(async () => ({ running: true })),
+  };
+  const f = ipcFixture({ schedules: store, scheduler });
+  expect(await f.invoke("schedules:runNow", "daily-review")).toEqual({ ok: true, value: { ok: false, reason: "alreadyRunning" } });
+  expect(await f.invoke("schedules:skipNext", "daily-review")).toEqual({ ok: true, value: { ok: true, slot: "2026-12-19T15:00:00.000Z" } });
+  expect(await f.invoke("schedules:status", "daily-review")).toEqual({ ok: true, value: { running: true } });
+  for (const method of ["runNow", "skipNext", "status"] as const) {
+    expect(scheduler[method]).toHaveBeenCalledExactlyOnceWith("daily-review");
+    vi.mocked(scheduler[method]).mockRejectedValueOnce(new Error("private filesystem error"));
+    expect(await f.invoke(`schedules:${method}`, "daily-review")).toEqual({ ok: false, code: "storage" });
   }
 });

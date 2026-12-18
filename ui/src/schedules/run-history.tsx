@@ -59,6 +59,7 @@ export function RunHistory({ id }: { id: string }) {
           <summary><time dateTime={run.startedAt}>{absolute.format(new Date(run.startedAt))}</time>
             <span className="hint">{relativeRunTime(run.startedAt)}</span>
             <Badge className={status.className}>{status.label}</Badge>
+            {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
             <span className="schedule-run-preview">{preview}</span>
           </summary>
           <div className="form profile-disclosure-content">

@@ -44,7 +44,8 @@ export function normalizeSavedSchedule(input: unknown): Schedule {
 }
 export function normalizeScheduleRun(input: unknown): ScheduleRun {
   const raw = object(input);
-  onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason", "sessionId"]);
+  onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason", "sessionId", "trigger"]);
+  if (raw.trigger !== undefined && raw.trigger !== "manual") throw new StorageError("invalid");
   if (raw.status !== "ran" && raw.status !== "skipped" && raw.status !== "failed") throw new StorageError("invalid");
   const requiredKey = { ran: "response", failed: "error", skipped: "reason" }[raw.status];
   const optionalText = (key: "response" | "error" | "reason") => {
@@ -60,6 +61,7 @@ export function normalizeScheduleRun(input: unknown): ScheduleRun {
     id: scheduleId(raw.id), startedAt: normalizeCreatedAt(raw.startedAt),
     ...(raw.finishedAt === undefined ? {} : { finishedAt: normalizeCreatedAt(raw.finishedAt) }),
     ...(raw.sessionId === undefined ? {} : { sessionId: sessionId(raw.sessionId) }),
+    ...(raw.trigger === "manual" ? { trigger: raw.trigger } : {}),
     status: raw.status, prompt: sessionText(raw.prompt, MAX_SCHEDULE_PROMPT),
     ...optionalText("response"), ...optionalText("error"), ...optionalText("reason"),
   };

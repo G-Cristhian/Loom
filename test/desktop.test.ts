@@ -104,8 +104,9 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(schedulerOptions.isWindowOpen()).toBe(true);
   schedulerOptions.onSessionEvent?.({ type: "started", sessionId: "scheduled-session" });
   schedulerOptions.onRunsChanged?.("daily-review");
+  schedulerOptions.onStatusChanged?.("daily-review");
   expect(window.webContents.send.mock.calls).toEqual([
-    ["sessions:event", { type: "started", sessionId: "scheduled-session" }], ["schedules:runsChanged", "daily-review"],
+    ["sessions:event", { type: "started", sessionId: "scheduled-session" }], ["schedules:runsChanged", "daily-review"], ["schedules:statusChanged", "daily-review"],
   ]);
   const quitting = { preventDefault: vi.fn() };
   f.app.emit("before-quit", quitting);
@@ -133,7 +134,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "templates:list", "templates:save", "templates:delete",
     "profile:get", "profile:save", "profile:storage", "profile:export",
     "teams:list", "teams:create", "teams:update", "teams:delete",
-    "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns",
+    "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
@@ -176,7 +177,8 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   window.destroyed = true;
   expect(schedulerOptions.isWindowOpen()).toBe(false);
   schedulerOptions.onRunsChanged?.("daily-review");
-  expect(window.webContents.send).toHaveBeenCalledTimes(2);
+  schedulerOptions.onStatusChanged?.("daily-review");
+  expect(window.webContents.send).toHaveBeenCalledTimes(3);
   f.app.emit("second-instance");
   expect(window.focus).toHaveBeenCalledOnce();
   f.app.emit("window-all-closed");
@@ -303,7 +305,7 @@ it("defers quitting until scheduled log writes settle", async () => {
   const f = fixture();
   let resolve!: () => void;
   const pending = new Promise<void>((done) => { resolve = done; });
-  const scheduler = { start: vi.fn(async () => {}), stop: vi.fn(() => pending) };
+  const scheduler = { ...schedulerControls(), start: vi.fn(async () => {}), stop: vi.fn(() => pending) };
   createScheduler.mockReturnValueOnce(scheduler);
   const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
   await runDesktop(f.electron);
@@ -319,7 +321,7 @@ it("defers quitting until scheduled log writes settle", async () => {
 });
 it("finishes quitting after five seconds even if scheduler stop never resolves", async () => {
   vi.useFakeTimers();
-  createScheduler.mockReturnValueOnce({ start: vi.fn(async () => {}), stop: vi.fn(() => new Promise<void>(() => {})) });
+  createScheduler.mockReturnValueOnce({ ...schedulerControls(), start: vi.fn(async () => {}), stop: vi.fn(() => new Promise<void>(() => {})) });
   const f = fixture(); await runDesktop(f.electron);
   f.app.emit("before-quit", { preventDefault: vi.fn() });
   await vi.advanceTimersByTimeAsync(4999); expect(f.app.quit).not.toHaveBeenCalled();
@@ -330,7 +332,7 @@ it("finishes quitting after five seconds even if scheduler stop never resolves",
 });
 it.each(["before-quit", "SIGINT", "SIGTERM"] as const)("exits immediately on %s while closing", async (request) => {
   vi.useFakeTimers();
-  const scheduler = { start: vi.fn(async () => {}), stop: vi.fn(() => new Promise<void>(() => {})) };
+  const scheduler = { ...schedulerControls(), start: vi.fn(async () => {}), stop: vi.fn(() => new Promise<void>(() => {})) };
   createScheduler.mockReturnValueOnce(scheduler);
   const f = fixture(); await runDesktop(f.electron);
   f.app.emit("before-quit", { preventDefault: vi.fn() });
@@ -339,3 +341,7 @@ it.each(["before-quit", "SIGINT", "SIGTERM"] as const)("exits immediately on %s 
   expect(f.app.exit).toHaveBeenCalledExactlyOnceWith(0);
   expect(scheduler.stop).toHaveBeenCalledOnce();
 });
+
+function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status"> {
+  return { runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
+}

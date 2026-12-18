@@ -1,5 +1,5 @@
 import type { StorageResult } from "../storage-result.js";
-import type { SavedSchedule, ScheduleInput, ScheduleRun } from "./schedule.js";
+import type { RunNowResult, SavedSchedule, ScheduleInput, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedule.js";
 
 export interface ScheduleBridge {
   list(): Promise<StorageResult<SavedSchedule[]>>;
@@ -8,5 +8,9 @@ export interface ScheduleBridge {
   setEnabled(id: string, enabled: boolean): Promise<StorageResult<SavedSchedule>>;
   delete(id: string): Promise<StorageResult<void>>;
   onRunsChanged(callback: (id: string) => void): () => void;
+  onStatusChanged(callback: (id: string) => void): () => void;
+  runNow(id: string): Promise<StorageResult<RunNowResult>>;
+  skipNext(id: string): Promise<StorageResult<SkipNextResult>>;
+  status(id: string): Promise<StorageResult<ScheduleStatus>>;
   listRuns(id: string): Promise<StorageResult<ScheduleRun[]>>;
 }

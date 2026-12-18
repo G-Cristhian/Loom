@@ -1,4 +1,4 @@
-import type { SavedSchedule, ScheduleInput, ScheduleRun } from "../../../src/schedules/schedule.js";
+import type { RunNowResult, SavedSchedule, ScheduleInput, ScheduleRun, ScheduleStatus, SkipNextResult } from "../../../src/schedules/schedule.js";
 import { request } from "./bridge-request";
 
 export function listSchedules(): Promise<SavedSchedule[]> { return request(() => window.loom.schedules.list()); }
@@ -10,4 +10,11 @@ export function listScheduleRuns(id: string): Promise<ScheduleRun[]> { return re
 
 export function onScheduleRunsChanged(callback: (id: string) => void): () => void {
   return window.loom.schedules.onRunsChanged(callback);
+}
+
+export function runScheduleNow(id: string): Promise<RunNowResult> { return request(() => window.loom.schedules.runNow(id)); }
+export function skipNextScheduleRun(id: string): Promise<SkipNextResult> { return request(() => window.loom.schedules.skipNext(id)); }
+export function scheduleStatus(id: string): Promise<ScheduleStatus> { return request(() => window.loom.schedules.status(id)); }
+export function onScheduleStatusChanged(callback: (id: string) => void): () => void {
+  return window.loom.schedules.onStatusChanged(callback);
 }

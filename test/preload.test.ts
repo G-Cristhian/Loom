@@ -226,8 +226,17 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [assigned.ok && assigned.value] });
     expect(await bridge.projects.setAgents(assignedProject.value.id, ["missing"])).toEqual({ ok: false, code: "invalid" });
     await bridge.projects.delete(assignedProject.value.id);
-    expect(Object.keys(bridge.schedules)).toEqual(["list", "create", "update", "setEnabled", "delete", "listRuns", "onRunsChanged"]);
+    expect(Object.keys(bridge.schedules)).toEqual(["list", "create", "update", "setEnabled", "delete", "listRuns", "runNow", "skipNext", "status", "onStatusChanged", "onRunsChanged"]);
     const changed = vi.fn();
+    const statusChanged = vi.fn();
+    const offStatus = bridge.schedules.onStatusChanged(statusChanged);
+    for (const id of [null, 1, "../private", "", "review"]) renderer.emit("schedules:statusChanged", {}, id);
+    expect(statusChanged).toHaveBeenCalledExactlyOnceWith("review");
+    offStatus(); renderer.emit("schedules:statusChanged", {}, "review");
+    expect(statusChanged).toHaveBeenCalledOnce();
+    expect(await bridge.schedules.runNow("review")).toEqual({ ok: true, value: { ok: false, reason: "notRunning" } });
+    expect(await bridge.schedules.skipNext("review")).toEqual({ ok: true, value: { ok: false, reason: "noUpcomingSlot" } });
+    expect(await bridge.schedules.status("review")).toEqual({ ok: true, value: { running: false } });
     const offRuns = bridge.schedules.onRunsChanged(changed);
     for (const id of ["review", "a".repeat(64) + "-2", "../bad", "A", "", null, {}]) {
       renderer.emit("schedules:runsChanged", {}, id);
