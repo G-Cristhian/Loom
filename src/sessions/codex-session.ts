@@ -1,5 +1,5 @@
 import type { CodexCli } from "../codex-cli.js";
-import type { SessionAdapter } from "./session-adapter.js";
+import { usageEvents, type SessionAdapter } from "./session-adapter.js";
 
 // JSON string escaping is also valid TOML basic-string escaping, except for DEL.
 export function tomlString(text: string): string { return JSON.stringify(text).replace(/\u007f/g, "\\u007f"); }
@@ -24,8 +24,12 @@ export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): Session
       if (value.type === "item.completed" && value.item?.type === "agent_message" && typeof value.item.text === "string") {
         return [{ type: "delta", text: value.item.text, replace: true }];
       }
-      if (value.type === "turn.completed") return [{ type: "done" }];
-      if (value.type === "turn.failed" || value.type === "error") return [{ type: "failed" }];
+      if (value.type === "turn.completed" || value.type === "turn.failed") {
+        // cached_input_tokens is already included in input_tokens.
+        return [...usageEvents(value.usage?.input_tokens, value.usage?.output_tokens),
+          { type: value.type === "turn.completed" ? "done" : "failed" }];
+      }
+      if (value.type === "error") return [{ type: "failed" }];
       return [];
     },
   };

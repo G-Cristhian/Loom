@@ -10,7 +10,7 @@ import { harnessToConfig } from "../src/agents/harness-config.js";
 import { projectContext } from "../src/projects/context.js";
 import type { SavedProject } from "../src/projects/project.js";
 import { MAX_SESSION_MESSAGES, sessionAtLimit, type SessionEvent } from "../src/sessions/session.js";
-import { S } from "../src/strings.js";
+import { S, SESSION_MODEL_PRICING } from "../src/strings.js";
 import { savedAgent, deferred } from "./agent-fixtures.js";
 import { claudeFixture, codexFixture, geminiFixture, fakeToken, sessionSpawnFixture } from "./cli-fixtures.js";
 
@@ -602,4 +602,164 @@ it("applies a timeout override only to that call and leaves the manual default a
   if (!("sessionId" in scheduled)) throw new Error("Expected session");
   expect((await f.sessions.get(scheduled.sessionId)).title).toBe("Scheduled title");
   expect((await f.sessions.get(manual.sessionId)).title).toBe("Hello");
+});
+
+it.each([
+  ["claude", "claude-sonnet-4", 0.000141], ["codex", "gpt-5-codex", 0.000085], ["gemini", "gemini-2.5-pro", undefined],
+] as const)("persists %s usage with the configured model through fake result lines", async (backend, model, estimatedCost) => {
+  const f = await fixture(backend);
+  f.agent.backend.model = model;
+  const { sessionId } = await f.send(); await f.spawned();
+  f.agent.backend.model = "changed-after-spawn";
+  if (backend === "claude") f.line({ type: "result", subtype: "success", result: "Answer", total_cost_usd: 999, usage: { input_tokens: 12, output_tokens: 7 } });
+  if (backend === "codex") {
+    f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } });
+    f.line({ type: "turn.completed", usage: { input_tokens: 12, cached_input_tokens: 5, output_tokens: 7 } });
+  }
+  if (backend === "gemini") {
+    f.line({ type: "message", role: "assistant", content: "Answer" });
+    f.line({ type: "result", status: "success", stats: { input_tokens: 12, output_tokens: 7 } });
+  }
+  await f.done();
+  expect((await new SessionFileStore(root).get(sessionId)).usage)
+    .toEqual({ tokensIn: 12, tokensOut: 7, model, ...(estimatedCost === undefined ? {} : { estimatedCost }) });
+  expect(f.events.at(-1)?.type).toBe("done");
+  expect(f.events).not.toContainEqual(expect.objectContaining({ type: "usage" }));
+});
+
+it.each(["claude", "gemini"] as const)("%s uses a single reported model and falls back for multiple or absent models", async (backend) => {
+  const f = await fixture(backend);
+  f.agent.backend.model = backend === "claude" ? "claude-sonnet-4" : "gemini-2.5-pro";
+  let sessionId: string | null = null;
+  const cases = [{ models: { "reported-model": {} }, expected: "reported-model" },
+    { models: { one: {}, two: {} }, expected: f.agent.backend.model }, { models: undefined, expected: f.agent.backend.model }];
+  for (const [index, { models, expected }] of cases.entries()) {
+    ({ sessionId } = await f.send(sessionId)); await f.spawned(index + 1);
+    if (backend === "claude") f.line({ type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 }, modelUsage: models });
+    else {
+      f.line({ type: "message", role: "assistant", content: "Answer" });
+      f.line({ type: "result", status: "success", stats: { input: 12, output: 7, models } });
+    }
+    await f.done(index + 1);
+    expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 12 * (index + 1), tokensOut: 7 * (index + 1), model: expected });
+  }
+});
+
+it("adds two turns, counts Claude caches, uses the latest model, and prices a date suffix", async () => {
+  const f = await fixture();
+  const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "result", subtype: "success", result: "First", usage: { input_tokens: 10, output_tokens: 7,
+    cache_creation_input_tokens: 5, cache_read_input_tokens: 5 }, modelUsage: { "claude-sonnet-4-20250514": {} } });
+  await f.done();
+  expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 20, tokensOut: 7, model: "claude-sonnet-4-20250514", estimatedCost: 0.000165 });
+  await f.send(sessionId, "Second"); await f.spawned(2);
+  f.line({ type: "result", subtype: "success", result: "Second", usage: { input_tokens: 3, output_tokens: 2 }, modelUsage: { "claude-opus-4": {} } });
+  await f.done(2);
+  expect((await new SessionFileStore(root).get(sessionId)).usage)
+    .toEqual({ tokensIn: 23, tokensOut: 9, model: "claude-opus-4", estimatedCost: 0.00036 });
+});
+
+it("rounds stored costs after each turn and only applies a changed rate to subsequent turns", async () => {
+  const f = await fixture("codex");
+  f.agent.backend.model = "gpt-5-codex";
+  const rate = SESSION_MODEL_PRICING["gpt-5-codex"];
+  const original = rate.input;
+  const finish = () => {
+    f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } });
+    f.line({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 0 } });
+  };
+  try {
+    const { sessionId } = await f.send(); await f.spawned(); finish(); await f.done();
+    expect((await f.sessions.get(sessionId)).usage?.estimatedCost).toBe(0.000001);
+    await f.send(sessionId); await f.spawned(2); finish(); await f.done(2);
+    expect((await f.sessions.get(sessionId)).usage?.estimatedCost).toBe(0.000002);
+    rate.input = 1;
+    expect((await new SessionFileStore(root).get(sessionId)).usage?.estimatedCost).toBe(0.000002);
+    await f.send(sessionId); await f.spawned(3);
+    const pending = deferred();
+    const append = f.sessions.appendMessage.bind(f.sessions);
+    vi.spyOn(f.sessions, "appendMessage").mockImplementationOnce(async (...args) => { await pending.promise; return append(...args); });
+    finish();
+    rate.input = 2;
+    pending.resolve(); await f.done(3);
+    expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 3, tokensOut: 0, model: "gpt-5-codex", estimatedCost: 0.001002 });
+  } finally { rate.input = original; }
+});
+
+it.each([true, false])("keeps cost absent after an unknown model even on later known turns, unknown first=%s", async (unknownFirst) => {
+  const f = await fixture();
+  const models = unknownFirst ? ["unknown-model", "claude-sonnet-4"] : ["claude-sonnet-4", "unknown-model", "claude-opus-4"];
+  let sessionId: string | null = null;
+  for (const [index, model] of models.entries()) {
+    f.agent.backend.model = model;
+    ({ sessionId } = await f.send(sessionId)); await f.spawned(index + 1);
+    f.line({ type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 1000, output_tokens: 1000 } });
+    await f.done(index + 1);
+    const usage = (await new SessionFileStore(root).get(sessionId)).usage;
+    expect(usage).toEqual({ tokensIn: 1000 * (index + 1), tokensOut: 1000 * (index + 1), model,
+      ...(!unknownFirst && index === 0 ? { estimatedCost: 0.018 } : {}) });
+  }
+});
+
+it("never writes placeholder usage and leaves existing totals and model unchanged on missing or bad usage", async () => {
+  const f = await fixture();
+  f.agent.backend.model = "claude-sonnet-4";
+  const { sessionId } = await f.send(); await f.spawned(); f.result(); await f.done();
+  expect(await f.sessions.get(sessionId)).not.toHaveProperty("usage");
+  await f.send(sessionId); await f.spawned(2);
+  f.line({ type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 10, output_tokens: 5 } }); await f.done(2);
+  const original = (await f.sessions.get(sessionId)).usage;
+  for (const [index, usage] of [undefined, { input_tokens: -1, output_tokens: 5 }, { input_tokens: 10, output_tokens: "5" }].entries()) {
+    await f.send(sessionId); await f.spawned(index + 3);
+    f.line({ type: "result", subtype: "success", result: "Answer", usage, modelUsage: { "ignored-model": {} } }); await f.done(index + 3);
+    expect((await f.sessions.get(sessionId)).usage).toEqual(original);
+    expect(f.events.at(-1)?.type).toBe("done");
+  }
+});
+
+for (const partial of [false, true]) {
+  it.each(["claude", "codex", "gemini"] as const)(`saves usage on a failed %s result, partial reply=${partial}`, async (backend) => {
+    const f = await fixture(backend);
+    const { sessionId } = await f.send(); await f.spawned();
+    const usage = { input_tokens: 12, output_tokens: 7 };
+    if (backend === "claude") { if (partial) f.delta(); f.line({ type: "result", subtype: "error", usage }); }
+    if (backend === "codex") {
+      if (partial) f.line({ type: "item.completed", item: { type: "agent_message", text: "Part" } });
+      f.line({ type: "turn.failed", usage });
+    }
+    if (backend === "gemini") {
+      if (partial) f.line({ type: "message", role: "assistant", content: "Part" });
+      f.line({ type: "result", status: "error", stats: usage });
+    }
+    await f.done();
+    f.children[0].emit("close", 0);
+    const saved = await f.sessions.get(sessionId);
+    expect(saved.usage).toEqual({ tokensIn: 12, tokensOut: 7, model: "model-id" });
+    expect(saved.messages).toHaveLength(partial ? 2 : 1);
+    if (partial) expect(saved.messages.at(-1)).toMatchObject({ text: "Part", failed: true });
+    expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed" });
+  });
+}
+
+it.each([false, true])("usage storage errors do not alter the turn outcome, failed=%s", async (failed) => {
+  const f = await fixture();
+  const record = vi.spyOn(f.sessions, "recordUsage").mockRejectedValue(new Error("fixture usage write failure"));
+  const { sessionId } = await f.send(); await f.spawned();
+  f.delta("Part");
+  f.line({ type: "result", subtype: failed ? "error" : "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 } });
+  await f.done();
+  expect(record).toHaveBeenCalledOnce();
+  expect(f.events.at(-1)).toMatchObject({ sessionId, type: failed ? "error" : "done", ...(failed ? { code: "failed" } : {}) });
+  expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ text: failed ? "Part" : "Answer", ...(failed ? { failed: true } : {}) });
+});
+
+it("counts a terminal result once when duplicate results and process close arrive during persistence", async () => {
+  const f = await fixture();
+  f.agent.backend.model = "claude-sonnet-4";
+  const { sessionId } = await f.send(); await f.spawned();
+  const result = { type: "result", subtype: "success", result: "Answer", usage: { input_tokens: 12, output_tokens: 7 } };
+  f.line(result); f.line(result); f.children[0].emit("close", 0);
+  await f.done();
+  expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 });
+  expect(f.events.at(-1)?.type).toBe("done");
 });

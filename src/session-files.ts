@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { SafeDirectory } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
+import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, sessionAtLimit, sessionId, sessionSummary, sessionText,
   type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
 
@@ -98,6 +99,16 @@ export class SessionFileStore extends SafeDirectory {
     return this.queued(async () => {
       const saved = await this.read(safeId);
       if (saved.cliSessionId !== cliId) await this.write({ ...saved, cliSessionId: cliId });
+    });
+  }
+  recordUsage(id: unknown, input: SessionUsage): Promise<void> {
+    const safeId = sessionId(id);
+    const turn = normalizeUsage(input);
+    if (!turn) return Promise.resolve();
+    return this.queued(async () => {
+      const saved = await this.read(safeId);
+      const usage = addUsage(saved.usage, turn);
+      if (usage) await this.write({ ...saved, usage });
     });
   }
   private async write(session: Session): Promise<void> {

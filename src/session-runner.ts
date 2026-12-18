@@ -19,6 +19,7 @@ import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession } from "./sessions/codex-session.js";
 import { geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter } from "./sessions/session-adapter.js";
+import { normalizeUsage, priceUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { cliSessionId, isSessionBackend, MAX_REPLY_TEXT, sessionAtLimit, sessionId, sessionInput,
   type Session, type SessionEvent, type SessionErrorCode, type SessionMessage, type SessionSendResult } from "./sessions/session.js";
 
@@ -29,6 +30,7 @@ interface Turn {
   id: string; emit: Emit; text: string; ended: boolean;
   timer?: ReturnType<typeof setTimeout>; child?: SessionChild; adapter?: SessionAdapter;
   cliId?: string; savedCliId?: string;
+  model?: string; usage?: SessionUsage;
   deltaTimer?: ReturnType<typeof setTimeout>; pending?: { text: string; replace?: true };
 }
 
@@ -99,6 +101,7 @@ export function createSessionRunner(options: {
     flushDelta(turn);
     if (code && turn.child) kill(turn.child);
     let message: SessionMessage | undefined;
+    const usage = turn.usage ? priceUsage(turn.usage) : undefined;
     try {
       const text = (code ? turn.text : finalText || turn.text).slice(0, MAX_REPLY_TEXT);
       const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
@@ -110,6 +113,9 @@ export function createSessionRunner(options: {
         if (!code) { code = "failed"; if (turn.child) kill(turn.child); }
       }
     } catch { code = "failed"; if (turn.child) kill(turn.child); }
+    if (usage) {
+      try { await options.sessions.recordUsage(turn.id, usage); } catch { /* Usage must not change the turn outcome. */ }
+    }
     active.delete(turn.id);
     if (code) emit(turn, { sessionId: turn.id, type: "error", code });
     else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
@@ -129,6 +135,7 @@ export function createSessionRunner(options: {
         if (event.type === "cliId") {
           try { turn.cliId = cliSessionId(event.id); } catch { /* Ignore invalid CLI IDs. */ }
         } else if (event.type === "delta") delta(turn, event.text, event.replace);
+        else if (event.type === "usage") turn.usage = normalizeUsage({ ...event, model: event.model ?? turn.model });
         else void finish(turn, event.type === "failed" ? "failed" : undefined, event.type === "done" ? event.text : undefined);
       }
     } catch { /* Ignore malformed lines. */ }
@@ -154,6 +161,7 @@ export function createSessionRunner(options: {
       turn.adapter = adapter;
       turn.cliId = turn.savedCliId = session.cliSessionId;
       const [status, config] = await Promise.all([adapter.status(), context(session, agent, project)]);
+      turn.model = config.model;
       if (turn.ended) return;
       if (!status.installed) { await finish(turn, "notInstalled"); return; }
       if (!status.ready) { await finish(turn, "notConnected"); return; }

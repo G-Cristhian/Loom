@@ -45,3 +45,25 @@ it.each([null, false, 42, "text", [], {}, { type: "message", role: "user", conte
 it.each(["", "{", "raw output"])("leaves malformed JSON %j to the runner's existing line guard", (line) => {
   expect(() => adapter.parse(line)).toThrow(SyntaxError);
 });
+
+it.each(["success", "error"])("accepts input/output stats aliases on a %s result", (status) => {
+  expect(adapter.parse(JSON.stringify({ type: "result", status, stats: { input: 12, output: 7, models: { "gemini-2.5-pro": {} } } })))
+    .toEqual([{ type: "usage", tokensIn: 12, tokensOut: 7, model: "gemini-2.5-pro" }, { type: status === "success" ? "done" : "failed" }]);
+});
+
+it("prefers input_tokens/output_tokens when both stats spellings are present", () => {
+  expect(adapter.parse(JSON.stringify({ type: "result", status: "success", stats: { input_tokens: 12, output_tokens: 7, input: 100, output: 200 } })))
+    .toEqual([{ type: "usage", tokensIn: 12, tokensOut: 7 }, { type: "done" }]);
+});
+
+for (const field of ["input", "output"]) {
+  it.each([undefined, null, -1, "12", NaN, Infinity, 1.5])(`drops malformed stats.${field} %#`, (value) => {
+    expect(adapter.parse(JSON.stringify({ type: "result", status: "success", stats: { input: 12, output: 7, [field]: value } })))
+      .toEqual([{ type: "done" }]);
+  });
+}
+
+it.each([null, -1, "12", 1.5])("does not replace invalid canonical stats with valid aliases %#", (input_tokens) => {
+  expect(adapter.parse(JSON.stringify({ type: "result", status: "success", stats: { input_tokens, output_tokens: 7, input: 12, output: 7 } })))
+    .toEqual([{ type: "done" }]);
+});

@@ -1,5 +1,6 @@
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
+import { normalizeUsage, type SessionUsage } from "./session-usage.js";
 
 export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
@@ -12,6 +13,7 @@ export interface Session {
   id: string; agentId: string; agentName: string; agentBackend: "claude" | "codex" | "gemini";
   projectId?: string; title: string; createdAt: string; updatedAt: string; cliSessionId?: string;
   messages: SessionMessage[];
+  usage?: SessionUsage;
 }
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "updatedAt"> & { preview: string };
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
@@ -54,9 +56,11 @@ export function normalizeSession(input: unknown): Session {
   if (!Array.isArray(raw.messages) || raw.messages.length > MAX_SESSION_MESSAGES) throw new StorageError("invalid");
   const messages = raw.messages.map(normalizeMessage);
   if (new Set(messages.map((message) => message.id)).size !== messages.length) throw new StorageError("invalid");
+  const usage = normalizeUsage(raw.usage);
   return { id: sessionId(raw.id), agentId: sessionId(raw.agentId), agentName: fieldText(raw.agentName, { kind: "text", maxLength: 200, required: true }),
     agentBackend: raw.agentBackend, title: fieldText(raw.title, { kind: "text", maxLength: 60, required: true }),
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,
+    ...(usage === undefined ? {} : { usage }),
     ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }),
     ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }) };
 }
