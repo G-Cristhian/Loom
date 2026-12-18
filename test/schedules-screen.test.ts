@@ -2,7 +2,7 @@
 import { createElement } from "react";
 import fs from "node:fs/promises";
 import { join } from "node:path";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, isInaccessible, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import cronstrue from "cronstrue";
@@ -30,7 +30,9 @@ async function editing(input: Partial<ScheduleInput> = {}) {
 }
 const active = (name: string = text.form.enabled) => screen.getByRole("switch", { name }) as HTMLInputElement;
 const list = () => within(screen.getByRole("complementary", { name: text.title }));
-const historyPanel = () => screen.getByText(text.history.title).closest("details")!;
+const historyPanel = () => screen.getByRole("region", {
+  name: (name) => name === text.history.title || name.startsWith(`${text.history.title} (`),
+});
 
 it("parses schedule routes like the other item routes and distinguishes prefixes", () => {
   expect(parseScheduleRoute("#/schedules")).toEqual({ id: "", editing: false });
@@ -233,49 +235,76 @@ it("confirms deletion, allows cancel and retry, and returns to the empty screen"
   expect(await screen.findByText(text.empty)).toBeTruthy(); expect(location.hash).toBe("#/schedules");
   expect(await f.scheduleStore.list()).toEqual([]);
 });
-it("loads empty history only when opened, remains collapsed initially and retains it when reopened", async () => {
-  const f = await editing(); const panel = historyPanel();
-  expect(panel.open).toBe(false); expect(f.schedules.listRuns).not.toHaveBeenCalled();
-  await f.user.click(panel.querySelector("summary")!);
-  expect(await screen.findByText(text.history.empty)).toBeTruthy();
+it("loads empty history on detail page entry without a click and shows the zero count", async () => {
+  const f = await editing();
+  expect(await screen.findByRole("heading", { name: text.history.count(0), level: 2 })).toBeTruthy();
+  expect(within(historyPanel()).getByText(text.history.empty)).toBeTruthy();
   expect(f.schedules.listRuns).toHaveBeenCalledExactlyOnceWith(f.saved.id);
-  await f.user.click(panel.querySelector("summary")!); await f.user.click(panel.querySelector("summary")!);
-  expect(f.schedules.listRuns).toHaveBeenCalledTimes(1);
+});
+it("shows loading immediately and the count once history arrives", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const pending = deferred<Awaited<ReturnType<typeof f.schedules.listRuns>>>();
+  f.schedules.listRuns.mockReturnValueOnce(pending.promise); f.open(schedulePath(saved.id));
+  expect(await screen.findByText(text.history.loading)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: text.history.title, level: 2 })).toBeTruthy();
+  expect(f.schedules.listRuns).toHaveBeenCalledExactlyOnceWith(saved.id);
+  await act(async () => pending.resolve({ ok: true, value: [scheduleRun()] }));
+  expect(screen.getByRole("heading", { name: text.history.count(1), level: 2 })).toBeTruthy();
+  expect(screen.queryByText(text.history.loading)).toBeNull();
 });
 it("shows run count, absolute and relative times, status badges and expandable prompt and result details", async () => {
-  const f = await editing(); const runs = join(f.root, "schedules", f.saved.id, "runs");
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const runs = join(f.root, "schedules", saved.id, "runs");
   for (const status of ["ran", "skipped", "failed"] as const) {
-    await fs.writeFile(join(runs, `${status}.json`), JSON.stringify(scheduleRun({ id: status, status, prompt: `Prompt ${status}`,
-      response: "First line\nFull response", reason: "Already busy", error: "Process failed" })));
+    await fs.writeFile(join(runs, `${status}.json`), JSON.stringify(scheduleRun({ id: status, status, prompt: `Prompt ${status}\nFull prompt`,
+      response: "  First line\n\tFull   response  ", reason: "Already busy", error: "Process failed" })));
   }
-  const panel = historyPanel(); await f.user.click(panel.querySelector("summary")!);
-  expect(await screen.findByText(text.history.count(3))).toBeTruthy();
-  expect(panel.querySelectorAll("time")).toHaveLength(3);
+  f.open(schedulePath(saved.id));
+  expect(await screen.findByRole("heading", { name: text.history.count(3) })).toBeTruthy();
+  expect(within(historyPanel()).getAllByRole("time")).toHaveLength(3);
   for (const status of ["ran", "skipped", "failed"] as const) {
-    const badge = screen.getByText(text.history.status[status]); expect(badge.getAttribute("data-slot")).toBe("badge");
+    const badge = within(historyPanel()).getByText(text.history.status[status]);
     const row = badge.closest("details")!; expect(row.open).toBe(false);
-    expect(row.querySelector("time")?.dateTime).toBe(scheduleDate);
-    expect(row.querySelector("summary .hint")?.textContent).toBeTruthy();
-    await f.user.click(row.querySelector("summary")!); expect(row.open).toBe(true);
+    const summary = row.querySelector("summary")!;
+    expect(isInaccessible(summary)).toBe(false);
+    expect(within(summary).getByRole("time").getAttribute("datetime")).toBe(scheduleDate);
+    expect(within(summary).getByText(relativeRunTime(scheduleDate))).toBeTruthy();
+    const expected = status === "ran" ? "  First line\n\tFull   response  " : status === "failed" ? "Process failed" : "Already busy";
+    const preview = status === "ran" ? "First line Full response" : expected;
+    expect(within(summary).getByText(preview).textContent).toBe(preview);
+    await f.user.click(summary); expect(row.open).toBe(true);
     expect(within(row).getByRole("heading", { name: text.history.prompt })).toBeTruthy();
-    expect(within(row).getByText(`Prompt ${status}`)).toBeTruthy();
+    expect(row.querySelector("pre")?.textContent).toBe(`Prompt ${status}\nFull prompt`);
     const heading = status === "ran" ? text.history.response : status === "failed" ? text.history.error : text.history.reason;
     expect(within(row).getByRole("heading", { name: heading })).toBeTruthy();
-    const expected = status === "ran" ? "First line\nFull response" : status === "failed" ? "Process failed" : "Already busy";
     expect(row.querySelectorAll("pre")[1].textContent).toBe(expected);
   }
 });
 it("retries run history failures and resets history when selecting a different schedule", async () => {
-  const f = await editing(); const another = await f.scheduleStore.create(scheduleInput({ name: "Another" }));
-  f.schedules.listRuns.mockResolvedValueOnce({ ok: false, code: "storage" });
-  await f.user.click(historyPanel().querySelector("summary")!);
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const another = await f.scheduleStore.create(scheduleInput({ name: "Another" }));
+  await f.scheduleStore.writeRun(saved.id, scheduleRun(), saved.createdAt);
+  f.schedules.listRuns.mockResolvedValueOnce({ ok: false, code: "storage" }); f.open(schedulePath(saved.id));
   expect(await screen.findByText(text.history.loadError)).toBeTruthy();
-  await f.user.click(button(S.common.retry)); await screen.findByText(text.history.empty);
+  await f.user.click(button(S.common.retry)); await screen.findByRole("heading", { name: text.history.count(1) });
+  expect(screen.queryByText(text.history.loadError)).toBeNull();
+  const pending = deferred<Awaited<ReturnType<typeof f.schedules.listRuns>>>();
+  f.schedules.listRuns.mockReturnValueOnce(pending.promise);
+  await f.user.click(await list().findByRole("link", { name: another.name }));
+  expect(await screen.findByText(text.history.loading)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: text.history.title })).toBeTruthy();
+  expect(within(historyPanel()).queryByRole("group")).toBeNull();
+  await act(async () => pending.resolve({ ok: true, value: [] }));
+  expect(screen.getByText(text.history.empty)).toBeTruthy();
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(3);
+  expect(f.schedules.listRuns).toHaveBeenLastCalledWith(another.id);
+  act(() => f.emitRunsChanged(saved.id));
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(3);
   await f.user.click(screen.getByRole("link", { name: S.nav.files }));
   await f.user.click(screen.getByRole("link", { name: S.nav.schedules }));
   await f.user.click(await list().findByRole("link", { name: another.name }));
-  await screen.findByRole("textbox", { name: text.form.name });
-  expect(historyPanel().open).toBe(false); expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
+  await screen.findByText(text.history.empty);
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(4);
 });
 it("formats relative times with explicit units and future dates without any timers", () => {
   const now = Date.parse(scheduleDate);
@@ -393,9 +422,8 @@ it("reloads templates on entry to Schedules but not when switching rows or openi
   expect(f.templates.list).toHaveBeenCalledTimes(3);
 });
 
-it("reloads open run history only for its schedule and unsubscribes on unmount", async () => {
+it("reloads run history only for its schedule and unsubscribes on unmount", async () => {
   const f = await editing();
-  const panel = historyPanel(); await f.user.click(panel.querySelector("summary")!);
   await screen.findByText(text.history.empty);
   await f.scheduleStore.writeRun(f.saved.id, scheduleRun(), f.saved.createdAt);
   act(() => f.emitRunsChanged("another"));
@@ -406,31 +434,133 @@ it("reloads open run history only for its schedule and unsubscribes on unmount",
   cleanup(); act(() => f.emitRunsChanged(f.saved.id));
   expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
 });
+it("keeps current rows without a loading hint until a live refresh resolves", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ response: "Previous response" }), saved.createdAt);
+  f.open(schedulePath(saved.id)); await screen.findByRole("heading", { name: text.history.count(1) });
+  const pending = deferred<Awaited<ReturnType<typeof f.schedules.listRuns>>>();
+  f.schedules.listRuns.mockReturnValueOnce(pending.promise);
+  act(() => f.emitRunsChanged(saved.id));
+  await waitFor(() => expect(f.schedules.listRuns).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText(text.history.loading)).toBeNull();
+  expect(within(historyPanel()).getByRole("heading", { name: text.history.count(1) })).toBeTruthy();
+  const summary = historyPanel().querySelector("summary")!;
+  expect(isInaccessible(summary)).toBe(false);
+  expect(within(summary).getByText("Previous response")).toBeTruthy();
+  await act(async () => pending.resolve({ ok: true, value: [scheduleRun({ id: "replacement", response: "Updated response" })] }));
+  expect(within(historyPanel().querySelector("summary")!).getByText("Updated response")).toBeTruthy();
+  expect(within(historyPanel()).queryByText("Previous response")).toBeNull();
+  expect(screen.queryByText(text.history.loading)).toBeNull();
+});
+it.each([0, 1])("clears a history of %i runs after a failed live reload and retries", async (count) => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  if (count) await f.scheduleStore.writeRun(saved.id, scheduleRun({ response: "Previous response" }), saved.createdAt);
+  f.open(schedulePath(saved.id)); await screen.findByRole("heading", { name: text.history.count(count) });
+  f.schedules.listRuns.mockResolvedValueOnce({ ok: false, code: "storage" });
+  act(() => f.emitRunsChanged(saved.id));
+  expect(await within(historyPanel()).findByRole("alert")).toHaveProperty("textContent", text.history.loadError);
+  const panel = within(historyPanel());
+  expect(panel.getByRole("heading", { name: text.history.title, level: 2 })).toBeTruthy();
+  expect(panel.queryByRole("heading", { name: text.history.count(count) })).toBeNull();
+  expect(panel.queryByRole("group")).toBeNull();
+  expect(panel.queryByText("Previous response")).toBeNull();
+  expect(panel.queryByText(text.history.empty)).toBeNull();
+  expect(panel.queryByText(text.history.loading)).toBeNull();
+  f.schedules.listRuns.mockResolvedValueOnce({ ok: true, value: [scheduleRun({ response: "Recovered response" })] });
+  await f.user.click(panel.getByRole("button", { name: S.common.retry }));
+  await screen.findByRole("heading", { name: text.history.count(1) });
+  expect(within(historyPanel().querySelector("summary")!).getByText("Recovered response")).toBeTruthy();
+  expect(within(historyPanel()).queryByRole("alert")).toBeNull();
+  expect(within(historyPanel()).queryByRole("button", { name: S.common.retry })).toBeNull();
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(3);
+});
 it("shows Open session only when the run has a session ID", async () => {
-  const f = await editing();
-  await f.scheduleStore.writeRun(f.saved.id, scheduleRun({ sessionId: "scheduled-session" }), f.saved.createdAt);
-  await f.scheduleStore.writeRun(f.saved.id, scheduleRun({ id: "skipped", status: "skipped", reason: "Still running" }), f.saved.createdAt);
-  await f.user.click(historyPanel().querySelector("summary")!); await screen.findByText(text.history.count(2));
-  for (const row of document.querySelectorAll(".schedule-run")) await f.user.click(row.querySelector("summary")!);
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ sessionId: "scheduled-session" }), saved.createdAt);
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ id: "skipped", status: "skipped", reason: "Still running" }), saved.createdAt);
+  f.open(schedulePath(saved.id)); await screen.findByText(text.history.count(2));
+  for (const row of within(historyPanel()).getAllByRole("group")) await f.user.click(row.querySelector("summary")!);
   const links = screen.getAllByRole("link", { name: text.history.openSession });
   expect(links).toHaveLength(1); expect(links[0].getAttribute("href")).toBe("#/sessions/scheduled-session");
 });
-it("reloads after a change received while closed and ignores an obsolete pending result", async () => {
-  const f = await editing(); const panel = historyPanel();
+it("reloads after each change and ignores an obsolete pending result", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
   const pending = deferred<Awaited<ReturnType<typeof f.schedules.listRuns>>>();
   f.schedules.listRuns.mockReturnValueOnce(pending.promise);
-  await f.user.click(panel.querySelector("summary")!);
+  f.open(schedulePath(saved.id));
   await screen.findByText(text.history.loading);
-  await f.scheduleStore.writeRun(f.saved.id, scheduleRun(), f.saved.createdAt);
-  act(() => f.emitRunsChanged(f.saved.id));
+  await f.scheduleStore.writeRun(saved.id, scheduleRun(), saved.createdAt);
+  act(() => f.emitRunsChanged(saved.id));
   await screen.findByText(text.history.count(1));
   await act(async () => pending.resolve({ ok: true, value: [] }));
   expect(screen.getByText(text.history.count(1))).toBeTruthy();
-  await f.user.click(panel.querySelector("summary")!);
-  await f.scheduleStore.writeRun(f.saved.id, scheduleRun({ id: "second" }), f.saved.createdAt);
-  act(() => f.emitRunsChanged(f.saved.id));
-  expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
-  await f.user.click(panel.querySelector("summary")!);
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ id: "second" }), saved.createdAt);
+  act(() => f.emitRunsChanged(saved.id));
   await screen.findByText(text.history.count(2));
   expect(f.schedules.listRuns).toHaveBeenCalledTimes(3);
+});
+
+it("lists every run newest first regardless of file creation order", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const dates = ["2026-12-14T12:00:00.000Z", "2026-12-16T12:00:00.000Z", "2026-12-15T12:00:00.000Z"];
+  for (const [index, startedAt] of dates.entries()) {
+    await f.scheduleStore.writeRun(saved.id, scheduleRun({ id: `run-${index}`, startedAt }), saved.createdAt);
+  }
+  f.open(schedulePath(saved.id)); await screen.findByRole("heading", { name: text.history.count(3) });
+  expect(within(historyPanel()).getAllByRole("time").map((time) => time.getAttribute("datetime"))).toEqual([dates[1], dates[2], dates[0]]);
+});
+it.each([160, 161, 1000])("caps a %i-character preview without changing the expanded text", async (length) => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const response = "x".repeat(length); const prompt = "Full prompt\n".repeat(100);
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ response, prompt }), saved.createdAt);
+  f.open(schedulePath(saved.id)); await screen.findByRole("heading", { name: text.history.count(1) });
+  const row = historyPanel().querySelector("details")!;
+  const preview = length > 160 ? "x".repeat(160) + "..." : response;
+  expect(within(row.querySelector("summary")!).getByText(preview).textContent).toBe(preview);
+  await f.user.click(row.querySelector("summary")!);
+  expect(row.open).toBe(true);
+  expect(Array.from(row.querySelectorAll("pre"), (block) => block.textContent)).toEqual([prompt, response]);
+});
+it("keeps an emoji intact when it straddles the preview cutoff", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const response = "x".repeat(159) + "😀remaining text";
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ response }), saved.createdAt);
+  f.open(schedulePath(saved.id)); await screen.findByRole("heading", { name: text.history.count(1) });
+  const row = historyPanel().querySelector("details")!;
+  const preview = "x".repeat(159) + "😀...";
+  expect(within(row.querySelector("summary")!).getByText(preview).textContent).toBe(preview);
+  await f.user.click(row.querySelector("summary")!);
+  expect(within(row).getByText(response).textContent).toBe(response);
+});
+it("uses focusable native details summaries that expand full prompts and results on click", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const result = "Full result\nSecond line"; const prompt = "Full prompt\nTask details";
+  for (const status of ["ran", "failed", "skipped"] as const) {
+    await f.scheduleStore.writeRun(saved.id, scheduleRun({ id: status, status, prompt, response: result, error: result, reason: result }), saved.createdAt);
+  }
+  f.open(schedulePath(saved.id)); await screen.findByRole("heading", { name: text.history.count(3) });
+  const rows = historyPanel().querySelectorAll("details");
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    const summary = row.querySelector("summary")!;
+    expect(row.firstElementChild).toBe(summary);
+    summary.focus(); expect(document.activeElement).toBe(summary);
+    expect(row.open).toBe(false); await f.user.click(summary); expect(row.open).toBe(true);
+    expect(within(row).getByRole("heading", { name: text.history.prompt })).toBeTruthy();
+    expect(Array.from(row.querySelectorAll("pre"), (block) => block.textContent)).toEqual([prompt, result]);
+    await f.user.click(summary); expect(row.open).toBe(false);
+  }
+});
+it("ignores a pending history result after switching schedules", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const another = await f.scheduleStore.create(scheduleInput({ name: "Another" }));
+  const pending = deferred<Awaited<ReturnType<typeof f.schedules.listRuns>>>();
+  f.schedules.listRuns.mockReturnValueOnce(pending.promise); f.open(schedulePath(saved.id));
+  await screen.findByText(text.history.loading);
+  await f.user.click(await list().findByRole("link", { name: another.name }));
+  await screen.findByRole("heading", { name: text.history.count(0) });
+  await act(async () => pending.resolve({ ok: true, value: [scheduleRun()] }));
+  expect(screen.getByRole("heading", { name: text.history.count(0) })).toBeTruthy();
+  expect(within(historyPanel()).queryByRole("group")).toBeNull();
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
 });

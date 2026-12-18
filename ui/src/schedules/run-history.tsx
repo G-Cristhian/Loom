@@ -1,18 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ScheduleRun } from "../../../src/schedules/schedule.js";
 import { sessionPath } from "../lib/hash-router";
 import { S } from "../../../src/strings.js";
 import { Badge } from "../components/ui/badge";
-import { Card } from "../components/ui/card";
-import { Hint, RetryHint } from "../shared";
+import { Hint, ProfileCard, RetryHint } from "../shared";
 import { listScheduleRuns, onScheduleRunsChanged } from "../lib/schedule-store";
 
 const text = S.schedules.history;
+const RUN_PREVIEW_MAX_LENGTH = 160;
 const statuses = {
-  ran: [text.status.ran, "text-green-700 dark:text-green-400"],
-  skipped: [text.status.skipped, "text-amber-700 dark:text-amber-400"],
-  failed: [text.status.failed, "text-destructive"],
+  ran: { label: text.status.ran, className: "text-green-700 dark:text-green-400", field: "response", heading: text.response },
+  skipped: { label: text.status.skipped, className: "text-amber-700 dark:text-amber-400", field: "reason", heading: text.reason },
+  failed: { label: text.status.failed, className: "text-destructive", field: "error", heading: text.error },
 } as const;
+function runPreview(run: ScheduleRun): string {
+  const result = run[statuses[run.status].field];
+  const preview = (result ?? "").replace(/\s+/g, " ").trim();
+  const points = Array.from(preview);
+  return points.length > RUN_PREVIEW_MAX_LENGTH ? points.slice(0, RUN_PREVIEW_MAX_LENGTH).join("") + "..." : preview;
+}
 const absolute = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function relativeRunTime(startedAt: string, now = Date.now()): string {
@@ -27,42 +33,41 @@ export function relativeRunTime(startedAt: string, now = Date.now()): string {
 }
 
 export function RunHistory({ id }: { id: string }) {
-  const loaded = useRef<number | undefined>(undefined);
-  const [open, setOpen] = useState(false);
   const [runs, setRuns] = useState<ScheduleRun[]>();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const load = () => setRevision((value) => value + 1);
   useEffect(() => onScheduleRunsChanged((changed) => { if (changed === id) load(); }), [id]);
   useEffect(() => {
-    if (!open || loaded.current === revision) return;
     let cancelled = false;
     setLoading(true); setError(false);
     void listScheduleRuns(id).then((saved) => { if (!cancelled) setRuns(saved); })
-      .catch(() => { if (!cancelled) setError(true); }).finally(() => { if (!cancelled) { loaded.current = revision; setLoading(false); } });
+      .catch(() => { if (!cancelled) { setRuns(undefined); setError(true); } })
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [id, open, revision]);
-  return <Card className="panel"><details onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="profile-summary"><h2>{runs?.length ? text.count(runs.length) : text.title}</h2></summary>
-    <div className="form profile-disclosure-content">
-      {loading && <Hint>{text.loading}</Hint>}
+  }, [id, revision]);
+  return <ProfileCard title={runs ? text.count(runs.length) : text.title}>
+    <div className="form">
+      {loading && runs === undefined && <Hint>{text.loading}</Hint>}
       {error && <RetryHint onRetry={load}>{text.loadError}</RetryHint>}
       {runs?.length === 0 && <Hint>{text.empty}</Hint>}
-      {runs?.map((run) => <details key={run.id} className="schedule-run">
-        <summary><time dateTime={run.startedAt}>{absolute.format(new Date(run.startedAt))}</time>
-          <span className="hint">{relativeRunTime(run.startedAt)}</span>
-          <Badge className={statuses[run.status][1]}>{statuses[run.status][0]}</Badge>
-          <span className="schedule-run-preview">{run.status === "ran" ? run.response : run.status === "failed" ? run.error : run.reason}</span>
-        </summary>
-        <div className="form profile-disclosure-content">
-          {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
-          <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
-          {run.status === "ran" && <div><h3>{text.response}</h3><pre>{run.response}</pre></div>}
-          {run.status === "failed" && <div><h3>{text.error}</h3><pre>{run.error}</pre></div>}
-          {run.status === "skipped" && <div><h3>{text.reason}</h3><pre>{run.reason}</pre></div>}
-        </div>
-      </details>)}
+      {runs?.map((run) => {
+        const preview = runPreview(run);
+        const status = statuses[run.status];
+        return <details key={run.id} className="schedule-run">
+          <summary><time dateTime={run.startedAt}>{absolute.format(new Date(run.startedAt))}</time>
+            <span className="hint">{relativeRunTime(run.startedAt)}</span>
+            <Badge className={status.className}>{status.label}</Badge>
+            <span className="schedule-run-preview">{preview}</span>
+          </summary>
+          <div className="form profile-disclosure-content">
+            {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
+            <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
+            <div><h3>{status.heading}</h3><pre>{run[status.field]}</pre></div>
+          </div>
+        </details>;
+      })}
     </div>
-  </details></Card>;
+  </ProfileCard>;
 }
