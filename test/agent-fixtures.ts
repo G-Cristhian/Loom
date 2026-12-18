@@ -96,7 +96,7 @@ export function ipcFixture({ store, projects, templates, teams, workflows, workf
   if (projects) registerEditorHandlers(ipcMain, contents as unknown as WebContents, new ProjectEditorStore(projects));
   if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });
   if (templates) registerTemplateHandlers(ipcMain, contents as unknown as WebContents, templates);
-  if (workflows) registerWorkflowHandlers(ipcMain, contents as unknown as WebContents, workflows, workflowRunner ?? { run: async () => ({ ok: false, reason: "notRunning" }) });
+  if (workflows) registerWorkflowHandlers(ipcMain, contents as unknown as WebContents, workflows, workflowRunner ?? { run: async () => ({ ok: false, reason: "notRunning" }), continue: async () => ({ ok: false, reason: "notRunning" }), stopRun: async () => ({ ok: false, reason: "notRunning" }) });
   if (schedules) registerScheduleHandlers(ipcMain, contents as unknown as WebContents, schedules, scheduler ?? {
     runNow: async () => ({ ok: false, reason: "notRunning" }),
     skipNext: async () => ({ ok: false, reason: "noUpcomingSlot" }),

@@ -8,10 +8,12 @@ export function registerWorkflowHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   contents: WebContents,
   store: Pick<WorkflowFileStore, "list" | "create" | "update" | "delete" | "listRuns">,
-  runner: Pick<ReturnType<typeof createWorkflowRunner>, "run">,
+  runner: Pick<ReturnType<typeof createWorkflowRunner>, "run" | "continue" | "stopRun">,
 ): void {
   const handle = storageHandler(ipcMain, contents);
   handle("workflows:run", 1, (id) => runner.run(workflowId(id)));
+  handle("workflows:continue", 2, (id, runId) => runner.continue(workflowId(id), workflowId(runId)));
+  handle("workflows:stop", 2, (id, runId) => runner.stopRun(workflowId(id), workflowId(runId)));
   handle("workflows:listRuns", 1, (id) => store.listRuns(workflowId(id)));
   handle("workflows:list", 0, () => store.list());
   handle("workflows:create", 1, (input) => store.create(input));

@@ -94,6 +94,8 @@ export class WorkflowFileStore extends SafeDirectory {
     const id = workflowId(rawId);
     return this.queued(async () => {
       if (this.isRunning(id)) throw new StorageError("busy");
+      const [latest] = await this.readRuns(join(this.directory, id, "runs"));
+      if (this.isRunning(id) || latest?.run.status === "paused") throw new StorageError("busy");
       await this.removeFolder(this.directory, id);
     });
   }

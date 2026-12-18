@@ -13,3 +13,9 @@ export const workflowRun = (changes: Partial<WorkflowRun> = {}): WorkflowRun => 
   steps: ["one", "two", "three"].map((stepId) => ({ stepId, agentId: "ada", prompt: "Review {{output}}", status: "pending" })),
   ...changes,
 });
+
+export const pausedWorkflowRun = (): WorkflowRun => {
+  const run = workflowRun({ status: "paused" });
+  run.steps[0] = { ...run.steps[0], pauseForReview: true, status: "done", sessionId: "session-one", response: "  Full\nreply  " };
+  return run;
+};

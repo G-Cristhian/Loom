@@ -5,7 +5,7 @@ import { compareByCreatedAtThenName } from "../../../src/saved-items.js";
 import { Button } from "../components/ui/button";
 import { EmptyState, Hint, RetryHint } from "../shared";
 import { useSavedList } from "../lib/use-saved-list";
-import { createWorkflow, deleteWorkflow, listWorkflows, updateWorkflow } from "../lib/workflow-store";
+import { createWorkflow, deleteWorkflow, listWorkflowRuns, listWorkflows, updateWorkflow } from "../lib/workflow-store";
 import { NEW_WORKFLOW_ROUTE, workflowPath } from "../lib/hash-router";
 import { WorkflowDetail } from "./workflow-detail";
 import type { WorkflowResources } from "./workflow-form";
@@ -13,7 +13,7 @@ import type { WorkflowResources } from "./workflow-form";
 const text = S.workflows;
 export function WorkflowsScreen({ id, resources, navigate, onDirtyChange, onDelete }: {
   id: string; resources: WorkflowResources; navigate: (path: string) => void; onDirtyChange: (dirty: boolean) => void;
-  onDelete: (name: string, run: () => Promise<void>) => void;
+  onDelete: (name: string, run: () => Promise<void>, busyMessage: () => Promise<string>) => void;
 }) {
   const { items, add, remove, reload, loading, loadError } = useSavedList(listWorkflows, compareByCreatedAtThenName);
   const selected = items.find((item) => item.id === id);
@@ -37,7 +37,10 @@ export function WorkflowsScreen({ id, resources, navigate, onDirtyChange, onDele
     <section className="schedules-pane">
       {isNew || selected ? <WorkflowDetail key={id} initial={isNew ? undefined : selected} resources={resources}
         onSave={save} onDirtyChange={onDirtyChange} onDelete={() => {
-          if (selected) onDelete(selected.name, async () => { await deleteWorkflow(selected.id); remove(selected.id); });
+          if (selected) onDelete(selected.name, async () => { await deleteWorkflow(selected.id); remove(selected.id); }, async () => {
+            const runs = await listWorkflowRuns(selected.id);
+            return runs[0]?.status === "paused" ? text.deletePaused : text.deleteRunning;
+          });
         }} /> : <EmptyState className="schedules-center">
         {!loading && !loadError && (!items.length && !id ? <><Workflow aria-hidden="true" className="empty-icon" />
           <h2>{text.empty}</h2><Hint>{text.emptyHint}</Hint>{newButton}</> : <p>{id ? text.notFound : text.select}</p>)}

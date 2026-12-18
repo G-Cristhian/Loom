@@ -20,14 +20,16 @@ afterEach(async () => {
 function fixture() {
   const saved: SavedWorkflow = { ...workflowInput({ steps: [
     workflowStep({ prompt: "Start {{output}} and {{output}}" }),
-    workflowStep({ id: "two", prompt: "{{output}} then {{output}}", pauseForReview: true }),
+    workflowStep({ id: "two", prompt: "{{output}} then {{output}}" }),
     workflowStep({ id: "three", prompt: "Finish {{output}}" }),
   ] }), id: "review", createdAt: workflowDate, updatedAt: workflowDate };
   const items = new Map([[saved.id, saved]]);
   const writes: WorkflowRun[] = [];
+  const runs = new Map<string, WorkflowRun>();
   const workflows = {
+    listRuns: vi.fn(async (id: unknown) => runs.has(id as string) ? [structuredClone(runs.get(id as string)!)] : []),
     get: vi.fn(async (id: unknown) => items.get(id as string)),
-    writeRun: vi.fn(async (_id: unknown, run: WorkflowRun, _createdAt: string) => { writes.push(structuredClone(run)); return true; }),
+    writeRun: vi.fn(async (_id: unknown, run: WorkflowRun, _createdAt: string) => { writes.push(structuredClone(run)); runs.set(_id as string, structuredClone(run)); return true; }),
   };
   const callbacks: ((event: SessionEvent) => void)[] = [];
   const send = vi.fn<Parameters<typeof createWorkflowRunner>[0]["runner"]["send"]>(async (_id, _input, emit) => {
@@ -43,9 +45,9 @@ function fixture() {
   const waitSend = async (count: number) => { await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(count), { interval: 1 }); };
   const waitEnd = async () => { await vi.waitFor(() => expect(engine.isRunning(saved.id)).toBe(false), { interval: 1 }); };
   const done = (index: number, response = "Reply") => callbacks[index]({ type: "done", sessionId: "temporary", message: { id: "reply", role: "agent", text: response, createdAt: workflowDate } });
-  return { saved, items, workflows, writes, callbacks, send, agents, projects, onRunChanged, onSessionEvent, engine, latest, waitSend, waitEnd, done };
+  return { saved, items, workflows, runs, writes, callbacks, send, agents, projects, onRunChanged, onSessionEvent, engine, latest, waitSend, waitEnd, done };
 }
-it("runs three normal sessions in order, substitutes literal output, ignores review pauses and persists every transition", async () => {
+it("runs three normal sessions in order, substitutes literal output, persists every transition", async () => {
   const f = fixture();
   expect(await f.engine.run(f.saved.id)).toEqual({ ok: true, runId: expect.any(String) });
   expect(f.writes[0]).toMatchObject({ startedAt: workflowDate, status: "running", steps: [{ status: "pending" }, { status: "pending" }, { status: "pending" }] });
@@ -214,4 +216,132 @@ it("waits for a shutdown record to be saved before stop resolves", async () => {
   let stopped = false; const stopping = f.engine.stop().then(() => { stopped = true; }); await writing.promise;
   expect(stopped).toBe(false); expect(f.engine.isRunning(f.saved.id)).toBe(true);
   saved.resolve(); await stopping; expect(f.latest().steps[0].error).toBe(S.workflows.runErrors.closedDuringRun);
+});
+
+async function pausedFixture() {
+  const f = fixture(); f.saved.steps[0].pauseForReview = true;
+  await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0, "  First\nreply  "); await f.waitEnd();
+  expect(f.latest().status).toBe("paused");
+  return f;
+}
+it("pauses after a flagged step, saves its reply and releases the slot for two other workflows", async () => {
+  const f = await pausedFixture();
+  expect(f.latest()).toMatchObject({ status: "paused", steps: [
+    { status: "done", pauseForReview: true, response: "  First\nreply  ", sessionId: "session-1" },
+    { status: "pending", prompt: "{{output}} then {{output}}" }, { status: "pending" },
+  ] });
+  expect(f.latest()).not.toHaveProperty("finishedAt"); expect(f.latest().steps[1]).not.toHaveProperty("pauseForReview");
+  expect(f.send).toHaveBeenCalledTimes(1);
+  expect(f.onRunChanged).toHaveBeenLastCalledWith({ workflowId: f.saved.id, run: f.latest() });
+  expect(await f.engine.run(f.saved.id)).toEqual({ ok: false, reason: "alreadyRunning" });
+  for (const id of ["second", "third"]) f.items.set(id, { ...f.saved, id });
+  expect(await f.engine.run("second")).toMatchObject({ ok: true });
+  expect(await f.engine.run("third")).toMatchObject({ ok: true }); await f.waitSend(3);
+  const paused = structuredClone(f.runs.get(f.saved.id));
+  expect(await f.engine.continue(f.saved.id, paused!.id)).toEqual({ ok: false, reason: "limit" });
+  expect(f.runs.get(f.saved.id)).toEqual(paused); expect(f.send).toHaveBeenCalledTimes(3);
+  expect(await f.engine.stopRun(f.saved.id, paused!.id)).toEqual({ ok: true });
+  expect(f.engine.isRunning("second")).toBe(true); expect(f.engine.isRunning("third")).toBe(true);
+});
+it("continues using the saved reply, pauses again and finishes a flagged last step", async () => {
+  const f = fixture(); for (const step of f.saved.steps) step.pauseForReview = true;
+  await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0, "First"); await f.waitEnd();
+  const runId = f.latest().id;
+  expect(await f.engine.continue(f.saved.id, runId)).toEqual({ ok: true }); await f.waitSend(2);
+  expect(f.send.mock.calls[1][1]).toMatchObject({ text: "First then First" });
+  f.done(1, "Second"); await f.waitEnd();
+  expect(f.latest()).toMatchObject({ status: "paused", steps: [{ status: "done" }, { status: "done", response: "Second" }, { status: "pending" }] });
+  expect(await f.engine.continue(f.saved.id, runId)).toEqual({ ok: true }); await f.waitSend(3);
+  expect(f.send.mock.calls[2][1]).toMatchObject({ text: "Finish Second" }); f.done(2, "Last"); await f.waitEnd();
+  expect(f.latest()).toMatchObject({ id: runId, status: "done", finishedAt: expect.any(String) });
+});
+it("finishes a single flagged step without pausing", async () => {
+  const f = fixture(); f.saved.steps = [workflowStep({ pauseForReview: true })];
+  await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0); await f.waitEnd();
+  expect(f.latest().status).toBe("done"); expect(f.writes.some((run) => run.status === "paused")).toBe(false);
+});
+it("never pauses after a failed flagged step", async () => {
+  const f = fixture(); f.saved.steps[0].pauseForReview = true;
+  await f.engine.run(f.saved.id); await f.waitSend(1); f.callbacks[0]({ type: "error", code: "failed", sessionId: "session-1" }); await f.waitEnd();
+  expect(f.latest().status).toBe("failed"); expect(f.writes.some((run) => run.status === "paused")).toBe(false);
+});
+it("stops a paused run, cancels the rest, emits the saved result and allows a new run", async () => {
+  const f = await pausedFixture(); const paused = structuredClone(f.latest());
+  expect(await f.engine.stopRun(f.saved.id, paused.id)).toEqual({ ok: true });
+  expect(f.latest()).toMatchObject({ status: "stopped", finishedAt: expect.any(String), steps: [paused.steps[0], { status: "cancelled" }, { status: "cancelled" }] });
+  expect(f.onRunChanged).toHaveBeenLastCalledWith({ workflowId: f.saved.id, run: f.latest() });
+  expect(f.send).toHaveBeenCalledTimes(1);
+  expect(await f.engine.continue(f.saved.id, paused.id)).toEqual({ ok: false, reason: "notPaused" });
+  expect(await f.engine.stopRun(f.saved.id, paused.id)).toEqual({ ok: false, reason: "notPaused" });
+  expect(await f.engine.run(f.saved.id)).toMatchObject({ ok: true }); await f.waitSend(2);
+});
+it("lets only one double Continue start the next session", async () => {
+  const f = await pausedFixture(); const runId = f.latest().id;
+  expect(await Promise.all([f.engine.continue(f.saved.id, runId), f.engine.continue(f.saved.id, runId)]))
+    .toEqual([{ ok: true }, { ok: false, reason: "notPaused" }]);
+  await f.waitSend(2); expect(f.send.mock.calls[1][1]).toMatchObject({ text: "  First\nreply   then   First\nreply  " });
+  f.done(1); await f.waitSend(3); f.done(2); await f.waitEnd();
+});
+it.each(["continue", "stopRun"] as const)("refuses %s for running, done, missing and older runs", async (method) => {
+  const f = fixture(); f.saved.steps = [f.saved.steps[0]];
+  await f.engine.run(f.saved.id); await f.waitSend(1); const id = f.latest().id;
+  expect(await f.engine[method](f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
+  f.done(0); await f.waitEnd();
+  expect(await f.engine[method](f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
+  expect(await f.engine[method](f.saved.id, "missing-run")).toEqual({ ok: false, reason: "notPaused" });
+  expect(await f.engine[method]("missing", id)).toEqual({ ok: false, reason: "notFound" });
+  f.workflows.listRuns.mockResolvedValueOnce([{ ...f.latest(), id: "newer" }, { ...f.latest(), status: "paused" }]);
+  expect(await f.engine[method](f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
+});
+it("continues with the run snapshot after workflow edits replace prompts, agents, projects and pause flags", async () => {
+  const f = fixture(); f.saved.steps[0].pauseForReview = true; f.saved.steps[1].pauseForReview = true; f.saved.steps[1].projectId = "app";
+  await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0, "Original"); await f.waitEnd();
+  const runId = f.latest().id;
+  f.saved.steps = [workflowStep({ agentId: "new-agent", projectId: "new-project", prompt: "Changed" })];
+  expect(await f.engine.continue(f.saved.id, runId)).toEqual({ ok: true }); await f.waitSend(2);
+  expect(f.send.mock.calls[1][1]).toEqual({ agentId: "ada", projectId: "app", text: "Original then Original" });
+  f.done(1); await f.waitEnd(); expect(f.latest().status).toBe("paused");
+  expect(f.latest().steps[2].prompt).toBe("Finish {{output}}");
+});
+it.each(["agent", "project", "folder"] as const)("checks the next step's %s again on Continue", async (resource) => {
+  const f = fixture(); f.saved.steps[0].pauseForReview = true; f.saved.steps[1].projectId = "app";
+  await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0); await f.waitEnd();
+  if (resource === "agent") f.agents.get.mockResolvedValue(undefined!);
+  else if (resource === "project") f.projects.get.mockResolvedValue(undefined!);
+  else f.projects.get.mockResolvedValue({ ...await f.projects.get(), localPath: join(root, "missing") });
+  expect(await f.engine.continue(f.saved.id, f.latest().id)).toEqual({ ok: true }); await f.waitEnd();
+  expect(f.send).toHaveBeenCalledTimes(1);
+  expect(f.latest()).toMatchObject({ status: "failed", steps: [{ status: "done" }, { status: "failed" }, { status: "cancelled" }] });
+  const reason = resource === "agent" ? "agentDeleted" : resource === "project" ? "projectDeleted" : "projectUnavailable";
+  expect(f.latest().steps[1].error).toBe(S.workflows.runErrors.resource(S.schedules.reasons[reason], resource === "agent" ? "ada" : "app"));
+});
+it("applies the prompt length and session timeout limits after Continue", async () => {
+  const f = fixture(); f.saved.steps[0].pauseForReview = true;
+  await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0, "x".repeat(MAX_MESSAGE_TEXT)); await f.waitEnd();
+  await f.engine.continue(f.saved.id, f.latest().id); await f.waitEnd();
+  expect(f.latest().steps[1]).toMatchObject({ status: "failed", error: S.workflows.runErrors.promptTooLong });
+  expect(f.send).toHaveBeenCalledTimes(1);
+  const g = await pausedFixture(); await g.engine.continue(g.saved.id, g.latest().id); await g.waitSend(2);
+  expect(g.send.mock.calls[1][3]?.timeoutMs).toBe(RUN_TIMEOUT_MS);
+});
+it("leaves paused runs unchanged at quit and refuses subsequent controls", async () => {
+  const f = await pausedFixture(); const paused = structuredClone(f.latest()); const count = f.writes.length;
+  await f.engine.stop(); expect(f.writes).toHaveLength(count); expect(f.latest()).toEqual(paused);
+  expect(await f.engine.continue(f.saved.id, paused.id)).toEqual({ ok: false, reason: "notRunning" });
+  expect(await f.engine.stopRun(f.saved.id, paused.id)).toEqual({ ok: false, reason: "notRunning" });
+});
+it.each(["continue", "stopRun"] as const)("keeps the pause when %s cannot save, then allows a retry", async (method) => {
+  const f = await pausedFixture(); const paused = structuredClone(f.latest());
+  f.workflows.writeRun.mockRejectedValueOnce(new Error("disk"));
+  await expect(f.engine[method](f.saved.id, paused.id)).rejects.toThrow(); await f.waitEnd();
+  expect(f.latest()).toEqual(paused); expect(f.send).toHaveBeenCalledTimes(1);
+  expect(await f.engine[method](f.saved.id, paused.id)).toEqual({ ok: true });
+});
+it("rejects Stop and Run during a pending Continue without overwriting progress", async () => {
+  const f = await pausedFixture(); const id = f.latest().id; const read = deferred<WorkflowRun[]>();
+  f.workflows.listRuns.mockReturnValueOnce(read.promise);
+  const continuing = f.engine.continue(f.saved.id, id);
+  expect(await f.engine.stopRun(f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
+  expect(await f.engine.run(f.saved.id)).toEqual({ ok: false, reason: "alreadyRunning" });
+  read.resolve([f.latest()]); expect(await continuing).toEqual({ ok: true }); await f.waitSend(2);
 });

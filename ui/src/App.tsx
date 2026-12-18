@@ -44,7 +44,7 @@ import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
 
 type DeleteDescriptor = {
   name: string; title: string; description: string; confirmLabel: string; cancelLabel: string;
-  errorMessage: string; busyErrorMessage?: string; run: () => Promise<void>; returnTo?: string;
+  errorMessage: string; busyErrorMessage?: () => Promise<string>; run: () => Promise<void>; returnTo?: string;
 };
 
 function findRouted<T extends { id: string }>(items: T[], route: { id: string } | null): T | undefined {
@@ -142,8 +142,8 @@ export function App() {
       await pendingDelete.run();
       setDeleteOpen(false);
       router.leave(pendingDelete.returnTo ?? "#/");
-    } catch (error) { setDeleteError(error instanceof StorageError && error.code === "busy"
-      ? pendingDelete.busyErrorMessage ?? pendingDelete.errorMessage : pendingDelete.errorMessage); }
+    } catch (error) { setDeleteError(error instanceof StorageError && error.code === "busy" && pendingDelete.busyErrorMessage
+      ? await pendingDelete.busyErrorMessage().catch(() => pendingDelete.errorMessage) : pendingDelete.errorMessage); }
     finally { setDeleting(false); }
   }
 
@@ -231,9 +231,9 @@ export function App() {
       agents, projects, agentsLoading: loading, agentsError: loadError,
       projectsLoading: projectLoading, projectsError: projectLoadError,
       onRetry: retryResources,
-    }} onDelete={(name, run) => openDelete({
+    }} onDelete={(name, run, busyMessage) => openDelete({
       name, title: S.workflows.deleteTitle, description: S.workflows.deleteDescription,
-      confirmLabel: S.workflows.form.delete, cancelLabel: S.builder.cancel, errorMessage: S.workflows.deleteError, busyErrorMessage: S.workflows.deleteRunning,
+      confirmLabel: S.workflows.form.delete, cancelLabel: S.builder.cancel, errorMessage: S.workflows.deleteError, busyErrorMessage: busyMessage,
       run, returnTo: "#/workflows",
     })} />;
   } else if (scheduleRoute) {
