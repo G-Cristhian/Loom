@@ -21,7 +21,8 @@ export class SessionFileStore extends SafeDirectory {
     return this.queued(async () => {
       this.summaries ??= new Map((await this.listJsonFolders(this.directory, "session.json", normalizeSession))
         .map((session) => [session.id, sessionSummary(session)]));
-      return [...this.summaries.values()].map((summary) => ({ ...summary }))
+      return [...this.summaries.values()].map((summary) => ({ ...summary,
+        ...(summary.usage ? { usage: { ...summary.usage } } : {}) }))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
     });
   }

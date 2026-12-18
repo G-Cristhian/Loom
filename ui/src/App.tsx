@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Calendar, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Calendar, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -20,6 +20,7 @@ import { ProfilePage } from "./profile-page";
 import { TopbarAvatar } from "./topbar-avatar";
 import { SchedulesScreen } from "./schedules/schedules-screen";
 import { SessionsScreen } from "./sessions/sessions-screen";
+import { UsageScreen } from "./usage/usage-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
 import { TypedItemList } from "./typed-item-list";
@@ -55,6 +56,7 @@ const sections = [
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
   { route: "#/schedules", label: S.nav.schedules, icon: Calendar },
+  { route: "#/usage", label: S.nav.usage, icon: ChartColumn },
   { route: "#/files", label: S.nav.files, icon: Files },
 ];
 
@@ -87,7 +89,7 @@ export function App() {
   const sessionRoute = parseSessionRoute(router.route);
   const scheduleRoute = parseScheduleRoute(router.route);
   const [agents, setAgents] = useState<SavedAgent[]>([]);
-  const { items: projects, add: addProjects, remove: removeProject,
+  const { items: projects, add: addProjects, remove: removeProject, reload: reloadProjects,
     loading: projectLoading, loadError: projectLoadError } = useSavedList(listProjects, compareByCreatedAtThenName);
   const { items: templates, add: addTemplates, remove: removeTemplate, reload: reloadTemplates,
     loading: templateLoading, loadError: templateLoadError } = useSavedList(listTemplates, compareTemplates);
@@ -103,6 +105,7 @@ export function App() {
     loading: teamLoading, loadError: teamLoadError } = useSavedList(listTeams, compareByCreatedAtThenName);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [agentRetry, setAgentRetry] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<DeleteDescriptor | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -115,7 +118,7 @@ export function App() {
       if (!cancelled) setLoadError(true);
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [agentRetry]);
 
   function openDelete(descriptor: DeleteDescriptor) {
     setPendingDelete(descriptor);
@@ -198,6 +201,14 @@ export function App() {
   } else if (router.route === "#/profile") {
     content = <ProfilePage profile={profile} agents={agents} projects={projects} resourcesUnavailable={loading || projectLoading || loadError || projectLoadError}
       onSave={async (changes) => setProfile(await saveProfile(changes))} />;
+  } else if (router.route === "#/usage") {
+    showsAgentLoadError = true;
+    showsProjectLoadError = true;
+    content = <UsageScreen agents={agents} projects={projects} loadingResources={loading || projectLoading}
+      resourcesError={loadError || projectLoadError} onRetryResources={() => {
+        if (loadError) { setLoading(true); setLoadError(false); setAgentRetry((value) => value + 1); }
+        if (projectLoadError) reloadProjects();
+      }} />;
   } else if (router.route === "#/files") {
     content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}
       onRetry={reloadTemplates}
