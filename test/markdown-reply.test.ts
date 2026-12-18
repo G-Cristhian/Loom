@@ -57,12 +57,16 @@ it("renders an unfinished fence and updates it without throwing", () => {
   expect(view.container.querySelector(".hljs-string")?.textContent).toBe('"yes"');
 });
 
-it("does not render raw HTML or create image resources", () => {
+it("keeps raw HTML literal without creating elements or image resources", () => {
   const create = vi.spyOn(document, "createElement");
-  const { container } = reply('<script>alert(1)</script>\n\n<img src="https://example.com/pixel" onerror="alert(1)">\n\n<iframe src="https://example.com"></iframe>');
-  expect(container.querySelector("script, img, iframe")).toBeNull();
+  const text = 'Return a Vec<String> or use <br> here.\n\n<script>alert(1)</script>\n\n<img src="https://example.com/pixel" onerror="alert(1)">\n\n<iframe src="https://example.com"></iframe>\n\n<details>\n<summary>Title</summary>\nHidden text\n</details>';
+  const { container } = reply(text);
+  for (const literal of ["<String>", "<br>", "<script>alert(1)</script>", "<details>\n<summary>Title</summary>\nHidden text\n</details>"]) {
+    expect(container.textContent).toContain(literal);
+  }
+  expect(container.querySelector("script, img, iframe, details, br")).toBeNull();
   expect(document.querySelector('link[rel="preload"][as="image"]')).toBeNull();
-  expect(create.mock.calls.some(([tag]) => ["script", "img", "iframe"].includes(tag))).toBe(false);
+  expect(create.mock.calls.some(([tag]) => ["script", "img", "iframe", "details", "br"].includes(tag))).toBe(false);
 });
 
 it.each([
@@ -80,7 +84,8 @@ it.each([
   expect(create.mock.calls.some(([tag]) => String(tag) === "img")).toBe(false);
 });
 
-it.each(["javascript:alert%281%29", "file:///tmp/fixture", "mailto:person@example.com", "custom:open", "/relative", "relative", "//example.com", "#section"])(
+it.each(["javascript:alert%281%29", "file:///tmp/fixture", "mailto:person@example.com", "custom:open", "/relative", "relative", "//example.com", "#section",
+  "https://user:pw@host", "https://user@host", "https://:pw@host", "https://example.com/" + "x".repeat(2030)])(
   "renders %s as text, never as a clickable link", (url) => {
     reply(`[Label](${url})`);
     expect(screen.getByText("Label")).toBeTruthy();
@@ -114,11 +119,6 @@ it("routes a middle click through preload and prevents auxiliary navigation", ()
 it("prevents Enter navigation and opens once for a keyboard activation", async () => {
   reply("[Documentation](https://example.com/docs)");
   const link = screen.getByRole("link");
-  const event = createEvent.keyDown(link, { key: "Enter", bubbles: true, cancelable: true });
-  fireEvent(link, event);
-  expect(event.defaultPrevented).toBe(true);
-  expect(open).toHaveBeenCalledExactlyOnceWith("https://example.com/docs");
-  open.mockClear();
   link.focus();
   await userEvent.setup().keyboard("{Enter}");
   expect(open).toHaveBeenCalledExactlyOnceWith("https://example.com/docs");
@@ -135,8 +135,8 @@ it.each(["rejected", "error"])("catches a %s open and allows retry", async (fail
   else open.mockResolvedValueOnce({ ok: false, code: "storage" });
   reply("[Documentation](https://example.com/docs)");
   fireEvent.click(screen.getByRole("link"));
-  expect(await screen.findByRole("status")).toHaveProperty("textContent", S.sessions.linkError);
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", S.sessions.linkError);
   fireEvent.click(screen.getByRole("link"));
-  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(open).toHaveBeenCalledTimes(2);
 });

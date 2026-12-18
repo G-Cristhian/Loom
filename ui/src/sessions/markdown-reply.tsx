@@ -4,23 +4,20 @@ import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import type { Element, Root } from "hast";
 import { S } from "../../../src/strings";
+import { openableUrl } from "../../../src/openable-url";
 import { openLink } from "../lib/links";
 
 function MarkdownLink({ href, title, children }: ComponentProps<"a">) {
   const [failed, setFailed] = useState(false);
-  let url: URL;
-  try { url = new URL(href ?? ""); }
-  catch { return <>{children}</>; }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return <>{children}</>;
+  if (!openableUrl(href)) return <>{children}</>;
   function open(event: SyntheticEvent) {
     event.preventDefault();
     setFailed(false);
     void openLink(href!).catch(() => setFailed(true));
   }
   return <><a href={href} title={title} rel="noreferrer" onClick={open}
-    onAuxClick={(event) => { event.preventDefault(); if (event.button === 1) open(event); }}
-    onKeyDown={(event) => { if (event.key === "Enter") open(event); }}>{children}</a>
-    {failed && <span className="error" role="status">{S.sessions.linkError}</span>}</>;
+    onAuxClick={(event) => { event.preventDefault(); if (event.button === 1) open(event); }}>{children}</a>
+    {failed && <span className="error" role="alert">{S.sessions.linkError}</span>}</>;
 }
 
 // Convert images before URL filtering so a missing alt still displays the original URL as text.
@@ -46,5 +43,5 @@ const rehypePlugins: ComponentProps<typeof Markdown>["rehypePlugins"] = [imagesA
 
 export const MarkdownReply = memo(function MarkdownReply({ text }: { text: string }) {
   return <div className="markdown-reply"><Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins}
-    components={components} skipHtml>{text}</Markdown></div>;
+    components={components}>{text}</Markdown></div>;
 });

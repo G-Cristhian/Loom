@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
-import { SessionChat } from "../ui/src/sessions/session-chat";
+import { SessionChat, STREAMING_MARKDOWN_INTERVAL_MS } from "../ui/src/sessions/session-chat";
 import { S } from "../src/strings.js";
 import type { SessionErrorCode } from "../src/sessions/session.js";
 import { normalizeSession } from "../src/sessions/session.js";
@@ -164,21 +164,24 @@ it("follows streaming content until the reader scrolls up, and resumes at the bo
   const f = await fixture(); const session = await f.saved();
   const props = { session, agent: savedAgent(), agentsReady: true, sending: false, onSend: vi.fn(async () => true), error: false,
     turn: { running: true, text: "First",  } };
-  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  vi.useFakeTimers();
   const view = render(createElement(SessionChat, props));
   const feed = screen.getByRole("log");
   Object.defineProperties(feed, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
   view.rerender(createElement(SessionChat, { ...props, turn: { ...props.turn, text: "First next" } }));
   expect(feed.scrollTop).not.toBe(1000);
+  await act(async () => { await vi.advanceTimersByTimeAsync(STREAMING_MARKDOWN_INTERVAL_MS); });
   act(() => vi.advanceTimersToNextFrame());
   expect(feed.scrollTop).toBe(1000);
   feed.scrollTop = 100; fireEvent.scroll(feed);
   view.rerender(createElement(SessionChat, { ...props, turn: { ...props.turn, text: "First next more" } }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(STREAMING_MARKDOWN_INTERVAL_MS); });
   act(() => vi.advanceTimersToNextFrame());
   expect(feed.scrollTop).toBe(100);
   feed.scrollTop = 800; fireEvent.scroll(feed);
   view.rerender(createElement(SessionChat, { ...props, turn: { ...props.turn, text: "First next more end" } }));
   expect(feed.scrollTop).not.toBe(1000);
+  await act(async () => { await vi.advanceTimersByTimeAsync(STREAMING_MARKDOWN_INTERVAL_MS); });
   act(() => vi.advanceTimersToNextFrame());
   expect(feed.scrollTop).toBe(1000);
 });
@@ -243,13 +246,13 @@ it("applies append and replace deltas without relying on the saved backend", asy
     f.emitSession({ sessionId: saved.id, type: "delta", text: "One" });
     f.emitSession({ sessionId: saved.id, type: "delta", text: " two" });
   });
-  expect(feed.getByText("One two")).toBeTruthy();
+  expect(await feed.findByText("One two")).toBeTruthy();
   await act(async () => f.emitSession({ sessionId: saved.id, type: "delta", text: "Replacement", replace: true }));
-  expect(feed.getByText("Replacement")).toBeTruthy(); expect(feed.queryByText("One two")).toBeNull();
+  expect(await feed.findByText("Replacement")).toBeTruthy(); expect(feed.queryByText("One two")).toBeNull();
   await act(async () => f.emitSession({ sessionId: saved.id, type: "delta", text: " next" }));
-  expect(feed.getByText("Replacement next")).toBeTruthy();
+  expect(await feed.findByText("Replacement next")).toBeTruthy();
   await act(async () => f.emitSession({ sessionId: saved.id, type: "delta", text: "", replace: true }));
-  expect(feed.queryByText("Replacement next")).toBeNull();
+  await waitFor(() => expect(feed.queryByText("Replacement next")).toBeNull());
   expect(f.sessions.get).toHaveBeenCalledOnce(); expect(f.sessions.list).toHaveBeenCalledOnce();
 });
 it("keeps a completed reply when it arrives during a pending session fetch", async () => {
@@ -452,9 +455,9 @@ it("formats every agent reply, preserves plain messages and notices, and toggles
   expect(replies()[2].querySelector(".profile-text")?.textContent).toBe(streaming + " more");
   await user.click(button(S.sessions.viewFormatted));
   expect(button(S.sessions.viewSource).getAttribute("aria-pressed")).toBe("false");
-  expect(feed.querySelectorAll(".markdown-reply")).toHaveLength(3);
+  await waitFor(() => expect(feed.querySelectorAll(".markdown-reply")).toHaveLength(3));
   expect(log.getByRole("heading", { name: "Saved reply" })).toBeTruthy();
-  expect(log.getByRole("heading", { name: "Streaming reply" })).toBeTruthy();
+  expect(await log.findByRole("heading", { name: "Streaming reply" })).toBeTruthy();
   expect(log.getByText("Partial reply").tagName).toBe("EM");
   expect(feed.querySelector(".session-user")?.textContent).toBe(userText);
   expect(log.getByText(notice).tagName).toBe("P");
@@ -474,7 +477,7 @@ it("resets View source when another session is opened, including when returning"
     await user.click(screen.getByRole("link", { name: `Ada ${title}` }));
     await screen.findByRole("heading", { name: title });
     expect(button(S.sessions.viewSource).getAttribute("aria-pressed")).toBe("false");
-    expect(within(screen.getByRole("log")).getByText("Formatted answer").tagName).toBe("STRONG");
+    expect((await within(screen.getByRole("log")).findByText("Formatted answer")).tagName).toBe("STRONG");
   }
 });
 
@@ -497,7 +500,7 @@ it("loads Markdown from an existing session file without writing it", async () =
   await user.click(button(S.sessions.viewSource));
   expect(feed.getByText(saved.messages[1].text, { exact: true, normalizer: (text) => text })).toBeTruthy();
   await user.click(button(S.sessions.viewFormatted));
-  expect(feed.getByRole("heading", { name: "Saved Markdown" })).toBeTruthy();
+  expect(await feed.findByRole("heading", { name: "Saved Markdown" })).toBeTruthy();
   expect(await fs.readFile(file, "utf8")).toBe(original);
   const after = await fs.stat(file);
   expect([after.mtimeMs, after.ctimeMs, after.ino]).toEqual([before.mtimeMs, before.ctimeMs, before.ino]);
