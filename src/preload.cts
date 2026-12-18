@@ -72,7 +72,7 @@ const bridge: LoomBridge = {
     delete: (id) => ipcRenderer.invoke("schedules:delete", id),
     listRuns: (id) => ipcRenderer.invoke("schedules:listRuns", id),
     runNow: (id) => ipcRenderer.invoke("schedules:runNow", id),
-    skipNext: (id) => ipcRenderer.invoke("schedules:skipNext", id),
+    skipNext: (id, expectedSlot) => ipcRenderer.invoke("schedules:skipNext", id, expectedSlot),
     status: (id) => ipcRenderer.invoke("schedules:status", id),
     onStatusChanged: (callback) => {
       const listener = (_event: unknown, id: unknown) => { if (validId(id)) callback(id); };

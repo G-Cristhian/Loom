@@ -20,6 +20,7 @@ export const S = {
       notFound: "This schedule no longer exists.", alreadyRunning: "This schedule is already running.",
       notRunning: "The scheduler isn't running.", disabled: "This schedule is disabled.",
       noUpcomingSlot: "There's no upcoming run to skip.", alreadySkipped: "The next run is already skipped.",
+      slotChanged: "The next run changed. Check the time and try again.",
     },
     reasons: {
       manualSkip: "Skipped by hand",

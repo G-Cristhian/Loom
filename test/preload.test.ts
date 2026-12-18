@@ -235,7 +235,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     offStatus(); renderer.emit("schedules:statusChanged", {}, "review");
     expect(statusChanged).toHaveBeenCalledOnce();
     expect(await bridge.schedules.runNow("review")).toEqual({ ok: true, value: { ok: false, reason: "notRunning" } });
-    expect(await bridge.schedules.skipNext("review")).toEqual({ ok: true, value: { ok: false, reason: "noUpcomingSlot" } });
+    expect(await bridge.schedules.skipNext("review", "2026-12-19T15:00:00.000Z")).toEqual({ ok: true, value: { ok: false, reason: "noUpcomingSlot" } });
     expect(await bridge.schedules.status("review")).toEqual({ ok: true, value: { running: false } });
     const offRuns = bridge.schedules.onRunsChanged(changed);
     for (const id of ["review", "a".repeat(64) + "-2", "../bad", "A", "", null, {}]) {

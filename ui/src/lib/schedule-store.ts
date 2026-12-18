@@ -13,7 +13,7 @@ export function onScheduleRunsChanged(callback: (id: string) => void): () => voi
 }
 
 export function runScheduleNow(id: string): Promise<RunNowResult> { return request(() => window.loom.schedules.runNow(id)); }
-export function skipNextScheduleRun(id: string): Promise<SkipNextResult> { return request(() => window.loom.schedules.skipNext(id)); }
+export function skipNextScheduleRun(id: string, expectedSlot: string): Promise<SkipNextResult> { return request(() => window.loom.schedules.skipNext(id, expectedSlot)); }
 export function scheduleStatus(id: string): Promise<ScheduleStatus> { return request(() => window.loom.schedules.status(id)); }
 export function onScheduleStatusChanged(callback: (id: string) => void): () => void {
   return window.loom.schedules.onStatusChanged(callback);

@@ -36,31 +36,30 @@ export function ScheduleControls({ schedule }: { schedule: SavedSchedule }) {
     try {
       const result = await runScheduleNow(id);
       if (result.ok) {
-        ++request.current;
         setStatus((current) => ({ ...current, running: true }));
       } else setError(text[result.reason]);
       reload.current();
     } catch { setError(text.runError); }
     finally { setRunningCall(false); }
   }
-  async function skip() {
+  async function skip(expectedSlot: string) {
     setError(""); setSkippingCall(true);
     try {
-      const result = await skipNextScheduleRun(id);
+      const result = await skipNextScheduleRun(id, expectedSlot);
       if (result.ok) {
-        ++request.current;
         setStatus((current) => ({ running: false, ...current, skippedRun: result.slot }));
-      } else setError(text[result.reason]);
+      } else setError(result.reason === "notRunning" ? text.skipError : text[result.reason]);
       reload.current();
     } catch { setError(text.skipError); }
     finally { setSkippingCall(false); }
   }
+  const nextRun = status?.nextRun;
   return <div className="button-row flex-wrap">
     <Button type="button" disabled={runningCall || status === undefined || status.running} onClick={() => { void runNow(); }}>
       {status?.running ? text.running : text.runNow}
     </Button>
-    {enabled && (status?.skippedRun ? <Hint>{text.skipped(status.skippedRun)}</Hint> : status?.nextRun &&
-      <Button type="button" variant="outline" disabled={skippingCall} onClick={() => { void skip(); }}>{text.skip(status.nextRun)}</Button>)}
+    {enabled && (status?.skippedRun ? <Hint>{text.skipped(status.skippedRun)}</Hint> : nextRun &&
+      <Button type="button" variant="outline" disabled={skippingCall} onClick={() => { void skip(nextRun); }}>{text.skip(nextRun)}</Button>)}
     {error && <Hint error>{error}</Hint>}
     {statusError && <RetryHint onRetry={() => reload.current()}>{text.statusError}</RetryHint>}
   </div>;

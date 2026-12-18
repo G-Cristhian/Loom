@@ -169,7 +169,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     delete: vi.fn((id: string) => invoke<void>("schedules:delete", id)),
     listRuns: vi.fn((id: string) => invoke<ScheduleRun[]>("schedules:listRuns", id)),
     runNow: vi.fn((id: string) => invoke<RunNowResult>("schedules:runNow", id)),
-    skipNext: vi.fn((id: string) => invoke<SkipNextResult>("schedules:skipNext", id)),
+    skipNext: vi.fn((id: string, expectedSlot: string) => invoke<SkipNextResult>("schedules:skipNext", id, expectedSlot)),
     status: vi.fn((id: string) => invoke<ScheduleStatus>("schedules:status", id)),
     onStatusChanged: vi.fn((callback: (id: string) => void) => { statusListeners.add(callback); return () => { statusListeners.delete(callback); }; }),
     onRunsChanged: vi.fn((callback: (id: string) => void) => { runListeners.add(callback); return () => { runListeners.delete(callback); }; }),

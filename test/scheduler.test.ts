@@ -17,6 +17,7 @@ import { deferred, draft, fakeKeychain } from "./agent-fixtures.js";
 import { claudeFixture, codexFixture, geminiFixture, sessionSpawnFixture } from "./cli-fixtures.js";
 import { scheduleDate, scheduleInput } from "./schedule-fixtures.js";
 
+const slotAt = (minutes: number) => new Date(Date.parse(scheduleDate) + minutes * MINUTE).toISOString();
 let root: string;
 const engines: ReturnType<typeof createScheduler>[] = [];
 beforeEach(async () => {
@@ -327,6 +328,17 @@ it("refuses Run now during a scheduled run", async () => {
   expect(await f.engine.runNow(f.saved.id)).toEqual({ ok: false, reason: "alreadyRunning" });
   expect(await f.runs()).toEqual([]);
 });
+it("notifies status changes when a scheduled run starts and ends", async () => {
+  const f = await fixture(); await f.engine.start();
+  expect(f.onStatusChanged).not.toHaveBeenCalled();
+  await f.tick();
+  expect(f.onStatusChanged).toHaveBeenCalledExactlyOnceWith(f.saved.id);
+  expect((await f.engine.status(f.saved.id)).running).toBe(true);
+  await f.done();
+  await vi.waitFor(async () => expect((await f.engine.status(f.saved.id)).running).toBe(false), { interval: 1 });
+  expect(f.onStatusChanged.mock.calls).toEqual([[f.saved.id], [f.saved.id]]);
+  expect((await f.runs())[0].trigger).toBeUndefined();
+});
 it("logs a manual skip at the two-run limit without starting another run", async () => {
   const f = await fixture();
   const second = await f.schedules.create(scheduleInput({ name: "Second", enabled: false }));
@@ -359,12 +371,12 @@ it("saves the next slot and immediate manual history without touching the schedu
   const before = await fs.readFile(path, "utf8"); const stat = await fs.stat(path);
   const slot = "2026-12-16T12:01:00.000Z";
   expect(await f.engine.status(f.saved.id)).toEqual({ running: false, nextRun: slot });
-  expect(await f.engine.skipNext(f.saved.id)).toEqual({ ok: true, slot });
+  expect(await f.engine.skipNext(f.saved.id, slotAt(1))).toEqual({ ok: true, slot });
   expect(await f.engine.status(f.saved.id)).toEqual({ running: false, nextRun: slot, skippedRun: slot });
   expect(await f.state.get()).toEqual({ lastTick: scheduleDate, skips: { [f.saved.id]: { slot, updatedAt: f.saved.updatedAt } } });
   expect(await f.runs()).toMatchObject([{ status: "skipped", trigger: "manual", startedAt: slot, reason: S.schedules.reasons.manualSkip }]);
   expect(f.onRunsChanged).toHaveBeenCalledOnce(); expect(f.onStatusChanged).toHaveBeenCalledOnce();
-  expect(await f.engine.skipNext(f.saved.id)).toEqual({ ok: false, reason: "alreadySkipped" });
+  expect(await f.engine.skipNext(f.saved.id, slotAt(1))).toEqual({ ok: false, reason: "alreadySkipped" });
   await f.tick();
   expect(f.runner.send).not.toHaveBeenCalled(); expect(await f.runs()).toHaveLength(1);
   expect((await f.state.get()).skips).toEqual({}); expect(f.onStatusChanged).toHaveBeenCalledTimes(2);
@@ -373,7 +385,7 @@ it("saves the next slot and immediate manual history without touching the schedu
   expect(await fs.readFile(path, "utf8")).toBe(before); expect((await fs.stat(path)).mtimeMs).toBe(stat.mtimeMs);
 });
 it("persists a skip across a restart without duplicating its history", async () => {
-  const f = await fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id); await f.engine.stop();
+  const f = await fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id, slotAt(1)); await f.engine.stop();
   const engine = createScheduler(f); engines.push(engine); await engine.start();
   expect((await engine.status(f.saved.id)).skippedRun).toBe("2026-12-16T12:01:00.000Z");
   await f.tick(); expect(f.runner.send).not.toHaveBeenCalled(); expect(await f.runs()).toHaveLength(1);
@@ -382,7 +394,7 @@ it("persists a skip across a restart without duplicating its history", async () 
 });
 it.each(["edit", "disable", "delete"])("drops a skip after %s, ignoring it in status before the next save", async (change) => {
   const f = await fixture({ trigger: { kind: "interval", every: 1, unit: "hours" } });
-  await f.engine.start(); await f.engine.skipNext(f.saved.id); vi.setSystemTime(Date.now() + 1000);
+  await f.engine.start(); await f.engine.skipNext(f.saved.id, slotAt(60)); vi.setSystemTime(Date.now() + 1000);
   if (change === "edit") await f.schedules.update(f.saved.id, scheduleInput({ name: "Edited", trigger: f.saved.trigger }));
   else if (change === "disable") await f.schedules.setEnabled(f.saved.id, false);
   else await f.schedules.delete(f.saved.id);
@@ -394,7 +406,7 @@ it.each(["edit", "disable", "delete"])("drops a skip after %s, ignoring it in st
   expect(f.onStatusChanged).toHaveBeenLastCalledWith(f.saved.id);
 });
 it.each([1, 3])("excludes a skipped slot from a window-closed launch gap of %s slots", async (count) => {
-  const f = await fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id); await f.engine.stop();
+  const f = await fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id, slotAt(1)); await f.engine.stop();
   vi.setSystemTime(Date.parse(scheduleDate) + count * MINUTE);
   const engine = createScheduler(f); engines.push(engine); await engine.start();
   const runs = await f.runs();
@@ -410,7 +422,7 @@ it.each([1, 3])("excludes a skipped slot from a window-closed launch gap of %s s
   expect((await f.state.get()).skips).toEqual({}); expect(f.runner.send).not.toHaveBeenCalled();
 });
 it.each(["closed", "asleep", "delayed"])("excludes the skip during a %s gap while the scheduler is alive", async (kind) => {
-  const f = await fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id);
+  const f = await fixture(); await f.engine.start(); await f.engine.skipNext(f.saved.id, slotAt(1));
   if (kind === "closed") f.isWindowOpen.mockReturnValue(false);
   await f.tick(kind === "delayed" ? 2 : 3);
   const missed = (await f.runs()).filter((run) => !run.trigger);
@@ -420,20 +432,51 @@ it.each(["closed", "asleep", "delayed"])("excludes the skip during a %s gap whil
 });
 it("refuses missing, disabled and cron schedules without a slot in 366 days", async () => {
   const f = await fixture({ enabled: false }); await f.engine.start();
-  expect(await f.engine.skipNext("missing")).toEqual({ ok: false, reason: "notFound" });
-  expect(await f.engine.skipNext(f.saved.id)).toEqual({ ok: false, reason: "disabled" });
+  expect(await f.engine.skipNext("missing", slotAt(1))).toEqual({ ok: false, reason: "notFound" });
+  expect(await f.engine.skipNext(f.saved.id, slotAt(1))).toEqual({ ok: false, reason: "disabled" });
   await f.schedules.update(f.saved.id, scheduleInput({ trigger: { kind: "cron", expression: "0 0 29 2 *" } }));
   expect(await f.engine.status(f.saved.id)).toEqual({ running: false });
-  expect(await f.engine.skipNext(f.saved.id)).toEqual({ ok: false, reason: "noUpcomingSlot" });
+  expect(await f.engine.skipNext(f.saved.id, slotAt(1))).toEqual({ ok: false, reason: "noUpcomingSlot" });
   expect(await f.runs()).toEqual([]);
 });
 it("searches strictly after now even on a slot boundary", async () => {
   const f = await fixture(); await f.engine.start(); vi.setSystemTime(Date.parse(scheduleDate) + MINUTE);
-  expect(await f.engine.skipNext(f.saved.id)).toEqual({ ok: true, slot: "2026-12-16T12:02:00.000Z" });
+  expect(await f.engine.skipNext(f.saved.id, slotAt(2))).toEqual({ ok: true, slot: "2026-12-16T12:02:00.000Z" });
+});
+it.each(["time", "edit", "expired skip"])("refuses a stale named slot after %s without state, history or catch-up writes", async (change) => {
+  const f = await fixture(); await f.engine.start();
+  const expectedSlot = (await f.engine.status(f.saved.id)).nextRun!;
+  if (change === "expired skip") await f.engine.skipNext(f.saved.id, expectedSlot);
+  vi.setSystemTime(Date.parse(scheduleDate) + 3 * MINUTE);
+  if (change === "edit") await f.schedules.update(f.saved.id, scheduleInput({ trigger: { kind: "interval", every: 1, unit: "hours" } }));
+  const before = await fs.readFile(join(root, "scheduler.json"), "utf8");
+  const runs = await f.runs();
+  const save = vi.spyOn(f.state, "set"); const write = vi.spyOn(f.schedules, "writeRun");
+  const list = vi.spyOn(f.schedules, "list");
+  expect(await f.engine.skipNext(f.saved.id, expectedSlot)).toEqual({ ok: false, reason: "slotChanged" });
+  expect(save).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled(); expect(list).not.toHaveBeenCalled();
+  expect(f.runner.send).not.toHaveBeenCalled();
+  expect(await fs.readFile(join(root, "scheduler.json"), "utf8")).toBe(before);
+  expect(await f.runs()).toEqual(runs);
+});
+it.each([false, true])("refuses Skip after stop without reading, writing or catching up, expired skip: %s", async (expired) => {
+  const f = await fixture(); await f.engine.start();
+  if (expired) await f.engine.skipNext(f.saved.id, slotAt(1));
+  await f.engine.stop();
+  const before = await fs.readFile(join(root, "scheduler.json"), "utf8");
+  const runs = await f.runs();
+  vi.setSystemTime(Date.parse(scheduleDate) + 3 * MINUTE);
+  const save = vi.spyOn(f.state, "set"); const write = vi.spyOn(f.schedules, "writeRun");
+  const get = vi.spyOn(f.schedules, "get"); const list = vi.spyOn(f.schedules, "list");
+  expect(await f.engine.skipNext(f.saved.id, slotAt(4))).toEqual({ ok: false, reason: "notRunning" });
+  expect(save).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
+  expect(get).not.toHaveBeenCalled(); expect(list).not.toHaveBeenCalled(); expect(f.runner.send).not.toHaveBeenCalled();
+  expect(await fs.readFile(join(root, "scheduler.json"), "utf8")).toBe(before);
+  expect(await f.runs()).toEqual(runs);
 });
 it("serializes simultaneous skip clicks into one entry", async () => {
   const f = await fixture(); await f.engine.start();
-  expect(await Promise.all([f.engine.skipNext(f.saved.id), f.engine.skipNext(f.saved.id)]))
+  expect(await Promise.all([f.engine.skipNext(f.saved.id, slotAt(1)), f.engine.skipNext(f.saved.id, slotAt(1))]))
     .toEqual([{ ok: true, slot: "2026-12-16T12:01:00.000Z" }, { ok: false, reason: "alreadySkipped" }]);
   expect(await f.runs()).toHaveLength(1);
 });
@@ -441,8 +484,17 @@ it.each(["state", "history"])("rejects a failed %s write without leaving an invi
   const f = await fixture(); await f.engine.start();
   if (kind === "state") vi.spyOn(f.state, "set").mockRejectedValueOnce(new Error("write failed"));
   else vi.spyOn(f.schedules, "writeRun").mockRejectedValueOnce(new Error("write failed"));
-  await expect(f.engine.skipNext(f.saved.id)).rejects.toThrow("write failed");
+  await expect(f.engine.skipNext(f.saved.id, slotAt(1))).rejects.toThrow("write failed");
   expect((await f.engine.status(f.saved.id)).skippedRun).toBeUndefined();
   expect((await f.state.get()).skips).toEqual({}); expect(await f.runs()).toEqual([]);
   await f.tick(); expect(f.runner.send).toHaveBeenCalledOnce();
+});
+it("keeps a saved skip when notifying the renderer fails", async () => {
+  const f = await fixture(); await f.engine.start();
+  f.onRunsChanged.mockImplementationOnce(() => { throw new Error("renderer unavailable"); });
+  expect(await f.engine.skipNext(f.saved.id, slotAt(1))).toEqual({ ok: true, slot: slotAt(1) });
+  expect((await f.state.get()).skips[f.saved.id].slot).toBe(slotAt(1));
+  expect(f.onStatusChanged).toHaveBeenCalledExactlyOnceWith(f.saved.id);
+  await f.tick();
+  expect(f.runner.send).not.toHaveBeenCalled(); expect(await f.runs()).toHaveLength(1);
 });

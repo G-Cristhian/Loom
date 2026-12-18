@@ -10,7 +10,7 @@ export interface ScheduleBridge {
   onRunsChanged(callback: (id: string) => void): () => void;
   onStatusChanged(callback: (id: string) => void): () => void;
   runNow(id: string): Promise<StorageResult<RunNowResult>>;
-  skipNext(id: string): Promise<StorageResult<SkipNextResult>>;
+  skipNext(id: string, expectedSlot: string): Promise<StorageResult<SkipNextResult>>;
   status(id: string): Promise<StorageResult<ScheduleStatus>>;
   listRuns(id: string): Promise<StorageResult<ScheduleRun[]>>;
 }

@@ -13,7 +13,7 @@ afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: tru
 const calls: [string, unknown[]][] = [
   ["list", []], ["create", [scheduleInput()]], ["update", ["daily-review", scheduleInput()]],
   ["setEnabled", ["daily-review", false]], ["delete", ["daily-review"]], ["listRuns", ["daily-review"]],
-  ["runNow", ["daily-review"]], ["skipNext", ["daily-review"]], ["status", ["daily-review"]],
+  ["runNow", ["daily-review"]], ["skipNext", ["daily-review", "2026-12-19T15:00:00.000Z"]], ["status", ["daily-review"]],
 ];
 it.each(["unknown", "subframe", "missing", "destroyed"])("rejects a %s sender on every schedule channel", async (kind) => {
   const f = ipcFixture({ schedules: store });
@@ -65,11 +65,24 @@ it("routes manual controls and status through the storage wrapper", async () => 
   };
   const f = ipcFixture({ schedules: store, scheduler });
   expect(await f.invoke("schedules:runNow", "daily-review")).toEqual({ ok: true, value: { ok: false, reason: "alreadyRunning" } });
-  expect(await f.invoke("schedules:skipNext", "daily-review")).toEqual({ ok: true, value: { ok: true, slot: "2026-12-19T15:00:00.000Z" } });
+  expect(await f.invoke("schedules:skipNext", "daily-review", "2026-12-19T15:00:00.000Z")).toEqual({ ok: true, value: { ok: true, slot: "2026-12-19T15:00:00.000Z" } });
   expect(await f.invoke("schedules:status", "daily-review")).toEqual({ ok: true, value: { running: true } });
   for (const method of ["runNow", "skipNext", "status"] as const) {
-    expect(scheduler[method]).toHaveBeenCalledExactlyOnceWith("daily-review");
+    const args = method === "skipNext" ? ["daily-review", "2026-12-19T15:00:00.000Z"] : ["daily-review"];
+    expect(scheduler[method]).toHaveBeenCalledExactlyOnceWith(...args);
     vi.mocked(scheduler[method]).mockRejectedValueOnce(new Error("private filesystem error"));
-    expect(await f.invoke(`schedules:${method}`, "daily-review")).toEqual({ ok: false, code: "storage" });
+    expect(await f.invoke(`schedules:${method}`, ...args)).toEqual({ ok: false, code: "storage" });
   }
+});
+it("rejects invalid expected slots before calling the scheduler", async () => {
+  const scheduler = {
+    runNow: vi.fn(async () => ({ ok: true } as const)),
+    skipNext: vi.fn(async () => ({ ok: true, slot: "2026-12-19T15:00:00.000Z" } as const)),
+    status: vi.fn(async () => ({ running: false })),
+  };
+  const f = ipcFixture({ schedules: store, scheduler });
+  for (const slot of [undefined, null, 1, {}, [], "", "invalid", "2026-12-19", "2026-12-19T15:00:00Z", "2026-02-30T15:00:00.000Z"]) {
+    expect(await f.invoke("schedules:skipNext", "daily-review", slot)).toEqual({ ok: false, code: "invalid" });
+  }
+  expect(scheduler.skipNext).not.toHaveBeenCalled();
 });

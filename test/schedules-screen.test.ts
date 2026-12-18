@@ -650,11 +650,30 @@ it("disables skip during its call and replaces it with the named skipped line", 
   await act(async () => pending.resolve({ ok: true, value: { ok: true, slot: f.nextRun } }));
   expect(await screen.findByText(text.controls.skipped(f.nextRun))).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Skip the / })).toBeNull();
-  expect(f.schedules.skipNext).toHaveBeenCalledExactlyOnceWith(f.saved.id);
+  expect(f.schedules.skipNext).toHaveBeenCalledExactlyOnceWith(f.saved.id, f.nextRun);
 });
 it.each(["notFound", "disabled", "noUpcomingSlot", "alreadySkipped"] as const)("shows the skip %s refusal inline", async (reason) => {
   const f = await controls(); f.schedules.skipNext.mockResolvedValueOnce({ ok: true, value: { ok: false, reason } });
   await f.user.click(button(text.controls.skip(f.nextRun))); expect(await screen.findByText(text.controls[reason])).toBeTruthy();
+});
+it("shows a stale-slot refusal and refreshes the skip label to the new time", async () => {
+  const f = await controls();
+  const nextRun = new Date(Date.parse(f.nextRun) + 60_000).toISOString();
+  f.schedules.skipNext.mockResolvedValueOnce({ ok: true, value: { ok: false, reason: "slotChanged" } });
+  f.schedules.status.mockResolvedValueOnce({ ok: true, value: { running: false, nextRun } });
+  await f.user.click(button(text.controls.skip(f.nextRun)));
+  expect(await screen.findByText(text.controls.slotChanged)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: text.controls.skip(nextRun) })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: text.controls.skip(f.nextRun) })).toBeNull();
+  expect(f.schedules.skipNext).toHaveBeenCalledExactlyOnceWith(f.saved.id, f.nextRun);
+  expect(f.schedules.status).toHaveBeenCalledTimes(2);
+});
+it("shows a stopped scheduler skip refusal as an inline skip error", async () => {
+  const f = await controls();
+  f.schedules.skipNext.mockResolvedValueOnce({ ok: true, value: { ok: false, reason: "notRunning" } });
+  await f.user.click(button(text.controls.skip(f.nextRun)));
+  expect(await screen.findByText(text.controls.skipError)).toBeTruthy();
+  expect(button(text.controls.skip(f.nextRun)).disabled).toBe(false);
 });
 it("shows a skip storage error and clears it on the next action", async () => {
   const f = await controls(); f.schedules.skipNext.mockResolvedValueOnce({ ok: false, code: "storage" });
