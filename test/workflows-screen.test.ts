@@ -9,7 +9,7 @@ import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type Workfl
 import { NEW_WORKFLOW_ROUTE, parseWorkflowRoute, workflowPath } from "../ui/src/lib/hash-router";
 import { button, installFakeBridge, textbox } from "./fake-bridge.js";
 import { deferred, draft, savedAgent } from "./agent-fixtures.js";
-import { workflowInput, workflowStep, workflowRun, workflowDate } from "./workflow-fixtures.js";
+import { pausedWorkflowRun, workflowInput, workflowStep, workflowRun, workflowDate } from "./workflow-fixtures.js";
 
 const text = S.workflows;
 afterEach(() => { cleanup(); localStorage.clear(); history.replaceState(null, "", "#/"); vi.restoreAllMocks(); });
@@ -326,4 +326,141 @@ it("shows a clear busy error if the workflow starts after the delete dialog open
   await f.user.click(button(text.form.delete)); f.workflows.delete.mockResolvedValueOnce({ ok: false, code: "busy" });
   const dialog = await screen.findByRole("dialog", { name: text.deleteTitle });
   await f.user.click(within(dialog).getByRole("button", { name: text.form.delete })); await screen.findByText(text.deleteRunning);
+});
+
+async function pausedScreen() {
+  const f = await fixture(); const saved = await f.workflowStore.create(workflowInput()); const run = pausedWorkflowRun();
+  run.steps[0].response = "  Full reply\n" + "Long review content. ".repeat(200) + "\nEnd of reply  ";
+  await f.workflowStore.writeRun(saved.id, run, saved.createdAt); f.open(workflowPath(saved.id));
+  await screen.findByRole("button", { name: text.continue });
+  return { ...f, saved, run };
+}
+it("loads a paused run with its full expanded reply and controls, disables Run and Delete, and announces the pause", async () => {
+  const f = await pausedScreen(); const latest = within(screen.getByRole("region", { name: text.latestRun }));
+  expect(latest.getByText(text.status.paused)).toBeTruthy();
+  const reply = latest.getByText(f.run.steps[0].response!, { normalizer: (value) => value });
+  expect(reply.textContent).toBe(f.run.steps[0].response); expect(reply.closest("details")).toBeNull();
+  const completedStep = within(reply.closest("li")!);
+  expect(completedStep.getByRole("button", { name: text.continue })).toBeTruthy();
+  expect(completedStep.getByRole("button", { name: text.stop })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: text.continue })).toHaveLength(1);
+  expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
+  expect(screen.getByText(text.deletePaused)).toBeTruthy();
+  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(text.pausedAnnouncement(1));
+  const history = within(screen.getByRole("region", { name: S.schedules.history.count(1) }));
+  expect(history.getByText(text.history.paused)).toBeTruthy(); expect(list().queryByText(text.history.paused)).toBeNull();
+  expect(history.queryByText(f.run.steps[0].response!, { normalizer: (value) => value })).toBeNull();
+  expect(screen.getAllByText(f.run.steps[0].response!, { normalizer: (value) => value })).toHaveLength(1);
+});
+it("renders only the paused step's reply, with no replies in history or a completed latest run", async () => {
+  const f = await fixture(); const saved = await f.workflowStore.create(workflowInput());
+  const run = pausedWorkflowRun();
+  run.steps[0].response = "Earlier completed reply";
+  run.steps[1] = { ...run.steps[1], status: "done", pauseForReview: true, sessionId: "second-session", response: "Current paused reply" };
+  const older = workflowRun({ id: "older", startedAt: "2026-12-17T12:00:00.000Z", status: "done", finishedAt: workflowDate,
+    steps: [{ ...run.steps[0], response: "Historical reply" }] });
+  await f.workflowStore.writeRun(saved.id, older, saved.createdAt); await f.workflowStore.writeRun(saved.id, run, saved.createdAt);
+  f.open(workflowPath(saved.id)); await screen.findByRole("button", { name: text.continue });
+  expect(screen.queryByText("Earlier completed reply")).toBeNull(); expect(screen.queryByText("Historical reply")).toBeNull();
+  expect(screen.getAllByText("Current paused reply")).toHaveLength(1);
+  const history = screen.getByRole("region", { name: S.schedules.history.count(2) });
+  expect(within(history).queryByText("Current paused reply")).toBeNull();
+  for (const details of history.querySelectorAll("details")) details.open = true;
+  expect(within(history).getAllByRole("link", { name: S.schedules.history.openSession })).toHaveLength(3);
+  const done = { ...run, status: "done" as const, finishedAt: workflowDate,
+    steps: run.steps.map((step) => step.status === "pending" ? { ...step, status: "done" as const, sessionId: "last-session", response: "Final reply" } : step) };
+  act(() => f.emitWorkflowRunChanged({ workflowId: saved.id, run: done }));
+  for (const reply of ["Earlier completed reply", "Current paused reply", "Historical reply", "Final reply"]) expect(screen.queryByText(reply)).toBeNull();
+});
+it.each(["running", "paused"] as const)("keeps an older %s run in the latest card and protects its controls", async (status) => {
+  const f = await fixture(); const saved = await f.workflowStore.create(workflowInput());
+  const live = { ...pausedWorkflowRun(), status };
+  const newer = workflowRun({ id: "newer", startedAt: "2027-01-01T00:00:00.000Z", status: "done", finishedAt: workflowDate,
+    steps: [{ ...live.steps[0], response: "Newer historical reply" }] });
+  await f.workflowStore.writeRun(saved.id, live, saved.createdAt); await f.workflowStore.writeRun(saved.id, newer, saved.createdAt);
+  f.open(workflowPath(saved.id));
+  const latest = within(await screen.findByRole("region", { name: text.latestRun }));
+  expect(latest.getAllByText(text.status.pending)).toHaveLength(2);
+  expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
+  expect(screen.queryByText("Newer historical reply")).toBeNull();
+  if (status === "paused") {
+    expect(latest.getByRole("button", { name: text.continue })).toBeTruthy();
+    expect(latest.getByText(live.steps[0].response!, { normalizer: (value) => value })).toBeTruthy();
+    expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(text.pausedAnnouncement(1));
+  } else expect(latest.queryByRole("button", { name: text.continue })).toBeNull();
+});
+it("announces a live pause and Continue, disables both controls during the request, and preserves unsaved edits", async () => {
+  const f = await editing(); const run = pausedWorkflowRun();
+  await f.workflowStore.writeRun(f.saved.id, run, f.saved.createdAt);
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run }));
+  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(text.pausedAnnouncement(1));
+  fireEvent.change(prompt(1), { target: { value: "Changed for the next run" } });
+  const pending = deferred<Awaited<ReturnType<typeof f.workflows.continueRun>>>(); f.workflows.continueRun.mockReturnValueOnce(pending.promise);
+  await f.user.click(button(text.continue)); expect(button(text.continue).disabled).toBe(true); expect(button(text.stop).disabled).toBe(true);
+  await f.user.click(button(text.continue)); await f.user.click(button(text.stop));
+  expect(f.workflows.continueRun).toHaveBeenCalledExactlyOnceWith(f.saved.id, run.id); expect(f.workflows.stopRun).not.toHaveBeenCalled();
+  const resumed = { ...run, status: "running" as const }; await f.workflowStore.writeRun(f.saved.id, resumed, f.saved.createdAt);
+  await act(async () => { f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: resumed }); pending.resolve({ ok: true, value: { ok: true } }); });
+  await waitFor(() => expect(f.workflows.listRuns).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(text.continuedAnnouncement);
+  expect(screen.getAllByText(text.continuedAnnouncement)).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: text.continue })).toBeNull(); expect(screen.queryByRole("button", { name: text.stop })).toBeNull();
+  expect(prompt(1).value).toBe("Changed for the next run"); expect(button(text.run).disabled).toBe(true);
+});
+it("stops a paused run, announces it and shows Stopped (manual) in history", async () => {
+  const f = await pausedScreen();
+  const pending = deferred<Awaited<ReturnType<typeof f.workflows.stopRun>>>(); f.workflows.stopRun.mockReturnValueOnce(pending.promise);
+  await f.user.click(button(text.stop)); expect(button(text.continue).disabled).toBe(true); expect(button(text.stop).disabled).toBe(true);
+  const stopped = { ...f.run, status: "stopped" as const, finishedAt: workflowDate,
+    steps: f.run.steps.map((step) => step.status === "pending" ? { ...step, status: "cancelled" as const } : step) };
+  await f.workflowStore.writeRun(f.saved.id, stopped, f.saved.createdAt);
+  await act(async () => { f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: stopped }); pending.resolve({ ok: true, value: { ok: true } }); });
+  expect(f.workflows.stopRun).toHaveBeenCalledExactlyOnceWith(f.saved.id, f.run.id);
+  const history = within(screen.getByRole("region", { name: S.schedules.history.count(1) }));
+  expect(history.getByText(text.status.stopped)).toBeTruthy();
+  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(text.stoppedAnnouncement);
+  expect(screen.getAllByText(text.stoppedAnnouncement)).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: text.stop })).toBeNull();
+  await waitFor(() => expect(button(text.run).disabled).toBe(false)); expect(button(text.form.delete).disabled).toBe(false);
+  await f.user.click(button(text.form.delete));
+  const dialog = await screen.findByRole("dialog", { name: text.deleteTitle });
+  await f.user.click(within(dialog).getByRole("button", { name: text.form.delete })); await screen.findByText(text.empty);
+});
+it("keeps newer progress when the Continue response arrives after run events", async () => {
+  const f = await pausedScreen();
+  const pending = deferred<Awaited<ReturnType<typeof f.workflows.continueRun>>>(); f.workflows.continueRun.mockReturnValueOnce(pending.promise);
+  await f.user.click(button(text.continue));
+  const resumed = { ...f.run, status: "running" as const };
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: resumed }));
+  expect(screen.getAllByText(text.continuedAnnouncement)).toHaveLength(1);
+  const progressing = { ...resumed, steps: resumed.steps.map((step, index) => index === 1 ? { ...step, status: "running" as const } : step) };
+  await f.workflowStore.writeRun(f.saved.id, progressing, f.saved.createdAt);
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: progressing }));
+  const progress = text.announcement(2, text.status.running);
+  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(progress);
+  await act(async () => { pending.resolve({ ok: true, value: { ok: true } }); });
+  await waitFor(() => expect(f.workflows.listRuns).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(progress);
+  expect(screen.queryByText(text.continuedAnnouncement)).toBeNull();
+});
+it.each(["limit", "notPaused", "notFound", "notRunning"] as const)("shows the %s reason when Continue is refused and keeps the saved pause", async (reason) => {
+  const f = await pausedScreen(); f.workflows.continueRun.mockResolvedValueOnce({ ok: true, value: { ok: false, reason } });
+  await f.user.click(button(text.continue)); expect(await screen.findByText(text.runReasons[reason])).toBeTruthy();
+  expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
+  expect(button(text.continue).disabled).toBe(false); expect(button(text.stop).disabled).toBe(false);
+  expect((await f.workflowStore.listRuns(f.saved.id))[0]).toEqual(f.run);
+});
+it.each(["continueRun", "stopRun"] as const)("shows storage errors and permits retrying %s", async (method) => {
+  const f = await pausedScreen(); f.workflows[method].mockRejectedValueOnce(new Error("private detail"));
+  await f.user.click(button(method === "continueRun" ? text.continue : text.stop));
+  expect(await screen.findByText(text.reviewError)).toBeTruthy();
+  expect(button(text.continue).disabled).toBe(false); expect(button(text.stop).disabled).toBe(false);
+});
+it("shows the paused deletion message if a pause is saved after the delete dialog opens", async () => {
+  const f = await editing(); await f.user.click(button(text.form.delete));
+  const dialog = await screen.findByRole("dialog", { name: text.deleteTitle });
+  await f.workflowStore.writeRun(f.saved.id, pausedWorkflowRun(), f.saved.createdAt);
+  await f.user.click(within(dialog).getByRole("button", { name: text.form.delete }));
+  expect(await within(dialog).findByText(text.deletePaused)).toBeTruthy();
+  expect(await f.workflowStore.get(f.saved.id)).toBeTruthy();
 });

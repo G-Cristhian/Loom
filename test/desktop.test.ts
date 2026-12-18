@@ -1,5 +1,6 @@
+import { WorkflowFileStore } from "../src/workflow-files.js";
 import * as workflowRunnerModule from "../src/workflow-runner.js";
-import { workflowRun } from "./workflow-fixtures.js";
+import { pausedWorkflowRun, workflowInput, workflowRun } from "./workflow-fixtures.js";
 import * as schedulerModule from "../src/scheduler.js";
 import { createCliRunner } from "../src/cli-runner.js";
 import * as sessionModule from "../src/session-runner.js";
@@ -143,7 +144,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "templates:list", "templates:save", "templates:delete",
     "profile:get", "profile:save", "profile:storage", "profile:export",
     "teams:list", "teams:create", "teams:update", "teams:delete",
-    "workflows:run", "workflows:listRuns", "workflows:list", "workflows:create", "workflows:update", "workflows:delete",
+    "workflows:run", "workflows:continue", "workflows:stop", "workflows:listRuns", "workflows:list", "workflows:create", "workflows:update", "workflows:delete",
     "schedules:notificationsSupported", "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
@@ -400,7 +401,7 @@ it.each(["click", "close", "failed"])("holds shown notifications until %s and re
 
 it("forwards workflow and session events and waits for workflow saves within the shared quit cap", async () => {
   vi.useFakeTimers();
-  const workflow = { run: vi.fn(async () => ({ ok: true as const, runId: "run-one" })), isRunning: vi.fn(() => false), stop: vi.fn(() => new Promise<void>(() => {})) };
+  const workflow = { continue: vi.fn(), stopRun: vi.fn(), run: vi.fn(async () => ({ ok: true as const, runId: "run-one" })), isRunning: vi.fn(() => false), stop: vi.fn(() => new Promise<void>(() => {})) };
   const createWorkflowRunner = vi.spyOn(workflowRunnerModule, "createWorkflowRunner").mockReturnValueOnce(workflow);
   const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
   const f = fixture(); await runDesktop(f.electron);
@@ -417,7 +418,7 @@ it("forwards workflow and session events and waits for workflow saves within the
 });
 
 it("wires the workflow runner into the delete guard and returns busy through desktop IPC", async () => {
-  const workflow = { run: vi.fn(), isRunning: vi.fn(() => true), stop: vi.fn(async () => {}) };
+  const workflow = { continue: vi.fn(), stopRun: vi.fn(), run: vi.fn(), isRunning: vi.fn(() => true), stop: vi.fn(async () => {}) };
   vi.spyOn(workflowRunnerModule, "createWorkflowRunner").mockReturnValueOnce(workflow);
   const f = fixture(); await runDesktop(f.electron);
   const handler = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "workflows:delete")!;
@@ -428,4 +429,22 @@ it("wires the workflow runner into the delete guard and returns busy through des
   workflow.isRunning.mockReturnValue(false);
   expect(await handler[1]({ sender: contents, senderFrame: contents.mainFrame }, "review"))
     .toEqual({ ok: true, value: undefined });
+});
+
+it("refuses deleting a paused workflow after restart through desktop IPC and allows it after Stop", async () => {
+  const workflows = new WorkflowFileStore(join(root, "Loom"), async () => true, async () => true, () => false);
+  await workflows.initialize(); const saved = await workflows.create(workflowInput()); const paused = pausedWorkflowRun();
+  await workflows.writeRun(saved.id, paused, saved.createdAt);
+  const f = fixture(); await runDesktop(f.electron);
+  const contents = f.Window.instances[0].webContents;
+  const event = { sender: contents, senderFrame: contents.mainFrame };
+  const invoke = (channel: string, ...args: unknown[]) => f.ipcMain.handle.mock.calls.find(([name]) => name === channel)![1](event, ...args);
+  expect(await invoke("workflows:delete", saved.id)).toEqual({ ok: false, code: "busy" });
+  expect(await invoke("workflows:run", saved.id)).toEqual({ ok: true, value: { ok: false, reason: "alreadyRunning" } });
+  expect(await invoke("workflows:stop", saved.id, paused.id)).toEqual({ ok: true, value: { ok: true } });
+  const [stopped] = await workflows.listRuns(saved.id); expect(stopped.status).toBe("stopped");
+  expect(contents.send).toHaveBeenCalledWith("workflows:run-changed", { workflowId: saved.id, run: stopped });
+  expect(f.Notification.instances).toEqual([]);
+  expect(await invoke("workflows:delete", saved.id)).toEqual({ ok: true, value: undefined });
+  expect(await workflows.get(saved.id)).toBeUndefined();
 });

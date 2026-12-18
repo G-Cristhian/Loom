@@ -93,7 +93,8 @@ export class WorkflowFileStore extends SafeDirectory {
   async delete(rawId: unknown): Promise<void> {
     const id = workflowId(rawId);
     return this.queued(async () => {
-      if (this.isRunning(id)) throw new StorageError("busy");
+      const latest = await this.readLatestRun(id);
+      if (this.isRunning(id) || latest?.status === "paused") throw new StorageError("busy");
       await this.removeFolder(this.directory, id);
     });
   }
@@ -120,11 +121,19 @@ export class WorkflowFileStore extends SafeDirectory {
     const id = workflowId(rawId);
     return this.queued(async () => (await this.readRuns(join(this.directory, id, "runs"))).map(({ run }) => run));
   }
-  private readRuns(directory: string, maxFiles?: number): Promise<{ name: string; run: WorkflowRun }[]> {
+  async latestRun(rawId: unknown): Promise<WorkflowRun | undefined> {
+    const id = workflowId(rawId);
+    return this.queued(() => this.readLatestRun(id));
+  }
+  private async readLatestRun(id: string): Promise<WorkflowRun | undefined> {
+    const [latest] = await this.readRuns(join(this.directory, id, "runs"), 5, Infinity);
+    return latest?.run;
+  }
+  private readRuns(directory: string, maxFiles?: number, maxBytes = MAX_RUNS_BYTES): Promise<{ name: string; run: WorkflowRun }[]> {
     // Twenty capped replies and prompts, even with JSON escaping, fit in 32 MiB.
     return readRunFiles(directory, {
       stat: (path) => this.stat(path), normalize: normalizeWorkflowRun, accept: runFileName,
-      maxFileBytes: 32 * 1024 * 1024, maxBytes: MAX_RUNS_BYTES, maxFiles,
+      maxFileBytes: 32 * 1024 * 1024, maxBytes, maxFiles,
     });
   }
 }

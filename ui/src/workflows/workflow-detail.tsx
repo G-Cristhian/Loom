@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SavedWorkflow, WorkflowInput, WorkflowRun } from "../../../src/workflows/workflow.js";
 import { S } from "../../../src/strings.js";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Hint, ProfileCard, RetryHint } from "../shared";
-import { listWorkflowRuns, onWorkflowRunChanged, runWorkflow } from "../lib/workflow-store";
+import { continueWorkflow, listWorkflowRuns, onWorkflowRunChanged, runWorkflow, stopWorkflow } from "../lib/workflow-store";
 import { mergeById } from "../lib/use-saved-list";
 import { sessionPath } from "../lib/hash-router";
 import { RunHistoryRow } from "../schedules/run-history";
@@ -12,9 +12,14 @@ import { WorkflowForm, type WorkflowResources } from "./workflow-form";
 
 const text = S.workflows;
 const history = S.schedules.history;
+const historyLabels = { ...text.status, paused: text.history.paused };
+const latestRun = (runs: WorkflowRun[]) => runs.find((run) => run.status === "running" || run.status === "paused") ?? runs[0];
 const compare = (a: WorkflowRun, b: WorkflowRun) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id);
 
-function RunSteps({ run, resources }: { run: WorkflowRun; resources: WorkflowResources }) {
+const pausedStep = (run: WorkflowRun) => run.steps.findIndex((step) => step.status === "pending") - 1;
+
+function RunSteps({ run, resources, reviewControls }: { run: WorkflowRun; resources: WorkflowResources; reviewControls?: ReactNode }) {
+  const reviewStep = run.status === "paused" && reviewControls ? pausedStep(run) : -1;
   return <ol className="form">
     {run.steps.map((step, index) => <li key={step.stepId} className="form">
       <div className="button-row"><strong>{text.step(index + 1)}</strong>
@@ -24,6 +29,10 @@ function RunSteps({ run, resources }: { run: WorkflowRun; resources: WorkflowRes
       </div>
       {step.error && <p className="error">{step.error}</p>}
       {step.sessionId && <a href={sessionPath(step.sessionId)}>{history.openSession}</a>}
+      {index === reviewStep && <>
+        <div className="whitespace-pre-wrap break-words">{step.response}</div>
+        {reviewControls}
+      </>}
     </li>)}
   </ol>;
 }
@@ -34,6 +43,8 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
 }) {
   const [dirty, setDirty] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const reviewPending = useRef(false);
   const [runError, setRunError] = useState<string>();
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const current = useRef(runs);
@@ -54,6 +65,11 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       const previous = current.current.find((run) => run.id === change.run.id);
       updates.set(change.run.id, change.run);
       update(mergeById(current.current, [change.run], compare));
+      if (change.run.status !== previous?.status) {
+        if (change.run.status === "paused") { setAnnouncement(text.pausedAnnouncement(pausedStep(change.run) + 1)); return; }
+        if (change.run.status === "stopped") { setAnnouncement(text.stoppedAnnouncement); return; }
+        if (previous?.status === "paused" && change.run.status === "running") { setAnnouncement(text.continuedAnnouncement); return; }
+      }
       const messages = change.run.steps.flatMap((step, index) => step.status !== "pending" && step.status !== "cancelled"
         && step.status !== previous?.steps[index]?.status ? [text.announcement(index + 1, text.status[step.status])] : []);
       const cancelledSteps = change.run.steps.filter((step, index) => step.status === "cancelled" && previous?.steps[index]?.status !== "cancelled").length;
@@ -63,15 +79,21 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
     });
     setLoading(true); setLoadError(false);
     void listWorkflowRuns(id).then((saved) => {
-      if (!cancelled) update(mergeById(saved, [...updates.values()], compare));
+      if (!cancelled) {
+        const merged = mergeById(saved, [...updates.values()], compare);
+        update(merged);
+        const latest = latestRun(merged);
+        if (!updates.size && latest?.status === "paused") setAnnouncement(text.pausedAnnouncement(pausedStep(latest) + 1));
+      }
     }).catch(() => { if (!cancelled) setLoadError(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; unsubscribe(); };
   }, [id, revision]);
-  const running = runs.some((run) => run.status === "running");
-  const latest = runs.find((run) => run.status === "running") ?? runs[0];
+  const latest = latestRun(runs);
+  const running = latest?.status === "running";
+  const paused = latest?.status === "paused";
   async function run() {
-    if (!id || dirty || running || starting || loading || loadError) return;
+    if (!id || dirty || running || paused || starting || reviewing || loading || loadError) return;
     setStarting(true); setRunError(undefined);
     try {
       const result = await runWorkflow(id);
@@ -81,20 +103,37 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
     } catch { setRunError(text.runError); }
     finally { setStarting(false); }
   }
+  async function review(resume: boolean) {
+    if (!id || !paused || reviewPending.current) return;
+    reviewPending.current = true; setReviewing(true); setRunError(undefined);
+    try {
+      const result = await (resume ? continueWorkflow : stopWorkflow)(id, latest.id);
+      if (!result.ok) setRunError(text.runReasons[result.reason]);
+      setRevision((value) => value + 1);
+    } catch { setRunError(text.reviewError); }
+    finally { reviewPending.current = false; setReviewing(false); }
+  }
   return <>
     <WorkflowForm initial={initial} resources={resources} onSave={onSave} onDelete={onDelete}
-      onDirtyChange={changed} deleteDisabled={running || starting} />
+      onDirtyChange={changed} deleteDisabled={running || paused || starting || reviewing} />
+    {paused && <Hint>{text.deletePaused}</Hint>}
     <div className="form">
-      <Button type="button" className="self-start" disabled={!initial || dirty || running || starting || loading || loadError} onClick={() => { void run(); }}>{text.run}</Button>
+      <Button type="button" className="self-start" disabled={!initial || dirty || running || paused || starting || reviewing || loading || loadError} onClick={() => { void run(); }}>{text.run}</Button>
       {runError && <Hint error>{runError}</Hint>}
       <p role="status" aria-label={text.progress} aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
-      {latest && <ProfileCard title={text.latestRun}><RunSteps run={latest} resources={resources} /></ProfileCard>}
+      {latest && <ProfileCard title={text.latestRun}>
+        {(paused || latest.status === "stopped") && <Badge>{text.status[latest.status]}</Badge>}
+        <RunSteps run={latest} resources={resources} reviewControls={<div className="button-row">
+          <Button type="button" disabled={reviewing} onClick={() => { void review(true); }}>{text.continue}</Button>
+          <Button type="button" variant="outline" disabled={reviewing} onClick={() => { void review(false); }}>{text.stop}</Button>
+        </div>} />
+      </ProfileCard>}
       {initial && <ProfileCard title={history.count(runs.length)}>
         <div className="form">
           {loading && !runs.length && <Hint>{history.loading}</Hint>}
           {loadError && <RetryHint onRetry={() => setRevision((value) => value + 1)}>{history.loadError}</RetryHint>}
           {!loading && !loadError && !runs.length && <Hint>{text.history.empty}</Hint>}
-          {runs.map((run) => <RunHistoryRow key={run.id} startedAt={run.startedAt} summary={<Badge>{text.status[run.status]}</Badge>}>
+          {runs.map((run) => <RunHistoryRow key={run.id} startedAt={run.startedAt} summary={<Badge>{historyLabels[run.status]}</Badge>}>
             <RunSteps run={run} resources={resources} />
           </RunHistoryRow>)}
         </div>

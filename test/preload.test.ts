@@ -1,5 +1,5 @@
 import { WorkflowFileStore } from "../src/workflow-files.js";
-import { workflowInput, workflowRun } from "./workflow-fixtures.js";
+import { pausedWorkflowRun, workflowInput, workflowRun } from "./workflow-fixtures.js";
 import { GEMINI_KEY_URL, GEMINI_INSTALL_URL } from "../src/gemini-bridge.js";
 import { createGeminiKey } from "../src/gemini-key.js";
 import { ProfileFileStore } from "../src/profile-files.js";
@@ -265,7 +265,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.schedules.listRuns(schedule.value.id)).toEqual({ ok: true, value: [] });
     expect(await bridge.schedules.delete(schedule.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.schedules.list()).toEqual({ ok: true, value: [] });
-    expect(Object.keys(bridge.workflows)).toEqual(["list", "create", "update", "delete", "run", "listRuns", "onRunChanged"]);
+    expect(Object.keys(bridge.workflows)).toEqual(["list", "create", "update", "delete", "run", "continueRun", "stopRun", "listRuns", "onRunChanged"]);
     expect(await bridge.workflows.list()).toEqual({ ok: true, value: [] });
     const workflow = await bridge.workflows.create(workflowInput());
     if (!workflow.ok) throw new Error("Create failed");
@@ -273,6 +273,11 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.workflows.update(workflow.value.id, workflowInput({ name: "Changed" })))
       .toMatchObject({ ok: true, value: { id: workflow.value.id, name: "Changed" } });
     expect(await bridge.workflows.run(workflow.value.id)).toEqual({ ok: true, value: { ok: false, reason: "notRunning" } });
+    for (const method of ["continueRun", "stopRun"] as const) {
+      expect(await bridge.workflows[method](workflow.value.id, "run-one")).toEqual({ ok: true, value: { ok: false, reason: "notRunning" } });
+      expect(await bridge.workflows[method]("../bad", "run-one")).toEqual({ ok: false, code: "invalid" });
+      expect(await bridge.workflows[method](workflow.value.id, "../bad")).toEqual({ ok: false, code: "invalid" });
+    }
     const workflowHistory = workflowRun();
     await workflows.writeRun(workflow.value.id, workflowHistory, workflow.value.createdAt);
     expect(await bridge.workflows.listRuns(workflow.value.id)).toEqual({ ok: true, value: [workflowHistory] });
@@ -283,8 +288,17 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     for (const invalid of [null, {}, { ...change, workflowId: "../bad" }, { ...change, run: null }, { ...change, run: { id: "run" } }]) {
       contents.send("workflows:run-changed", invalid);
     }
-    expect(workflowChanged).toHaveBeenCalledOnce(); unsubscribeWorkflow(); contents.send("workflows:run-changed", change);
-    expect(workflowChanged).toHaveBeenCalledOnce(); expect(renderer.listenerCount("workflows:run-changed")).toBe(0);
+    expect(workflowChanged).toHaveBeenCalledOnce();
+    const paused = pausedWorkflowRun();
+    const stopped = { ...paused, status: "stopped" as const, finishedAt: paused.startedAt,
+      steps: paused.steps.map((step) => step.status === "pending" ? { ...step, status: "cancelled" as const } : step) };
+    for (const run of [paused, stopped]) {
+      const reviewChange = { workflowId: workflow.value.id, run };
+      contents.send("workflows:run-changed", reviewChange);
+      expect(workflowChanged).toHaveBeenLastCalledWith(reviewChange);
+    }
+    expect(workflowChanged).toHaveBeenCalledTimes(3); unsubscribeWorkflow(); contents.send("workflows:run-changed", change);
+    expect(workflowChanged).toHaveBeenCalledTimes(3); expect(renderer.listenerCount("workflows:run-changed")).toBe(0);
     expect(await bridge.workflows.delete(workflow.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.workflows.list()).toEqual({ ok: true, value: [] });
     expect(Object.keys(bridge.teams)).toEqual(["list", "create", "update", "delete"]);

@@ -12,7 +12,7 @@ import { MAX_RUNS_BYTES } from "../src/run-file-reader.js";
 import { MAX_REPLY_TEXT } from "../src/sessions/session.js";
 import { S } from "../src/strings.js";
 import { deferred, savedAgent } from "./agent-fixtures.js";
-import { workflowDate, workflowInput, workflowRun, workflowStep } from "./workflow-fixtures.js";
+import { pausedWorkflowRun, workflowDate, workflowInput, workflowRun, workflowStep } from "./workflow-fixtures.js";
 
 let root: string;
 let store: WorkflowFileStore;
@@ -246,4 +246,184 @@ it.each([false, true])("uses the normal session runner and files with fake CLI p
       }
     }
   } finally { runner.stopAll(); await engine.stop(); }
+});
+
+it("leaves paused files byte-for-byte unchanged through quit and restart, resumes their snapshot and permits deleting after Stop", async () => {
+  const saved = await store.create(workflowInput({ steps: [
+    workflowStep({ pauseForReview: true, prompt: "Start" }),
+    workflowStep({ id: "two", pauseForReview: true, prompt: "Next {{output}}" }),
+    workflowStep({ id: "three", prompt: "Finish {{output}}" }),
+  ] }));
+  const send = vi.fn<Parameters<typeof createWorkflowRunner>[0]["runner"]["send"]>(async (_id, _input, emit) => {
+    emit({ type: "done", sessionId: "session-one", message: { id: "reply", role: "agent", text: "  Saved\nreply  ", createdAt: workflowDate } });
+    return { sessionId: "session-one" };
+  });
+  const options = { runner: { send }, agents: { get: async () => savedAgent() }, projects: { get: async () => undefined } };
+  const first = createWorkflowRunner({ workflows: store, ...options });
+  let second: ReturnType<typeof createWorkflowRunner> | undefined;
+  try {
+    await first.run(saved.id); await vi.waitFor(() => expect(first.isRunning(saved.id)).toBe(false));
+    const [paused] = await store.listRuns(saved.id); expect(paused.status).toBe("paused");
+    const path = join(folder(saved.id), "runs", filename(paused)); const original = await fs.readFile(path, "utf8");
+    await first.stop(); expect(await fs.readFile(path, "utf8")).toBe(original);
+    await store.update(saved.id, workflowInput({ steps: [workflowStep({ agentId: "changed-agent", prompt: "Edited" })] }));
+    const workflowJson = await fs.readFile(join(folder(saved.id), "workflow.json"), "utf8");
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime("2027-12-18T12:00:00.000Z");
+    const restarted = new WorkflowFileStore(root, async () => true, async () => true, (id) => second?.isRunning(id) ?? false);
+    await restarted.initialize(); expect(await fs.readFile(path, "utf8")).toBe(original);
+    second = createWorkflowRunner({ workflows: restarted, ...options });
+    expect(await second.run(saved.id)).toEqual({ ok: false, reason: "alreadyRunning" });
+    await expect(restarted.delete(saved.id)).rejects.toMatchObject({ code: "busy" });
+    expect(await second.continue(saved.id, paused.id)).toEqual({ ok: true });
+    await vi.waitFor(() => expect(second!.isRunning(saved.id)).toBe(false));
+    expect(send).toHaveBeenCalledTimes(2); expect(send.mock.calls[1][1]).toMatchObject({ agentId: "ada", text: "Next   Saved\nreply  " });
+    const [resumed] = await restarted.listRuns(saved.id);
+    expect(resumed).toMatchObject({ id: paused.id, status: "paused", steps: [{ status: "done" }, { status: "done", pauseForReview: true }, { status: "pending" }] });
+    await expect(restarted.delete(saved.id)).rejects.toMatchObject({ code: "busy" });
+    const stoppedAt = new Date().toISOString();
+    expect(await second.stopRun(saved.id, paused.id)).toEqual({ ok: true });
+    expect((await restarted.listRuns(saved.id))[0]).toMatchObject({ status: "stopped", finishedAt: stoppedAt, steps: [{ status: "done" }, { status: "done" }, { status: "cancelled" }] });
+    expect(await fs.readdir(join(folder(saved.id), "runs"))).toEqual([filename(paused)]);
+    expect(await fs.readFile(join(folder(saved.id), "workflow.json"), "utf8")).toBe(workflowJson);
+    await restarted.delete(saved.id); expect(await restarted.get(saved.id)).toBeUndefined();
+  } finally { await first.stop(); await second?.stop(); }
+});
+it("checks a queued paused write before deleting and ignores older paused history", async () => {
+  const saved = await store.create(workflowInput()); const paused = pausedWorkflowRun();
+  const gate = deferred(); const writing = deferred(); const write = fs.writeFile;
+  vi.spyOn(fs, "writeFile").mockImplementationOnce(async (...args) => { writing.resolve(); await gate.promise; return write(...args); });
+  const saving = store.writeRun(saved.id, paused, saved.createdAt); await writing.promise;
+  const deleting = store.delete(saved.id); gate.resolve(); await saving;
+  await expect(deleting).rejects.toMatchObject({ code: "busy" });
+  await store.writeRun(saved.id, workflowRun({ id: "newest", startedAt: "2026-12-19T00:00:00.000Z", status: "done", finishedAt: workflowDate, steps: [paused.steps[0]] }), saved.createdAt);
+  await store.delete(saved.id); expect(await store.get(saved.id)).toBeUndefined();
+});
+it.each(["continue", "stopRun"] as const)("refuses %s if the workflow is replaced after reading the paused run", async (method) => {
+  const saved = await store.create(workflowInput()); const paused = pausedWorkflowRun(); await store.writeRun(saved.id, paused, saved.createdAt);
+  const latestRun = store.latestRun.bind(store);
+  vi.spyOn(store, "latestRun").mockImplementationOnce(async (id) => {
+    const run = await latestRun(id);
+    await fs.rm(folder(saved.id), { recursive: true });
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime("2027-01-01T00:00:00.000Z");
+    const replacement = await store.create(workflowInput()); expect(replacement.id).toBe(saved.id); expect(replacement.createdAt).not.toBe(saved.createdAt);
+    return run;
+  });
+  const send = vi.fn(); const engine = createWorkflowRunner({ workflows: store, runner: { send }, agents: { get: vi.fn() }, projects: { get: vi.fn() } });
+  try {
+    expect(await engine[method](saved.id, paused.id)).toEqual({ ok: false, reason: "notFound" });
+    expect(send).not.toHaveBeenCalled(); expect(await store.listRuns(saved.id)).toEqual([]);
+    expect(await fs.readdir(folder(saved.id))).toEqual(["workflow.json"]);
+  } finally { await engine.stop(); }
+});
+
+it("reads only the newest five files for the latest run and keeps the per-file cap", async () => {
+  const saved = await store.create(workflowInput());
+  expect(await store.latestRun(saved.id)).toBeUndefined();
+  const runs = Array.from({ length: 6 }, (_, index) => workflowRun({ id: `run-${index}`,
+    startedAt: new Date(Date.parse(workflowDate) + index * 1000).toISOString() }));
+  for (const run of runs) await store.writeRun(saved.id, run, saved.createdAt);
+  const open = vi.spyOn(fs, "open");
+  expect(await store.latestRun(saved.id)).toEqual(runs[5]); expect(open).toHaveBeenCalledTimes(5);
+  open.mockRestore();
+  const path = join(folder(saved.id), "runs", filename(runs[5]));
+  const oversized = await fs.open(path, "w"); await oversized.truncate(32 * 1024 * 1024 + 1); await oversized.close();
+  const cappedOpen = vi.spyOn(fs, "open");
+  expect(await store.latestRun(saved.id)).toEqual(runs[4]);
+  expect(cappedOpen).toHaveBeenCalledTimes(4);
+  expect(cappedOpen.mock.calls.some(([name]) => name === path)).toBe(false);
+  for (const run of runs.slice(1)) await fs.writeFile(join(folder(saved.id), "runs", filename(run)), "{");
+  expect(await store.latestRun(saved.id)).toBeUndefined();
+  await expect(store.latestRun("../bad")).rejects.toMatchObject({ code: "invalid" });
+});
+
+it("finds a paused run above the history budget, blocks Run and Delete, and continues it", async () => {
+  const saved = await store.create(workflowInput()); const paused = pausedWorkflowRun();
+  paused.steps = [
+    ...Array.from({ length: 10 }, (_, index) => ({ ...paused.steps[0], stepId: `step-${index}`, response: "\u0000".repeat(MAX_REPLY_TEXT) })),
+    { ...paused.steps[1], prompt: "Finish" },
+  ];
+  await store.writeRun(saved.id, paused, saved.createdAt);
+  expect((await fs.stat(join(folder(saved.id), "runs", filename(paused)))).size).toBeGreaterThan(MAX_RUNS_BYTES);
+  expect(await store.listRuns(saved.id)).toEqual([]);
+  expect(await store.latestRun(saved.id)).toEqual(paused);
+  const send = vi.fn<Parameters<typeof createWorkflowRunner>[0]["runner"]["send"]>(async (_id, _input, emit) => {
+    emit({ type: "done", sessionId: "last-session", message: { id: "reply", role: "agent", text: "Finished", createdAt: workflowDate } });
+    return { sessionId: "last-session" };
+  });
+  const engine = createWorkflowRunner({ workflows: store, runner: { send }, agents: { get: async () => savedAgent() }, projects: { get: vi.fn() } });
+  try {
+    expect(await engine.run(saved.id)).toEqual({ ok: false, reason: "alreadyRunning" });
+    await expect(store.delete(saved.id)).rejects.toMatchObject({ code: "busy" });
+    expect(await engine.continue(saved.id, paused.id)).toEqual({ ok: true });
+    await vi.waitFor(() => expect(engine.isRunning(saved.id)).toBe(false));
+    expect(send).toHaveBeenCalledOnce(); expect(send.mock.calls[0][1]).toMatchObject({ text: "Finish" });
+    expect(await store.latestRun(saved.id)).toMatchObject({ id: paused.id, status: "done" });
+  } finally { await engine.stop(); }
+});
+
+it("keeps a new run newest when the clock goes backwards, then pauses and continues it", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime("2026-01-01T00:00:00.000Z");
+  const saved = await store.create(workflowInput({ steps: [workflowStep({ prompt: "Start", pauseForReview: true }), workflowStep({ id: "two" })] }));
+  const previous = workflowRun({ status: "done", finishedAt: workflowDate, steps: [pausedWorkflowRun().steps[0]] });
+  await store.writeRun(saved.id, previous, saved.createdAt);
+  const send = vi.fn<Parameters<typeof createWorkflowRunner>[0]["runner"]["send"]>(async (_id, _input, emit) => {
+    emit({ type: "done", sessionId: "new-session", message: { id: "reply", role: "agent", text: "New reply", createdAt: workflowDate } });
+    return { sessionId: "new-session" };
+  });
+  const engine = createWorkflowRunner({ workflows: store, runner: { send }, agents: { get: async () => savedAgent() }, projects: { get: vi.fn() } });
+  try {
+    const result = await engine.run(saved.id); expect(result).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(engine.isRunning(saved.id)).toBe(false));
+    const [paused, older] = await store.listRuns(saved.id);
+    expect(paused).toMatchObject({ status: "paused", startedAt: "2026-12-18T12:00:00.001Z" });
+    expect(older).toEqual(previous); expect(await store.latestRun(saved.id)).toEqual(paused);
+    expect(await engine.continue(saved.id, paused.id)).toEqual({ ok: true });
+    await vi.waitFor(() => expect(engine.isRunning(saved.id)).toBe(false));
+    expect((await store.listRuns(saved.id))[0]).toMatchObject({ id: paused.id, status: "done" });
+    expect(send).toHaveBeenCalledTimes(2); expect(send.mock.calls[1][1]).toMatchObject({ text: "Review New reply" });
+  } finally { await engine.stop(); }
+});
+
+it.each(["continue", "stopRun"] as const)("leaves the run paused on disk when quit interrupts %s after the latest read", async (method) => {
+  const saved = await store.create(workflowInput()); const paused = pausedWorkflowRun(); await store.writeRun(saved.id, paused, saved.createdAt);
+  const path = join(folder(saved.id), "runs", filename(paused)); const original = await fs.readFile(path, "utf8");
+  const read = deferred(); const release = deferred(); const latestRun = store.latestRun.bind(store);
+  vi.spyOn(store, "latestRun").mockImplementationOnce(async (id) => { const latest = await latestRun(id); read.resolve(); await release.promise; return latest; });
+  const write = vi.spyOn(store, "writeRun"); const send = vi.fn();
+  const engine = createWorkflowRunner({ workflows: store, runner: { send }, agents: { get: vi.fn() }, projects: { get: vi.fn() } });
+  try {
+    const reviewing = engine[method](saved.id, paused.id); await read.promise;
+    const quitting = engine.stop(); release.resolve();
+    expect(await reviewing).toEqual({ ok: false, reason: "notRunning" }); await quitting;
+    expect(write).not.toHaveBeenCalled(); expect(send).not.toHaveBeenCalled();
+    expect(await fs.readFile(path, "utf8")).toBe(original);
+  } finally { release.resolve(); await engine.stop(); }
+});
+
+it.each(["latest read", "running write"])("protects a paused workflow from Delete racing Continue at the %s", async (stage) => {
+  let engine!: ReturnType<typeof createWorkflowRunner>;
+  store = new WorkflowFileStore(root, async () => true, async () => true, (id) => engine.isRunning(id));
+  const saved = await store.create(workflowInput()); const paused = pausedWorkflowRun(); await store.writeRun(saved.id, paused, saved.createdAt);
+  const waiting = deferred(); const release = deferred();
+  if (stage === "latest read") {
+    const latestRun = store.latestRun.bind(store);
+    vi.spyOn(store, "latestRun").mockImplementationOnce(async (id) => { const latest = await latestRun(id); waiting.resolve(); await release.promise; return latest; });
+  } else {
+    const writeRun = store.writeRun.bind(store);
+    vi.spyOn(store, "writeRun").mockImplementationOnce(async (...args) => { waiting.resolve(); await release.promise; return writeRun(...args); });
+  }
+  const send = vi.fn(async () => ({ sessionId: "resumed-session" }));
+  engine = createWorkflowRunner({ workflows: store, runner: { send }, agents: { get: async () => savedAgent() }, projects: { get: vi.fn() } });
+  try {
+    const continuing = engine.continue(saved.id, paused.id); await waiting.promise;
+    await expect(store.delete(saved.id)).rejects.toMatchObject({ code: "busy" });
+    release.resolve(); expect(await continuing).toEqual({ ok: true });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    await expect(store.delete(saved.id)).rejects.toMatchObject({ code: "busy" });
+    expect(await store.get(saved.id)).toEqual(saved);
+    expect(await store.latestRun(saved.id)).toMatchObject({ id: paused.id, status: "running" });
+    await engine.stop(); await store.delete(saved.id);
+    expect(await store.get(saved.id)).toBeUndefined(); expect(await store.latestRun(saved.id)).toBeUndefined();
+    expect(await fs.readdir(join(root, "workflows"))).toEqual([]);
+  } finally { release.resolve(); await engine.stop(); }
 });

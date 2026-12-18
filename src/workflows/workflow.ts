@@ -18,6 +18,7 @@ export interface WorkflowRunStep {
   agentId: string;
   projectId?: string;
   prompt: string;
+  pauseForReview?: true;
   status: "pending" | "running" | "done" | "failed" | "cancelled";
   sessionId?: string;
   response?: string;
@@ -27,9 +28,10 @@ export interface WorkflowRun {
   id: string;
   startedAt: string;
   finishedAt?: string;
-  status: "running" | "done" | "failed";
+  status: "running" | "paused" | "done" | "failed" | "stopped";
   steps: WorkflowRunStep[];
 }
-export type WorkflowRunResult = { ok: true; runId: string }
-  | { ok: false; reason: "notFound" | "alreadyRunning" | "limit" | "notRunning" };
+export type WorkflowRunFailure = { ok: false; reason: "notFound" | "alreadyRunning" | "limit" | "notRunning" | "notPaused" };
+export type WorkflowRunResult = { ok: true; runId: string } | WorkflowRunFailure;
+export type WorkflowControlResult = { ok: true } | WorkflowRunFailure;
 export interface WorkflowRunChanged { workflowId: string; run: WorkflowRun }

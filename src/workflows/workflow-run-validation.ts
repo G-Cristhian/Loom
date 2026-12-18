@@ -6,11 +6,12 @@ import { MAX_WORKFLOW_STEPS, type WorkflowRun, type WorkflowRunStep } from "./wo
 export function normalizeWorkflowRun(input: unknown): WorkflowRun {
   const raw = object(input);
   onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "steps"]);
-  if (raw.status !== "running" && raw.status !== "done" && raw.status !== "failed") throw new StorageError("invalid");
+  if (raw.status !== "running" && raw.status !== "paused" && raw.status !== "done" && raw.status !== "failed" && raw.status !== "stopped") throw new StorageError("invalid");
   if (!Array.isArray(raw.steps) || !raw.steps.length || raw.steps.length > MAX_WORKFLOW_STEPS) throw new StorageError("invalid");
   const steps = raw.steps.map((input): WorkflowRunStep => {
     const step = object(input);
-    onlyKeys(step, ["stepId", "agentId", "projectId", "prompt", "status", "sessionId", "response", "error"]);
+    onlyKeys(step, ["stepId", "agentId", "projectId", "prompt", "pauseForReview", "status", "sessionId", "response", "error"]);
+    if (Object.hasOwn(step, "pauseForReview") && step.pauseForReview !== true) throw new StorageError("invalid");
     if (step.status !== "pending" && step.status !== "running" && step.status !== "done" && step.status !== "failed" && step.status !== "cancelled") throw new StorageError("invalid");
     if (typeof step.prompt !== "string" || step.prompt.length > MAX_MESSAGE_TEXT || (step.status !== "failed" && !step.prompt.trim())) throw new StorageError("invalid");
     if (step.response !== undefined && (typeof step.response !== "string" || step.response.length > MAX_REPLY_TEXT)) throw new StorageError("invalid");
@@ -21,6 +22,7 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
     if (step.status !== "failed" && step.error !== undefined) throw new StorageError("invalid");
     return {
       stepId: slugId(step.stepId), agentId: slugId(step.agentId), prompt: step.prompt, status: step.status,
+      ...(step.pauseForReview === true ? { pauseForReview: true } : {}),
       ...(step.projectId === undefined ? {} : { projectId: slugId(step.projectId) }),
       ...(step.sessionId === undefined ? {} : { sessionId: sessionId(step.sessionId) }),
       ...(step.response === undefined ? {} : { response: step.response as string }),
@@ -33,9 +35,12 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
   const remaining = steps.slice(first + 1);
   const validOrder = raw.status === "done" ? first === -1
     : raw.status === "failed" ? current?.status === "failed" && remaining.every((step) => step.status === "cancelled")
+    : raw.status === "paused" ? first > 0 && steps[first - 1].pauseForReview === true
+      && steps.slice(first).every((step) => step.status === "pending")
+    : raw.status === "stopped" ? first > 0 && steps.slice(first).every((step) => step.status === "cancelled")
     : (current?.status === "pending" || current?.status === "running") && remaining.every((step) => step.status === "pending");
   if (!validOrder) throw new StorageError("invalid");
-  if ((raw.status === "running") !== (raw.finishedAt === undefined)) throw new StorageError("invalid");
+  if ((raw.status === "running" || raw.status === "paused") !== (raw.finishedAt === undefined)) throw new StorageError("invalid");
   return { id: slugId(raw.id), startedAt: normalizeCreatedAt(raw.startedAt), status: raw.status, steps,
     ...(raw.finishedAt === undefined ? {} : { finishedAt: normalizeCreatedAt(raw.finishedAt) }) };
 }

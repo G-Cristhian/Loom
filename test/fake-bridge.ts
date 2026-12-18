@@ -1,6 +1,6 @@
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import type { WorkflowBridge } from "../src/workflows/bridge.js";
-import type { SavedWorkflow, WorkflowInput, WorkflowRun, WorkflowRunChanged, WorkflowRunResult } from "../src/workflows/workflow.js";
+import type { SavedWorkflow, WorkflowControlResult, WorkflowInput, WorkflowRun, WorkflowRunChanged, WorkflowRunResult } from "../src/workflows/workflow.js";
 import type { StorageResult } from "../src/storage-result.js";
 import type { GeminiBridge, GeminiStatus } from "../src/gemini-bridge.js";
 import { ProfileFileStore } from "../src/profile-files.js";
@@ -178,6 +178,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     update: vi.fn((id: string, input: WorkflowInput) => invoke<SavedWorkflow>("workflows:update", id, input)),
     delete: vi.fn((id: string) => invoke<void>("workflows:delete", id)),
     run: vi.fn((id: string) => invoke<WorkflowRunResult>("workflows:run", id)),
+    continueRun: vi.fn((id: string, runId: string) => invoke<WorkflowControlResult>("workflows:continue", id, runId)),
+    stopRun: vi.fn((id: string, runId: string) => invoke<WorkflowControlResult>("workflows:stop", id, runId)),
     listRuns: vi.fn((id: string) => invoke<WorkflowRun[]>("workflows:listRuns", id)),
     onRunChanged: vi.fn((callback: (change: WorkflowRunChanged) => void) => {
       workflowRunListeners.add(callback); return () => { workflowRunListeners.delete(callback); };
