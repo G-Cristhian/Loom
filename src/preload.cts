@@ -69,6 +69,18 @@ const bridge: LoomBridge = {
     create: (input) => ipcRenderer.invoke("workflows:create", input),
     update: (id, input) => ipcRenderer.invoke("workflows:update", id, input),
     delete: (id) => ipcRenderer.invoke("workflows:delete", id),
+    run: (id) => ipcRenderer.invoke("workflows:run", id),
+    listRuns: (id) => ipcRenderer.invoke("workflows:listRuns", id),
+    onRunChanged: (callback) => {
+      const listener = (_event: unknown, input: unknown) => {
+        if (!input || typeof input !== "object") return;
+        const change = input as import("./workflows/workflow.js").WorkflowRunChanged;
+        if (validId(change.workflowId) && change.run && validId(change.run.id) && Array.isArray(change.run.steps)
+          && ["running", "done", "failed"].includes(change.run.status)) callback(change);
+      };
+      ipcRenderer.on("workflows:run-changed", listener);
+      return () => { ipcRenderer.removeListener("workflows:run-changed", listener); };
+    },
   },
   schedules: {
     notificationsSupported: () => ipcRenderer.invoke("schedules:notificationsSupported"),

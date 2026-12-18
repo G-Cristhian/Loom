@@ -1,3 +1,5 @@
+import * as workflowRunnerModule from "../src/workflow-runner.js";
+import { workflowRun } from "./workflow-fixtures.js";
 import * as schedulerModule from "../src/scheduler.js";
 import { createCliRunner } from "../src/cli-runner.js";
 import * as sessionModule from "../src/session-runner.js";
@@ -141,7 +143,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "templates:list", "templates:save", "templates:delete",
     "profile:get", "profile:save", "profile:storage", "profile:export",
     "teams:list", "teams:create", "teams:update", "teams:delete",
-    "workflows:list", "workflows:create", "workflows:update", "workflows:delete",
+    "workflows:run", "workflows:listRuns", "workflows:list", "workflows:create", "workflows:update", "workflows:delete",
     "schedules:notificationsSupported", "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
@@ -394,4 +396,36 @@ it.each(["click", "close", "failed"])("holds shown notifications until %s and re
   second.emit(event);
   expect(held.size).toBe(0);
   if (event === "click") await vi.waitFor(() => expect(f.Window.instances[0].webContents.send).toHaveBeenCalledTimes(2));
+});
+
+it("forwards workflow and session events and waits for workflow saves within the shared quit cap", async () => {
+  vi.useFakeTimers();
+  const workflow = { run: vi.fn(async () => ({ ok: true as const, runId: "run-one" })), isRunning: vi.fn(() => false), stop: vi.fn(() => new Promise<void>(() => {})) };
+  const createWorkflowRunner = vi.spyOn(workflowRunnerModule, "createWorkflowRunner").mockReturnValueOnce(workflow);
+  const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
+  const f = fixture(); await runDesktop(f.electron);
+  const options = createWorkflowRunner.mock.calls[0][0]; const contents = f.Window.instances[0].webContents;
+  const change = { workflowId: "review", run: workflowRun() };
+  options.onRunChanged!(change); expect(contents.send).toHaveBeenCalledWith("workflows:run-changed", change);
+  const event = { type: "started" as const, sessionId: "session-one" };
+  options.onSessionEvent!(event); expect(contents.send).toHaveBeenCalledWith("sessions:event", event);
+  const stopAll = vi.spyOn(createRunner.mock.results[0].value, "stopAll");
+  f.app.emit("before-quit", { preventDefault: vi.fn() });
+  expect(workflow.stop).toHaveBeenCalledOnce(); expect(stopAll).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(4999); expect(f.app.quit).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1); expect(f.app.quit).toHaveBeenCalledOnce();
+});
+
+it("wires the workflow runner into the delete guard and returns busy through desktop IPC", async () => {
+  const workflow = { run: vi.fn(), isRunning: vi.fn(() => true), stop: vi.fn(async () => {}) };
+  vi.spyOn(workflowRunnerModule, "createWorkflowRunner").mockReturnValueOnce(workflow);
+  const f = fixture(); await runDesktop(f.electron);
+  const handler = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "workflows:delete")!;
+  const contents = f.Window.instances[0].webContents;
+  expect(await handler[1]({ sender: contents, senderFrame: contents.mainFrame }, "review"))
+    .toEqual({ ok: false, code: "busy" });
+  expect(workflow.isRunning).toHaveBeenCalledWith("review");
+  workflow.isRunning.mockReturnValue(false);
+  expect(await handler[1]({ sender: contents, senderFrame: contents.mainFrame }, "review"))
+    .toEqual({ ok: true, value: undefined });
 });

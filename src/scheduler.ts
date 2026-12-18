@@ -1,20 +1,17 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
-import { constants } from "node:fs";
-import { isAbsolute } from "node:path";
 import type { AgentFileStore } from "./agent-files.js";
 import type { ProjectFileStore } from "./project-files.js";
 import type { ScheduleFileStore } from "./schedule-files.js";
 import type { SchedulerState, SchedulerStateStore } from "./scheduler-state.js";
 import type { createSessionRunner } from "./session-runner.js";
-import { withFileTimeout } from "./context-file-reader.js";
+import { checkRunResources, RUN_TIMEOUT_MS } from "./run-resources.js";
 import { MAX_REPLY_TEXT, type SessionEvent } from "./sessions/session.js";
 import type { RunNowResult, SavedSchedule, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedules/schedule.js";
 import { MAX_MISSED_SLOTS, MINUTE, minute, scheduleSlots, type Slots } from "./schedules/slots.js";
 import { notificationBody, type ScheduleNotification, type ScheduleReply } from "./schedule-output.js";
 import { S, scheduleDateTime } from "./strings.js";
 
-export const SCHEDULE_TIMEOUT_MS = 15 * MINUTE;
+export const SCHEDULE_TIMEOUT_MS = RUN_TIMEOUT_MS;
 const reasons = S.schedules.reasons;
 
 export function createScheduler(options: {
@@ -165,29 +162,13 @@ export function createScheduler(options: {
       } finally { release(); }
     };
     try {
-      let agent;
-      try { agent = await options.agents.get(schedule.agentId); }
-      catch { await finish({ status: "failed", error: reasons.agentUnavailable }); return; }
-      if (!agent) { await finish({ status: "skipped", reason: reasons.agentDeleted }); return; }
-      if (schedule.projectId) {
-        let project;
-        try {
-          project = await withFileTimeout(async (signal) => {
-            const project = await options.projects.get(schedule.projectId);
-            signal.throwIfAborted();
-            if (project?.localPath) {
-              if (!isAbsolute(project.localPath) || !(await fs.stat(project.localPath)).isDirectory()) throw new Error();
-              signal.throwIfAborted();
-              await fs.access(project.localPath, constants.R_OK | constants.X_OK);
-            }
-            return project;
-          });
-        } catch (error) {
-          await finish({ status: "failed", error: error instanceof Error && error.name === "AbortError" ? reasons.projectUnreachable : reasons.projectUnavailable,
-            ...(outputError ? { outputError } : {}) });
-          return;
-        }
-        if (!project) { await finish({ status: "skipped", reason: reasons.projectDeleted }); return; }
+      const resourceFailure = await checkRunResources(schedule, options.agents, options.projects);
+      if (resourceFailure) {
+        await finish(resourceFailure === "agentDeleted" || resourceFailure === "projectDeleted"
+          ? { status: "skipped", reason: reasons[resourceFailure] }
+          : { status: "failed", error: reasons[resourceFailure],
+            ...(outputError && (resourceFailure === "projectUnavailable" || resourceFailure === "projectUnreachable") ? { outputError } : {}) });
+        return;
       }
       // Resource checks can yield to a toggle, edit, deletion or shutdown.
       const current = await options.schedules.get(schedule.id);

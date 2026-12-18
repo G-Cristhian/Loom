@@ -66,7 +66,7 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, templates, teams, workflows, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile }: {
+export function ipcFixture({ store, projects, templates, teams, workflows, workflowRunner, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile }: {
   profile?: Omit<Parameters<typeof registerProfileHandlers>[2], "window" | "dialog">;
   settings?: Omit<Parameters<typeof registerSettingsHandlers>[2], "shell" | "window" | "dialog">;
   sessions?: Parameters<typeof registerSessionHandlers>[2];
@@ -74,6 +74,7 @@ export function ipcFixture({ store, projects, templates, teams, workflows, sched
   store?: Parameters<typeof registerAgentHandlers>[2];
   projects?: Parameters<typeof registerProjectHandlers>[2];
   templates?: Parameters<typeof registerTemplateHandlers>[2];
+  workflowRunner?: Parameters<typeof registerWorkflowHandlers>[3];
   workflows?: Parameters<typeof registerWorkflowHandlers>[2];
   schedules?: Parameters<typeof registerScheduleHandlers>[2];
   scheduler?: Parameters<typeof registerScheduleHandlers>[3];
@@ -95,7 +96,7 @@ export function ipcFixture({ store, projects, templates, teams, workflows, sched
   if (projects) registerEditorHandlers(ipcMain, contents as unknown as WebContents, new ProjectEditorStore(projects));
   if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });
   if (templates) registerTemplateHandlers(ipcMain, contents as unknown as WebContents, templates);
-  if (workflows) registerWorkflowHandlers(ipcMain, contents as unknown as WebContents, workflows);
+  if (workflows) registerWorkflowHandlers(ipcMain, contents as unknown as WebContents, workflows, workflowRunner ?? { run: async () => ({ ok: false, reason: "notRunning" }) });
   if (schedules) registerScheduleHandlers(ipcMain, contents as unknown as WebContents, schedules, scheduler ?? {
     runNow: async () => ({ ok: false, reason: "notRunning" }),
     skipNext: async () => ({ ok: false, reason: "noUpcomingSlot" }),

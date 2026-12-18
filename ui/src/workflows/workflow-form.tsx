@@ -30,8 +30,8 @@ function draftSnapshot(input: WorkflowInput): string {
   })) });
 }
 
-export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChange }: {
-  initial?: SavedWorkflow; resources: WorkflowResources; onSave: (input: WorkflowInput) => Promise<void>;
+export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChange, deleteDisabled = false }: {
+  deleteDisabled?: boolean; initial?: SavedWorkflow; resources: WorkflowResources; onSave: (input: WorkflowInput) => Promise<void>;
   onDelete: () => void; onDirtyChange: (dirty: boolean) => void;
 }) {
   const [draft, setDraft] = useState<WorkflowInput>(() => ({ name: initial?.name ?? "", steps: initial?.steps ?? [blankStep()] }));
@@ -154,7 +154,7 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
       {draft.steps.length >= MAX_WORKFLOW_STEPS && <Hint>{text.stepLimit(MAX_WORKFLOW_STEPS)}</Hint>}
       <div className="button-row">
         <Button type="submit" disabled={saving || resourcesUnavailable}>{text.form.save}</Button>
-        {initial && <Button type="button" variant="ghost" className="text-destructive" onClick={onDelete}>{text.form.delete}</Button>}
+        {initial && <Button type="button" variant="ghost" className="text-destructive" disabled={deleteDisabled} onClick={onDelete}>{text.form.delete}</Button>}
       </div>
     </fieldset>
     <div role="status" aria-live="polite" aria-atomic="true"><Hint key={announcement.sequence}>{announcement.message}</Hint></div>

@@ -16,7 +16,7 @@ beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-workflows-"));
   agents = new AgentFileStore(root, fakeKeychain(), join(root, "home")); await agents.initialize(); await agents.save(draft());
   projects = new ProjectFileStore(root, (id) => agents.has(id)); await projects.initialize(); await projects.create({ name: "App", type: "code" });
-  store = new WorkflowFileStore(root, (id) => agents.has(id), async (id) => !!await projects.get(id)); await store.initialize();
+  store = new WorkflowFileStore(root, (id) => agents.has(id), async (id) => !!await projects.get(id), () => false); await store.initialize();
 });
 afterEach(async () => { vi.restoreAllMocks(); vi.useRealTimers(); await fs.rm(root, { recursive: true, force: true }); });
 const folder = (id: string) => join(root, "workflows", id);
