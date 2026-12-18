@@ -1,6 +1,6 @@
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
-import { MAX_REPLY_TEXT, sessionText } from "../sessions/session.js";
+import { MAX_REPLY_TEXT, sessionId, sessionText } from "../sessions/session.js";
 import { normalizeCron, validCron } from "./cron.js";
 import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type Schedule, type ScheduleInput, type ScheduleRun, type ScheduleTrigger } from "./schedule.js";
 
@@ -44,15 +44,22 @@ export function normalizeSavedSchedule(input: unknown): Schedule {
 }
 export function normalizeScheduleRun(input: unknown): ScheduleRun {
   const raw = object(input);
-  onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason"]);
+  onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason", "sessionId"]);
   if (raw.status !== "ran" && raw.status !== "skipped" && raw.status !== "failed") throw new StorageError("invalid");
   const requiredKey = { ran: "response", failed: "error", skipped: "reason" }[raw.status];
-  const optionalText = (key: "response" | "error" | "reason") => raw[key] === undefined && key !== requiredKey ? {} : {
-    [key]: fieldText(raw[key], { kind: "multiline", required: key === requiredKey, maxLength: key === "response" ? MAX_REPLY_TEXT : MAX_SCHEDULE_PROMPT }),
+  const optionalText = (key: "response" | "error" | "reason") => {
+    if (raw[key] === undefined && key !== requiredKey) return {};
+    if (key === "response") {
+      // Keep the runner's full reply, including formatting, with the same text cap.
+      if (typeof raw.response !== "string" || raw.response.length > MAX_REPLY_TEXT || (key === requiredKey && !raw.response.trim())) throw new StorageError("invalid");
+      return { response: raw.response };
+    }
+    return { [key]: fieldText(raw[key], { kind: "multiline", required: key === requiredKey, maxLength: MAX_SCHEDULE_PROMPT }) };
   };
   return {
     id: scheduleId(raw.id), startedAt: normalizeCreatedAt(raw.startedAt),
     ...(raw.finishedAt === undefined ? {} : { finishedAt: normalizeCreatedAt(raw.finishedAt) }),
+    ...(raw.sessionId === undefined ? {} : { sessionId: sessionId(raw.sessionId) }),
     status: raw.status, prompt: sessionText(raw.prompt, MAX_SCHEDULE_PROMPT),
     ...optionalText("response"), ...optionalText("error"), ...optionalText("reason"),
   };

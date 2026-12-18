@@ -392,3 +392,45 @@ it("reloads templates on entry to Schedules but not when switching rows or openi
   await list().findByRole("link", { name: first.name });
   expect(f.templates.list).toHaveBeenCalledTimes(3);
 });
+
+it("reloads open run history only for its schedule and unsubscribes on unmount", async () => {
+  const f = await editing();
+  const panel = historyPanel(); await f.user.click(panel.querySelector("summary")!);
+  await screen.findByText(text.history.empty);
+  await f.scheduleStore.writeRun(f.saved.id, scheduleRun(), f.saved.createdAt);
+  act(() => f.emitRunsChanged("another"));
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(1);
+  act(() => f.emitRunsChanged(f.saved.id));
+  await screen.findByText(text.history.count(1));
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
+  cleanup(); act(() => f.emitRunsChanged(f.saved.id));
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
+});
+it("shows Open session only when the run has a session ID", async () => {
+  const f = await editing();
+  await f.scheduleStore.writeRun(f.saved.id, scheduleRun({ sessionId: "scheduled-session" }), f.saved.createdAt);
+  await f.scheduleStore.writeRun(f.saved.id, scheduleRun({ id: "skipped", status: "skipped", reason: "Still running" }), f.saved.createdAt);
+  await f.user.click(historyPanel().querySelector("summary")!); await screen.findByText(text.history.count(2));
+  for (const row of document.querySelectorAll(".schedule-run")) await f.user.click(row.querySelector("summary")!);
+  const links = screen.getAllByRole("link", { name: text.history.openSession });
+  expect(links).toHaveLength(1); expect(links[0].getAttribute("href")).toBe("#/sessions/scheduled-session");
+});
+it("reloads after a change received while closed and ignores an obsolete pending result", async () => {
+  const f = await editing(); const panel = historyPanel();
+  const pending = deferred<Awaited<ReturnType<typeof f.schedules.listRuns>>>();
+  f.schedules.listRuns.mockReturnValueOnce(pending.promise);
+  await f.user.click(panel.querySelector("summary")!);
+  await screen.findByText(text.history.loading);
+  await f.scheduleStore.writeRun(f.saved.id, scheduleRun(), f.saved.createdAt);
+  act(() => f.emitRunsChanged(f.saved.id));
+  await screen.findByText(text.history.count(1));
+  await act(async () => pending.resolve({ ok: true, value: [] }));
+  expect(screen.getByText(text.history.count(1))).toBeTruthy();
+  await f.user.click(panel.querySelector("summary")!);
+  await f.scheduleStore.writeRun(f.saved.id, scheduleRun({ id: "second" }), f.saved.createdAt);
+  act(() => f.emitRunsChanged(f.saved.id));
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(2);
+  await f.user.click(panel.querySelector("summary")!);
+  await screen.findByText(text.history.count(2));
+  expect(f.schedules.listRuns).toHaveBeenCalledTimes(3);
+});

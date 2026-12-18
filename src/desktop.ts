@@ -1,3 +1,5 @@
+import { createScheduler } from "./scheduler.js";
+import { SchedulerStateStore } from "./scheduler-state.js";
 import { TemplateFileStore } from "./template-files.js";
 import { ProfileFileStore } from "./profile-files.js";
 import { registerProfileHandlers } from "./profile-ipc.js";
@@ -40,6 +42,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     return;
   }
   let window: Electron.BrowserWindow | undefined;
+  let closing = false;
   app.on("second-instance", () => {
     if (!window || window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
@@ -49,7 +52,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
   // Like Codec, closing the window quits on every platform.
   app.on("window-all-closed", () => app.quit());
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => app.quit());
+    process.on(signal, () => { if (closing) app.exit(0); else app.quit(); });
   }
   try {
     await app.whenReady();
@@ -73,11 +76,31 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
       workspace: await sessions.ensureWorkspace() });
-    app.on("before-quit", () => {
+    const state = new SchedulerStateStore(root);
+    const send = (channel: string, payload: unknown) => {
+      if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
+    };
+    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
+      isWindowOpen: () => !!window && !window.isDestroyed(),
+      onSessionEvent: (event) => send("sessions:event", event),
+      onRunsChanged: (id) => send("schedules:runsChanged", id),
+    });
+    let readyToQuit = false;
+    app.on("before-quit", (event) => {
+      if (readyToQuit) return;
+      event.preventDefault();
+      if (closing) { app.exit(0); return; }
+      closing = true;
+      const stopped = scheduler.stop();
       sessionRunner.stopAll();
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
+      // Give cancelled turns up to five seconds to save their run logs.
+      let timer: ReturnType<typeof setTimeout>;
+      const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); });
+      const quit = () => { clearTimeout(timer); readyToQuit = true; app.quit(); };
+      void Promise.race([stopped, timeout]).then(quit, quit);
     });
-    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), schedules.initialize(), sessions.initialize()]);
+    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), schedules.initialize(), sessions.initialize(), state.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -116,7 +139,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     await window.loadFile(fileURLToPath(page), { query: { theme: settings.current.theme ?? "light" } });
-    if (!window.isDestroyed()) window.show();
+    if (!window.isDestroyed()) {
+      window.show();
+      await scheduler.start();
+    }
   } catch {
     dialog.showErrorBox(S.app.name, S.app.openFailed);
     app.exit(1);

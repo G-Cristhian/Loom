@@ -12,5 +12,5 @@ export interface Schedule extends ScheduleInput { createdAt: string; updatedAt: 
 export interface SavedSchedule extends Schedule { id: string }
 export interface ScheduleRun {
   id: string; startedAt: string; finishedAt?: string; status: "ran" | "skipped" | "failed";
-  prompt: string; response?: string; error?: string; reason?: string;
+  prompt: string; sessionId?: string; response?: string; error?: string; reason?: string;
 }

@@ -25,6 +25,15 @@ export class ProjectFileStore extends SafeDirectory {
     return this.queued(async () => (await this.listJsonFolders(this.directory, "project.json", normalizeSavedProject)).sort(compareByCreatedAtThenName));
   }
 
+  get(id: unknown): Promise<SavedProject | undefined> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      const folder = join(this.directory, id);
+      if (!(await this.stat(folder))) return undefined;
+      return { ...await this.readJson(join(folder, "project.json"), normalizeSavedProject), id };
+    });
+  }
+
   async create(input: unknown): Promise<SavedProject> {
     const { type, name, ...rest } = normalizeProject(input);
     return this.queued(async () => {

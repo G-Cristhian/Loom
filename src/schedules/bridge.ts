@@ -7,5 +7,6 @@ export interface ScheduleBridge {
   update(id: string, input: ScheduleInput): Promise<StorageResult<SavedSchedule>>;
   setEnabled(id: string, enabled: boolean): Promise<StorageResult<SavedSchedule>>;
   delete(id: string): Promise<StorageResult<void>>;
+  onRunsChanged(callback: (id: string) => void): () => void;
   listRuns(id: string): Promise<StorageResult<ScheduleRun[]>>;
 }

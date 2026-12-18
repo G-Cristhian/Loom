@@ -7,3 +7,7 @@ export function updateSchedule(id: string, input: ScheduleInput): Promise<SavedS
 export function setScheduleEnabled(id: string, enabled: boolean): Promise<SavedSchedule> { return request(() => window.loom.schedules.setEnabled(id, enabled)); }
 export function deleteSchedule(id: string): Promise<void> { return request(() => window.loom.schedules.delete(id)); }
 export function listScheduleRuns(id: string): Promise<ScheduleRun[]> { return request(() => window.loom.schedules.listRuns(id)); }
+
+export function onScheduleRunsChanged(callback: (id: string) => void): () => void {
+  return window.loom.schedules.onRunsChanged(callback);
+}

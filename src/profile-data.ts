@@ -9,7 +9,7 @@ import { StorageError } from "./storage-result.js";
 import type { StorageUsage } from "./profile/profile.js";
 
 const folders = ["sessions", "agents", "projects", "teams", "templates", "schedules"] as const;
-const files = ["settings.json", "profile.json"] as const;
+const files = ["settings.json", "profile.json", "scheduler.json"] as const;
 const deflate = promisify(deflateRaw);
 
 async function statInside(root: string, name: string): Promise<Stats | undefined> {
