@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { RUN_TIMEOUT_MS } from "../src/run-resources.js";
-import { LONGEST_TURN_TIMEOUT_MS, MAX_SESSION_MESSAGES, sessionSummary, type Session, type SessionMessage } from "../src/sessions/session.js";
+import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../src/turn-timeouts.js";
+import { MAX_SESSION_MESSAGES, sessionSummary, type Session, type SessionMessage } from "../src/sessions/session.js";
 
 const now = Date.parse("2026-03-10T12:00:00.000Z");
 const iso = (time: number) => new Date(time).toISOString();
@@ -12,19 +12,18 @@ it("counts successes, failures with text, consecutive users and unanswered old r
   const messages: SessionMessage[] = [message("agent"), message("notice"), message("user", now - 5000),
     message("notice"), message("agent", now - 4000), message("agent"), message("user", now - 3000),
     message("notice"), { ...message("agent", now - 1000), role: "agent", failed: true },
-    message("user", now - 999), message("notice"), message("user", now - LONGEST_TURN_TIMEOUT_MS), message("notice")];
+    message("user", now - 999), message("notice"), message("user", now - LONGEST_TURN_TIMEOUT_MS - RUN_TIMEOUT_GRACE_MS), message("notice")];
   expect(sessionSummary(session(messages), now).runs).toEqual([
     { started: iso(now - 5000), durationMs: 1000, failed: false },
     { started: iso(now - 3000), durationMs: 2000, failed: true },
     { started: iso(now - 999), failed: true },
-    { started: iso(now - LONGEST_TURN_TIMEOUT_MS), failed: true },
+    { started: iso(now - LONGEST_TURN_TIMEOUT_MS - RUN_TIMEOUT_GRACE_MS), failed: true },
   ]);
 });
 
-it.each([[-1, 0], [0, 1], [1, 1]])("excludes only an unanswered final user younger than the timeout (%i ms from cutoff)", (offset, count) => {
-  const started = now - LONGEST_TURN_TIMEOUT_MS - offset;
+it.each([[-RUN_TIMEOUT_GRACE_MS - 1, 0], [-RUN_TIMEOUT_GRACE_MS, 0], [-1, 0], [0, 1], [1, 1]])("excludes only an unanswered final user younger than the timeout plus grace (%i ms from cutoff)", (offset, count) => {
+  const started = now - LONGEST_TURN_TIMEOUT_MS - RUN_TIMEOUT_GRACE_MS - offset;
   expect(sessionSummary(session([message("user", started), message("notice")]), now).runs).toHaveLength(count);
-  expect(LONGEST_TURN_TIMEOUT_MS).toBe(RUN_TIMEOUT_MS);
 });
 
 it("counts a replied recent turn immediately and leaves a future unanswered turn out", () => {
@@ -43,7 +42,7 @@ it("counts an unparseable unanswered start as a failure rather than indefinitely
 });
 
 it("keeps all runs within the existing session message cap without copying transcript text", () => {
-  const messages = Array.from({ length: MAX_SESSION_MESSAGES }, (_, index) => message("user", now - LONGEST_TURN_TIMEOUT_MS - index));
+  const messages = Array.from({ length: MAX_SESSION_MESSAGES }, (_, index) => message("user", now - LONGEST_TURN_TIMEOUT_MS - RUN_TIMEOUT_GRACE_MS - index));
   const result = sessionSummary(session(messages), now);
   expect(result.runs).toHaveLength(MAX_SESSION_MESSAGES);
   expect(result).not.toHaveProperty("messages");

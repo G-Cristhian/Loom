@@ -64,7 +64,8 @@ export function UsageScreen({ agents, projects, loadingResources, resourcesError
     ? summarizeUsage(sessions, period, now, agents, projects) : undefined,
   [sessions, period, now, agents, projects, loadingResources, resourcesError]);
   const forecast = useMemo(() => sessions ? forecastUsage(sessions, now, agents) : undefined, [sessions, now, agents]);
-  const performance = useMemo(() => sessions ? summarizePerformance(sessions, period, now, agents) : [], [sessions, period, now, agents]);
+  const performance = useMemo(() => sessions && summary ? summarizePerformance(sessions, period, now, agents, summary.byAgent) : [],
+    [sessions, period, now, agents, summary]);
   return <>
     <header className="page-head">
       <div><h1>{text.title}</h1><Hint>{text.hint}</Hint></div>

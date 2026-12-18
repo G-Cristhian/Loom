@@ -38,7 +38,7 @@ export const S = {
     forecast: "Cost forecast", forecastEstimate: "Estimated cost next calendar month",
     forecastNote: "An estimate based on current usage.", forecastEmpty: "Forecasts appear after 7 days of usage.",
     forecastNoCost: "No priced usage in this window.",
-    forecastWindow: (days: number) => `Based on the last ${days.toLocaleString("en-US", { maximumFractionDigits: 2 })} days`,
+    forecastWindow: (days: number) => `Based on the last ${days.toLocaleString("en-US")} ${days === 1 ? "day" : "days"}`,
     performance: "Agent performance", runs: "Runs", averageDuration: "Average duration", failureRate: "Failure rate", totalTokens: "Total tokens",
     performanceEmpty: "No finished runs in this period.",
     duration: { seconds: (value: number) => `${value}s`, minutes: (value: number) => `${value}m`, hours: (value: number) => `${value}h` },

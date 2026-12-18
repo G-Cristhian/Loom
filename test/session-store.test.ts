@@ -2,8 +2,9 @@ import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../src/turn-timeouts.js";
 import { SessionFileStore } from "../src/session-files.js";
-import { LONGEST_TURN_TIMEOUT_MS, MAX_NOTICE_TEXT, normalizeMessage, normalizeSession, sessionAtLimit, sessionSummary, type SessionMessage } from "../src/sessions/session.js";
+import { MAX_NOTICE_TEXT, normalizeMessage, normalizeSession, sessionAtLimit, sessionSummary, type SessionMessage } from "../src/sessions/session.js";
 
 let root: string;
 let store: SessionFileStore;
@@ -140,9 +141,11 @@ it("ages a cached unanswered run without reading or writing session files and is
   try {
     expect((await reopened.list())[0]).toMatchObject({ createdAt: saved.createdAt, runs: [] });
     expect(read).toHaveBeenCalledOnce(); read.mockClear();
-    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS - 1);
-    expect((await reopened.list())[0].runs).toEqual([]);
     vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS);
+    expect((await reopened.list())[0].runs).toEqual([]);
+    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS - 1);
+    expect((await reopened.list())[0].runs).toEqual([]);
+    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS);
     const rows = await reopened.list();
     expect(rows[0].runs).toEqual([{ started: saved.createdAt, failed: true }]);
     expect(rows[0]).not.toHaveProperty("usage");

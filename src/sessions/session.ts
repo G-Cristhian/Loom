@@ -1,3 +1,4 @@
+import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../turn-timeouts.js";
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
 import { normalizeUsage, type SessionUsage } from "./session-usage.js";
@@ -6,8 +7,6 @@ export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
 export const MAX_SESSION_MESSAGES = 1_000;
 export const MAX_NOTICE_TEXT = 1_000;
-// Manual turns use 10 minutes; schedules and workflows use RUN_TIMEOUT_MS (15 minutes).
-export const LONGEST_TURN_TIMEOUT_MS = 15 * 60_000;
 export type SessionMessage = { id: string; text: string; createdAt: string } & (
   { role: "user" | "notice"; failed?: never } | { role: "agent"; failed?: true }
 );
@@ -94,7 +93,7 @@ export function cacheSessionSummary(session: Session): CachedSessionSummary {
 /** Resolve the time-dependent last run on every list, without rereading or writing files. */
 export function readSessionSummary({ summary, unansweredRunStarted }: CachedSessionSummary, now = Date.now()): SessionSummary {
   const runs = summary.runs.map((run) => ({ ...run }));
-  if (unansweredRunStarted !== undefined && !(now - Date.parse(unansweredRunStarted) < LONGEST_TURN_TIMEOUT_MS)) {
+  if (unansweredRunStarted !== undefined && !(now - Date.parse(unansweredRunStarted) < LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS)) {
     runs.push({ started: unansweredRunStarted, failed: true });
   }
   return { ...summary, runs, ...(summary.usage ? { usage: { ...summary.usage } } : {}) };

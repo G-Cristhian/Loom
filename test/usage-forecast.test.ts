@@ -12,7 +12,7 @@ it.each([0, 1, 6, 7 - 1 / day])("has no forecast for %s days of history", (days)
 
 it("has no forecast without valid history", () => {
   expect(forecastUsage([], now, [])).toBeUndefined();
-  expect(forecastUsage([session({ createdAt: "invalid" })], now, [])).toBeUndefined();
+  expect(forecastUsage([session({ createdAt: "invalid", usage: priced })], now, [])).toBeUndefined();
 });
 
 it.each([7, 14, 14.5, 29.5, 30, 45])("uses the shorter of %s days of history and 30 days", (days) => {
@@ -22,7 +22,7 @@ it.each([7, 14, 14.5, 29.5, 30, 45])("uses the shorter of %s days of history and
   expect(result.total).toBe(result.byAgent[0].estimatedCost);
 });
 
-it("takes history from any session, costs from updatedAt within the window, and excludes future activity", () => {
+it("takes history from recorded usage, costs from updatedAt within the window, and excludes future activity", () => {
   const result = forecastUsage([
     session({ id: "history", createdAt: iso(now - 100 * day), updatedAt: iso(now - 31 * day) }),
     ...[now - 30 * day - 1, now - 30 * day, now, now + 1].map((time, index) => session({
@@ -68,7 +68,7 @@ it("keeps no priced usage distinct from zero cost after enough history", () => {
 
 it("sorts estimates, labels deleted agents using their latest saved name, and sums the total without mutating inputs", () => {
   const sessions = [
-    session({ id: "history", createdAt: iso(now - 30 * day), updatedAt: iso(now - 30 * day) }),
+    session({ id: "history", createdAt: iso(now - 30 * day), updatedAt: iso(now - 30 * day), usage: { ...priced, estimatedCost: 0 } }),
     session({ id: "a", usage: priced }),
     session({ id: "old", agentId: "gone", agentName: "Old", updatedAt: iso(now - day), usage: { ...priced, estimatedCost: 20 } }),
     session({ id: "new", agentId: "gone", agentName: "Latest", usage: { ...priced, estimatedCost: 10 } }),
@@ -80,4 +80,27 @@ it("sorts estimates, labels deleted agents using their latest saved name, and su
   expect(forecastUsage([...sessions].reverse(), now, agents)).toEqual(result);
   result.byAgent[0].estimatedCost = 999;
   expect(sessions).toEqual(before);
+});
+
+it("leaves upgrading users with only two days of recorded usage in the empty state", () => {
+  expect(forecastUsage([
+    session({ id: "old", createdAt: iso(now - 180 * day) }),
+    session({ id: "usage", createdAt: iso(now - 2 * day), usage: priced }),
+  ], now, agents)).toBeUndefined();
+  expect(forecastUsage([session({ createdAt: iso(now - 180 * day) })], now, agents)).toBeUndefined();
+});
+
+it("uses ten days of recorded usage despite older sessions and counts missing usage only inside the window", () => {
+  const result = forecastUsage([
+    session({ id: "old-outside", createdAt: iso(now - 180 * day), updatedAt: iso(now - 10 * day - 1) }),
+    session({ id: "old-inside", createdAt: iso(now - 180 * day), updatedAt: iso(now - 10 * day) }),
+    session({ id: "new-inside" }),
+    session({ id: "future", updatedAt: iso(now + 1) }),
+    session({ id: "usage", createdAt: iso(now - 10 * day), usage: priced }),
+    session({ id: "unpriced", usage: { tokensIn: 1, tokensOut: 2, model: "unknown" } }),
+  ], now, agents)!;
+  expect(result.windowDays).toBe(10);
+  expect(result.total).toBe(42);
+  expect(result.missingUsage).toBe(2);
+  expect(result.missingPrice).toBe(1);
 });
