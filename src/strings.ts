@@ -1,9 +1,9 @@
 // Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
 export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
-  "claude-sonnet-4": { input: 0.003, output: 0.015 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud. retired model, kept so sessions that still report it get a cost.
-  "claude-opus-4": { input: 0.015, output: 0.075 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud. retired model, kept so sessions that still report it get a cost.
-  "gpt-5-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5-codex checked 2026-12-18; shut down. retired model, kept so sessions that still report it get a cost.
-  "gpt-5.1-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5.1-codex checked 2026-12-18; shut down. retired model, kept so sessions that still report it get a cost.
+  "claude-sonnet-4": { input: 0.003, output: 0.015 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud; kept so sessions that still report it get a cost.
+  "claude-opus-4": { input: 0.015, output: 0.075 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud; kept so sessions that still report it get a cost.
+  "gpt-5-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5-codex checked 2026-12-18; shut down; kept so sessions that still report it get a cost.
+  "gpt-5.1-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5.1-codex checked 2026-12-18; shut down; kept so sessions that still report it get a cost.
   "claude-sonnet-5-5": { input: 0.002, output: 0.01 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; $2 / $10 per MTok.
   "claude-opus-5-5": { input: 0.004, output: 0.02 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; $4 / $20 per MTok.
   "gpt-6.2-sol": { input: 0.002, output: 0.01 }, // https://developers.openai.com/api/docs/pricing checked 2026-12-18; $2 / $10 per 1M, standard tier, short context.

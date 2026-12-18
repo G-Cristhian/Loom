@@ -305,6 +305,17 @@ it("rejects invalid drafts and unknown update ids without writing", async () => 
   expect(await fs.readdir(join(root, "agents"))).toEqual([]);
 });
 
+it("rejects retired model ids on save without writing", async () => {
+  const agent = await store.save(draft());
+  const before = await store.list();
+  const write = vi.spyOn(fs, "writeFile");
+  const backend = { ...agent.backend, model: "claude-opus-4" };
+  await expect(store.save({ ...draft("New"), backend })).rejects.toMatchObject({ code: "invalid" });
+  await expect(store.save({ ...agentInput(agent), backend })).rejects.toMatchObject({ code: "invalid" });
+  expect(write).not.toHaveBeenCalled();
+  expect(await store.list()).toEqual(before);
+});
+
 it("stores keys only in the keychain, preserves them without a new key, and returns only hasApiKey", async () => {
   const secret = "private-api-key-for-test";
   const agent = await store.save(draft(), secret);
@@ -673,7 +684,6 @@ it("saves Codex CLI auth and preserves an old Codex key without accessing the ke
   expect(await keychain.get(saved.id)).toBe("fixture-existing-key");
 });
 
-
 it.each([
   ["claude", "claude-sonnet-4", "claude-sonnet-5-5"],
   ["claude", "claude-opus-4", "claude-opus-5-5"],
@@ -689,6 +699,11 @@ it.each([
   ["gemini", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"],
   ["gpt", "gpt-4.1", "gpt-4.1"],
   ["gpt", "gpt-4.1-mini", "gpt-4.1-mini"],
+  ["claude", 1, "claude-sonnet-5-5"],
+  ["claude", null, "claude-sonnet-5-5"],
+  [undefined, "claude-opus-4", "claude-opus-5-5"],
+  [undefined, "gpt-5-codex", "claude-sonnet-5-5"],
+  ["unknown-backend", "claude-opus-4", "claude-opus-5-5"],
   ["claude", "unknown-model", "claude-sonnet-5-5"],
   ["codex", "unknown-model", "gpt-6.2-sol"],
   ["gemini", "unknown-model", "gemini-3.8-flash"],
@@ -712,7 +727,8 @@ it.each([
   const write = vi.spyOn(fs, "writeFile");
   const rename = vi.spyOn(fs, "rename");
   const loaded = (await store.get(agent.id))!;
-  expect(loaded.backend).toEqual({ id, model: expected, ...(id === "gpt" ? {} : { authMethod: "cli" }) });
+  const expectedId = id === undefined || id === "unknown-backend" ? createAgentDraft().backend.id : id;
+  expect(loaded.backend).toEqual({ id: expectedId, model: expected, ...(expectedId === "gpt" ? {} : { authMethod: "cli" }) });
   expect(await store.list()).toEqual([loaded]);
   expect(await store.has(agent.id)).toBe(true);
   expect(write).not.toHaveBeenCalled();

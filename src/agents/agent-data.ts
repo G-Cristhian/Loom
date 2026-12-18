@@ -25,8 +25,9 @@ export const BACKENDS = {
   ] },
 } as const satisfies Record<string, BackendDefinition>;
 
-// Applied only while recovering an agent; normal saves persist the recovered id.
-export const RETIRED_MODELS: Readonly<Record<string, string>> = {
+// Applied while recovering an agent, only when the target is in the saved backend's list;
+// normal saves persist the recovered id.
+export const RETIRED_MODELS: Readonly<Record<string, (typeof BACKENDS)[BackendId]["models"][number]["id"]>> = {
   "claude-sonnet-4": "claude-sonnet-5-5",
   "claude-opus-4": "claude-opus-5-5",
   "gpt-5-codex": "gpt-6.2-sol",
