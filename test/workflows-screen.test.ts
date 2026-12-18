@@ -9,7 +9,7 @@ import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type Workfl
 import { NEW_WORKFLOW_ROUTE, parseWorkflowRoute, workflowPath } from "../ui/src/lib/hash-router";
 import { button, installFakeBridge, textbox } from "./fake-bridge.js";
 import { deferred, draft, savedAgent } from "./agent-fixtures.js";
-import { workflowInput, workflowStep } from "./workflow-fixtures.js";
+import { workflowInput, workflowStep, workflowRun, workflowDate } from "./workflow-fixtures.js";
 
 const text = S.workflows;
 afterEach(() => { cleanup(); localStorage.clear(); history.replaceState(null, "", "#/"); vi.restoreAllMocks(); });
@@ -245,4 +245,85 @@ it("preserves the draft on failed saves and prevents duplicate saves while one i
   await f.user.click(button(text.form.save)); await screen.findByText(text.invalidError);
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
   expect((await f.workflowStore.get(f.saved.id))?.steps[0].prompt).toBe("Changed");
+});
+
+it("disables Run on new pages and dirty forms, enables it after saving and prevents duplicate starts", async () => {
+  const f = await editing();
+  await waitFor(() => expect(button(text.run).disabled).toBe(false));
+  fireEvent.change(prompt(1), { target: { value: "Changed" } }); expect(button(text.run).disabled).toBe(true);
+  await f.user.click(button(text.form.save)); await waitFor(() => expect(button(text.run).disabled).toBe(false));
+  const pending = deferred<Awaited<ReturnType<typeof f.workflows.run>>>(); f.workflows.run.mockReturnValueOnce(pending.promise);
+  await f.user.click(button(text.run)); expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
+  await f.user.click(button(text.run)); expect(f.workflows.run).toHaveBeenCalledExactlyOnceWith(f.saved.id);
+  await act(async () => pending.resolve({ ok: true, value: { ok: true, runId: "run-one" } }));
+  await waitFor(() => expect(button(text.run).disabled).toBe(false));
+  await f.user.click(list().getByRole("link", { name: text.new }));
+  expect(await screen.findByRole("textbox", { name: text.form.name })).toBeTruthy(); expect(button(text.run).disabled).toBe(true);
+});
+it("renders live step status, errors, cancellations and session links with concise announcements", async () => {
+  const f = await editing(); await waitFor(() => expect(button(text.run).disabled).toBe(false));
+  const run = workflowRun();
+  act(() => f.emitWorkflowRunChanged({ workflowId: "other", run })); expect(screen.queryByRole("region", { name: text.latestRun })).toBeNull();
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: structuredClone(run) }));
+  expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
+  const latest = within(screen.getByRole("region", { name: text.latestRun }));
+  expect(latest.getAllByText(text.status.pending)).toHaveLength(3); expect(latest.getAllByText("Ada")).toHaveLength(3);
+  const progress = screen.getByLabelText(text.progress); expect(progress.getAttribute("aria-live")).toBe("polite"); expect(progress.getAttribute("aria-atomic")).toBe("true");
+  run.steps[0] = { ...run.steps[0], status: "running" };
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: structuredClone(run) }));
+  expect(latest.getByText(text.status.running)).toBeTruthy(); expect(progress.textContent).toBe(text.announcement(1, text.status.running));
+  const mutations = vi.fn(); const observer = new MutationObserver(mutations); observer.observe(progress, { childList: true, subtree: true, characterData: true });
+  run.steps[0].sessionId = "saved-session";
+  await act(async () => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: structuredClone(run) }));
+  expect(mutations).not.toHaveBeenCalled(); observer.disconnect();
+  expect(latest.getByRole("link", { name: S.schedules.history.openSession }).getAttribute("href")).toBe("#/sessions/saved-session");
+  run.steps[0].status = "done"; run.steps[0].response = "Reply";
+  run.steps[1] = { ...run.steps[1], status: "failed", error: S.workflows.runErrors.promptTooLong };
+  run.steps[2].status = "cancelled"; run.status = "failed"; run.finishedAt = workflowDate;
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: structuredClone(run) }));
+  expect(latest.getByText(text.status.done)).toBeTruthy(); expect(latest.getByText(text.status.failed)).toBeTruthy(); expect(latest.getByText(text.status.cancelled)).toBeTruthy();
+  expect(latest.getByText(S.workflows.runErrors.promptTooLong)).toBeTruthy();
+  expect(progress.textContent).toBe([text.announcement(1, text.status.done), text.announcement(2, text.status.failed), text.cancelledSteps(1)].join(" "));
+  expect(button(text.run).disabled).toBe(false); expect(button(text.form.delete).disabled).toBe(false);
+});
+it("loads newest-first history, expands each run and disables controls for a saved active run", async () => {
+  const f = await fixture(); const saved = await f.workflowStore.create(workflowInput());
+  const earlier = workflowRun({ status: "done", finishedAt: workflowDate, steps: [{ stepId: "one", agentId: "ada", prompt: "Prompt", status: "done", sessionId: "old-session", response: "Reply" }] });
+  const latest = workflowRun({ id: "latest", startedAt: "2026-12-19T00:00:00.000Z" }); latest.steps[0].status = "running";
+  await f.workflowStore.writeRun(saved.id, earlier, saved.createdAt); await f.workflowStore.writeRun(saved.id, latest, saved.createdAt);
+  f.open(workflowPath(saved.id)); await screen.findByRole("region", { name: S.schedules.history.count(2) });
+  await waitFor(() => expect(screen.getByRole("region", { name: text.latestRun })).toBeTruthy());
+  expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
+  const history = screen.getByRole("region", { name: S.schedules.history.count(2) }); const details = history.querySelectorAll("details");
+  expect(details).toHaveLength(2); expect(details[0].querySelector("time")?.dateTime).toBe(latest.startedAt); expect(details[1].open).toBe(false);
+  await f.user.click(details[1].querySelector("summary")!); expect(details[1].open).toBe(true);
+  expect(within(details[1]).getByRole("link", { name: S.schedules.history.openSession }).getAttribute("href")).toBe("#/sessions/old-session");
+});
+it.each(["notFound", "alreadyRunning", "limit", "notRunning"] as const)("shows the %s run rejection", async (reason) => {
+  const f = await editing(); await waitFor(() => expect(button(text.run).disabled).toBe(false));
+  f.workflows.run.mockResolvedValueOnce({ ok: true, value: { ok: false, reason } }); await f.user.click(button(text.run)); await screen.findByText(text.runReasons[reason]);
+});
+it("keeps controls disabled on history read failure and retries without losing the draft", async () => {
+  const f = await fixture(); const saved = await f.workflowStore.create(workflowInput()); f.workflows.listRuns.mockResolvedValueOnce({ ok: false, code: "storage" });
+  f.open(workflowPath(saved.id)); await screen.findByText(S.schedules.history.loadError);
+  expect(button(text.run).disabled).toBe(true); expect(button(text.form.delete).disabled).toBe(true);
+  await f.user.click(button(S.common.retry)); await waitFor(() => expect(button(text.run).disabled).toBe(false));
+  f.workflows.run.mockRejectedValueOnce(new Error()); await f.user.click(button(text.run)); await screen.findByText(text.runError);
+});
+it("keeps live status newer than a pending history read and unsubscribes on navigation", async () => {
+  const f = await fixture(); const saved = await f.workflowStore.create(workflowInput());
+  const pending = deferred<Awaited<ReturnType<typeof f.workflows.listRuns>>>(); f.workflows.listRuns.mockReturnValueOnce(pending.promise);
+  f.open(workflowPath(saved.id)); await screen.findByRole("textbox", { name: text.form.name });
+  const old = workflowRun(); const newer = structuredClone(old); newer.steps[0].status = "running";
+  act(() => f.emitWorkflowRunChanged({ workflowId: saved.id, run: newer }));
+  await act(async () => pending.resolve({ ok: true, value: [old] }));
+  expect(within(screen.getByRole("region", { name: text.latestRun })).getByText(text.status.running)).toBeTruthy(); expect(button(text.run).disabled).toBe(true);
+  await f.user.click(list().getByRole("link", { name: text.new }));
+  act(() => f.emitWorkflowRunChanged({ workflowId: saved.id, run: newer })); expect(screen.queryByRole("region", { name: text.latestRun })).toBeNull();
+});
+it("shows a clear busy error if the workflow starts after the delete dialog opens", async () => {
+  const f = await editing(); await waitFor(() => expect(button(text.form.delete).disabled).toBe(false));
+  await f.user.click(button(text.form.delete)); f.workflows.delete.mockResolvedValueOnce({ ok: false, code: "busy" });
+  const dialog = await screen.findByRole("dialog", { name: text.deleteTitle });
+  await f.user.click(within(dialog).getByRole("button", { name: text.form.delete })); await screen.findByText(text.deleteRunning);
 });

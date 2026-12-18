@@ -1,4 +1,4 @@
-import type { WorkflowInput, WorkflowStep } from "../src/workflows/workflow.js";
+import type { WorkflowInput, WorkflowStep, WorkflowRun } from "../src/workflows/workflow.js";
 
 export const workflowDate = "2026-12-18T12:00:00.000Z";
 export const workflowStep = (changes: Partial<WorkflowStep> = {}): WorkflowStep => ({
@@ -6,4 +6,10 @@ export const workflowStep = (changes: Partial<WorkflowStep> = {}): WorkflowStep 
 });
 export const workflowInput = (changes: Partial<WorkflowInput> = {}): WorkflowInput => ({
   name: "Review workflow", steps: [workflowStep()], ...changes,
+});
+
+export const workflowRun = (changes: Partial<WorkflowRun> = {}): WorkflowRun => ({
+  id: "run-one", startedAt: workflowDate, status: "running",
+  steps: ["one", "two", "three"].map((stepId) => ({ stepId, agentId: "ada", prompt: "Review {{output}}", status: "pending" })),
+  ...changes,
 });

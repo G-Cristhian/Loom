@@ -1,3 +1,4 @@
+import { createWorkflowRunner } from "./workflow-runner.js";
 import { WorkflowFileStore } from "./workflow-files.js";
 import { registerWorkflowHandlers } from "./workflow-ipc.js";
 import { createScheduleOutput } from "./schedule-output.js";
@@ -77,7 +78,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const projects = new ProjectFileStore(root, agentExists);
     const templates = new TemplateFileStore(root);
     const teams = new TeamFileStore(root, agentExists);
-    const workflows = new WorkflowFileStore(root, agentExists, async (id) => !!await projects.get(id));
+    const workflows = new WorkflowFileStore(root, agentExists, async (id) => !!await projects.get(id), (id) => workflowRunner.isRunning(id));
     const schedules = new ScheduleFileStore(root, { projects });
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
@@ -109,13 +110,17 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       onRunsChanged: (id) => send("schedules:runsChanged", id),
       onStatusChanged: (id) => send("schedules:statusChanged", id),
     });
+    const workflowRunner = createWorkflowRunner({ workflows, runner: sessionRunner, agents: store, projects,
+      onRunChanged: (change) => send("workflows:run-changed", change),
+      onSessionEvent: (event) => send("sessions:event", event),
+    });
     let readyToQuit = false;
     app.on("before-quit", (event) => {
       if (readyToQuit) return;
       event.preventDefault();
       if (closing) { app.exit(0); return; }
       closing = true;
-      const stopped = scheduler.stop();
+      const stopped = Promise.allSettled([scheduler.stop(), workflowRunner.stop()]);
       sessionRunner.stopAll();
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
       // Give cancelled turns up to five seconds to save their run logs.
@@ -149,7 +154,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
-    registerWorkflowHandlers(ipcMain, window.webContents, workflows);
+    registerWorkflowHandlers(ipcMain, window.webContents, workflows, workflowRunner);
     registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler, () => Notification.isSupported());
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);

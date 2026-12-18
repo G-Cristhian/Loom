@@ -1,6 +1,6 @@
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import type { WorkflowBridge } from "../src/workflows/bridge.js";
-import type { SavedWorkflow, WorkflowInput } from "../src/workflows/workflow.js";
+import type { SavedWorkflow, WorkflowInput, WorkflowRun, WorkflowRunChanged, WorkflowRunResult } from "../src/workflows/workflow.js";
 import type { StorageResult } from "../src/storage-result.js";
 import type { GeminiBridge, GeminiStatus } from "../src/gemini-bridge.js";
 import { ProfileFileStore } from "../src/profile-files.js";
@@ -98,9 +98,12 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const emitStatusChanged = (id: string) => statusListeners.forEach((callback) => callback(id));
   const openListeners = new Set<(id: string | null) => void>();
   const emitScheduleOpen = (id: string | null) => openListeners.forEach((callback) => callback(id));
+  const workflowRunListeners = new Set<(change: WorkflowRunChanged) => void>();
+  const emitWorkflowRunChanged = (change: WorkflowRunChanged) => workflowRunListeners.forEach((callback) => callback(change));
   const runListeners = new Set<(id: string) => void>();
   const emitRunsChanged = (id: string) => runListeners.forEach((callback) => callback(id));
   contents.send.mockImplementation((channel, event) => {
+    if (channel === "workflows:run-changed") emitWorkflowRunChanged(event);
     if (channel === "sessions:event") emitSession(event);
     if (channel === "schedules:runsChanged") emitRunsChanged(event);
   });
@@ -174,6 +177,11 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     create: vi.fn((input: WorkflowInput) => invoke<SavedWorkflow>("workflows:create", input)),
     update: vi.fn((id: string, input: WorkflowInput) => invoke<SavedWorkflow>("workflows:update", id, input)),
     delete: vi.fn((id: string) => invoke<void>("workflows:delete", id)),
+    run: vi.fn((id: string) => invoke<WorkflowRunResult>("workflows:run", id)),
+    listRuns: vi.fn((id: string) => invoke<WorkflowRun[]>("workflows:listRuns", id)),
+    onRunChanged: vi.fn((callback: (change: WorkflowRunChanged) => void) => {
+      workflowRunListeners.add(callback); return () => { workflowRunListeners.delete(callback); };
+    }),
   } satisfies WorkflowBridge;
   const schedules = {
     notificationsSupported: vi.fn(async (): Promise<StorageResult<boolean>> => ({ ok: true, value: true })),
@@ -204,7 +212,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   } satisfies EditorBridge;
   window.loom = { editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
   await loadTheme();
-  return { ...bridge, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

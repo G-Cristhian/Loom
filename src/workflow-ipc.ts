@@ -1,3 +1,5 @@
+import type { createWorkflowRunner } from "./workflow-runner.js";
+import { workflowId } from "./workflows/workflow-validation.js";
 import type { IpcMain, WebContents } from "electron";
 import type { WorkflowFileStore } from "./workflow-files.js";
 import { storageHandler } from "./storage-ipc.js";
@@ -5,9 +7,12 @@ import { storageHandler } from "./storage-ipc.js";
 export function registerWorkflowHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   contents: WebContents,
-  store: Pick<WorkflowFileStore, "list" | "create" | "update" | "delete">,
+  store: Pick<WorkflowFileStore, "list" | "create" | "update" | "delete" | "listRuns">,
+  runner: Pick<ReturnType<typeof createWorkflowRunner>, "run">,
 ): void {
   const handle = storageHandler(ipcMain, contents);
+  handle("workflows:run", 1, (id) => runner.run(workflowId(id)));
+  handle("workflows:listRuns", 1, (id) => store.listRuns(workflowId(id)));
   handle("workflows:list", 0, () => store.list());
   handle("workflows:create", 1, (input) => store.create(input));
   handle("workflows:update", 2, (id, input) => store.update(id, input));

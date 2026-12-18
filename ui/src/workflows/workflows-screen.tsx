@@ -7,7 +7,8 @@ import { EmptyState, Hint, RetryHint } from "../shared";
 import { useSavedList } from "../lib/use-saved-list";
 import { createWorkflow, deleteWorkflow, listWorkflows, updateWorkflow } from "../lib/workflow-store";
 import { NEW_WORKFLOW_ROUTE, workflowPath } from "../lib/hash-router";
-import { WorkflowForm, type WorkflowResources } from "./workflow-form";
+import { WorkflowDetail } from "./workflow-detail";
+import type { WorkflowResources } from "./workflow-form";
 
 const text = S.workflows;
 export function WorkflowsScreen({ id, resources, navigate, onDirtyChange, onDelete }: {
@@ -34,7 +35,7 @@ export function WorkflowsScreen({ id, resources, navigate, onDirtyChange, onDele
       </div>)}
     </aside>
     <section className="schedules-pane">
-      {isNew || selected ? <WorkflowForm key={id} initial={isNew ? undefined : selected} resources={resources}
+      {isNew || selected ? <WorkflowDetail key={id} initial={isNew ? undefined : selected} resources={resources}
         onSave={save} onDirtyChange={onDirtyChange} onDelete={() => {
           if (selected) onDelete(selected.name, async () => { await deleteWorkflow(selected.id); remove(selected.id); });
         }} /> : <EmptyState className="schedules-center">

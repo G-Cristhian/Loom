@@ -13,8 +13,8 @@ beforeEach(async () => {
   store = new WorkflowFileStore(root, async (id) => id === "ada", async (id) => id === "app"); await store.initialize();
 });
 afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
-const calls: ["list" | "create" | "update" | "delete", unknown[]][] = [
-  ["list", []], ["create", [workflowInput()]], ["update", ["review-workflow", workflowInput()]], ["delete", ["review-workflow"]],
+const calls: ["list" | "create" | "update" | "delete" | "run" | "listRuns", unknown[]][] = [
+  ["run", ["review-workflow"]], ["listRuns", ["review-workflow"]], ["list", []], ["create", [workflowInput()]], ["update", ["review-workflow", workflowInput()]], ["delete", ["review-workflow"]],
 ];
 it.each(["unknown", "subframe", "missing", "destroyed"])("rejects a %s sender on every workflow channel", async (kind) => {
   const f = ipcFixture({ workflows: store });
@@ -55,7 +55,25 @@ it("round trips CRUD and hides filesystem errors", async () => {
   expect(await f.invoke("workflows:delete", "review-workflow")).toEqual({ ok: true, value: undefined });
   expect(await f.invoke("workflows:list")).toEqual({ ok: true, value: [] });
   for (const [method, args] of calls) {
+    if (method === "run") continue;
     vi.spyOn(store, method).mockRejectedValueOnce(new Error("/private/path: filesystem error"));
     expect(await f.invoke(`workflows:${method}`, ...args)).toEqual({ ok: false, code: "storage" });
   }
+});
+
+it("round trips run requests and history, validates ids and reports a busy deletion", async () => {
+  const run = vi.fn(async (_id: string) => ({ ok: true as const, runId: "run-one" }));
+  const f = ipcFixture({ workflows: store, workflowRunner: { run } });
+  const saved = await store.create(workflowInput());
+  expect(await f.invoke("workflows:run", saved.id)).toEqual({ ok: true, value: { ok: true, runId: "run-one" } });
+  expect(run).toHaveBeenCalledWith(saved.id);
+  expect(await f.invoke("workflows:listRuns", saved.id)).toEqual({ ok: true, value: [] });
+  for (const id of [null, "../private", "a/b", "", "A"]) {
+    expect(await f.invoke("workflows:run", id)).toEqual({ ok: false, code: "invalid" });
+    expect(await f.invoke("workflows:listRuns", id)).toEqual({ ok: false, code: "invalid" });
+  }
+  expect(run).toHaveBeenCalledOnce();
+  const guarded = new WorkflowFileStore(root, async () => true, async () => true, () => true);
+  const other = ipcFixture({ workflows: guarded });
+  expect(await other.invoke("workflows:delete", saved.id)).toEqual({ ok: false, code: "busy" });
 });
