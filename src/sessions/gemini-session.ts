@@ -1,5 +1,6 @@
 import type { GeminiCli } from "../gemini-cli.js";
-import type { SessionAdapter } from "./session-adapter.js";
+import { usageEvents, type SessionAdapter } from "./session-adapter.js";
+import { singleUsageModel } from "./session-usage.js";
 
 export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): SessionAdapter {
   return {
@@ -15,8 +16,11 @@ export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): Sessi
       if (value.type === "message" && value.role === "assistant" && typeof value.content === "string") {
         return [{ type: "delta", text: value.content, ...(value.delta === true ? {} : { replace: true }) }];
       }
-      if (value.type === "result" && value.status === "success") return [{ type: "done" }];
-      if (value.type === "result" && value.status === "error") return [{ type: "failed" }];
+      if (value.type === "result" && (value.status === "success" || value.status === "error")) {
+        const stats = value.stats;
+        return [...usageEvents(stats?.input_tokens, stats?.output_tokens, singleUsageModel(stats?.models)),
+        { type: value.status === "success" ? "done" : "failed" }];
+      }
       return [];
     },
   };

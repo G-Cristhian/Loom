@@ -1,3 +1,14 @@
+// Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
+export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
+  "claude-sonnet-4": { input: 0.003, output: 0.015 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud.
+  "claude-opus-4": { input: 0.015, output: 0.075 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud.
+  "gpt-5-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5-codex checked 2026-12-18; shut down.
+  "gpt-5.1-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5.1-codex checked 2026-12-18; shut down.
+};
+// gemini-2.5-pro is deprecated and Google routes it to gemini-3.8-flash at that model's rates;
+// gemini-2.5-flash is not on https://aistudio.google.com/docs/pricing (checked 2026-12-18).
+// Gemini sessions save tokens with no cost until a row is added.
+
 export function scheduleDateTime(time: number | string): string {
   return new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

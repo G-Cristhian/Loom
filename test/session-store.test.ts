@@ -258,3 +258,132 @@ it("omits repeated notices and text already in the session before appending the 
   ]);
   expect(await store.get(saved.id)).toEqual(next);
 });
+
+it("loads old session files with usage absent and never writes a zero placeholder", async () => {
+  const saved = await store.create(input);
+  expect(saved).not.toHaveProperty("usage");
+  await store.appendMessage(saved.id, message());
+  const file = join(root, "sessions", saved.id, "session.json");
+  expect(JSON.parse(await fs.readFile(file, "utf8"))).not.toHaveProperty("usage");
+  expect(await new SessionFileStore(root).get(saved.id)).not.toHaveProperty("usage");
+});
+
+it.each([
+  { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 },
+  { tokensIn: 12, tokensOut: 7, model: "unknown-model" },
+  { tokensIn: 0, tokensOut: 0, model: "claude-sonnet-4", estimatedCost: 0 },
+  { tokensIn: 12, tokensOut: 7, model: "m".repeat(200) },
+])("round trips valid usage %# while preserving the rest of the session format", async (usage) => {
+  const saved = await store.create(input);
+  await store.recordUsage(saved.id, usage);
+  const file = join(root, "sessions", saved.id, "session.json");
+  expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ ...saved, usage });
+  expect(await new SessionFileStore(root).get(saved.id)).toEqual({ ...saved, usage });
+  await store.appendUserMessage(saved.id, "Next");
+  await store.appendMessage(saved.id, message());
+  await store.setCliSessionId(saved.id, "thread");
+  expect((await store.get(saved.id)).usage).toEqual(usage);
+});
+
+const validUsage = { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 };
+const invalidUsages: unknown[] = [undefined, null, false, 0, "bad", [], {},
+  ...["tokensIn", "tokensOut"].flatMap((field) => [undefined, null, -1, 1.5, "12", true, {}, [], NaN, Infinity, -Infinity, 1e300, Number.MAX_SAFE_INTEGER + 1]
+    .map((value) => ({ ...validUsage, [field]: value }))),
+  ...[undefined, null, 42, "", "   ", "m".repeat(201), "model\nname"].map((model) => ({ ...validUsage, model })),
+  ...[null, -1, "0.01", true, {}, [], NaN, Infinity, -Infinity].map((estimatedCost) => ({ ...validUsage, estimatedCost })),
+];
+
+it.each(invalidUsages)("drops malformed stored usage %# without dropping the session", async (usage) => {
+  const saved = await store.create(input);
+  const file = join(root, "sessions", saved.id, "session.json");
+  expect(normalizeSession({ ...saved, usage })).toEqual(saved);
+  await fs.writeFile(file, JSON.stringify({ ...saved, usage }));
+  expect(await new SessionFileStore(root).get(saved.id)).toEqual(saved);
+  expect(await new SessionFileStore(root).list()).toEqual([sessionSummary(saved)]);
+  await store.appendMessage(saved.id, message());
+  expect(JSON.parse(await fs.readFile(file, "utf8"))).not.toHaveProperty("usage");
+});
+
+it.each(["tokensIn", "tokensOut", "estimatedCost"])("drops a non-finite stored %s parsed from valid JSON", async (field) => {
+  const saved = await store.create(input);
+  const file = join(root, "sessions", saved.id, "session.json");
+  await fs.writeFile(file, JSON.stringify({ ...saved, usage: { ...validUsage, [field]: "overflow" } }).replace('"overflow"', "1e400"));
+  expect(await store.get(saved.id)).toEqual(saved);
+});
+
+it("drops unknown usage keys when loading and writing", async () => {
+  const saved = await store.create(input);
+  const file = join(root, "sessions", saved.id, "session.json");
+  await fs.writeFile(file, JSON.stringify({ ...saved, usage: { ...validUsage, extra: "discard", total_cost_usd: 999 } }));
+  expect((await store.get(saved.id)).usage).toEqual(validUsage);
+  await store.appendMessage(saved.id, message());
+  expect(JSON.parse(await fs.readFile(file, "utf8")).usage).toEqual(validUsage);
+});
+
+it("serializes concurrent usage additions and keeps unknown costs absent after reopening", async () => {
+  const saved = await store.create(input);
+  await Promise.all([store.recordUsage(saved.id, validUsage), store.recordUsage(saved.id, { tokensIn: 2, tokensOut: 3, model: "unknown" })]);
+  const reopened = new SessionFileStore(root);
+  await reopened.recordUsage(saved.id, validUsage);
+  expect((await reopened.get(saved.id)).usage).toEqual({ tokensIn: 26, tokensOut: 17, model: "claude-sonnet-4" });
+});
+
+it("trims models when loading stored usage and saving turn usage", async () => {
+  const saved = await store.create(input);
+  const file = join(root, "sessions", saved.id, "session.json");
+  await fs.writeFile(file, JSON.stringify({ ...saved, usage: { ...validUsage, model: "claude-sonnet-4 " } }));
+  expect((await store.get(saved.id)).usage).toEqual(validUsage);
+  await store.recordUsage(saved.id, { tokensIn: 0, tokensOut: 0, model: " claude-opus-4 ", estimatedCost: 0 });
+  expect(JSON.parse(await fs.readFile(file, "utf8")).usage).toEqual({ ...validUsage, model: "claude-opus-4" });
+});
+
+it.each(["tokensIn", "tokensOut"] as const)("skips an overflowing %s addition without changing stored usage", async (field) => {
+  const saved = await store.create(input);
+  const previous = { ...validUsage, [field]: Number.MAX_SAFE_INTEGER };
+  await store.recordUsage(saved.id, previous);
+  const file = join(root, "sessions", saved.id, "session.json");
+  const original = await fs.readFile(file, "utf8");
+  const write = vi.spyOn(fs, "writeFile");
+  try {
+    const turn = { tokensIn: 1, tokensOut: 1, model: "unknown-model" };
+    await store.recordUsage(saved.id, turn);
+    expect(write).not.toHaveBeenCalled();
+    expect(await fs.readFile(file, "utf8")).toBe(original);
+    await store.appendMessage(saved.id, message(), "new-thread", turn);
+    expect(write).toHaveBeenCalledOnce();
+    expect(await store.get(saved.id)).toMatchObject({ usage: previous, cliSessionId: "new-thread", messages: [saved.messages[0], message()] });
+    await store.setCliSessionId(saved.id, "new-thread", turn);
+    expect(write).toHaveBeenCalledOnce();
+    expect((await new SessionFileStore(root).get(saved.id)).usage).toEqual(previous);
+  } finally { write.mockRestore(); }
+});
+
+it("does not rewrite unchanged usage or an unchanged CLI ID with zero-token usage", async () => {
+  const saved = await store.create(input);
+  await store.recordUsage(saved.id, validUsage);
+  await store.setCliSessionId(saved.id, "thread");
+  const write = vi.spyOn(fs, "writeFile");
+  try {
+    const turn = { tokensIn: 0, tokensOut: 0, model: validUsage.model, estimatedCost: 0 };
+    await store.recordUsage(saved.id, turn);
+    await store.setCliSessionId(saved.id, "thread", turn);
+    expect(write).not.toHaveBeenCalled();
+    expect((await store.get(saved.id)).usage).toEqual(validUsage);
+  } finally { write.mockRestore(); }
+});
+
+it.each(["tokensIn", "tokensOut"] as const)("ignores unsafe %s at every usage write boundary", async (field) => {
+  const saved = await store.create(input);
+  const turn = { ...validUsage, [field]: 1e300 };
+  const write = vi.spyOn(fs, "writeFile");
+  try {
+    await store.recordUsage(saved.id, turn);
+    expect(write).not.toHaveBeenCalled();
+    await store.appendMessage(saved.id, message(), "thread", turn);
+    await store.setCliSessionId(saved.id, "new-thread", turn);
+    expect(write).toHaveBeenCalledTimes(2);
+    const session = await store.get(saved.id);
+    expect(session).not.toHaveProperty("usage");
+    expect(session).toMatchObject({ cliSessionId: "new-thread", messages: [saved.messages[0], message()] });
+  } finally { write.mockRestore(); }
+});

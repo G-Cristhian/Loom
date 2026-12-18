@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { SafeDirectory } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
+import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, sessionAtLimit, sessionId, sessionSummary, sessionText,
   type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
 
@@ -79,25 +80,39 @@ export class SessionFileStore extends SafeDirectory {
       return session;
     });
   }
-  appendMessage(id: unknown, input: SessionMessage, value?: string): Promise<Session> {
+  appendMessage(id: unknown, input: SessionMessage, value?: string, turnUsage?: SessionUsage): Promise<Session> {
     const safeId = sessionId(id);
     const message = normalizeMessage(input);
     const cliId = value === undefined ? undefined : cliSessionId(value);
+    const turn = normalizeUsage(turnUsage);
     return this.queued(async () => {
       const saved = await this.read(safeId);
       if (saved.messages.length >= MAX_SESSION_MESSAGES || saved.messages.some((item) => item.id === message.id)) throw new StorageError("invalid");
+      const usage = turn ? addUsage(saved.usage, turn) : undefined;
       const session = { ...saved, updatedAt: new Date().toISOString(), messages: [...saved.messages, message],
-        ...(cliId === undefined || cliId === saved.cliSessionId ? {} : { cliSessionId: cliId }) };
+        ...(cliId === undefined || cliId === saved.cliSessionId ? {} : { cliSessionId: cliId }), ...(usage ? { usage } : {}) };
       await this.write(session);
       return session;
     });
   }
-  setCliSessionId(id: unknown, value: unknown): Promise<void> {
+  setCliSessionId(id: unknown, value: unknown, turnUsage?: SessionUsage): Promise<void> {
     const safeId = sessionId(id);
     const cliId = cliSessionId(value);
+    const turn = normalizeUsage(turnUsage);
     return this.queued(async () => {
       const saved = await this.read(safeId);
-      if (saved.cliSessionId !== cliId) await this.write({ ...saved, cliSessionId: cliId });
+      const usage = turn ? addUsage(saved.usage, turn) : undefined;
+      if (saved.cliSessionId !== cliId || usage) await this.write({ ...saved, cliSessionId: cliId, ...(usage ? { usage } : {}) });
+    });
+  }
+  recordUsage(id: unknown, input: SessionUsage): Promise<void> {
+    const safeId = sessionId(id);
+    const turn = normalizeUsage(input);
+    if (!turn) return Promise.resolve();
+    return this.queued(async () => {
+      const saved = await this.read(safeId);
+      const usage = addUsage(saved.usage, turn);
+      if (usage) await this.write({ ...saved, usage });
     });
   }
   private async write(session: Session): Promise<void> {
