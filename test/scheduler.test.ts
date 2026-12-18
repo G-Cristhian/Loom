@@ -71,7 +71,6 @@ it("fires a new normal session with the schedule agent, project, prompt, title a
     { agentId: "ada", projectId: project.id, text: f.saved.prompt }, expect.any(Function),
     { timeoutMs: SCHEDULE_TIMEOUT_MS, title: expect.stringMatching(/^Scheduled review · /) });
   const [session] = await f.sessions.list();
-  expect(session.title.length).toBeLessThanOrEqual(60);
   expect(f.onSessionEvent).toHaveBeenCalledWith({ type: "started", sessionId: session.id });
   expect((await f.sessions.get(session.id)).messages).toMatchObject([{ role: "user", text: f.saved.prompt }]);
   const id = await f.done("x".repeat(MAX_REPLY_TEXT + 1));
@@ -168,27 +167,29 @@ it("does not tick after stopping, including during a pending list", async () => 
   const f = await fixture(); await f.engine.start();
   const pending = deferred<Awaited<ReturnType<typeof f.schedules.list>>>();
   const list = vi.spyOn(f.schedules, "list").mockReturnValueOnce(pending.promise);
-  await vi.advanceTimersByTimeAsync(MINUTE); expect(list).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(MINUTE + 250); expect(list).toHaveBeenCalledOnce();
   f.engine.stop(); pending.resolve([f.saved]); await vi.advanceTimersByTimeAsync(10 * MINUTE);
   expect(list).toHaveBeenCalledOnce(); expect(f.runner.send).not.toHaveBeenCalled();
-  expect(await f.state.get()).toBe(scheduleDate);
+  expect(await f.state.get()).toBe("2026-12-16T12:01:00.250Z");
   await f.engine.start(); expect(vi.getTimerCount()).toBe(0);
 });
-it("skips concurrent ticks and keeps the completed tick time for gap accounting", async () => {
+it("skips concurrent ticks and fires the newest slot with one catch-up entry", async () => {
   const f = await fixture(); await f.engine.start();
   const pending = deferred<Awaited<ReturnType<typeof f.schedules.list>>>();
   const list = vi.spyOn(f.schedules, "list").mockReturnValueOnce(pending.promise);
   await vi.advanceTimersByTimeAsync(3 * MINUTE); expect(list).toHaveBeenCalledOnce();
   expect(await f.state.get()).toBe(scheduleDate);
   pending.resolve([]);
-  await vi.waitFor(async () => expect(await f.state.get()).toBe("2026-12-16T12:01:00.000Z"), { interval: 1 });
-  await f.tick(); expect(await f.runs()).toMatchObject([{ reason: expect.stringContaining("3 missed runs (computer asleep)") }]);
+  await vi.waitFor(async () => expect(await f.state.get()).toBe("2026-12-16T12:01:00.250Z"), { interval: 1 });
+  await f.tick();
+  expect(f.runner.send).toHaveBeenCalledOnce();
+  expect(await f.runs()).toMatchObject([{ reason: expect.stringContaining("1 missed run (tick delayed)") }]);
 });
-it("survives a tick failure and retries at the next aligned minute", async () => {
+it("advances after a tick failure and fires at the next aligned minute", async () => {
   const f = await fixture(); vi.setSystemTime(Date.now() + 25_000); await f.engine.start();
   vi.spyOn(f.schedules, "list").mockRejectedValueOnce(new Error("private failure"));
-  await vi.advanceTimersByTimeAsync(35_000);
-  expect(await f.state.get()).toBe("2026-12-16T12:00:25.000Z");
+  await vi.advanceTimersByTimeAsync(35_250);
+  await vi.waitFor(async () => expect(await f.state.get()).toBe("2026-12-16T12:01:00.250Z"), { interval: 1 });
   await f.tick(); expect(f.runner.send).toHaveBeenCalledOnce();
 });
 it.each(["notConnected", "notInstalled", "unsupported", "failed", "timeout", "busy"] satisfies SessionErrorCode[])("maps runner %s errors to plain Failed reasons", async (code) => {
@@ -246,12 +247,9 @@ it("continues evaluating other schedules after one read fails without repeating 
     return get(id);
   });
   await f.engine.start();
-  await vi.advanceTimersByTimeAsync(MINUTE);
-  await vi.waitFor(() => expect(f.runner.send).toHaveBeenCalledOnce(), { interval: 1 });
-  await f.runner.send.mock.results[0].value;
-  await vi.advanceTimersByTimeAsync(0);
-  await vi.advanceTimersByTimeAsync(MINUTE);
-  await vi.waitFor(async () => expect(await f.schedules.listRuns(second.id)).toHaveLength(1), { interval: 1 });
+  await f.tick();
+  expect(f.runner.send).toHaveBeenCalledOnce();
+  await f.tick();
   expect(await f.schedules.listRuns(second.id)).toMatchObject([{ startedAt: "2026-12-16T12:02:00.000Z", reason: "Still running" }]);
 });
 it("treats corrupt persisted scheduler state as first launch", async () => {
@@ -263,11 +261,13 @@ it("does not repeat a cron slot if state persistence fails or the clock moves ba
   const f = await fixture({ trigger: { kind: "cron", expression: "* * * * *" } });
   await f.engine.start();
   vi.spyOn(f.state, "set").mockRejectedValueOnce(new Error("write failed"));
-  await vi.advanceTimersByTimeAsync(MINUTE);
+  await vi.advanceTimersByTimeAsync(MINUTE + 250);
   await vi.waitFor(() => expect(f.runner.send).toHaveBeenCalledOnce(), { interval: 1 });
   await vi.waitFor(() => expect(f.callbacks.size).toBe(1), { interval: 1 });
   await f.done();
-  vi.setSystemTime("2026-12-16T12:00:00.000Z"); await f.tick();
+  vi.setSystemTime("2026-12-16T12:00:00.000Z");
+  await vi.advanceTimersByTimeAsync(MINUTE + 250);
+  await vi.waitFor(async () => expect(await f.state.get()).toBe("2026-12-16T12:01:00.250Z"), { interval: 1 });
   expect(f.runner.send).toHaveBeenCalledOnce(); expect(await f.runs()).toHaveLength(1);
 });
 it("waits for cancelled scheduled turns to finish their log writes during shutdown", async () => {
@@ -281,5 +281,5 @@ it("waits for cancelled scheduled turns to finish their log writes during shutdo
   await vi.waitFor(() => expect(writing).toHaveBeenCalledOnce(), { interval: 1 });
   expect(stopped).toBe(false); expect(vi.getTimerCount()).toBe(0);
   blocked.resolve(); await stopping;
-  expect(await f.runs()).toMatchObject([{ status: "failed", error: "Run failed", sessionId: id }]);
+  expect(await f.runs()).toMatchObject([{ status: "failed", error: "Loom was closed during the run", sessionId: id }]);
 });

@@ -27,6 +27,14 @@ it.each(["{", "null", "{}", '{"lastTick":"yesterday"}', '{"lastTick":123}', '{"l
   await fs.writeFile(path(), raw); expect(await store.get()).toBeUndefined();
   await store.set(scheduleDate); expect(await store.get()).toBe(scheduleDate);
 });
+it("saves the next tick without reading the old state file", async () => {
+  await store.set(scheduleDate);
+  const read = vi.spyOn(fs, "readFile").mockRejectedValue(new Error("old state is unreadable"));
+  await store.set("2026-12-17T00:00:00.000Z");
+  expect(read).not.toHaveBeenCalled();
+  read.mockRestore();
+  expect(await store.get()).toBe("2026-12-17T00:00:00.000Z");
+});
 it.each(["write", "rename"])("preserves the completed tick and cleans staging files on %s failure", async (kind) => {
   await store.set(scheduleDate);
   if (kind === "rename") vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("failure"));

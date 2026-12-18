@@ -1,6 +1,6 @@
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
-import { MAX_REPLY_TEXT, sessionText } from "../sessions/session.js";
+import { MAX_REPLY_TEXT, sessionId, sessionText } from "../sessions/session.js";
 import { normalizeCron, validCron } from "./cron.js";
 import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type Schedule, type ScheduleInput, type ScheduleRun, type ScheduleTrigger } from "./schedule.js";
 
@@ -59,7 +59,7 @@ export function normalizeScheduleRun(input: unknown): ScheduleRun {
   return {
     id: scheduleId(raw.id), startedAt: normalizeCreatedAt(raw.startedAt),
     ...(raw.finishedAt === undefined ? {} : { finishedAt: normalizeCreatedAt(raw.finishedAt) }),
-    ...(raw.sessionId === undefined ? {} : { sessionId: scheduleId(raw.sessionId) }),
+    ...(raw.sessionId === undefined ? {} : { sessionId: sessionId(raw.sessionId) }),
     status: raw.status, prompt: sessionText(raw.prompt, MAX_SCHEDULE_PROMPT),
     ...optionalText("response"), ...optionalText("error"), ...optionalText("reason"),
   };

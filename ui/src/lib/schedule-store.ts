@@ -9,5 +9,5 @@ export function deleteSchedule(id: string): Promise<void> { return request(() =>
 export function listScheduleRuns(id: string): Promise<ScheduleRun[]> { return request(() => window.loom.schedules.listRuns(id)); }
 
 export function onScheduleRunsChanged(callback: (id: string) => void): () => void {
-  return window.loom?.schedules.onRunsChanged(callback) ?? (() => {});
+  return window.loom.schedules.onRunsChanged(callback);
 }

@@ -18,7 +18,7 @@ export class SchedulerStateStore extends SafeDirectory {
   }
   set(lastTick: string): Promise<void> {
     return this.queued(async () => {
-      await this.replaceFiles(this.root, this.root, { "scheduler.json": json({ lastTick: normalizeCreatedAt(lastTick) }) }, {}, TEMP_PREFIX);
+      await this.replaceFiles(this.root, this.root, { "scheduler.json": json({ lastTick: normalizeCreatedAt(lastTick) }) }, { "scheduler.json": undefined }, TEMP_PREFIX);
     });
   }
 }

@@ -9,7 +9,7 @@ function missing(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
-async function withFileTimeout<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function withFileTimeout<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {

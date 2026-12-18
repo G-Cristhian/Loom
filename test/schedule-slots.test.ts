@@ -44,3 +44,40 @@ it("counts sparse cron dates across years and rejects impossible calendar dates"
   expect(scheduleSlots(schedule, Date.parse(schedule.updatedAt), Date.parse("2026-01-01T00:00:00Z")).count).toBe(7);
   expect(scheduleSlots({ ...schedule, trigger: { kind: "cron", expression: "0 12 31 FEB *" } }, 0, Date.now()).count).toBe(0);
 });
+it("keeps daily intervals at the saved local time through the March DST change", () => {
+  vi.stubEnv("TZ", "America/New_York");
+  try {
+    const schedule = { ...saved, updatedAt: "2026-03-07T14:00:00.000Z", trigger: { kind: "interval", every: 1, unit: "days" } } as const;
+    const start = Date.parse(schedule.updatedAt);
+    expect(new Date(start).getHours()).toBe(9);
+    const slots = scheduleSlots(schedule, start, Date.parse("2026-03-09T13:00:00Z"));
+    expect(slots).toEqual({ count: 2, capped: false, first: Date.parse("2026-03-08T13:00:00Z"), last: Date.parse("2026-03-09T13:00:00Z") });
+    expect(new Date(slots.first!).getHours()).toBe(9);
+    expect(new Date(slots.last!).getHours()).toBe(9);
+    expect(scheduleSlots(schedule, slots.first!, slots.last!)).toMatchObject({ count: 1, first: slots.last });
+    const everyTwo = { ...schedule, trigger: { kind: "interval", every: 2, unit: "days" } } as const;
+    expect(scheduleSlots(everyTwo, start, slots.last!)).toMatchObject({ count: 1, first: slots.last });
+  } finally { vi.unstubAllEnvs(); }
+});
+it("counts ten years of daily cron slots without a timing assertion", () => {
+  vi.stubEnv("TZ", "America/Los_Angeles");
+  try {
+    const start = new Date(2016, 0, 1, 9).getTime();
+    const end = new Date(2026, 0, 1, 9).getTime();
+    const schedule = { ...saved, updatedAt: new Date(start).toISOString(), trigger: { kind: "cron", expression: "0 9 * * *" } } as const;
+    expect(scheduleSlots(schedule, start, end)).toEqual({ count: 3653, capped: false, first: new Date(2016, 0, 2, 9).getTime(), last: end });
+  } finally { vi.unstubAllEnvs(); }
+});
+it.each([10_000, 10_001])("caps only counts above 10,000: %s slots", (count) => {
+  vi.stubEnv("TZ", "UTC");
+  try {
+    for (const trigger of [
+      { kind: "cron", expression: "* * * * *" },
+      { kind: "interval", every: 1, unit: "minutes" },
+      { kind: "interval", every: 1, unit: "days" },
+    ] as const) {
+      const step = trigger.kind === "interval" && trigger.unit === "days" ? 1440 * MINUTE : MINUTE;
+      expect(scheduleSlots({ ...saved, trigger }, anchor, anchor + count * step)).toMatchObject({ count: 10_000, capped: count > 10_000 });
+    }
+  } finally { vi.unstubAllEnvs(); }
+});

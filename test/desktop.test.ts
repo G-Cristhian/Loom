@@ -78,6 +78,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const result of createScheduler.mock.results) if (result.type === "return") result.value.stop();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   await fs.rm(root, { recursive: true, force: true });
   for (const [signal, original] of originalSignals) {
@@ -181,7 +182,8 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   f.app.emit("window-all-closed");
   expect(f.app.quit).toHaveBeenCalledOnce();
   for (const signal of signals) process.emit(signal);
-  expect(f.app.quit).toHaveBeenCalledTimes(3);
+  expect(f.app.quit).toHaveBeenCalledOnce();
+  expect(f.app.exit.mock.calls).toEqual([[0], [0]]);
   expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
 });
 
@@ -297,7 +299,7 @@ it.each(["broken", "unreadable"])("starts normally when profile.json is %s and r
   expect(await get({ sender: contents, senderFrame: contents.mainFrame })).toEqual({ ok: true, value: { loadFailed: true } });
 });
 
-it("defers quitting until scheduled log writes settle and guards repeated quit requests", async () => {
+it("defers quitting until scheduled log writes settle", async () => {
   const f = fixture();
   let resolve!: () => void;
   const pending = new Promise<void>((done) => { resolve = done; });
@@ -307,11 +309,33 @@ it("defers quitting until scheduled log writes settle and guards repeated quit r
   await runDesktop(f.electron);
   const stopAll = vi.spyOn(createRunner.mock.results[0].value, "stopAll");
   const event = { preventDefault: vi.fn() };
-  f.app.emit("before-quit", event); f.app.emit("before-quit", event);
-  expect(event.preventDefault).toHaveBeenCalledTimes(2);
+  f.app.emit("before-quit", event);
+  expect(event.preventDefault).toHaveBeenCalledOnce();
   expect(scheduler.stop).toHaveBeenCalledOnce(); expect(stopAll).toHaveBeenCalledOnce();
   expect(f.app.quit).not.toHaveBeenCalled();
   resolve(); await vi.waitFor(() => expect(f.app.quit).toHaveBeenCalledOnce());
   event.preventDefault.mockClear(); f.app.emit("before-quit", event);
   expect(event.preventDefault).not.toHaveBeenCalled(); expect(stopAll).toHaveBeenCalledOnce();
+});
+it("finishes quitting after five seconds even if scheduler stop never resolves", async () => {
+  vi.useFakeTimers();
+  createScheduler.mockReturnValueOnce({ start: vi.fn(async () => {}), stop: vi.fn(() => new Promise<void>(() => {})) });
+  const f = fixture(); await runDesktop(f.electron);
+  f.app.emit("before-quit", { preventDefault: vi.fn() });
+  await vi.advanceTimersByTimeAsync(4999); expect(f.app.quit).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1); expect(f.app.quit).toHaveBeenCalledOnce();
+  const event = { preventDefault: vi.fn() }; f.app.emit("before-quit", event);
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+it.each(["before-quit", "SIGINT", "SIGTERM"] as const)("exits immediately on %s while closing", async (request) => {
+  vi.useFakeTimers();
+  const scheduler = { start: vi.fn(async () => {}), stop: vi.fn(() => new Promise<void>(() => {})) };
+  createScheduler.mockReturnValueOnce(scheduler);
+  const f = fixture(); await runDesktop(f.electron);
+  f.app.emit("before-quit", { preventDefault: vi.fn() });
+  if (request === "before-quit") f.app.emit(request, { preventDefault: vi.fn() });
+  else for (const listener of process.listeners(request)) if (!originalSignals.get(request)?.includes(listener)) listener(request);
+  expect(f.app.exit).toHaveBeenCalledExactlyOnceWith(0);
+  expect(scheduler.stop).toHaveBeenCalledOnce();
 });

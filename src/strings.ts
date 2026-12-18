@@ -6,11 +6,12 @@ export const S = {
       stillRunning: "Still running", limit: "Too many scheduled runs at once",
       agentDeleted: "Agent deleted", projectDeleted: "Project deleted",
       agentUnavailable: "Agent folder not usable", projectUnavailable: "Project folder not usable",
+      projectUnreachable: "Project folder not reachable", closedDuringRun: "Loom was closed during the run",
       notConnected: "Provider not connected", notInstalled: "CLI not installed", unsupported: "Backend not supported",
       failed: "Run failed", timeout: "Timed out after 15 minutes",
       windowClosed: "window closed", asleep: "computer asleep", delayed: "tick delayed",
       missed: (count: number, capped: boolean, cause: string, from: string, to: string) =>
-        `${capped ? "10,000+" : count.toLocaleString("en-US")} missed ${count === 1 && !capped ? "run" : "runs"} (${cause}), ${from} to ${to}`,
+        `${capped ? "10,000+" : count.toLocaleString("en-US")} missed ${count === 1 && !capped ? "run" : "runs"} (${cause}), ${count === 1 && !capped ? from : `${from} to ${to}`}`,
     },
     title: "Schedules", new: "New schedule", empty: "No schedules yet",
     emptyHint: "Create a schedule to run an agent on a recurring basis.",

@@ -5,6 +5,14 @@ const fields = [
   { min: 0, max: 59 }, { min: 0, max: 23 }, { min: 1, max: 31 },
   { min: 1, max: 12, names: months }, { min: 0, max: 7, names: weekdays },
 ];
+function tokenNumber(token: string, { min, max, names }: { min: number; max: number; names?: string[] }): number {
+  if (/^[0-9]+$/.test(token)) {
+    const value = Number(token);
+    return Number.isSafeInteger(value) && value >= min && value <= max ? value : NaN;
+  }
+  const named = names?.indexOf(token.toUpperCase()) ?? -1;
+  return named < 0 ? NaN : named + min;
+}
 
 export function normalizeCron(expression: string): string {
   return expression.trim().replace(/[ \t]+/g, " ");
@@ -17,15 +25,7 @@ export function validCron(expression: unknown): expression is string {
   const parts = normalizeCron(expression).split(" ");
   if (parts.length !== fields.length) return false;
   return parts.every((part, index) => {
-    const { min, max, names } = fields[index];
-    const number = (token: string): number => {
-      if (/^[0-9]+$/.test(token)) {
-        const value = Number(token);
-        return Number.isSafeInteger(value) && value >= min && value <= max ? value : NaN;
-      }
-      const named = names?.indexOf(token.toUpperCase()) ?? -1;
-      return named < 0 ? NaN : named + min;
-    };
+    const number = (token: string) => tokenNumber(token, fields[index]);
     return part.split(",").every((entry) => {
       const pieces = entry.split("/");
       if (pieces.length > 2) return false;
@@ -43,16 +43,15 @@ export function validCron(expression: unknown): expression is string {
 }
 
 /** Compile once when counting a gap. Date getters deliberately use local wall time. */
-export function compileCron(expression: unknown): { matchesDate: (date: Date) => boolean; matchesTime: (date: Date) => boolean } | undefined {
+export function compileCron(expression: unknown): { matchesDate: (date: Date) => boolean; matchesHour: (date: Date) => boolean; matchesTime: (date: Date) => boolean } | undefined {
   if (!validCron(expression)) return undefined;
   const parts = normalizeCron(expression).split(" ");
   const allowed = parts.map((part, index) => {
-    const { min, max, names } = fields[index];
-    const number = (token: string) => /^[0-9]+$/.test(token) ? Number(token) : names!.indexOf(token.toUpperCase()) + min;
+    const { min, max } = fields[index];
     const values = new Set<number>();
     for (const entry of part.split(",")) {
       const [base, step] = entry.split("/");
-      const range = base === "*" ? [min, max] : base.split("-").map(number);
+      const range = base === "*" ? [min, max] : base.split("-").map((token) => tokenNumber(token, fields[index]));
       for (let value = range[0]; value <= (range[1] ?? range[0]); value += Number(step ?? 1)) {
         values.add(index === 4 && value === 7 ? 0 : value);
       }
@@ -69,15 +68,12 @@ export function compileCron(expression: unknown): { matchesDate: (date: Date) =>
       const dow = allowed[4].has(date.getDay());
       return allowed[3].has(date.getMonth() + 1) && (bothDays ? dom && dow : dom || dow);
     },
+    matchesHour: (date) => allowed[1].has(date.getHours()),
     matchesTime: (date) => allowed[0].has(date.getMinutes()) && allowed[1].has(date.getHours()),
   };
 }
 
-export function cronMatcher(expression: unknown): (date: Date) => boolean {
-  const compiled = compileCron(expression);
-  return (date) => !!compiled && compiled.matchesDate(date) && compiled.matchesTime(date);
-}
-
 export function matchesCron(expression: unknown, date: Date): boolean {
-  return cronMatcher(expression)(date);
+  const compiled = compileCron(expression);
+  return !!compiled && compiled.matchesDate(date) && compiled.matchesTime(date);
 }

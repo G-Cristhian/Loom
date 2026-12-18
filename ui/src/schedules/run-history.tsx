@@ -27,20 +27,20 @@ export function relativeRunTime(startedAt: string, now = Date.now()): string {
 }
 
 export function RunHistory({ id }: { id: string }) {
-  const loaded = useRef<{ id: string; revision: number } | undefined>(undefined);
+  const loaded = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [runs, setRuns] = useState<ScheduleRun[]>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const load = () => setRevision((value) => value + 1);
-  useEffect(() => onScheduleRunsChanged((changed) => { if (changed === id) setRevision((value) => value + 1); }), [id]);
+  useEffect(() => onScheduleRunsChanged((changed) => { if (changed === id) load(); }), [id]);
   useEffect(() => {
-    if (!open || (loaded.current?.id === id && loaded.current.revision === revision)) return;
+    if (!open || loaded.current === revision) return;
     let cancelled = false;
     setLoading(true); setError(false);
     void listScheduleRuns(id).then((saved) => { if (!cancelled) setRuns(saved); })
-      .catch(() => { if (!cancelled) setError(true); }).finally(() => { if (!cancelled) { loaded.current = { id, revision }; setLoading(false); } });
+      .catch(() => { if (!cancelled) setError(true); }).finally(() => { if (!cancelled) { loaded.current = revision; setLoading(false); } });
     return () => { cancelled = true; };
   }, [id, open, revision]);
   return <Card className="panel"><details onToggle={(event) => setOpen(event.currentTarget.open)}>

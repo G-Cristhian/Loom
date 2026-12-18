@@ -12,7 +12,6 @@ function validId(value: unknown): value is string {
 function validSessionEvent(input: unknown): input is import("./sessions/session.js").SessionEvent {
   if (!input || typeof input !== "object") return false;
   const e = input as Record<string, unknown>;
-
   if (!validId(e.sessionId)) return false;
   if (e.type === "started") return true;
   if (e.type === "delta") return typeof e.text === "string" && e.text.length <= 200_000 && (e.replace === undefined || e.replace === true);
