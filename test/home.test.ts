@@ -34,7 +34,7 @@ it("shows both home sections with creation links and opens New Agent", async () 
 
   expect(projects.getByRole("link", { name: S.home.newProject }).getAttribute("href")).toBe("#/new-project");
   await user.click(agents.getByRole("link", { name: S.home.newAgent }));
-  expect(screen.getByRole("heading", { name: S.builder.title })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: S.builder.templatePicker.title })).toBeTruthy();
   expect(location.hash).toBe(NEW_AGENT_ROUTE);
 });
 
@@ -42,6 +42,7 @@ it("opens the builder from its hash and follows links from a clean draft without
   history.replaceState(null, "", NEW_AGENT_ROUTE);
   const user = userEvent.setup();
   render(createElement(App));
+  await user.click(screen.getByRole("button", { name: S.builder.templatePicker.blank }));
   expect(screen.getByRole("heading", { name: S.builder.title })).toBeTruthy();
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -80,6 +81,7 @@ it("renders home and builder wording, labels, placeholders, and errors from stri
   render(createElement(App));
   checkWording();
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await user.click(screen.getByRole("button", { name: S.builder.templatePicker.blank }));
   await user.click(screen.getByRole("button", { name: S.builder.save }));
   checkWording();
   const nav = within(screen.getByRole("tablist", { name: S.builder.navigation }));
