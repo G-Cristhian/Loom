@@ -131,7 +131,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(S.app.name).toBe(manifest.productName);
   expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
   expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
-  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "scheduler.json", "schedules", "session-workspace", "sessions", "teams", "templates"]);
+  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "scheduler.json", "schedules", "session-workspace", "sessions", "teams", "templates", "workflows"]);
   expect(await fs.readdir(join(root, "Loom", "projects"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "teams"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "schedules"))).toEqual([]);
@@ -141,6 +141,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "templates:list", "templates:save", "templates:delete",
     "profile:get", "profile:save", "profile:storage", "profile:export",
     "teams:list", "teams:create", "teams:update", "teams:delete",
+    "workflows:list", "workflows:create", "workflows:update", "workflows:delete",
     "schedules:notificationsSupported", "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",

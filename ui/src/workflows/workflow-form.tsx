@@ -1,0 +1,155 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { SavedAgent } from "../../../src/agents/agent.js";
+import type { SavedProject } from "../../../src/projects/project.js";
+import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type SavedWorkflow, type WorkflowInput, type WorkflowStep } from "../../../src/workflows/workflow.js";
+import { normalizeWorkflow, workflowName, workflowPrompt } from "../../../src/workflows/workflow-validation.js";
+import { S } from "../../../src/strings.js";
+import { Button } from "../components/ui/button";
+import { Card } from "../components/ui/card";
+import { Input } from "../components/ui/input";
+import { Textarea } from "../components/ui/textarea";
+import { CheckRow, Field, Hint, NativeSelect, RetryHint } from "../shared";
+import { useFormSubmit } from "../lib/use-form-submit";
+
+const text = S.workflows;
+export interface WorkflowResources {
+  agents: SavedAgent[]; projects: SavedProject[];
+  agentsLoading: boolean; projectsLoading: boolean; agentsError: boolean; projectsError: boolean;
+  onRetry: () => void;
+}
+const blankStep = (): WorkflowStep => ({ id: crypto.randomUUID(), agentId: "", prompt: "", pauseForReview: false });
+function invalid(value: string, normalize: (value: unknown) => string): boolean {
+  try { normalize(value); return false; } catch { return true; }
+}
+
+export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChange }: {
+  initial?: SavedWorkflow; resources: WorkflowResources; onSave: (input: WorkflowInput) => Promise<void>;
+  onDelete: () => void; onDirtyChange: (dirty: boolean) => void;
+}) {
+  const [draft, setDraft] = useState<WorkflowInput>(() => ({ name: initial?.name ?? "", steps: initial?.steps ?? [blankStep()] }));
+  const [baseline, setBaseline] = useState(() => JSON.stringify(draft));
+  const [attempt, setAttempt] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const form = useRef<HTMLFormElement>(null);
+  const stepElements = useRef(new Map<string, HTMLFieldSetElement>());
+  const focusStep = useRef<string | null>(null);
+  const { agents, projects, agentsLoading, projectsLoading, agentsError, projectsError } = resources;
+  const resourcesUnavailable = agentsLoading || projectsLoading || agentsError || projectsError;
+  const keptAgents = new Set(initial?.steps.map((step) => step.agentId));
+  const keptProjects = new Set(initial?.steps.flatMap((step) => step.projectId ? [step.projectId] : []));
+  const nameInvalid = invalid(draft.name, workflowName);
+  const stepsInvalid = draft.steps.length < 1 || draft.steps.length > MAX_WORKFLOW_STEPS;
+  const stepErrors = draft.steps.map((step) => ({
+    agent: !agents.some((agent) => agent.id === step.agentId) && !keptAgents.has(step.agentId),
+    project: !!step.projectId && !projects.some((project) => project.id === step.projectId) && !keptProjects.has(step.projectId),
+    prompt: invalid(step.prompt, workflowPrompt),
+  }));
+  const valid = !nameInvalid && !stepsInvalid && !stepErrors.some((error) => error.agent || error.project || error.prompt);
+  const dirty = JSON.stringify(draft) !== baseline;
+  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useLayoutEffect(() => {
+    if (focusStep.current) {
+      stepElements.current.get(focusStep.current)?.focus();
+      focusStep.current = null;
+    }
+  }, [draft.steps]);
+  useEffect(() => {
+    if (attempt) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [attempt]);
+  const { submit, saving, error, setError } = useFormSubmit(async () => {
+    const input = normalizeWorkflow(draft);
+    await onSave(input);
+    setDraft(input);
+    setBaseline(JSON.stringify(input));
+    setSaved(true);
+  }, { invalid: text.invalidError, storage: text.saveError });
+
+  function change(next: WorkflowInput) { setDraft(next); setSaved(false); setError(null); }
+  function updateStep(id: string, changes: Partial<WorkflowStep>) {
+    change({ ...draft, steps: draft.steps.map((step) => step.id === id ? { ...step, ...changes } : step) });
+  }
+  function move(index: number, direction: -1 | 1) {
+    const to = index + direction;
+    if (to < 0 || to >= draft.steps.length) return;
+    const steps = [...draft.steps];
+    [steps[index], steps[to]] = [steps[to], steps[index]];
+    focusStep.current = steps[to].id;
+    change({ ...draft, steps });
+    setAnnouncement(text.moved(index + 1, to + 1));
+  }
+  return <form ref={form} className="form schedule-form" noValidate onSubmit={(event) => {
+    event.preventDefault();
+    if (saving || resourcesUnavailable) return;
+    setAttempt((current) => current + 1);
+    if (valid) void submit();
+  }}>
+    <h2>{initial ? text.edit : text.new}</h2>
+    {(agentsLoading || projectsLoading) && <Hint>{text.resourcesLoading}</Hint>}
+    {(agentsError || projectsError) && <RetryHint onRetry={resources.onRetry}>{text.resourcesError}</RetryHint>}
+    <fieldset className="form" disabled={saving}>
+      <Field label={text.form.name} error={attempt && nameInvalid ? text.nameError(MAX_WORKFLOW_NAME) : undefined}>
+        <Input required maxLength={MAX_WORKFLOW_NAME} value={draft.name} onChange={(event) => change({ ...draft, name: event.target.value })} />
+      </Field>
+      <Hint>{text.pauseHint}</Hint>
+      {draft.steps.map((step, index) => {
+        const agentMissing = !!step.agentId && !agentsLoading && !agentsError && !agents.some((agent) => agent.id === step.agentId);
+        const projectMissing = !!step.projectId && !projectsLoading && !projectsError && !projects.some((project) => project.id === step.projectId);
+        return <Card key={step.id} className="panel">
+          <fieldset className="form" tabIndex={-1} ref={(node) => {
+            if (node) stepElements.current.set(step.id, node); else stepElements.current.delete(step.id);
+          }}>
+            <legend className="mb-3 text-lg font-semibold">{text.step(index + 1)}</legend>
+            <div className="button-row">
+              <Button type="button" variant="outline" disabled={index === 0} onClick={() => move(index, -1)}>{text.moveUp}</Button>
+              <Button type="button" variant="outline" disabled={index === draft.steps.length - 1} onClick={() => move(index, 1)}>{text.moveDown}</Button>
+              <Button type="button" variant="ghost" disabled={draft.steps.length === 1} onClick={() => {
+                focusStep.current = draft.steps[index + 1]?.id ?? draft.steps[index - 1]?.id;
+                change({ ...draft, steps: draft.steps.filter((item) => item.id !== step.id) });
+              }}>{text.removeStep}</Button>
+            </div>
+            <Field label={text.form.agent} error={attempt && stepErrors[index].agent ? text.chooseAgent : undefined}
+              hint={agentMissing ? text.agentDeleted : undefined}>
+              <NativeSelect required value={step.agentId} disabled={agentsLoading || agentsError} onChange={(event) => updateStep(step.id, { agentId: event.target.value })}>
+                <option value="">{text.chooseAgent}</option>
+                {step.agentId && !agents.some((agent) => agent.id === step.agentId) && <option value={step.agentId} disabled>{agentMissing ? text.missingAgent(step.agentId) : text.chooseAgent}</option>}
+                {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.identity.name}</option>)}
+              </NativeSelect>
+            </Field>
+            <Field label={text.form.project} hint={projectMissing ? text.projectDeleted : undefined}
+              error={attempt && stepErrors[index].project ? text.projectError : undefined}>
+              <NativeSelect value={step.projectId ?? ""} disabled={projectsLoading || projectsError} onChange={(event) => {
+                const { projectId: _previous, ...withoutProject } = step;
+                const next = event.target.value ? { ...withoutProject, projectId: event.target.value } : withoutProject;
+                change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? next : item) });
+              }}>
+                <option value="">{text.noProject}</option>
+                {step.projectId && !projects.some((project) => project.id === step.projectId) && <option value={step.projectId} disabled>{projectMissing ? text.missingProject(step.projectId) : text.chooseProject}</option>}
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </NativeSelect>
+            </Field>
+            <Field label={text.form.prompt} hint={index === 0 ? text.firstOutputHint : text.outputHint}
+              error={attempt && stepErrors[index].prompt ? text.promptError(MAX_WORKFLOW_PROMPT) : undefined}>
+              <Textarea required rows={5} maxLength={MAX_WORKFLOW_PROMPT} value={step.prompt} onChange={(event) => updateStep(step.id, { prompt: event.target.value })} />
+            </Field>
+            <CheckRow label={text.form.pause} checked={step.pauseForReview} disabled={saving} onCheckedChange={(pauseForReview) => updateStep(step.id, { pauseForReview })} />
+          </fieldset>
+        </Card>;
+      })}
+      {stepsInvalid && <Hint error>{text.stepsError(MAX_WORKFLOW_STEPS)}</Hint>}
+      <Button type="button" variant="outline" className="self-start" disabled={draft.steps.length >= MAX_WORKFLOW_STEPS} onClick={() => {
+        const step = blankStep(); focusStep.current = step.id;
+        change({ ...draft, steps: [...draft.steps, step] });
+      }}>{text.addStep}</Button>
+      {draft.steps.length >= MAX_WORKFLOW_STEPS && <Hint>{text.stepLimit(MAX_WORKFLOW_STEPS)}</Hint>}
+      <div className="button-row">
+        <Button type="submit" disabled={saving || resourcesUnavailable}>{text.form.save}</Button>
+        {initial && <Button type="button" variant="ghost" className="text-destructive" onClick={onDelete}>{text.form.delete}</Button>}
+      </div>
+    </fieldset>
+    <div role="status" aria-live="polite" aria-atomic="true"><Hint>{announcement}</Hint></div>
+    {error && <Hint error>{error}</Hint>}
+    {saved && <Hint aria-live="polite">{text.saved}</Hint>}
+  </form>;
+}
