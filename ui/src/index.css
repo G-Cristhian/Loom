@@ -548,10 +548,13 @@ input:focus-visible {
 .schedule-interval input { width: 90px; }
 .schedule-interval select { width: auto; }
 .schedule-run { border-top: 1px solid var(--border); padding-top: 12px; min-width: 0; }
-.schedule-run summary { cursor: pointer; }
-.schedule-run summary > * { margin-right: 8px; }
-.schedule-run-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.schedule-run pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
+.schedule-run summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; cursor: pointer; }
+.schedule-run summary::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(-45deg); }
+.schedule-run[open] summary::before { transform: rotate(45deg); }
+.schedule-run summary > :not(.schedule-run-preview) { flex: none; }
+.schedule-run-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-run pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; font: inherit; user-select: text; }
+@media (max-width: 900px) { .schedule-run-preview { flex-basis: 100%; } }
 .native-switch { appearance: none; display: inline-block; flex: none; width: 32px; height: 18px; border: 1px solid var(--muted-foreground); border-radius: 999px; background: var(--muted); cursor: pointer; vertical-align: middle; }
 .native-switch::before { content: ""; display: block; width: 12px; height: 12px; margin: 2px; border-radius: 50%; background: var(--muted-foreground); }
 .native-switch:checked { background: var(--primary); border-color: var(--primary); }

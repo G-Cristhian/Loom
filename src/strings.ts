@@ -43,7 +43,7 @@ export const S = {
       enabledHint: "Disabled schedules won't fire until turned on.", save: "Save schedule", delete: "Delete schedule",
     },
     history: {
-      openSession: "Open session",
+      openSession: "Open session", noResponse: "No response",
       title: "Run history", count: (count: number) => `Run history (${count})`, prompt: "Prompt", response: "Response",
       reason: "Skip reason", error: "Error", empty: "No runs yet. This schedule hasn't fired, or was just created.",
       loading: "Loading run history...", loadError: "Run history could not be loaded.",
