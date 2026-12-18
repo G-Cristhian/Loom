@@ -269,9 +269,11 @@ it("loads old session files with usage absent and never writes a zero placeholde
 });
 
 it.each([
+  { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 },
+  // Historical usage must keep its retired id and stored cost on read and later writes.
   { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 },
   { tokensIn: 12, tokensOut: 7, model: "unknown-model" },
-  { tokensIn: 0, tokensOut: 0, model: "claude-sonnet-4", estimatedCost: 0 },
+  { tokensIn: 0, tokensOut: 0, model: "claude-sonnet-5-5", estimatedCost: 0 },
   { tokensIn: 12, tokensOut: 7, model: "m".repeat(200) },
 ])("round trips valid usage %# while preserving the rest of the session format", async (usage) => {
   const saved = await store.create(input);
@@ -285,7 +287,7 @@ it.each([
   expect((await store.get(saved.id)).usage).toEqual(usage);
 });
 
-const validUsage = { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 };
+const validUsage = { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 };
 const invalidUsages: unknown[] = [undefined, null, false, 0, "bad", [], {},
   ...["tokensIn", "tokensOut"].flatMap((field) => [undefined, null, -1, 1.5, "12", true, {}, [], NaN, Infinity, -Infinity, 1e300, Number.MAX_SAFE_INTEGER + 1]
     .map((value) => ({ ...validUsage, [field]: value }))),
@@ -325,16 +327,16 @@ it("serializes concurrent usage additions and keeps unknown costs absent after r
   await Promise.all([store.recordUsage(saved.id, validUsage), store.recordUsage(saved.id, { tokensIn: 2, tokensOut: 3, model: "unknown" })]);
   const reopened = new SessionFileStore(root);
   await reopened.recordUsage(saved.id, validUsage);
-  expect((await reopened.get(saved.id)).usage).toEqual({ tokensIn: 26, tokensOut: 17, model: "claude-sonnet-4" });
+  expect((await reopened.get(saved.id)).usage).toEqual({ tokensIn: 26, tokensOut: 17, model: "claude-sonnet-5-5" });
 });
 
 it("trims models when loading stored usage and saving turn usage", async () => {
   const saved = await store.create(input);
   const file = join(root, "sessions", saved.id, "session.json");
-  await fs.writeFile(file, JSON.stringify({ ...saved, usage: { ...validUsage, model: "claude-sonnet-4 " } }));
+  await fs.writeFile(file, JSON.stringify({ ...saved, usage: { ...validUsage, model: "claude-sonnet-5-5 " } }));
   expect((await store.get(saved.id)).usage).toEqual(validUsage);
-  await store.recordUsage(saved.id, { tokensIn: 0, tokensOut: 0, model: " claude-opus-4 ", estimatedCost: 0 });
-  expect(JSON.parse(await fs.readFile(file, "utf8")).usage).toEqual({ ...validUsage, model: "claude-opus-4" });
+  await store.recordUsage(saved.id, { tokensIn: 0, tokensOut: 0, model: " claude-opus-5-5 ", estimatedCost: 0 });
+  expect(JSON.parse(await fs.readFile(file, "utf8")).usage).toEqual({ ...validUsage, model: "claude-opus-5-5" });
 });
 
 it.each(["tokensIn", "tokensOut"] as const)("skips an overflowing %s addition without changing stored usage", async (field) => {

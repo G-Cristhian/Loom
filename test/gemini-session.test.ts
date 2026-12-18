@@ -6,11 +6,11 @@ const adapter = geminiSession({
   resolve: async () => ({ command: "/fake/bin/gemini", env: {} }),
 });
 
-const config = { prompt: "Agent instructions\nWith another line", model: "gemini-2.5-pro", cwd: "/fake/workspace" };
+const config = { prompt: "Agent instructions\nWith another line", model: "gemini-3.8-flash", cwd: "/fake/workspace" };
 const id = "38fe339a-c008-467b-9055-665f770c3f04";
 
 it("uses exact headless plan-mode args with no prompt or key for new and resumed turns", () => {
-  const args = ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", "gemini-2.5-pro"];
+  const args = ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", "gemini-3.8-flash"];
   expect(adapter.args(config)).toEqual(args);
   expect(adapter.args({ ...config, cliSessionId: id })).toEqual([...args, "--resume", id]);
   for (const argv of [adapter.args(config), adapter.args({ ...config, cliSessionId: id })]) {
@@ -47,7 +47,7 @@ it.each(["", "{", "raw output"])("leaves malformed JSON %j to the runner's exist
 });
 
 it.each(["success", "error"])("ignores input/output stats aliases on a %s result", (status) => {
-  expect(adapter.parse(JSON.stringify({ type: "result", status, stats: { input: 12, output: 7, models: { "gemini-2.5-pro": {} } } })))
+  expect(adapter.parse(JSON.stringify({ type: "result", status, stats: { input: 12, output: 7, models: { "gemini-3.8-flash": {} } } })))
     .toEqual([{ type: status === "success" ? "done" : "failed" }]);
 });
 

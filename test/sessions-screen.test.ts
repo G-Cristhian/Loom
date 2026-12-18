@@ -286,7 +286,7 @@ it("renders saved notices as muted single lines without agent labels or Copy but
 });
 
 it.each(["new", "saved"])("blocks a %s Gemini session without a saved key and links to Settings", async (kind) => {
-  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-3.8-flash", authMethod: "cli" } })]);
   let path = NEW_SESSION_ROUTE;
   if (kind === "saved") {
     const session = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "gemini", text: "Question" });
@@ -304,7 +304,7 @@ it.each(["new", "saved"])("blocks a %s Gemini session without a saved key and li
 it.each([
   ["new", "rejected"], ["saved", "rejected"], ["new", "failed"], ["saved", "failed"],
 ])("retries a %s Gemini session's %s connection check before enabling its composer", async (kind, failure) => {
-  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-3.8-flash", authMethod: "cli" } })]);
   await f.gemini.save("test-key-123");
   let path = NEW_SESSION_ROUTE;
   if (kind === "saved") {
@@ -333,7 +333,7 @@ it.each([
 });
 
 it("shows the Gemini install message and opens only the main-process install guide", async () => {
-  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-3.8-flash", authMethod: "cli" } })]);
   await f.gemini.save("test-key-123");
   f.geminiFake.onPath.mockReturnValue(undefined);
   f.open(NEW_SESSION_ROUTE); const user = userEvent.setup();
@@ -355,7 +355,7 @@ it("shows the Gemini install message and opens only the main-process install gui
 });
 
 it("disables Gemini sends if the key disappears after the launcher's connection check", async () => {
-  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-3.8-flash", authMethod: "cli" } })]);
   await f.gemini.save("test-key-123");
   f.open(NEW_SESSION_ROUTE); const user = userEvent.setup();
   await user.selectOptions(await screen.findByRole("combobox", { name: S.sessions.agent }), "ada");
@@ -369,7 +369,7 @@ it("disables Gemini sends if the key disappears after the launcher's connection 
 });
 
 it("allows a Gemini session to recover through Settings after its key was removed", async () => {
-  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-2.5-pro", authMethod: "cli" } })]);
+  const f = await fixture([savedAgent({ backend: { id: "gemini", model: "gemini-3.8-flash", authMethod: "cli" } })]);
   const saved = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "gemini", text: "Question" });
   f.open(sessionPath(saved.id)); const user = userEvent.setup();
   await screen.findByText(S.sessions.gemini.notConnected);

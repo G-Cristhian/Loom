@@ -147,7 +147,7 @@ it("editing a Claude agent preserves its existing API key and sends no new key",
   expect(bridge.keychain.set).toHaveBeenCalledTimes(1);
   expect(bridge.keychain.delete).not.toHaveBeenCalled();
   expect(await bridge.keychain.get("ada")).toBe("saved-test-key");
-  expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ id: "claude", model: "claude-sonnet-4", authMethod: "cli", apiKey: "keychain" });
+  expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ id: "claude", model: "claude-sonnet-5-5", authMethod: "cli", apiKey: "keychain" });
 });
 
 it("clears a typed GPT key when switching back to Claude so it neither dirties nor saves the key", async () => {
