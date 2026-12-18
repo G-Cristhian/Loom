@@ -1,3 +1,5 @@
+import { WorkflowFileStore } from "../src/workflow-files.js";
+import { workflowInput } from "./workflow-fixtures.js";
 import { GEMINI_KEY_URL, GEMINI_INSTALL_URL } from "../src/gemini-bridge.js";
 import { createGeminiKey } from "../src/gemini-key.js";
 import { ProfileFileStore } from "../src/profile-files.js";
@@ -47,6 +49,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await projects.initialize();
     const templates = new TemplateFileStore(root);
     await templates.initialize();
+    const workflows = new WorkflowFileStore(root, (id) => store.has(id), async (id) => !!await projects.get(id));
+    await workflows.initialize();
     const schedules = new ScheduleFileStore(root);
     await schedules.initialize();
     const teams = new TeamFileStore(root, (id) => store.has(id));
@@ -60,7 +64,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await profile.initialize();
     const settings = new SettingsFileStore(root);
     await settings.initialize();
-    const { invoke, external, contents, dialog } = ipcFixture({ gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+    const { invoke, external, contents, dialog } = ipcFixture({ gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, workflows, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli, gemini: { detected: () => "/fake/gemini" } } });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
@@ -78,7 +82,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["editor", "profile", "settings", "agents", "projects", "templates", "schedules", "teams", "contextFiles", "claude", "sessions", "codex", "gemini"]);
+    expect(Object.keys(bridge)).toEqual(["editor", "profile", "settings", "agents", "projects", "templates", "workflows", "schedules", "teams", "contextFiles", "claude", "sessions", "codex", "gemini"]);
     expect(Object.keys(bridge.editor)).toEqual(["list", "read", "write"]);
     const folder = join(root, "editor-fixture"); await fs.mkdir(folder);
     await fs.writeFile(join(folder, "hello.txt"), "Hello");
@@ -261,6 +265,15 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.schedules.listRuns(schedule.value.id)).toEqual({ ok: true, value: [] });
     expect(await bridge.schedules.delete(schedule.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.schedules.list()).toEqual({ ok: true, value: [] });
+    expect(Object.keys(bridge.workflows)).toEqual(["list", "create", "update", "delete"]);
+    expect(await bridge.workflows.list()).toEqual({ ok: true, value: [] });
+    const workflow = await bridge.workflows.create(workflowInput());
+    if (!workflow.ok) throw new Error("Create failed");
+    expect(await bridge.workflows.list()).toEqual({ ok: true, value: [workflow.value] });
+    expect(await bridge.workflows.update(workflow.value.id, workflowInput({ name: "Changed" })))
+      .toMatchObject({ ok: true, value: { id: workflow.value.id, name: "Changed" } });
+    expect(await bridge.workflows.delete(workflow.value.id)).toEqual({ ok: true, value: undefined });
+    expect(await bridge.workflows.list()).toEqual({ ok: true, value: [] });
     expect(Object.keys(bridge.teams)).toEqual(["list", "create", "update", "delete"]);
     expect(await bridge.teams.list()).toEqual({ ok: true, value: [] });
     const team = await bridge.teams.create({ name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] });

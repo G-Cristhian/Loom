@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Calendar, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Calendar, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -18,6 +18,7 @@ import { getProfile, saveProfile } from "./lib/profile-store";
 import type { SavedProfile } from "../../src/profile/profile";
 import { ProfilePage } from "./profile-page";
 import { TopbarAvatar } from "./topbar-avatar";
+import { WorkflowsScreen } from "./workflows/workflows-screen";
 import { SchedulesScreen } from "./schedules/schedules-screen";
 import { SessionsScreen } from "./sessions/sessions-screen";
 import { UsageScreen } from "./usage/usage-screen";
@@ -37,13 +38,13 @@ import { useSavedList } from "./lib/use-saved-list";
 import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
-import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, parseScheduleRoute, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, parseWorkflowRoute, parseScheduleRoute, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
 
 type DeleteDescriptor = {
   name: string; title: string; description: string; confirmLabel: string; cancelLabel: string;
-  errorMessage: string; run: () => Promise<void>;
+  errorMessage: string; run: () => Promise<void>; returnTo?: string;
 };
 
 function findRouted<T extends { id: string }>(items: T[], route: { id: string } | null): T | undefined {
@@ -56,6 +57,7 @@ const sections = [
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
   { route: "#/schedules", label: S.nav.schedules, icon: Calendar },
+  { route: "#/workflows", label: S.nav.workflows, icon: Workflow },
   { route: "#/usage", label: S.nav.usage, icon: ChartColumn },
   { route: "#/files", label: S.nav.files, icon: Files },
 ];
@@ -87,6 +89,7 @@ export function App() {
   }, []);
   const sessionTurns = useSessionEvents();
   const sessionRoute = parseSessionRoute(router.route);
+  const workflowRoute = parseWorkflowRoute(router.route);
   const scheduleRoute = parseScheduleRoute(router.route);
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const { items: projects, add: addProjects, remove: removeProject, reload: reloadProjects,
@@ -138,7 +141,7 @@ export function App() {
     try {
       await pendingDelete.run();
       setDeleteOpen(false);
-      router.leave("#/");
+      router.leave(pendingDelete.returnTo ?? "#/");
     } catch { setDeleteError(pendingDelete.errorMessage); }
     finally { setDeleting(false); }
   }
@@ -193,6 +196,11 @@ export function App() {
     addTeams([saved]);
   }
 
+  function retryResources() {
+    if (loadError) { setLoading(true); setLoadError(false); setAgentRetry((value) => value + 1); }
+    if (projectLoadError) reloadProjects();
+  }
+
   let content: ReactNode;
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
@@ -205,10 +213,7 @@ export function App() {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
     content = <UsageScreen agents={agents} projects={projects} loadingResources={loading || projectLoading}
-      resourcesError={loadError || projectLoadError} onRetryResources={() => {
-        if (loadError) { setLoading(true); setLoadError(false); setAgentRetry((value) => value + 1); }
-        if (projectLoadError) reloadProjects();
-      }} />;
+      resourcesError={loadError || projectLoadError} onRetryResources={retryResources} />;
   } else if (router.route === "#/files") {
     content = <FilesScreen templates={templates} loading={templateLoading} loadError={templateLoadError}
       onRetry={reloadTemplates}
@@ -218,6 +223,18 @@ export function App() {
         if (id && id !== saved.id) removeTemplate(id);
       }}
       onDelete={async (id) => { await deleteTemplate(id); removeTemplate(id); }} />;
+  } else if (workflowRoute) {
+    showsAgentLoadError = true;
+    showsProjectLoadError = true;
+    content = <WorkflowsScreen id={workflowRoute.id} navigate={router.leave} onDirtyChange={onDirtyChange} resources={{
+      agents, projects, agentsLoading: loading, agentsError: loadError,
+      projectsLoading: projectLoading, projectsError: projectLoadError,
+      onRetry: retryResources,
+    }} onDelete={(name, run) => openDelete({
+      name, title: S.workflows.deleteTitle, description: S.workflows.deleteDescription,
+      confirmLabel: S.workflows.form.delete, cancelLabel: S.builder.cancel, errorMessage: S.workflows.deleteError,
+      run, returnTo: "#/workflows",
+    })} />;
   } else if (scheduleRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
@@ -338,7 +355,7 @@ export function App() {
           <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
         </section>}
       </aside>
-      <main className={`page-content${sessionRoute || scheduleRoute ? " sessions-page" : ""}`}>
+      <main className={`page-content${sessionRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}

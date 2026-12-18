@@ -7,6 +7,15 @@ export function validSlugId(value: unknown): value is string {
     && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
 }
 
+export function slugId(value: unknown): string {
+  if (!validSlugId(value)) throw new StorageError("invalid");
+  return value;
+}
+
+export function onlyKeys(raw: Record<string, unknown>, keys: string[]): void {
+  if (Object.keys(raw).some((key) => !keys.includes(key))) throw new StorageError("invalid");
+}
+
 export function object(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new StorageError("invalid");
   return input as Record<string, unknown>;

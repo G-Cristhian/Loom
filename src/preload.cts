@@ -64,6 +64,12 @@ const bridge: LoomBridge = {
     save: (input, id) => ipcRenderer.invoke("templates:save", input, id),
     delete: (id) => ipcRenderer.invoke("templates:delete", id),
   },
+  workflows: {
+    list: () => ipcRenderer.invoke("workflows:list"),
+    create: (input) => ipcRenderer.invoke("workflows:create", input),
+    update: (id, input) => ipcRenderer.invoke("workflows:update", id, input),
+    delete: (id) => ipcRenderer.invoke("workflows:delete", id),
+  },
   schedules: {
     notificationsSupported: () => ipcRenderer.invoke("schedules:notificationsSupported"),
     onOpen: (callback) => {

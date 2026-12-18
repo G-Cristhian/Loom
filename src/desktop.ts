@@ -1,3 +1,5 @@
+import { WorkflowFileStore } from "./workflow-files.js";
+import { registerWorkflowHandlers } from "./workflow-ipc.js";
 import { createScheduleOutput } from "./schedule-output.js";
 import { createScheduler } from "./scheduler.js";
 import { SchedulerStateStore } from "./scheduler-state.js";
@@ -75,6 +77,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const projects = new ProjectFileStore(root, agentExists);
     const templates = new TemplateFileStore(root);
     const teams = new TeamFileStore(root, agentExists);
+    const workflows = new WorkflowFileStore(root, agentExists, async (id) => !!await projects.get(id));
     const schedules = new ScheduleFileStore(root, { projects });
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
@@ -121,7 +124,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       const quit = () => { clearTimeout(timer); readyToQuit = true; app.quit(); };
       void Promise.race([stopped, timeout]).then(quit, quit);
     });
-    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), schedules.initialize(), sessions.initialize(), state.initialize()]);
+    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), workflows.initialize(), schedules.initialize(), sessions.initialize(), state.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -146,6 +149,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
+    registerWorkflowHandlers(ipcMain, window.webContents, workflows);
     registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler, () => Notification.isSupported());
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
