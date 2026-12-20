@@ -135,7 +135,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await bridge.settings.openReleases();
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
     external.openExternal.mockClear();
-    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "get", "send", "onEvent"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "send", "onEvent"]);
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const onEvent = vi.fn();
     const unsubscribe = bridge.sessions.onEvent(onEvent);
@@ -145,6 +145,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(onEvent).toHaveBeenCalledExactlyOnceWith({ sessionId, type: "started" });
     expect(await bridge.sessions.get(sessionId)).toMatchObject({ ok: true, value: { id: sessionId, messages: [{ role: "user", text: "Hello" }] } });
     expect(await bridge.sessions.list()).toMatchObject({ ok: true, value: [{ id: sessionId, preview: "Hello" }] });
+    expect(await bridge.sessions.search("hello")).toMatchObject({ ok: true, value: { results: [{ id: sessionId, snippet: { match: "Hello" } }], more: false } });
+    expect(await bridge.sessions.search("x")).toEqual({ ok: false, code: "invalid" });
     expect(await bridge.sessions.clear()).toEqual({ ok: true, value: undefined });
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const message = { id: "reply", role: "agent", text: "Answer", createdAt: "2026-01-01T00:00:00.000Z" };

@@ -254,6 +254,12 @@ export const S = {
     readError: "Loom couldn't read its settings file. Check the file in the data folder, then restart Loom.",
   },
   sessions: {
+    search: {
+      label: "Search sessions", placeholder: "Search conversations", clear: "Clear", loading: "Searching sessions...",
+      noResults: (query: string) => `No sessions match "${query}".`, error: "Sessions could not be searched.",
+      count: (count: number, more = false) => more ? "More than 50 sessions found" : count === 0 ? "No sessions found" : `${count} ${count === 1 ? "session" : "sessions"} found`,
+      more: "Showing the first 50 matches. Add words to narrow the search.", ellipsis: "…",
+    },
     title: "Sessions", newSession: "New session", list: "Saved sessions", loading: "Loading sessions...",
     listError: "Sessions could not be loaded.", loadError: "This session could not be loaded.",
     empty: "No sessions yet", emptyHint: "Pick an agent and start a conversation.",

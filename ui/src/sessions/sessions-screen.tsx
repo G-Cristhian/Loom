@@ -7,13 +7,18 @@ import type { SavedProject } from "../../../src/projects/project";
 import type { SavedTemplate } from "../../../src/templates/template";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
-import { EmptyState, Hint, LibraryLink } from "../shared";
+import { Input } from "../components/ui/input";
+import { EmptyState, Field, Hint, LibraryLink } from "../shared";
+import { MAX_SESSION_SEARCH_QUERY } from "../../../src/sessions/session-search";
 import { NEW_SESSION_ROUTE, sessionPath } from "../lib/hash-router";
 import { getSession, listSessions, onSessionEvent, sendSession } from "../lib/session-store";
 import { SessionChat } from "./session-chat";
 import { SessionLauncher } from "./session-launcher";
 import { SessionEditorLayout } from "./session-editor-layout";
 import type { SessionTurn } from "./use-session-events";
+import { useSessionSearch } from "./use-session-search";
+
+const updatedDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 function withReply(session: Session, message?: SessionMessage): Session {
   if (!message || session.messages.some((item) => item.id === message.id)) return session;
@@ -26,6 +31,8 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   profile?: Profile; id: string; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loadingResources: boolean; resourcesError: boolean;
   turns: Record<string, SessionTurn>; navigate: (path: string) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const search = useSessionSearch(query);
   const [items, setItems] = useState<SessionSummary[]>([]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -125,12 +132,38 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   }
   return <div className="sessions-layout">
     <aside className="sessions-list" aria-label={S.sessions.list}>
-      <div className="sessions-list-header"><h2>{S.sessions.title}</h2>{newButton}</div>
-      {loading && <Hint>{S.sessions.loading}</Hint>}
-      {listError && <div><Hint error>{S.sessions.listError}</Hint><Button variant="outline" onClick={() => setRetryList((value) => value + 1)}>{S.common.retry}</Button></div>}
-      <ul>{items.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
-        <Card className="library-card"><strong>{item.agentName}</strong><span>{item.preview}</span></Card>
-      </LibraryLink></li>)}</ul>
+      <div className="sessions-list-header"><h2>{S.sessions.title}</h2>{newButton}
+        <div className="session-search-field">
+          <Field label={S.sessions.search.label}><Input type="search" placeholder={S.sessions.search.placeholder} maxLength={MAX_SESSION_SEARCH_QUERY}
+            value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+              if (event.key === "Escape") { event.preventDefault(); setQuery(""); }
+            }} /></Field>
+          {query && <Button variant="ghost" size="sm" onClick={() => setQuery("")}>{S.sessions.search.clear}</Button>}
+        </div>
+      </div>
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only"><span key={search.announcement?.key}>{search.announcement?.text}</span></div>
+      {search.active ? <>
+        {search.loading && <Hint>{S.sessions.search.loading}</Hint>}
+        {search.error && <EmptyState><Hint error>{S.sessions.search.error}</Hint>
+          <Button variant="outline" onClick={search.retry}>{S.common.retry}</Button></EmptyState>}
+        {search.response && <>
+          {!search.response.results.length && <EmptyState><Hint>{S.sessions.search.noResults(search.query)}</Hint></EmptyState>}
+          <ul>{search.response.results.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
+            <Card className="library-card session-search-result">
+              <strong>{item.title}</strong><span>{item.agentName}</span>
+              <time dateTime={item.updatedAt}>{updatedDateFormat.format(new Date(item.updatedAt))}</time>
+              <p className="session-search-snippet">{item.snippet.cutBefore && S.sessions.search.ellipsis}{item.snippet.before}<mark>{item.snippet.match}</mark>{item.snippet.after}{item.snippet.cutAfter && S.sessions.search.ellipsis}</p>
+            </Card>
+          </LibraryLink></li>)}</ul>
+          {search.response.more && <Hint>{S.sessions.search.more}</Hint>}
+        </>}
+      </> : <>
+        {loading && <Hint>{S.sessions.loading}</Hint>}
+        {listError && <div><Hint error>{S.sessions.listError}</Hint><Button variant="outline" onClick={() => setRetryList((value) => value + 1)}>{S.common.retry}</Button></div>}
+        <ul>{items.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
+          <Card className="library-card"><strong>{item.agentName}</strong><span>{item.preview}</span></Card>
+        </LibraryLink></li>)}</ul>
+      </>}
     </aside>
     <section className="sessions-pane">
       {!isNew && resourcesError && <Hint error>{S.sessions.resourcesError}</Hint>}{pane}
