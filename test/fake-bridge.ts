@@ -18,6 +18,7 @@ import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import type { Session, SessionSummary, SessionEvent, SessionInput, SessionSendResult } from "../src/sessions/session.js";
 import type { SessionBridge } from "../src/sessions/bridge.js";
+import type { SessionSearchResponse } from "../src/sessions/session-search.js";
 import { sessionSpawnFixture } from "./cli-fixtures.js";
 import { createElement } from "react";
 import { render, screen, within } from "@testing-library/react";
@@ -125,6 +126,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessions = {
     clear: vi.fn(() => invoke<void>("sessions:clear")),
     list: vi.fn(() => invoke<SessionSummary[]>("sessions:list")),
+    search: vi.fn((query: string) => invoke<SessionSearchResponse>("sessions:search", query)),
     get: vi.fn((id: string) => invoke<Session>("sessions:get", id)),
     send: vi.fn((id: string | null, input: SessionInput) => invoke<SessionSendResult>("sessions:send", id, input)),
     onEvent: vi.fn((callback: (event: SessionEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; }),

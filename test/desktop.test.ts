@@ -149,7 +149,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
-    "sessions:clear", "sessions:list", "sessions:get", "sessions:send",
+    "sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:send",
     "links:open",
     "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
   ]);

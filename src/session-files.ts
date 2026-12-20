@@ -3,14 +3,31 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { SafeDirectory } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
+import { foldSessionSearchText, matchSessionSearch, SESSION_SEARCH_LIMIT, sessionSearchDocument, sessionSearchQuery,
+  type SessionSearchDocument, type SessionSearchResponse } from "./sessions/session-search.js";
 import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { cacheSessionSummary, cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, readSessionSummary, sessionAtLimit, sessionId, sessionText,
   type CachedSessionSummary, type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
 
+export const SESSION_SEARCH_CACHE_CHARACTERS = 32 * 1024 * 1024;
+type CachedSearchSession = Omit<SessionSearchDocument, "texts"> & { texts?: SessionSearchDocument["texts"]; characters: number; cacheTexts: boolean };
+function searchTextCharacters(texts: SessionSearchDocument["texts"]): number {
+  return texts.reduce((total, text) => total + text.original.length + text.folded.length, 0);
+}
+function cacheSearchSession(session: Session): CachedSearchSession {
+  const document = sessionSearchDocument(session);
+  return { ...document, characters: searchTextCharacters(document.texts), cacheTexts: false };
+}
+
 export class SessionFileStore extends SafeDirectory {
   private readonly directory: string;
   private summaries?: Map<string, CachedSessionSummary>;
-  constructor(root: string) { super(root); this.directory = join(this.root, "sessions"); }
+  private searchCache?: Map<string, CachedSearchSession>;
+  private searchGeneration = 0;
+  constructor(root: string, private readonly searchCacheCharacters = SESSION_SEARCH_CACHE_CHARACTERS,
+    private readonly yieldSearch = () => new Promise<void>((resolve) => setImmediate(resolve))) {
+    super(root); this.directory = join(this.root, "sessions");
+  }
   async initialize(): Promise<void> { await this.initializeDirectory(this.directory); }
   async ensureWorkspace(): Promise<string> {
     const workspace = join(this.root, "session-workspace");
@@ -26,6 +43,72 @@ export class SessionFileStore extends SafeDirectory {
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
     });
   }
+  search(query: unknown): Promise<SessionSearchResponse> {
+    const phrase = foldSessionSearchText(sessionSearchQuery(query));
+    const generation = ++this.searchGeneration;
+    return this.queued(async () => {
+      const empty = (): SessionSearchResponse => ({ results: [], more: false });
+      const cancelled = () => generation !== this.searchGeneration;
+      if (cancelled()) return empty();
+      let lastYield = performance.now();
+      // Keep the queue held across yields so writes cannot mutate the cache.
+      const yieldIfNeeded = async () => {
+        if (performance.now() - lastYield >= 8) {
+          await this.yieldSearch();
+          lastYield = performance.now();
+        }
+      };
+      if (!this.searchCache) {
+        const sessions = await this.listJsonFolders(this.directory, "session.json", normalizeSession);
+        this.summaries ??= new Map(sessions.map((session) => [session.id, cacheSessionSummary(session)]));
+        const cache = new Map<string, CachedSearchSession>();
+        for (const session of sessions) {
+          await yieldIfNeeded();
+          if (cancelled()) return empty();
+          cache.set(session.id, cacheSearchSession(session));
+        }
+        this.searchCache = cache;
+        this.balanceSearchCache();
+      }
+      const results: SessionSearchResponse["results"] = [];
+      for (const cached of this.searchCache.values()) {
+        await yieldIfNeeded();
+        if (cancelled()) return empty();
+        let texts = cached.texts;
+        if (!texts) {
+          try {
+            const session = await this.readJson(join(this.directory, cached.id, "session.json"), normalizeSession);
+            texts = sessionSearchDocument(session).texts;
+            if (cached.cacheTexts && searchTextCharacters(texts) <= cached.characters) cached.texts = texts;
+          } catch { continue; }
+        }
+        if (cancelled()) return empty();
+        const result = matchSessionSearch({ ...cached, texts }, phrase);
+        if (result) results.push(result);
+        if (results.length > SESSION_SEARCH_LIMIT) return { results: results.slice(0, SESSION_SEARCH_LIMIT), more: true };
+      }
+      return cancelled() ? empty() : { results, more: false };
+    });
+  }
+  private balanceSearchCache(): void {
+    if (!this.searchCache) return;
+    let remaining = this.searchCacheCharacters;
+    const entries = [...this.searchCache.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    for (const entry of entries) {
+      // Reserve space even if an evicted entry only became eligible after a
+      // later write. Its texts are filled on the next search that reaches it.
+      entry.cacheTexts = entry.characters <= remaining;
+      if (entry.cacheTexts) remaining -= entry.characters;
+      else delete entry.texts;
+    }
+    // Map insertion order makes every search scan newest first and stop at 51.
+    this.searchCache = new Map(entries.map((entry) => [entry.id, entry]));
+  }
+  private updateSearchCache(session: Session): void {
+    if (!this.searchCache) return;
+    this.searchCache.set(session.id, cacheSearchSession(session));
+    this.balanceSearchCache();
+  }
   clear(): Promise<void> {
     return this.queued(async () => {
       try {
@@ -39,7 +122,7 @@ export class SessionFileStore extends SafeDirectory {
         }));
         if (removals.some((result) => result.status === "rejected")) throw new StorageError("storage");
       } catch { throw new StorageError("storage"); }
-      finally { this.summaries = undefined; }
+      finally { this.summaries = undefined; this.searchCache = undefined; }
     });
   }
   get(id: unknown): Promise<Session> {
@@ -60,6 +143,7 @@ export class SessionFileStore extends SafeDirectory {
     return this.queued(async () => {
       await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
       this.summaries?.set(id, cacheSessionSummary(session));
+      this.updateSearchCache(session);
       return session;
     });
   }
@@ -119,5 +203,6 @@ export class SessionFileStore extends SafeDirectory {
   private async write(session: Session): Promise<void> {
     await this.replaceFiles(this.directory, join(this.directory, session.id), { "session.json": JSON.stringify(session) }, { "session.json": undefined });
     this.summaries?.set(session.id, cacheSessionSummary(session));
+    this.updateSearchCache(session);
   }
 }
