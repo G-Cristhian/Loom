@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Brain, Braces, FlaskConical, ListChecks, Plug, User, Wrench } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
@@ -6,8 +6,10 @@ import { Card } from "./components/ui/card";
 import { Input } from "./components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { Field, Hint } from "./shared";
-import type { Harness } from "../../src/agents/agent.js";
+import type { AgentDraft, Harness } from "../../src/agents/agent.js";
+import type { AgentTemplate } from "../../src/agents/agent-templates.js";
 import { harnessToConfig } from "../../src/agents/harness-config.js";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 
 import { FormHeader } from "./builder/form-header";
 import { AgentFormSection, EDIT_SECTIONS } from "./builder/agent-form-section";
@@ -16,15 +18,26 @@ import { useAgentForm, type AgentFormProps } from "./builder/use-agent-form";
 const ICONS = { identity: User, backend: Plug, harness: Braces, skills: ListChecks, memory: Brain, tools: Wrench, preview: FlaskConical };
 const SECTIONS = [...EDIT_SECTIONS, "preview" as const].map((id) => ({ id, icon: ICONS[id] }));
 
-export function AgentBuilder({ onExit, ...actions }: AgentFormProps) {
+export function AgentBuilder({ onExit, preset, template, onChangeTemplate, ...actions }: AgentFormProps & {
+  preset?: AgentDraft; template?: AgentTemplate; onChangeTemplate?: () => void;
+}) {
   const [section, setSection] = useState("identity");
-  const form = useAgentForm({ ...actions, onExit, onInvalid: setSection });
+  const [confirmChange, setConfirmChange] = useState(false);
+  const templateTrigger = useRef<HTMLButtonElement>(null);
+  const form = useAgentForm({ ...actions, preset, onExit, onInvalid: setSection });
   const { draft, rawError } = form;
+  const text = S.builder.templatePicker;
 
   return (
     <div className="builder">
       <FormHeader title={S.builder.title} description={S.builder.description} saveLabel={S.builder.save}
-        saving={form.saving} error={form.saveError || form.rawError} onSave={form.save} onCancel={onExit} />
+        saving={form.saving} error={form.saveError || form.rawError} onSave={form.save} onCancel={onExit}>
+        {onChangeTemplate && <Button ref={templateTrigger} type="button" variant="outline" disabled={form.saving}
+          onClick={() => { if (form.dirty) setConfirmChange(true); else onChangeTemplate(); }}>{text.change}</Button>}
+      </FormHeader>
+      {template && <Hint>
+        {text.startedHint(template.name, template.contextFileTypes)}
+      </Hint>}
       <Tabs orientation="vertical" value={section} onValueChange={setSection} className="builder-layout">
         <TabsList aria-label={S.builder.navigation} className="sticky top-[calc(var(--topbar-h)+24px)] w-full self-start gap-2">
           {SECTIONS.map(({ id, icon: Icon }) => <TabsTrigger key={id} value={id} className="gap-2 p-2">
@@ -42,6 +55,19 @@ export function AgentBuilder({ onExit, ...actions }: AgentFormProps) {
           </TabsContent>
         </Card>
       </Tabs>
+      <Dialog open={confirmChange} onOpenChange={setConfirmChange}>
+        <DialogContent className="confirm-dialog"
+          onCloseAutoFocus={(event) => { event.preventDefault(); templateTrigger.current?.focus(); }}>
+          <DialogHeader>
+            <DialogTitle>{text.changeTitle}</DialogTitle>
+            <DialogDescription>{text.changeDescription}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild><Button type="button" variant="outline">{S.builder.stay}</Button></DialogClose>
+            <Button type="button" onClick={onChangeTemplate}>{text.confirm}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

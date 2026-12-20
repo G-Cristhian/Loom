@@ -388,6 +388,7 @@ it("disables duplicate saves and does not close a newer form when an older edit 
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
   await user.click(main().getByRole("link", { name: S.home.newAgent }));
+  await user.click(screen.getByRole("button", { name: S.builder.templatePicker.blank }));
   await user.type(textbox(S.identity.name), "New draft");
   await act(async () => { paused.resolve(); });
   await waitFor(() => expect(screen.getByRole("link", { name: /Ada/ }).textContent).toContain("Updated."));

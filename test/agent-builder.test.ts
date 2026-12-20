@@ -22,6 +22,7 @@ async function openBuilder() {
   const user = userEvent.setup();
   const view = render(createElement(App));
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await user.click(button(S.builder.templatePicker.blank));
   return { user, ...view };
 }
 
@@ -288,6 +289,7 @@ it("saves a card with name, role, and model, hides the home empty state, and rel
   checkCard();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await user.click(button(S.builder.templatePicker.blank));
   await user.type(textbox(S.identity.name), "Second agent");
   await user.click(button(S.builder.save));
   expect((await listAgents()).map((agent) => agent.identity.name)).toEqual(["Ada", "Second agent"]);
@@ -302,6 +304,7 @@ it("cancels without saving and opens a fresh draft next time", async () => {
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
   expect(bridge.save).not.toHaveBeenCalled();
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await user.click(button(S.builder.templatePicker.blank));
   expect(textbox(S.identity.name).value).toBe("");
   await user.click(section("harness"));
   expect(textbox(S.harness.blocks.does).value).toBe("");
@@ -406,7 +409,8 @@ it("guards browser Back, restores a declined draft, and follows Back after confi
   await user.click(button(S.builder.discard));
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
   history.forward();
-  await screen.findByRole("heading", { name: S.builder.title });
+  await screen.findByRole("heading", { name: S.builder.templatePicker.title });
+  await user.click(button(S.builder.templatePicker.blank));
   expect(textbox(S.identity.name).value).toBe("");
 });
 
@@ -534,6 +538,7 @@ it("does not close a newer draft when a pending save from an earlier builder fin
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(button(S.builder.discard));
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await user.click(button(S.builder.templatePicker.blank));
   await user.type(textbox(S.identity.name), "New draft");
   await act(async () => { finish(); });
   await screen.findByRole("heading", { name: "Ada" });

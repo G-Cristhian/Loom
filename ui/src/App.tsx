@@ -4,7 +4,7 @@ import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Badge } from "./components/ui/badge";
-import { AgentBuilder } from "./agent-builder";
+import { NewAgent } from "./new-agent";
 import { AgentEdit } from "./agent-edit";
 import { AgentProfile } from "./agent-profile";
 import { ProjectCreator } from "./project-creator";
@@ -251,7 +251,7 @@ export function App() {
       loadingResources={loading || projectLoading} resourcesError={loadError || projectLoadError}
       turns={sessionTurns} navigate={router.leave} />;
   } else if (router.route === NEW_AGENT_ROUTE) {
-    content = <AgentBuilder onDirtyChange={onDirtyChange} onSave={persistAgent}
+    content = <NewAgent onDirtyChange={onDirtyChange} onSave={persistAgent}
       onExit={() => router.leave("#/")} />;
   } else if (router.route === NEW_PROJECT_ROUTE) {
     content = <ProjectCreator onDirtyChange={onDirtyChange} onSave={persistProject} onExit={() => router.leave("#/")} />;
