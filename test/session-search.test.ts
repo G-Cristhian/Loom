@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { MAX_REPLY_TEXT, type Session, type SessionMessage } from "../src/sessions/session.js";
-import { matchSessionSearch, sessionSearchDocument, sessionSearchSnippet } from "../src/sessions/session-search.js";
+import { foldSessionSearchText, matchSessionSearch, sessionSearchDocument, sessionSearchSnippet } from "../src/sessions/session-search.js";
 
 const createdAt = "2026-01-01T00:00:00.000Z";
 const message = (role: SessionMessage["role"], text: string): SessionMessage => ({ id: role, role, text, createdAt });
@@ -10,11 +10,11 @@ const session: Session = { id: "example", title: "My title", agentId: "ada", age
 it.each([
   ["TITLE", "title"], ["PROMPT", "prompt"], ["ANSWER", "answer"],
 ])("matches title, user and agent text case insensitively: %s", (query, match) => {
-  expect(matchSessionSearch(sessionSearchDocument(session), query)).toEqual({ id: session.id, title: session.title, agentName: "Ada", updatedAt: createdAt,
+  expect(matchSessionSearch(sessionSearchDocument(session), foldSessionSearchText(query))).toEqual({ id: session.id, title: session.title, agentName: "Ada", updatedAt: createdAt,
     snippet: expect.objectContaining({ match }) });
 });
 it.each(["notice", "unmatched", "Ada", "prompt answer", "title prompt"])("does not match notices, metadata or separate fields: %s", (query) => {
-  expect(matchSessionSearch(sessionSearchDocument(session), query)).toBeUndefined();
+  expect(matchSessionSearch(sessionSearchDocument(session), foldSessionSearchText(query))).toBeUndefined();
 });
 it("matches failed replies and prefers the title, then messages in saved order", () => {
   const saved: Session = { ...session, title: "Needle title", messages: [message("notice", "Needle notice"), message("user", "Needle prompt"),
@@ -58,11 +58,15 @@ it.each([
   ["Before ẞ after", "ß", "Before ", "ẞ", " after"],
   ["İ😀 before 🚀TARGET after", "🚀target", "İ😀 before ", "🚀TARGET", " after"],
   ["ΟΣ end", "ος", "", "ΟΣ", " end"],
+  ["ΟΣΑ", "ΟΣ", "", "ΟΣ", "Α"],
 ])("maps Unicode matches back to original text: %#", (text, query, before, match, after) => {
   expect(sessionSearchSnippet(text, query)).toEqual({ before, match, after, cutBefore: false, cutAfter: false });
 });
 it("keeps surrogate pairs intact at context boundaries", () => {
-  const text = "😀".repeat(40) + "xNeedle" + "x😀".repeat(40);
+  const text = "😀".repeat(40) + "xNeedle" + "x" + "x😀".repeat(40);
+  const right = text.indexOf("Needle") + "Needle".length + 60;
+  expect(text.charCodeAt(right)).toBeGreaterThanOrEqual(0xDC00);
+  expect(text.charCodeAt(right)).toBeLessThanOrEqual(0xDFFF);
   const snippet = sessionSearchSnippet(text, "needle")!;
   expect(snippet.before + snippet.match + snippet.after).not.toMatch(/[\uD800-\uDFFF]/u);
   expect(snippet).toMatchObject({ match: "Needle", cutBefore: true, cutAfter: true });
@@ -76,4 +80,14 @@ it("finds a match near the end of a reply at the 200k limit with bounded context
   expect(text.length).toBe(MAX_REPLY_TEXT);
   expect(sessionSearchSnippet(text, "needle")).toEqual({ before: "x".repeat(60), match: "Needle", after: " tail", cutBefore: true, cutAfter: false });
   expect(sessionSearchSnippet(text, "absent")).toBeUndefined();
+});
+
+it("matches cached folded text without normalizing nonmatching originals again", () => {
+  const document = sessionSearchDocument({ ...session, messages: [message("user", "Before ΟΣΑ\n NEXT after")] });
+  const readOriginal = vi.fn(() => { throw new Error("Nonmatching original was read"); });
+  Object.defineProperty(document.texts[0], "original", { get: readOriginal });
+  expect(document.texts[1].folded).toBe("before οσα next after");
+  expect(matchSessionSearch(document, foldSessionSearchText("ΟΣΑ   NEXT"))?.snippet.match).toBe("ΟΣΑ NEXT");
+  expect(matchSessionSearch(document, foldSessionSearchText("absent"))).toBeUndefined();
+  expect(readOriginal).not.toHaveBeenCalled();
 });

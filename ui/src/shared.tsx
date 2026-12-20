@@ -10,7 +10,7 @@ import { S } from "../../src/strings";
 import type { SavedAgent } from "../../src/agents/agent.js";
 import { agentPath } from "./lib/hash-router";
 
-const createdDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+export const mediumDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function AgentLabel({ agent, linked = false }: { agent: SavedAgent; linked?: boolean }) {
   return <>
@@ -34,7 +34,7 @@ export function ProfileHeader({ title, badge, marker, createdAt, children, editH
     <div className="profile-identity">
       <div className="profile-title">{marker}<h1>{title}</h1><Badge>{badge}</Badge></div>
       {createdAt && <Hint>{S.common.created}{" "}<time dateTime={createdAt}>
-        {createdDateFormat.format(new Date(createdAt))}
+        {mediumDateFormat.format(new Date(createdAt))}
       </time></Hint>}
       {children}
     </div>

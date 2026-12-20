@@ -93,6 +93,7 @@ it.each(["button", "escape", "input"])("clears with %s and restores the normal l
   else if (method === "escape") fireEvent.keyDown(input(), { key: "Escape" });
   else change("");
   expect(input().value).toBe("");
+  if (method !== "input") expect(document.activeElement).toBe(input());
   expect(sidebar().getByRole("link", { name: "Ada Initial prompt" })).toBeTruthy();
   expect(announcement().textContent).toBe("");
   expect(f.sessions.search).toHaveBeenCalledOnce();
@@ -174,4 +175,70 @@ it("limits typed input to 200 characters", async () => {
   expect(input().maxLength).toBe(200);
   await userEvent.setup({ delay: null }).type(input(), "x".repeat(201));
   expect(input().value).toHaveLength(200);
+});
+
+it.each(["done", "started"] as const)("preserves the result list and focused link across a %s refresh without re-announcing the count", async (type) => {
+  const f = await fixture(); await f.open();
+  change("initial");
+  const row = await sidebar().findByRole("link", { name: /Research notes Ada/ });
+  row.focus();
+  const list = row.closest("ul");
+  const announced = announcement().firstChild;
+  const mutations = vi.fn();
+  const observer = new MutationObserver(mutations);
+  observer.observe(announcement(), { childList: true, characterData: true, subtree: true });
+  const pending = deferred<Awaited<ReturnType<typeof f.sessions.search>>>();
+  f.sessions.search.mockReturnValueOnce(pending.promise);
+  vi.useFakeTimers();
+  const message = { id: "reply", role: "agent" as const, text: "Another reply", createdAt: f.saved.updatedAt };
+  act(() => f.emitSession(type === "done" ? { type, sessionId: f.saved.id, message } : { type, sessionId: f.saved.id }));
+  expect(sidebar().getByRole("list")).toBe(list);
+  expect(document.activeElement).toBe(row);
+  expect(sidebar().queryByText(S.sessions.search.loading)).toBeNull();
+  await tick();
+  expect(document.activeElement).toBe(row);
+  expect(sidebar().getByRole("list")).toBe(list);
+  await act(async () => pending.resolve({ ok: true, value: await f.sessionStore.search("initial") }));
+  expect(sidebar().getByRole("list")).toBe(list);
+  expect(document.activeElement).toBe(row);
+  expect(announcement().firstChild).toBe(announced);
+  expect(mutations).not.toHaveBeenCalled();
+  observer.disconnect();
+});
+it("retains finished results during a query change and re-announces an unchanged count for the new query", async () => {
+  const f = await fixture(); await f.open();
+  change("initial");
+  const row = await sidebar().findByRole("link", { name: /Research notes Ada/ });
+  const announced = announcement().firstChild;
+  const pending = deferred<Awaited<ReturnType<typeof f.sessions.search>>>();
+  f.sessions.search.mockReturnValueOnce(pending.promise);
+  vi.useFakeTimers();
+  change("prompt");
+  expect(sidebar().getByRole("link", { name: /Research notes Ada/ })).toBe(row);
+  expect(sidebar().queryByText(S.sessions.search.loading)).toBeNull();
+  await tick();
+  expect(announcement().firstChild).toBe(announced);
+  await act(async () => pending.resolve({ ok: true, value: await f.sessionStore.search("prompt") }));
+  expect(announcement().textContent).toBe(S.sessions.search.count(1));
+  expect(announcement().firstChild).not.toBe(announced);
+});
+it("refreshes active search after a failed reply is saved", async () => {
+  const f = await fixture(); await f.open();
+  change("needle"); await sidebar().findByText(S.sessions.search.noResults("needle"));
+  await f.sessionStore.appendMessage(f.saved.id, { id: "failed", role: "agent", text: "Needle failed reply", failed: true, createdAt: f.saved.updatedAt });
+  act(() => f.emitSession({ type: "error", sessionId: f.saved.id, code: "failed" }));
+  await sidebar().findByText("Research notes", { selector: "strong" });
+  expect(announcement().textContent).toBe(S.sessions.search.count(1));
+  expect(f.sessions.search).toHaveBeenCalledTimes(2);
+});
+it("re-announces when more changes even if the returned count stays the same", async () => {
+  const f = await fixture(); await f.open();
+  f.sessions.search.mockResolvedValueOnce({ ok: true, value: found("Initial") });
+  change("initial");
+  await sidebar().findByText("Initial", { selector: "strong" });
+  const announced = announcement().firstChild;
+  f.sessions.search.mockResolvedValueOnce({ ok: true, value: { ...found("Initial"), more: true } });
+  act(() => f.emitSession({ type: "started", sessionId: f.saved.id }));
+  await waitFor(() => expect(announcement().textContent).toBe(S.sessions.search.count(1, true)));
+  expect(announcement().firstChild).not.toBe(announced);
 });

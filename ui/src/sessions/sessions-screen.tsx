@@ -8,7 +8,7 @@ import type { SavedTemplate } from "../../../src/templates/template";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Input } from "../components/ui/input";
-import { EmptyState, Field, Hint, LibraryLink } from "../shared";
+import { EmptyState, Field, Hint, LibraryLink, mediumDateFormat } from "../shared";
 import { MAX_SESSION_SEARCH_QUERY } from "../../../src/sessions/session-search";
 import { NEW_SESSION_ROUTE, sessionPath } from "../lib/hash-router";
 import { getSession, listSessions, onSessionEvent, sendSession } from "../lib/session-store";
@@ -17,8 +17,6 @@ import { SessionLauncher } from "./session-launcher";
 import { SessionEditorLayout } from "./session-editor-layout";
 import type { SessionTurn } from "./use-session-events";
 import { useSessionSearch } from "./use-session-search";
-
-const updatedDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 function withReply(session: Session, message?: SessionMessage): Session {
   if (!message || session.messages.some((item) => item.id === message.id)) return session;
@@ -33,6 +31,11 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
 }) {
   const [query, setQuery] = useState("");
   const search = useSessionSearch(query);
+  const searchInput = useRef<HTMLInputElement>(null);
+  function clearSearch() {
+    setQuery("");
+    searchInput.current?.focus();
+  }
   const [items, setItems] = useState<SessionSummary[]>([]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -134,11 +137,11 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
     <aside className="sessions-list" aria-label={S.sessions.list}>
       <div className="sessions-list-header"><h2>{S.sessions.title}</h2>{newButton}
         <div className="session-search-field">
-          <Field label={S.sessions.search.label}><Input type="search" placeholder={S.sessions.search.placeholder} maxLength={MAX_SESSION_SEARCH_QUERY}
+          <Field label={S.sessions.search.label}><Input ref={searchInput} type="search" placeholder={S.sessions.search.placeholder} maxLength={MAX_SESSION_SEARCH_QUERY}
             value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
-              if (event.key === "Escape") { event.preventDefault(); setQuery(""); }
+              if (event.key === "Escape") { event.preventDefault(); clearSearch(); }
             }} /></Field>
-          {query && <Button variant="ghost" size="sm" onClick={() => setQuery("")}>{S.sessions.search.clear}</Button>}
+          {query && <Button variant="ghost" size="sm" onClick={clearSearch}>{S.sessions.search.clear}</Button>}
         </div>
       </div>
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only"><span key={search.announcement?.key}>{search.announcement?.text}</span></div>
@@ -151,7 +154,7 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
           <ul>{search.response.results.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
             <Card className="library-card session-search-result">
               <strong>{item.title}</strong><span>{item.agentName}</span>
-              <time dateTime={item.updatedAt}>{updatedDateFormat.format(new Date(item.updatedAt))}</time>
+              <time dateTime={item.updatedAt}>{mediumDateFormat.format(new Date(item.updatedAt))}</time>
               <p className="session-search-snippet">{item.snippet.cutBefore && S.sessions.search.ellipsis}{item.snippet.before}<mark>{item.snippet.match}</mark>{item.snippet.after}{item.snippet.cutAfter && S.sessions.search.ellipsis}</p>
             </Card>
           </LibraryLink></li>)}</ul>

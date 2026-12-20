@@ -8,27 +8,38 @@ const CONTEXT_CHARACTERS = 60;
 export interface SessionSearchSnippet {
   before: string; match: string; after: string; cutBefore: boolean; cutAfter: boolean;
 }
-export type SessionSearchDocument = Pick<Session, "id" | "title" | "agentName" | "updatedAt"> & { texts: string[] };
+export interface SessionSearchText { original: string; folded: string }
+export type SessionSearchDocument = Pick<Session, "id" | "title" | "agentName" | "updatedAt"> & { texts: SessionSearchText[] };
 export type SessionSearchResult = Omit<SessionSearchDocument, "texts"> & { snippet: SessionSearchSnippet };
 export interface SessionSearchResponse { results: SessionSearchResult[]; more: boolean }
 
 export function sessionSearchQuery(value: unknown): string {
-  if (typeof value !== "string" || value.length > MAX_SESSION_SEARCH_QUERY || value.trim().length < 2) throw new StorageError("invalid");
-  return value.trim();
+  if (typeof value !== "string") throw new StorageError("invalid");
+  const query = value.trim();
+  if (query.length < 2 || query.length > MAX_SESSION_SEARCH_QUERY) throw new StorageError("invalid");
+  return query;
 }
 
 export function sessionSearchDocument(session: Session): SessionSearchDocument {
   const { id, title, agentName, updatedAt } = session;
-  return { id, title, agentName, updatedAt, texts: session.messages.filter((message) => message.role !== "notice").map((message) => message.text) };
+  return { id, title, agentName, updatedAt, texts: [title, ...session.messages.filter((message) => message.role !== "notice").map((message) => message.text)]
+    .map((original) => ({ original, folded: foldSessionSearchText(original) })) };
+}
+
+// Combining marks match by code unit; "istanbul" does not match "İSTANBUL".
+export function foldSessionSearchText(text: string): string {
+  return text.replace(/\s+/gu, " ").toLowerCase().replace(/ς/gu, "σ");
 }
 
 export function sessionSearchSnippet(text: string, query: string): SessionSearchSnippet | undefined {
-  const source = text.replace(/\s+/gu, " ");
-  const needle = query.trim().replace(/\s+/gu, " ").toLowerCase();
+  const needle = foldSessionSearchText(query.trim());
   if (!needle) return undefined;
-  const index = source.toLowerCase().indexOf(needle);
-  if (index < 0) return undefined;
+  const index = foldSessionSearchText(text).indexOf(needle);
+  return index < 0 ? undefined : snippetAt(text, index, needle.length);
+}
 
+function snippetAt(text: string, index: number, length: number): SessionSearchSnippet {
+  const source = text.replace(/\s+/gu, " ");
   // Lowercasing can expand a code point (İ becomes i plus a combining dot).
   // Walk only as far as the match to map folded UTF-16 offsets back to source
   // boundaries, without keeping an offset array for every cached transcript.
@@ -37,7 +48,7 @@ export function sessionSearchSnippet(text: string, query: string): SessionSearch
     const next = folded + character.toLowerCase().length;
     if (folded <= index && index < next) start = offset;
     offset += character.length;
-    if (next >= index + needle.length) { end = offset; break; }
+    if (next >= index + length) { end = offset; break; }
     folded = next;
   }
 
@@ -58,11 +69,12 @@ export function sessionSearchSnippet(text: string, query: string): SessionSearch
     cutBefore: left > 0, cutAfter: right < source.length };
 }
 
-export function matchSessionSearch(document: SessionSearchDocument, query: string): SessionSearchResult | undefined {
+export function matchSessionSearch(document: SessionSearchDocument, foldedQuery: string): SessionSearchResult | undefined {
   const { id, title, agentName, updatedAt, texts } = document;
-  for (const text of [title, ...texts]) {
-    const snippet = sessionSearchSnippet(text, query);
-    if (snippet) return { id, title, agentName, updatedAt, snippet };
+  if (!foldedQuery) return undefined;
+  for (const text of texts) {
+    const index = text.folded.indexOf(foldedQuery);
+    if (index >= 0) return { id, title, agentName, updatedAt, snippet: snippetAt(text.original, index, foldedQuery.length) };
   }
   return undefined;
 }

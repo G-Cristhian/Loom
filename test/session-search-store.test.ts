@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore, SESSION_SEARCH_CACHE_CHARACTERS } from "../src/session-files.js";
+import * as searchMatching from "../src/sessions/session-search.js";
 import type { Session, SessionMessage } from "../src/sessions/session.js";
 
 let root: string;
@@ -112,11 +113,11 @@ it("stops reading uncached sessions after the 51st match", async () => {
   expect(result.results).toHaveLength(50); expect(result.more).toBe(true);
   expect(read.mock.calls.map(([path]) => path)).toEqual(sessions.reverse().slice(0, 51).map((session) => join(root, "sessions", session.id, "session.json")));
 });
-it("caps message text at 32 Mi characters by default and prioritizes newest sessions under an injected cap", async () => {
+it("caps original and folded text at 32 Mi characters by default and prioritizes newest sessions under an injected cap", async () => {
   expect(SESSION_SEARCH_CACHE_CHARACTERS).toBe(32 * 1024 * 1024);
   const old = await save(1, "old token"); const newest = await save(2, "new token");
   const oversized = await save(3, "long token ".repeat(30));
-  store = new SessionFileStore(root, 9);
+  store = new SessionFileStore(root, 42);
   await store.search("absent");
   const read = vi.spyOn(fs, "readFile");
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -127,7 +128,7 @@ it("caps message text at 32 Mi characters by default and prioritizes newest sess
 });
 it("rebalances the cap on create and write and caches eligible older text on its next read", async () => {
   const old = await save(1, "old token");
-  store = new SessionFileStore(root, 9); await store.search("token");
+  store = new SessionFileStore(root, 42); await store.search("token");
   const newest = await store.create({ ...input, text: "new token" }, ["notice".repeat(100)]);
   const read = vi.spyOn(fs, "readFile");
   expect(ids(await store.search("token"))).toEqual([newest.id, old.id]);
@@ -158,4 +159,40 @@ it.each([null, 42, {}, "", "a", "  a ", "x".repeat(201)])("rejects an invalid qu
   const read = vi.spyOn(fs, "readFile");
   await expect(async () => store.search(query)).rejects.toMatchObject({ code: "invalid" });
   expect(read).not.toHaveBeenCalled();
+});
+
+it("cancels a running scan and skips superseded queued searches while keeping writes serialized", async () => {
+  await Promise.all(Array.from({ length: 6 }, (_, index) => save(index)));
+  let onYield: (() => void) | undefined;
+  const yieldSearch = vi.fn(async () => { onYield?.(); });
+  store = new SessionFileStore(root, SESSION_SEARCH_CACHE_CHARACTERS, yieldSearch);
+  await store.search("absent");
+  const match = vi.spyOn(searchMatching, "matchSessionSearch");
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => (now += 4));
+  let skipped: Promise<Awaited<ReturnType<typeof store.search>>>;
+  let latest: Promise<Awaited<ReturnType<typeof store.search>>>;
+  let append: ReturnType<typeof store.appendMessage>;
+  onYield = () => {
+    onYield = undefined;
+    // The first session was scanned before the eight millisecond yield.
+    expect(match).toHaveBeenCalledTimes(1);
+    skipped = store.search("token");
+    append = store.appendMessage("saved-005", message);
+    latest = store.search("answer");
+  };
+  expect(await store.search("token")).toEqual({ results: [], more: false });
+  expect(await skipped!).toEqual({ results: [], more: false });
+  await append!;
+  expect(ids(await latest!)).toEqual(["saved-005"]);
+  expect(match).toHaveBeenCalledTimes(7);
+  expect(yieldSearch).toHaveBeenCalled();
+});
+it("counts lowercase expansions against the cache cap", async () => {
+  const saved = await save(1, "İİ", { title: "Hi" });
+  store = new SessionFileStore(root, 9); // Title: 4, original: 2, folded: 4.
+  await store.search("absent");
+  const read = vi.spyOn(fs, "readFile");
+  expect(ids(await store.search("İİ"))).toEqual([saved.id]);
+  expect(read).toHaveBeenCalledOnce();
 });
