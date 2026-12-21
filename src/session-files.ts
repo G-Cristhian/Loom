@@ -1,10 +1,10 @@
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { SafeDirectory } from "./safe-directory.js";
+import { missing, SafeDirectory } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
-import { decodeImages, detectImageType } from "./session-image-files.js";
-import { attachmentFile, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, type SessionImageInput } from "./sessions/session-images.js";
+import { decodeImages } from "./session-image-files.js";
+import { attachmentFile, detectImageType, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, type SessionImageInput } from "./sessions/session-images.js";
 import { foldSessionSearchText, matchSessionSearch, SESSION_SEARCH_LIMIT, sessionSearchDocument, sessionSearchQuery,
   type SessionSearchDocument, type SessionSearchResponse } from "./sessions/session-search.js";
 import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
@@ -221,17 +221,14 @@ export class SessionFileStore extends SafeDirectory {
       return session;
     });
   }
-  attachment(id: unknown, file: unknown): Promise<string> {
+  async attachment(id: unknown, file: unknown): Promise<string> {
     const safeId = sessionId(id);
     const safeFile = attachmentFile(file);
-    return this.queued(async () => {
-      const session = await this.read(safeId);
-      const attachment = session.messages.flatMap((message) => message.role === "user" ? message.attachments ?? [] : [])
-        .find((item) => item.file === safeFile);
-      if (!attachment) throw new StorageError("invalid");
+    // Published attachments are immutable. Reads need not hold the write queue.
+    try {
       const path = join(this.directory, safeId, "attachments", safeFile);
       const info = await this.stat(path);
-      if (!info?.isFile() || info.size > MAX_IMAGE_BYTES || info.size !== attachment.bytes) throw new StorageError("invalid");
+      if (!info?.isFile() || info.size > MAX_IMAGE_BYTES) throw new StorageError("invalid");
       // Bound the read too, including when a file grows after stat.
       const handle = await fs.open(path, "r");
       try {
@@ -243,10 +240,14 @@ export class SessionFileStore extends SafeDirectory {
           length += read.bytesRead;
         }
         const data = bytes.subarray(0, length);
-        if (length !== attachment.bytes || detectImageType(data) !== attachment.type) throw new StorageError("invalid");
-        return `data:${attachment.type};base64,${data.toString("base64")}`;
+        const type = detectImageType(data);
+        if (length !== info.size || !type) throw new StorageError("invalid");
+        return `data:${type};base64,${data.toString("base64")}`;
       } finally { await handle.close(); }
-    });
+    } catch (error) {
+      if (error instanceof StorageError) throw error;
+      throw new StorageError(missing(error) ? "invalid" : "storage");
+    }
   }
   /** Hold the store queue while staging images, then publish the message last. */
   private async writeImages(session: Session, message: SessionMessage, images: ReturnType<typeof decodeImages>): Promise<void> {

@@ -11,6 +11,7 @@ import { registerTemplateHandlers } from "./template-ipc.js";
 import { SettingsFileStore } from "./settings-files.js";
 import { registerSettingsHandlers } from "./settings-ipc.js";
 import { SessionFileStore } from "./session-files.js";
+import { sweepImageDirectories } from "./session-image-files.js";
 import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
 import { createSessionShareServer } from "./session-share-server.js";
@@ -49,6 +50,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     app.quit();
     return;
   }
+  void sweepImageDirectories();
   let window: Electron.BrowserWindow | undefined;
   const notifications = new Set<Electron.Notification>();
   let closing = false;
@@ -125,13 +127,19 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       event.preventDefault();
       if (closing) { app.exit(0); return; }
       closing = true;
-      const stopped = Promise.allSettled([scheduler.stop(), workflowRunner.stop(), share.stop()]);
+      const servicesStopped = [scheduler.stop(), workflowRunner.stop(), share.stop()];
       sessionRunner.stopAll();
+      let idleTimer: ReturnType<typeof setInterval> | undefined;
+      const sessionsStopped = new Promise<void>((resolve) => {
+        if (!sessionRunner.busy()) { resolve(); return; }
+        idleTimer = setInterval(() => { if (!sessionRunner.busy()) resolve(); }, 25);
+      });
+      const stopped = Promise.allSettled([...servicesStopped, sessionsStopped]);
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
-      // Give cancelled turns up to five seconds to save their run logs.
+      // Share one five-second cap for image cleanup and session, schedule and workflow saves.
       let timer: ReturnType<typeof setTimeout>;
       const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); });
-      const quit = () => { clearTimeout(timer); readyToQuit = true; app.quit(); };
+      const quit = () => { clearInterval(idleTimer); clearTimeout(timer); readyToQuit = true; app.quit(); };
       void Promise.race([stopped, timeout]).then(quit, quit);
     });
     await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), workflows.initialize(), schedules.initialize(), sessions.initialize(), state.initialize()]);

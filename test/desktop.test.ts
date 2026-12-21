@@ -16,6 +16,7 @@ import * as keychainModule from "../src/keychain.js";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import * as geminiModule from "../src/gemini-cli.js";
+import * as imageFiles from "../src/session-image-files.js";
 import { runDesktop } from "../src/desktop.js";
 import { scheduleInput } from "./schedule-fixtures.js";
 import { S } from "../src/strings.js";
@@ -80,6 +81,7 @@ const signals = ["SIGINT", "SIGTERM"] as const;
 let originalSignals: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-desktop-"));
+  vi.spyOn(imageFiles, "sweepImageDirectories").mockResolvedValue();
   vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
   vi.spyOn(claudeModule, "createClaudeCli").mockReturnValue(claudeFixture().cli);
   vi.spyOn(codexModule, "createCodexCli").mockReturnValue(codexFixture().cli);
@@ -468,4 +470,42 @@ it.each(["quit", "window"])("stops sharing on %s and waits for shutdown before q
   expect(f.app.quit).not.toHaveBeenCalled();
   finish();
   if (kind === "quit") await vi.waitFor(() => expect(f.app.quit).toHaveBeenCalledOnce());
+});
+
+it("starts the image sweep without waiting for cleanup", async () => {
+  let finish!: () => void;
+  vi.mocked(imageFiles.sweepImageDirectories).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const f = fixture(); await runDesktop(f.electron);
+  expect(imageFiles.sweepImageDirectories).toHaveBeenCalledOnce();
+  expect(f.Window.instances[0].show).toHaveBeenCalledOnce();
+  expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
+  finish();
+});
+it.each([false, true])("waits for session image cleanup under the same five-second quit cap, timeout %s", async (timeout) => {
+  vi.useFakeTimers();
+  createScheduler.mockReturnValueOnce({ ...schedulerControls(), start: vi.fn(async () => {}), stop: vi.fn(async () => {}) });
+  vi.spyOn(workflowRunnerModule, "createWorkflowRunner").mockReturnValueOnce({ continue: vi.fn(), stopRun: vi.fn(), run: vi.fn(), isRunning: vi.fn(() => false), stop: vi.fn(async () => {}) });
+  const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
+  const f = fixture(); await runDesktop(f.electron);
+  const runner = createRunner.mock.results[0].value;
+  const busy = vi.spyOn(runner, "busy").mockReturnValue(true);
+  const stopAll = vi.spyOn(runner, "stopAll");
+  f.app.emit("before-quit", { preventDefault: vi.fn() });
+  expect(stopAll).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(4999); expect(f.app.quit).not.toHaveBeenCalled();
+  if (!timeout) busy.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(1); expect(f.app.quit).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("quits promptly when session cleanup finishes before the cap", async () => {
+  vi.useFakeTimers();
+  createScheduler.mockReturnValueOnce({ ...schedulerControls(), start: vi.fn(async () => {}), stop: vi.fn(async () => {}) });
+  const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
+  const f = fixture(); await runDesktop(f.electron);
+  const busy = vi.spyOn(createRunner.mock.results[0].value, "busy").mockReturnValue(true);
+  f.app.emit("before-quit", { preventDefault: vi.fn() });
+  await vi.advanceTimersByTimeAsync(100); expect(f.app.quit).not.toHaveBeenCalled();
+  busy.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(25); expect(f.app.quit).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
 });

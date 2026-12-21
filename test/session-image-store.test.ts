@@ -60,6 +60,22 @@ it("serializes concurrent image appends without losing metadata or files", async
   expect(loaded.messages.map((message) => message.text)).toEqual(["Describe", "First", "Second"]);
   expect(await fs.readdir(join(root, "sessions", saved.id, "attachments"))).toHaveLength(2);
 });
+it("preserves attachments and continuation while tag edits overlap image appends", async () => {
+  const continuedFrom = { sessionId: "earlier", title: "Earlier", context: "Earlier text" };
+  const saved = await store.create({ ...input, continuedFrom, images: [imageInput()] });
+  await Promise.all([store.setTags(saved.id, [" Draft "]), store.appendUserMessage(saved.id, "Next", [], [imageInput("image/gif")])]);
+  const updated = await store.get(saved.id);
+  expect(updated).toMatchObject({ tags: ["Draft"], continuedFrom });
+  expect(updated.messages[0]).toEqual(saved.messages[0]);
+  expect(attachment(updated).type).toBe("image/gif");
+  await store.setTags(saved.id, []);
+  const cleared = await store.get(saved.id);
+  expect(cleared).not.toHaveProperty("tags");
+  expect(cleared.messages).toEqual(updated.messages);
+  expect(cleared.continuedFrom).toEqual(continuedFrom);
+  expect(await store.attachment(saved.id, attachment(saved).file)).toBe(`data:image/png;base64,${imageInput().data}`);
+  expect(await store.attachment(saved.id, attachment(updated).file)).toBe(`data:image/gif;base64,${imageInput("image/gif").data}`);
+});
 it.each(["create", "append"])("removes staged images when %s cannot publish its message", async (kind) => {
   const saved = await store.create(input);
   const rename = fs.rename.bind(fs);
@@ -115,4 +131,18 @@ it.each(["large", "wrong magic", "short"])("refuses %s saved attachment contents
   const file = attachment(saved).file;
   await fs.writeFile(join(root, "sessions", saved.id, "attachments", file), Buffer.alloc(kind === "large" ? MAX_IMAGE_BYTES + 1 : kind === "short" ? 1 : 8));
   await expect(store.attachment(saved.id, file)).rejects.toMatchObject({ code: "invalid" });
+});
+
+it("reads thumbnails without reading session history or joining the write queue", async () => {
+  const saved = await store.create({ ...input, images: [imageInput()] });
+  const reads = vi.spyOn(fs, "readFile");
+  const before = store.operations;
+  await fs.writeFile(join(root, "sessions", saved.id, "session.json"), "unreadable history");
+  expect(await store.attachment(saved.id, attachment(saved).file)).toBe(`data:image/png;base64,${imageInput().data}`);
+  expect(reads).not.toHaveBeenCalled(); expect(store.operations).toBe(before);
+});
+it("returns invalid when an attachment disappears between stat and open", async () => {
+  const saved = await store.create({ ...input, images: [imageInput()] });
+  vi.spyOn(fs, "open").mockRejectedValueOnce(Object.assign(new Error("fixture missing"), { code: "ENOENT" }));
+  await expect(store.attachment(saved.id, attachment(saved).file)).rejects.toMatchObject({ code: "invalid" });
 });

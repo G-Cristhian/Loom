@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { BACKENDS, supportsImages, type BackendId } from "../src/agents/agent-data.js";
 import { sessionInput, normalizeMessage, normalizeSession } from "../src/sessions/session.js";
-import { attachmentFile, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, type ImageType } from "../src/sessions/session-images.js";
-import { decodeImages, detectImageType } from "../src/session-image-files.js";
+import { attachmentFile, detectImageType, imageBytes, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, MAX_IMAGES_BYTES, type ImageType } from "../src/sessions/session-images.js";
+import { decodeImages } from "../src/session-image-files.js";
 import { imageInput, imageSignatures } from "./image-fixtures.js";
 
 for (const backend of Object.keys(BACKENDS) as BackendId[]) {
@@ -37,12 +37,16 @@ it("accepts canonical base64 at each padding length", () => {
   for (const size of [9, 10, 11]) expect(sessionInput({ ...input, images: [imageInput("image/png", size)] }).images).toHaveLength(1);
 });
 it("enforces count, individual and total limits including exact boundaries", () => {
+  expect(MAX_IMAGE_BYTES).toBe(3_932_160);
+  expect(MAX_IMAGES_BYTES).toBe(12 * 1024 * 1024);
   const image = imageInput();
   expect(sessionInput({ ...input, images: Array(4).fill(image) }).images).toHaveLength(4);
   expect(() => sessionInput({ ...input, images: Array(5).fill(image) })).toThrow("invalid");
   const full = imageInput("image/png", MAX_IMAGE_BYTES);
   expect(sessionInput({ ...input, images: [full, full, full] }).images).toHaveLength(3);
-  expect(() => sessionInput({ ...input, images: [full, full, full, image] })).toThrow("invalid");
+  const remaining = MAX_IMAGES_BYTES - MAX_IMAGE_BYTES * 3;
+  expect(sessionInput({ ...input, images: [full, full, full, imageInput("image/png", remaining)] }).images).toHaveLength(4);
+  expect(() => sessionInput({ ...input, images: [full, full, full, imageInput("image/png", remaining + 1)] })).toThrow("invalid");
   expect(() => sessionInput({ ...input, images: [imageInput("image/png", MAX_IMAGE_BYTES + 1)] })).toThrow("invalid");
 });
 it.each([null, {}, "image", [null], [{ ...imageInput(), type: "image/svg+xml" }], [{ ...imageInput(), name: null }]].map((images) => ({ images })))("refuses malformed image inputs %#", ({ images }) => {
@@ -72,4 +76,8 @@ it("loads old sessions and inputs without adding image fields", () => {
   const session = { id: "session-id", agentId: "ada", agentName: "Ada", agentBackend: "claude", title: "Hello", createdAt, updatedAt: createdAt, messages: [message] };
   expect(normalizeSession(session)).toEqual(session);
   expect(() => normalizeSession({ ...session, messages: [{ ...message, attachments: null }] })).toThrow("invalid");
+});
+
+it.each([8, 9, 10])("computes decoded byte sizes with padding for %s bytes", (size) => {
+  expect(imageBytes(imageInput("image/png", size).data)).toBe(size);
 });

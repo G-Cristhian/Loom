@@ -2,16 +2,8 @@ import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StorageError } from "./storage-result.js";
-import { IMAGE_EXTENSIONS, imageInputs, type ImageType } from "./sessions/session-images.js";
+import { detectImageType, IMAGE_EXTENSIONS, imageInputs } from "./sessions/session-images.js";
 
-export function detectImageType(bytes: Uint8Array): ImageType | undefined {
-  const starts = (signature: number[], offset = 0) => signature.every((byte, index) => bytes[offset + index] === byte);
-  if (starts([137, 80, 78, 71, 13, 10, 26, 10])) return "image/png";
-  if (starts([255, 216, 255])) return "image/jpeg";
-  if (starts([82, 73, 70, 70]) && starts([87, 69, 66, 80], 8)) return "image/webp";
-  if (starts([71, 73, 70, 56, 55, 97]) || starts([71, 73, 70, 56, 57, 97])) return "image/gif";
-  return undefined;
-}
 export function decodeImages(input: unknown) {
   return imageInputs(input).map((image) => {
     const bytes = Buffer.from(image.data, "base64");
@@ -33,7 +25,16 @@ export async function prepareImageDirectory(input: unknown): Promise<{ directory
     }
     return { directory, paths };
   } catch (error) {
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     throw error;
   }
+}
+
+/** Retry abandoned image cleanup without holding up startup. */
+export async function sweepImageDirectories(directory = tmpdir()): Promise<void> {
+  try {
+    const entries = await fs.readdir(directory, { withFileTypes: true });
+    await Promise.allSettled(entries.filter((entry) => entry.isDirectory() && entry.name.startsWith("loom-images-"))
+      .map((entry) => fs.rm(join(directory, entry.name), { recursive: true, force: true, maxRetries: 3 })));
+  } catch { /* Retry on the next startup. */ }
 }

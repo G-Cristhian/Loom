@@ -44,3 +44,21 @@ it("keeps Codex input and read-only arguments unchanged", () => {
   expect(adapter.args(config)).toEqual(["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "-C", "/tmp/workspace", "-m", "model", "-c", 'developer_instructions="Instructions"', "-"]);
   expect(adapter.args({ ...config, cliSessionId: "resume" })).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="read-only"', "-m", "model", "-c", 'developer_instructions="Instructions"', "resume", "-"]);
 });
+
+it("escapes POSIX paths with spaces, commas, brackets and every CLI special character", () => {
+  const path = "/tmp/a folder,[draft]/image.png";
+  const adapter = geminiSession(cli);
+  expect(adapter.input("Describe", { ...config, cliSessionId: "resume", imagePaths: [path] }))
+    .toBe("Describe\n@/tmp/a\\ folder\\,\\[draft\\]/image.png");
+  for (const special of " \t\n\r,;!?()[]{}'\"&|<>$*#~`\\") {
+    expect(adapter.input("Describe", { ...config, cliSessionId: "resume", imagePaths: [`/tmp/a${special}b/image.png`] }))
+      .toBe(`Describe\n@/tmp/a\\${special}b/image.png`);
+  }
+});
+it.each([
+  ["C:\\Users\\A B\\[draft]\\image.png", "C:/Users/A\\ B/\\[draft\\]/image.png"],
+  ["\\\\server\\A B\\image.png", "//server/A\\ B/image.png"],
+])("normalizes Windows image path %s before escaping", (path, expected) => {
+  expect(geminiSession(cli).input("Describe", { ...config, cliSessionId: "resume", imagePaths: [path] }))
+    .toBe(`Describe\n@${expected}`);
+});

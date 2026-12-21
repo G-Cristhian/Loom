@@ -69,6 +69,7 @@ export function Composer({ disabled, canSend = true, onSend, value, onChange, im
   const [sending, setSending] = useState(false);
   const pending = useRef(false);
   const hintId = useId();
+  const messageField = useRef<HTMLTextAreaElement>(null);
   const blocked = !imagesSupported && images.length > 0;
   const text = value ?? draft;
   function setText(next: string) { if (value === undefined) setDraft(next); onChange?.(next); }
@@ -80,12 +81,12 @@ export function Composer({ disabled, canSend = true, onSend, value, onChange, im
     } finally { pending.current = false; setSending(false); }
   }
   return <form className="session-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-    <Textarea aria-label={S.sessions.message} placeholder={S.sessions.placeholder} maxLength={MAX_MESSAGE_TEXT}
+    <Textarea ref={messageField} aria-label={S.sessions.message} placeholder={S.sessions.placeholder} maxLength={MAX_MESSAGE_TEXT}
       disabled={disabled || sending} value={text} onChange={(event) => setText(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
       }} />
-    <ImageAttachments images={images} onChange={setImages} supported={imagesSupported} disabled={disabled || sending} hintId={hintId} onReading={setReading} />
+    <ImageAttachments images={images} onChange={setImages} supported={imagesSupported} disabled={disabled || sending} hintId={hintId} reading={reading} onReading={setReading} messageField={messageField} />
     <Button type="submit" disabled={disabled || sending || reading || blocked || !canSend || !text.trim()}
       aria-describedby={blocked ? hintId : undefined}>{S.sessions.send}</Button>
   </form>;

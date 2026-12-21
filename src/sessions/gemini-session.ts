@@ -1,17 +1,31 @@
+import { S } from "../strings.js";
 import type { GeminiCli } from "../gemini-cli.js";
 import { usageEvents, type SessionAdapter } from "./session-adapter.js";
 import { singleUsageModel } from "./session-usage.js";
+
+export class GeminiImagePathError extends Error {
+  constructor() { super(S.sessions.images.commaPath); }
+}
+
+function imagePath(path: string): string {
+  // Drive and UNC paths use CLI-friendly separators even when tested on POSIX.
+  const normalized = process.platform === "win32" || /^(?:[A-Za-z]:\\|\\\\)/.test(path) ? path.replace(/\\/g, "/") : path;
+  return normalized.replace(/[\s,;!?()[\]{}'"&|<>$*#~`\\]/g, "\\$&");
+}
 
 export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): SessionAdapter {
   return {
     status: () => cli.status(),
     resolve: () => cli.resolve(),
-    args: ({ model, cliSessionId, imageDirectory }) => ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", model,
-      ...(cliSessionId ? ["--resume", cliSessionId] : []), ...(imageDirectory ? ["--include-directories", imageDirectory] : [])],
+    args: ({ model, cliSessionId, imageDirectory }) => {
+      if (imageDirectory?.includes(",")) throw new GeminiImagePathError();
+      return ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", model,
+        ...(cliSessionId ? ["--resume", cliSessionId] : []), ...(imageDirectory ? ["--include-directories", imageDirectory] : [])];
+    },
     // Gemini retains first-turn instructions, including continuation background.
     input: (text, { prompt, cliSessionId, imagePaths }) => {
       const input = cliSessionId ? text : `<agent_instructions>\n${prompt}\n</agent_instructions>\n\n${text}`;
-      return input + (imagePaths?.length ? "\n" + imagePaths.map((path) => `@${path.replace(/ /g, "\\ ")}`).join("\n") : "");
+      return input + (imagePaths?.length ? "\n" + imagePaths.map((path) => `@${imagePath(path)}`).join("\n") : "");
     },
     parse(line) {
       const value = JSON.parse(line);

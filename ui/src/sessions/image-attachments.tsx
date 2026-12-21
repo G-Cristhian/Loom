@@ -1,17 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { S } from "../../../src/strings";
-import { IMAGE_EXTENSIONS, imageType, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_IMAGES_BYTES,
+import { detectImageType, imageBytes, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_IMAGES_BYTES,
   type SessionAttachment, type SessionImageInput } from "../../../src/sessions/session-images";
 import { Button } from "../components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "../components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { request } from "../lib/bridge-request";
 
 const imageUrl = (image: SessionImageInput) => `data:${image.type};base64,${image.data}`;
-const imageBytes = (image: SessionImageInput) => image.data.length / 4 * 3 - (image.data.endsWith("==") ? 2 : image.data.endsWith("=") ? 1 : 0);
 
-export function ImageAttachments({ images, onChange, supported, disabled, hintId, onReading }: {
+export function ImageAttachments({ images, onChange, supported, disabled, hintId, reading, onReading, messageField }: {
   images: SessionImageInput[]; onChange: (images: SessionImageInput[]) => void; supported: boolean; disabled: boolean;
-  hintId: string; onReading: (reading: boolean) => void;
+  hintId: string; reading: boolean; messageField: RefObject<HTMLTextAreaElement | null>; onReading: (reading: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const attach = useRef<HTMLButtonElement>(null);
@@ -20,30 +19,31 @@ export function ImageAttachments({ images, onChange, supported, disabled, hintId
   const previousCount = useRef(images.length);
   const reader = useRef<FileReader | null>(null);
   const mounted = useRef(true);
-  const [reading, setReading] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [errors, setErrors] = useState({ revision: 0, messages: [] as string[] });
+  const clearErrors = () => setErrors((previous) => ({ ...previous, messages: [] }));
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; reader.current?.abort(); };
   }, []);
   useEffect(() => {
     if (nextFocus.current !== null) {
-      (removes.current[nextFocus.current] ?? attach.current)?.focus();
+      const target = images.length ? removes.current[nextFocus.current]
+        : attach.current?.disabled ? messageField.current : attach.current;
+      target?.focus();
       nextFocus.current = null;
     }
-    if (!images.length && previousCount.current) setErrors([]);
+    if (!images.length && previousCount.current) clearErrors();
     previousCount.current = images.length;
-  }, [images]);
+  }, [images, messageField]);
   async function pick(files: File[]) {
     if (disabled || !supported || reading) return;
-    setReading(true); onReading(true);
+    onReading(true);
     const next = [...images];
     const problems = new Set<string>();
-    let total = next.reduce((sum, image) => sum + imageBytes(image), 0);
+    let total = next.reduce((sum, image) => sum + imageBytes(image.data), 0);
     try {
       for (const file of files) {
         if (!mounted.current) return;
-        if (!imageType(file.type)) { problems.add(S.sessions.images.wrongType); continue; }
         if (file.size > MAX_IMAGE_BYTES) { problems.add(S.sessions.images.tooLarge); continue; }
         if (next.length >= MAX_IMAGES) { problems.add(S.sessions.images.tooMany); continue; }
         if (total + file.size > MAX_IMAGES_BYTES) { problems.add(S.sessions.images.totalTooLarge); continue; }
@@ -54,13 +54,16 @@ export function ImageAttachments({ images, onChange, supported, disabled, hintId
             current.onerror = current.onabort = () => reject();
             current.readAsDataURL(file);
           });
-          next.push({ name: file.name, type: file.type, data }); total += file.size;
+          const header = Uint8Array.from(atob(data.slice(0, 16)), (character) => character.charCodeAt(0));
+          const type = detectImageType(header);
+          if (!type) { problems.add(S.sessions.images.wrongType(file.name)); continue; }
+          next.push({ name: file.name, type, data }); total += file.size;
         } catch { problems.add(S.sessions.images.readError); }
       }
-      if (mounted.current) { onChange(next); setErrors([...problems]); }
+      if (mounted.current) { onChange(next); setErrors((previous) => ({ revision: previous.revision + 1, messages: [...problems] })); }
     } finally {
       reader.current = null;
-      if (mounted.current) { setReading(false); onReading(false); }
+      if (mounted.current) { onReading(false); }
     }
   }
   return <div className="w-full space-y-2">
@@ -75,11 +78,12 @@ export function ImageAttachments({ images, onChange, supported, disabled, hintId
       <img className="max-h-24 max-w-40 rounded object-contain" src={imageUrl(image)} alt={image.name} />
       <Button ref={(button) => { removes.current[index] = button; }} type="button" size="sm" variant="ghost" disabled={disabled || reading}
         onClick={() => {
-          nextFocus.current = index < images.length - 1 ? index : 0;
+          nextFocus.current = Math.min(index, images.length - 2);
+          clearErrors();
           onChange(images.filter((_, item) => item !== index));
-        }}>{S.sessions.images.remove(image.name)}</Button>
+        }}>{S.sessions.images.remove(image.name, images.filter((item) => item.name === image.name).length > 1 ? index + 1 : undefined)}</Button>
     </div>)}</div>}
-    <div role="status" aria-live="polite">{errors.map((error) => <p key={error} className="text-sm text-destructive">{error}</p>)}</div>
+    <div role="status" aria-live="polite">{errors.messages.map((error) => <p key={`${errors.revision}-${error}`} className="text-sm text-destructive">{error}</p>)}</div>
   </div>;
 }
 
@@ -97,16 +101,16 @@ function SavedImage({ sessionId, attachment }: { sessionId: string; attachment: 
     return () => { cancelled = true; };
   }, [sessionId, attachment.file]);
   return <>
-    {failed && <p role="status">{S.sessions.images.loadError}</p>}
+    {failed && <p role="status">{S.sessions.images.loadError(attachment.name)}</p>}
+    {!url && !failed && <p role="status">{S.sessions.images.loading}</p>}
     {url && <>
-      <button ref={button} type="button" className="rounded focus-visible:outline-2" onClick={() => setOpen(true)}>
+      <button ref={button} type="button" aria-label={S.sessions.images.view(attachment.name)} className="rounded focus-visible:outline-2" onClick={() => setOpen(true)}>
         <img src={url} alt={attachment.name} className="max-h-24 max-w-40 rounded object-contain" />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent aria-describedby={undefined} className="sm:max-w-4xl" onCloseAutoFocus={(event) => { event.preventDefault(); button.current?.focus(); }}>
           <DialogTitle className="break-words">{attachment.name}</DialogTitle>
           <img src={url} alt={attachment.name} className="max-h-[75vh] max-w-full justify-self-center object-contain" />
-          <DialogClose asChild><Button type="button">{S.sessions.images.close}</Button></DialogClose>
         </DialogContent>
       </Dialog>
     </>}

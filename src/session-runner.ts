@@ -23,7 +23,7 @@ import { StorageError } from "./storage-result.js";
 import { fieldText } from "./text-validation.js";
 import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession, tomlString } from "./sessions/codex-session.js";
-import { geminiSession } from "./sessions/gemini-session.js";
+import { GeminiImagePathError, geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter, TurnConfig } from "./sessions/session-adapter.js";
 import { continuationContext, fitContinuationBlock } from "./sessions/session-continuation.js";
 import { priceUsage, type SessionUsage } from "./sessions/session-usage.js";
@@ -179,8 +179,8 @@ export function createSessionRunner(options: {
     if (turn.imageFiles) {
       try {
         const { directory } = await turn.imageFiles;
-        await fs.rm(directory, { recursive: true, force: true });
-      } catch { code = "failed"; if (turn.child) kill(turn.child); }
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 3 });
+      } catch { /* Startup will retry cleanup without changing the turn outcome. */ }
     }
     let message: SessionMessage | undefined;
     let usage: SessionUsage | undefined;
@@ -309,7 +309,16 @@ export function createSessionRunner(options: {
       if (!child.stdin || !child.stdout) { await finish(turn, "failed"); return; }
       child.stdin.end(adapter.input(text, config));
       turn.images = undefined;
-    } catch (error) { await finish(turn, error instanceof StorageError && error.code === "continuationTooLarge" ? error.code : "failed"); }
+    } catch (error) {
+      if (error instanceof GeminiImagePathError && !turn.ended) {
+        const message: SessionMessage = { id: randomUUID(), role: "notice", text: error.message, createdAt: new Date().toISOString() };
+        try {
+          await options.sessions.appendMessage(turn.id, message);
+          emit(turn, { sessionId: turn.id, type: "message", message });
+        } catch { /* Still finish and clean up if the notice cannot be saved. */ }
+      }
+      await finish(turn, error instanceof StorageError && error.code === "continuationTooLarge" ? error.code : "failed");
+    }
   }
   return {
     busy: () => active.size > 0,
