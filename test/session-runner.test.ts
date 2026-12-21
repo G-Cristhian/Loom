@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
-import { tomlString } from "../src/sessions/codex-session.js";
+import { developerInstructions, tomlString } from "../src/sessions/codex-session.js";
 import * as sessionUsage from "../src/sessions/session-usage.js";
 import * as contextFiles from "../src/context-file-reader.js";
 import * as claudeSessions from "../src/sessions/claude-session.js";
@@ -14,6 +14,9 @@ import * as geminiSessions from "../src/sessions/gemini-session.js";
 import type { SessionAdapter } from "../src/sessions/session-adapter.js";
 import { KNOWLEDGE_SEARCH_BUDGET_MS, KnowledgeSearch, type KnowledgeMatch } from "../src/knowledge-search.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
+import { promptLimit, promptSize } from "../src/agents/agent-memory.js";
+import { knowledgeBlock } from "../src/agents/knowledge-prompt.js";
+import { continuationContext, fitContinuationBlock } from "../src/sessions/session-continuation.js";
 import { projectContext } from "../src/projects/context.js";
 import type { SavedProject } from "../src/projects/project.js";
 import { MAX_SESSION_MESSAGES, sessionAtLimit, type SessionEvent } from "../src/sessions/session.js";
@@ -968,50 +971,70 @@ function knowledgeReply(f: Awaited<ReturnType<typeof fixture>>, text = "Answer")
   }
 }
 
-it.each(["claude", "codex", "gemini"] as const)("%s searches only the first turn, delivers matches to both adapter methods and leaves prompts unchanged", async (backend) => {
-  const adapters = observeAdapters(), f = await fixture(backend);
-  f.agent.knowledgeBase = { folder: join(root, "docs") };
-  vi.spyOn(contextFiles, "readContextFiles").mockResolvedValue({ prefix: "Pinned context\n", notices: [] });
-  const matches = [{ file: "notes/answer.txt", text: "Retrieved but not injected", score: 0.5 }];
-  f.knowledge.search.mockResolvedValue(matches);
-  // An unresolved change check must neither delay search nor consume its budget.
-  f.knowledge.check.mockReturnValue(new Promise(() => {}));
-  const { sessionId } = await f.send(null, "User question"); await f.spawned();
-  expect(f.knowledge.check).toHaveBeenCalledExactlyOnceWith("ada");
-  expect(f.knowledge.search).toHaveBeenCalledExactlyOnceWith("ada", "User question", expect.any(AbortSignal));
-  const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
-  const config = vi.mocked(adapter.args).mock.calls[0][0];
-  expect(config.knowledge).toEqual(matches); expect(config.prompt).toBe(harnessToConfig(f.agent.harness));
-  expect(adapter.input).toHaveBeenCalledExactlyOnceWith("Pinned context\nUser question", config);
-  const input = (f.children[0].stdin as PassThrough).read()?.toString();
-  expect(input).not.toContain(matches[0].text);
-  expect(input).toBe(backend === "claude" ? JSON.stringify({ type: "user", message: { role: "user", content: "Pinned context\nUser question" } }) + "\n"
-    : backend === "codex" ? "Pinned context\nUser question" : `<agent_instructions>\n${config.prompt}\n</agent_instructions>\n\nPinned context\nUser question`);
-  knowledgeReply(f); await f.done();
-  await f.send(sessionId, "Next question"); await f.spawned(2);
-  expect(f.knowledge.search).toHaveBeenCalledOnce(); expect(f.knowledge.check).toHaveBeenCalledOnce();
-  expect(vi.mocked(adapter.args).mock.calls[1][0]).not.toHaveProperty("knowledge");
-  knowledgeReply(f); await f.done(2);
-  expect(f.events.filter((event) => event.type === "error")).toEqual([]);
-});
+for (const count of [1, 3, 5]) {
+  it.each(["claude", "codex", "gemini"] as const)(`%s injects ${count} chunks and saves and emits one notice before launch, only on the first turn`, async (backend) => {
+    const adapters = observeAdapters(), f = await fixture(backend);
+    f.agent.knowledgeBase = { folder: join(root, "docs") };
+    vi.spyOn(contextFiles, "readContextFiles").mockResolvedValue({ prefix: "Pinned context\n", notices: [] });
+    const matches = Array.from({ length: count }, (_, index) => ({ file: `notes/${index}.txt`, text: `Retrieved chunk ${index}`, score: 1 - index / 10 }));
+    f.knowledge.search.mockResolvedValue(matches);
+    const append = vi.spyOn(f.sessions, "appendMessage");
+    // An unresolved change check must neither delay search nor consume its budget.
+    f.knowledge.check.mockReturnValue(new Promise(() => {}));
+    const { sessionId } = await f.send(null, "User question"); await f.spawned();
+    expect(f.knowledge.check).toHaveBeenCalledExactlyOnceWith("ada");
+    expect(f.knowledge.search).toHaveBeenCalledExactlyOnceWith("ada", "User question", expect.any(AbortSignal));
+    const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
+    const config = vi.mocked(adapter.args).mock.calls[0][0];
+    expect(config.knowledgeCount).toBe(count);
+    expect(config.prompt).toBe(knowledgeBlock(matches) + harnessToConfig(f.agent.harness));
+    const saved = await f.sessions.get(sessionId);
+    expect(saved.messages.map((message) => message.role)).toEqual(["user", "notice"]);
+    expect(saved.messages[1].text).toBe(`Knowledge base: ${count} ${count === 1 ? "chunk" : "chunks"} retrieved.`);
+    expect(f.events).toEqual([{ sessionId, type: "started" }, { sessionId, type: "message", message: saved.messages[1] }]);
+    expect(append.mock.invocationCallOrder[0]).toBeLessThan(f.start.mock.invocationCallOrder[0]);
+    expect(adapter.input).toHaveBeenCalledExactlyOnceWith("Pinned context\nUser question", config);
+    const input = (f.children[0].stdin as PassThrough).read()?.toString();
+    if (backend === "claude") expect(f.start.mock.calls[0][1]).toContain(config.prompt);
+    if (backend === "codex") expect(f.start.mock.calls[0][1]).toContain(developerInstructions(config.prompt));
+    expect(input).toBe(backend === "claude" ? JSON.stringify({ type: "user", message: { role: "user", content: "Pinned context\nUser question" } }) + "\n"
+      : backend === "codex" ? "Pinned context\nUser question" : `<agent_instructions>\n${config.prompt}\n</agent_instructions>\n\nPinned context\nUser question`);
+    knowledgeReply(f); await f.done();
+    await f.send(sessionId, "Next question"); await f.spawned(2);
+    expect(f.knowledge.search).toHaveBeenCalledOnce(); expect(f.knowledge.check).toHaveBeenCalledOnce();
+    expect(vi.mocked(adapter.args).mock.calls[1][0]).not.toHaveProperty("knowledgeCount");
+    expect(vi.mocked(adapter.args).mock.calls[1][0].prompt).toBe(harnessToConfig(f.agent.harness));
+    expect((f.children[1].stdin as PassThrough).read()?.toString()).not.toContain("<knowledge>");
+    knowledgeReply(f); await f.done(2);
+    expect(f.events.filter((event) => event.type === "error")).toEqual([]);
+    expect(f.events.filter((event) => event.type === "message")).toHaveLength(1);
+    expect((await f.sessions.get(sessionId)).messages.filter((message) => message.role === "notice")).toHaveLength(1);
+  });
+}
 
 it.each(["claude", "codex", "gemini"] as const)("%s skips knowledge for hidden memory turns and agents without a folder", async (backend) => {
-  const f = await fixture(backend);
+  const adapters = observeAdapters(), f = await fixture(backend);
   const { sessionId } = await f.send(); await f.spawned(); knowledgeReply(f); await f.done();
   expect(f.knowledge.search).not.toHaveBeenCalled(); expect(f.knowledge.check).not.toHaveBeenCalled();
   f.agent.knowledgeBase = { folder: join(root, "docs") }; f.agent.memory.enabled = true;
-  const update = f.runner.updateMemory(sessionId); await f.spawned(2); knowledgeReply(f, "Nothing new."); await update;
+  const update = f.runner.updateMemory(sessionId); await f.spawned(2); knowledgeReply(f, "NOTHING_NEW"); await update;
   expect(f.knowledge.search).not.toHaveBeenCalled(); expect(f.knowledge.check).not.toHaveBeenCalled();
+  const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
+  for (const [config] of vi.mocked(adapter.args).mock.calls) {
+    expect(config).not.toHaveProperty("knowledgeCount"); expect(config.prompt).not.toContain("<knowledge>");
+  }
+  expect(f.events.some((event) => event.type === "message")).toBe(false);
+  expect((await f.sessions.get(sessionId)).messages.filter((message) => message.role === "notice").map((message) => message.text)).toEqual([S.memory.outcomes.nothing]);
 });
 
 for (const backend of ["claude", "codex", "gemini"] as const) {
-  it.each(["throw", "reject", "hang"])(`${backend} launches normally after a search that %s`, async (failure) => {
+  it.each(["empty", "throw", "reject", "hang"])(`${backend} launches normally after a search that returns %s`, async (failure) => {
     const adapters = observeAdapters(), f = await fixture(backend); f.agent.knowledgeBase = { folder: join(root, "docs") };
     if (failure === "throw") f.knowledge.search.mockImplementation(() => { throw new Error("fake search failure"); });
     if (failure === "reject") f.knowledge.search.mockRejectedValue(new Error("fake search failure"));
     if (failure === "hang") f.knowledge.search.mockReturnValue(new Promise(() => {}));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    await f.send();
+    const { sessionId } = await f.send();
     await vi.advanceTimersByTimeAsync(0);
     expect(f.knowledge.search).toHaveBeenCalledOnce();
     if (failure === "hang") {
@@ -1023,7 +1046,10 @@ for (const backend of ["claude", "codex", "gemini"] as const) {
     await f.spawned(); knowledgeReply(f); await f.done();
     expect(f.events.at(-1)?.type).toBe("done");
     const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
-    expect(vi.mocked(adapter.args).mock.calls[0][0]).not.toHaveProperty("knowledge");
+    expect(vi.mocked(adapter.args).mock.calls[0][0]).not.toHaveProperty("knowledgeCount");
+    expect(vi.mocked(adapter.args).mock.calls[0][0].prompt).toBe(harnessToConfig(f.agent.harness));
+    expect(f.events.some((event) => event.type === "message")).toBe(false);
+    expect((await f.sessions.get(sessionId)).messages.some((message) => message.role === "notice")).toBe(false);
   });
 }
 
@@ -1093,7 +1119,162 @@ it("applies an injectable runner budget to the search service and aborts its han
   await vi.advanceTimersByTimeAsync(1);
   expect(signal.aborted).toBe(true); await f.spawned();
   const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
-  expect(vi.mocked(adapter.args).mock.calls[0][0]).not.toHaveProperty("knowledge");
+  expect(vi.mocked(adapter.args).mock.calls[0][0]).not.toHaveProperty("knowledgeCount");
   hanging.resolve([new Float32Array(384).fill(1)]);
   knowledgeReply(f); await f.done(); expect(embedder.close).not.toHaveBeenCalled();
+});
+
+
+for (const backend of ["claude", "codex", "gemini"] as const) {
+  for (const platform of ["linux", "win32"] as const) {
+    it.each([0, 3, 5])(`fits continuation, then whole chunks, then memory for ${backend} on ${platform}: %i chunks`, async (count) => {
+      const adapters = observeAdapters(), f = await fixture(backend, platform);
+      f.agent.knowledgeBase = { folder: join(root, "docs") }; f.agent.memory.enabled = true;
+      const matches = Array.from({ length: 5 }, (_, index) => ({
+        file: `notes/${index}.txt`, text: `Start chunk ${index}\n` + '界😀"\\\n'.repeat(150) + `End chunk ${index}`, score: 1 - index / 10,
+      }));
+      f.knowledge.search.mockResolvedValue([...matches].reverse());
+      const memory = "Older memory 界😀\n".repeat(9000) + "Newest memory";
+      f.agents.readMemory.mockResolvedValue({ text: memory, overLimit: false });
+      const original = await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: backend, text: "Earlier context\n".repeat(1200) });
+      const snapshot = continuationContext(original);
+      const argument = backend === "codex" ? developerInstructions : (value: string) => value;
+      const kept = knowledgeBlock(matches.slice(0, count));
+      const previous = fitContinuationBlock(snapshot, original.title, "", platform, argument);
+      const space = promptLimit(platform) - promptSize(kept + previous + harnessToConfig(f.agent.harness), platform, argument) - (count ? 500 : 0);
+      f.agent.harness.does += "h".repeat(space);
+      const base = harnessToConfig(f.agent.harness);
+      expect(fitContinuationBlock(snapshot, original.title, base, platform, argument)).toBe(previous);
+      const sent = await f.runner.send(null, { agentId: "ada", text: "Question", continueFrom: original.id }, f.emit);
+      if (!("sessionId" in sent)) throw new Error("Unsupported fixture");
+      await f.spawned();
+      const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
+      const config = vi.mocked(adapter.args).mock.calls[0][0];
+      expect(config.knowledgeCount ?? 0).toBe(count);
+      expect(config.prompt.endsWith(kept + previous + base)).toBe(true);
+      expect(promptSize(config.prompt, platform, argument)).toBeLessThanOrEqual(promptLimit(platform));
+      if (count) {
+        expect(config.prompt.startsWith("<memory>")).toBe(true);
+        expect(config.prompt).toContain(S.memory.leftOut);
+        expect(config.prompt).toContain("Newest memory");
+        expect(config.prompt.indexOf("<memory>")).toBeLessThan(config.prompt.indexOf("<knowledge>"));
+        expect(config.prompt.indexOf("<knowledge>")).toBeLessThan(config.prompt.indexOf("<previous-session>"));
+        for (const match of matches.slice(0, count)) expect(config.prompt).toContain(match.text);
+      } else expect(config.prompt).toBe(previous + base);
+      for (const match of matches.slice(count)) expect(config.prompt).not.toContain(`Start chunk ${matches.indexOf(match)}`);
+      const notices = (await f.sessions.get(sent.sessionId)).messages.filter((message) => message.role === "notice");
+      expect(notices.map((message) => message.text)).toEqual(count ? [S.knowledgePrompt.retrieved(count)] : []);
+      expect(f.events.filter((event) => event.type === "message")).toHaveLength(count ? 1 : 0);
+      knowledgeReply(f); await f.done();
+    });
+  }
+}
+
+it.each(["claude", "codex", "gemini"] as const)("%s still launches with knowledge when saving its notice fails", async (backend) => {
+  const f = await fixture(backend); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
+  vi.spyOn(f.sessions, "appendMessage").mockRejectedValueOnce(new Error("Private notice failure"));
+  const { sessionId } = await f.send(); await f.spawned();
+  const sent = f.start.mock.calls[0][1].join(" ") + (f.children[0].stdin as PassThrough).read()?.toString();
+  expect(sent).toContain("<knowledge>"); expect(sent).toContain("Reference answer");
+  knowledgeReply(f); await f.done();
+  expect(f.events.some((event) => event.type === "message" || event.type === "error")).toBe(false);
+  expect((await f.sessions.get(sessionId)).messages.map((message) => message.role)).toEqual(["user", "agent"]);
+});
+
+it("waits for the notice save and emits it before launching", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
+  const saved = deferred<void>(), append = f.sessions.appendMessage.bind(f.sessions);
+  vi.spyOn(f.sessions, "appendMessage").mockImplementation(async (...args) => { await saved.promise; return append(...args); });
+  const { sessionId } = await f.send();
+  await vi.waitFor(() => expect(f.sessions.appendMessage).toHaveBeenCalledOnce());
+  expect(f.start).not.toHaveBeenCalled(); expect(f.events).toEqual([{ sessionId, type: "started" }]);
+  const start = f.start.getMockImplementation()!;
+  f.start.mockImplementation((...args) => {
+    expect(f.events.at(-1)).toMatchObject({ type: "message", message: { role: "notice", text: S.knowledgePrompt.retrieved(1) } });
+    return start(...args);
+  });
+  saved.resolve(); await f.spawned(); knowledgeReply(f); await f.done();
+});
+
+it.each(["save pending", "notice callback"])("does not launch after stopping with %s", async (when) => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
+  const saved = deferred<void>(), append = f.sessions.appendMessage.bind(f.sessions);
+  if (when === "save pending") vi.spyOn(f.sessions, "appendMessage").mockImplementation(async (...args) => { await saved.promise; return append(...args); });
+  await f.runner.send(null, { agentId: "ada", text: "Question" }, (event) => {
+    f.emit(event); if (event.type === "message") f.runner.stopAll();
+  });
+  if (when === "save pending") {
+    await vi.waitFor(() => expect(f.sessions.appendMessage).toHaveBeenCalledOnce());
+    f.runner.stopAll(); saved.resolve();
+    await vi.waitFor(() => expect(vi.mocked(f.sessions.appendMessage).mock.settledResults[0]?.type).toBe("fulfilled"));
+  }
+  await f.done(); expect(f.start).not.toHaveBeenCalled();
+});
+
+it.each(["stopAll", "signal"])("does not save a knowledge notice after %s during argument preparation", async (stop) => {
+  const adapters = observeAdapters(), f = await fixture();
+  f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
+  const append = vi.spyOn(f.sessions, "appendMessage"), controller = new AbortController();
+  const adapter = adapters[0], args = vi.mocked(adapter.args).getMockImplementation()!;
+  vi.mocked(adapter.args).mockImplementation((config) => {
+    if (stop === "stopAll") f.runner.stopAll(); else controller.abort();
+    return args(config);
+  });
+  const sent = await f.runner.send(null, { agentId: "ada", text: "Question" }, f.emit, { signal: controller.signal });
+  if (!("sessionId" in sent)) throw new Error("Unsupported fixture");
+  await f.done();
+  expect(append).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
+  expect((await f.sessions.get(sent.sessionId)).messages.map((message) => message.role)).toEqual(["user"]);
+});
+
+it("rejects oversized continuation before waiting for hanging retrieval or memory", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.agent.memory.enabled = true; f.agent.harness.does = "h".repeat(promptLimit("linux"));
+  f.knowledge.search.mockReturnValue(new Promise(() => {}));
+  f.agents.readMemory.mockReturnValue(new Promise(() => {}));
+  const original = await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Previous context" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const sent = await f.runner.send(null, { agentId: "ada", text: "Question", continueFrom: original.id }, f.emit);
+  if (!("sessionId" in sent)) throw new Error("Unsupported fixture");
+  // waitFor's 1 s deadline is shorter than the 3 s search budget.
+  await f.done();
+  expect(f.events.at(-1)).toEqual({ sessionId: sent.sessionId, type: "error", code: "continuationTooLarge" });
+  expect(f.knowledge.search).toHaveBeenCalledOnce();
+  expect(f.knowledge.search.mock.calls[0][2]?.aborted).toBe(true);
+  expect(f.agents.readMemory).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
+});
+
+it("starts the cwd check while memory and retrieval are still pending", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") }; f.agent.memory.enabled = true;
+  const memory = deferred<{ text: string; overLimit: boolean }>(), matches = deferred<KnowledgeMatch[]>();
+  f.agents.readMemory.mockReturnValue(memory.promise); f.knowledge.search.mockReturnValue(matches.promise);
+  f.projects.list.mockResolvedValue([{ id: "project", name: "Project", type: "code", localPath: root,
+    additionalContext: "", agents: [f.agent.id], contextFiles: [], createdAt: f.agent.createdAt }]);
+  const stat = vi.spyOn(fs, "stat");
+  await f.send(null, "Question", "project");
+  await vi.waitFor(() => expect(stat).toHaveBeenCalledWith(root));
+  expect(f.agents.readMemory).toHaveBeenCalledOnce(); expect(f.knowledge.search).toHaveBeenCalledOnce();
+  expect(f.start).not.toHaveBeenCalled();
+  memory.resolve({ text: "Memory", overLimit: false }); matches.resolve([]);
+  await f.spawned(); expect(f.start.mock.calls[0][2].cwd).toBe(root);
+  knowledgeReply(f); await f.done();
+});
+
+it.each([2, 3])("preserves the reply slot when a first-turn retry has %i message slots left", async (slots) => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
+  const original = await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Earlier attempt" });
+  const messages = Array.from({ length: MAX_SESSION_MESSAGES - slots }, (_, index) => ({ ...original.messages[0], id: `old-${index}` }));
+  await fs.writeFile(join(root, "sessions", original.id, "session.json"), JSON.stringify({ ...original, messages }));
+  await f.send(original.id); await f.spawned(); knowledgeReply(f); await f.done();
+  expect(f.events.at(-1)?.type).toBe("done");
+  const session = await f.sessions.get(original.id);
+  expect(session.messages).toHaveLength(MAX_SESSION_MESSAGES);
+  expect(session.messages.at(-1)).toMatchObject({ role: "agent", text: "Answer" });
+  expect(sessionAtLimit(session)).toBe(true);
+  expect(session.messages.filter((message) => message.role === "notice")).toHaveLength(slots - 2);
 });

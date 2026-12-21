@@ -1,6 +1,6 @@
 import type { Agent } from "./agent.js";
 import { MEMORY_CATEGORIES } from "./agent-data.js";
-import { escapeHarnessBody } from "./harness-config.js";
+import { escapeBlockBody } from "./harness-config.js";
 import { S } from "../strings.js";
 
 export const MAX_AGENT_MEMORY = 50_000;
@@ -32,7 +32,7 @@ export function promptLimit(platform: string): number {
 }
 
 export function memoryBlock(text: string): string {
-  const escaped = escapeHarnessBody(text).replace(/^(\\*)<\/memory>(\r?)$/gm, "\\$1</memory>$2");
+  const escaped = escapeBlockBody(text, "memory");
   return text.trim() ? `<memory>\n# ${S.memory.heading}\n${S.memory.intro}\n\n${escaped}\n</memory>\n\n` : "";
 }
 

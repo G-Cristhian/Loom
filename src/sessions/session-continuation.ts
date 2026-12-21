@@ -1,5 +1,5 @@
 import { promptLimit, promptSize } from "../agents/agent-memory.js";
-import { escapeHarnessBody } from "../agents/harness-config.js";
+import { escapeBlockBody } from "../agents/harness-config.js";
 import { S } from "../strings.js";
 import { MAX_CONTINUATION_CONTEXT, type Session } from "./session.js";
 
@@ -35,7 +35,7 @@ export function continuationContext(session: Session): string {
 }
 
 export function continuationBlock(context: string, title: string): string {
-  const escaped = escapeHarnessBody(context).replace(/^(\\*)<\/previous-session>(\r?)$/gm, "\\$1</previous-session>$2");
+  const escaped = escapeBlockBody(context, "previous-session");
   return `<previous-session>\n${S.sessions.continue.heading(title)}\n${S.sessions.continue.intro}\n\n${escaped}\n</previous-session>\n\n`;
 }
 
