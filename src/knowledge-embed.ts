@@ -8,6 +8,7 @@ export interface Embedder {
   embed(texts: string[], options?: EmbedOptions): Promise<Float32Array[]>;
   close(): Promise<void>;
   readonly unavailable: boolean;
+  busyMs(): number;
   onState(listener: (state: EmbedderState) => void): () => void;
 }
 interface Request {
@@ -16,8 +17,9 @@ interface Request {
 }
 
 /** One lazy worker for the app's lifetime. Native ONNX bindings cannot be loaded in a replacement worker. */
-export function createWorkerEmbedder(cacheDir: string): Embedder {
+export function createWorkerEmbedder(cacheDir: string, now: () => number = () => performance.now()): Embedder {
   let worker: Worker | undefined, active: Request | undefined, nextId = 0;
+  let startedAt = 0;
   let dead = false, closing: Promise<void> | undefined;
   const queue: Request[] = [];
   const listeners = new Set<(state: EmbedderState) => void>();
@@ -25,7 +27,7 @@ export function createWorkerEmbedder(cacheDir: string): Embedder {
   function fail(reason = "The embedding worker stopped.", warn = true) {
     if (dead) return;
     dead = true;
-    if (warn && !active?.priority && !active?.aborted) console.warn("Knowledge embedding:", reason);
+    if (warn) console.warn("Knowledge embedding:", reason);
     closing ??= worker ? worker.terminate().then(() => {}, () => {}) : Promise.resolve();
     const error = new Error("Knowledge embedder is unavailable until restart");
     active?.reject(error); active = undefined;
@@ -35,6 +37,7 @@ export function createWorkerEmbedder(cacheDir: string): Embedder {
   function send() {
     if (dead || active || !queue.length) return;
     active = queue.shift()!;
+    startedAt = now();
     try {
       if (!worker) {
         worker = new Worker(new URL("./knowledge-embed-worker.js", import.meta.url), { workerData: { cacheDir } });
@@ -68,6 +71,7 @@ export function createWorkerEmbedder(cacheDir: string): Embedder {
   }
   return {
     get unavailable() { return dead; },
+    busyMs() { return active ? now() - startedAt : 0; },
     onState(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     embed(texts, options = {}) {
       if (options.signal?.aborted) return Promise.reject(new DOMException("The operation was aborted", "AbortError"));
@@ -85,7 +89,10 @@ export function createWorkerEmbedder(cacheDir: string): Embedder {
           request.reject(new DOMException("The operation was aborted", "AbortError"));
         };
         options.signal?.addEventListener("abort", abort, { once: true });
-        if (options.priority) queue.unshift(request); else queue.push(request);
+        if (options.priority) {
+          const firstJob = queue.findIndex((queued) => !queued.priority);
+          queue.splice(firstJob < 0 ? queue.length : firstJob, 0, request);
+        } else queue.push(request);
         send();
       });
     },

@@ -10,6 +10,7 @@ export function fakeEmbedder() {
   const listeners = new Set<(state: EmbedderState) => void>();
   return {
     unavailable: false,
+    busyMs: vi.fn(() => 0),
     embed: vi.fn<Embedder["embed"]>(async (texts, options) => {
       options?.signal?.throwIfAborted();
       return texts.map(fakeVector);

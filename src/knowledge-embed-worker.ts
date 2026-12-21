@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import type { FeatureExtractionPipeline } from "@huggingface/transformers";
 import { KNOWLEDGE_MODEL, KNOWLEDGE_DTYPE } from "./agents/knowledge-vectors.js";
@@ -20,7 +21,8 @@ parentPort!.on("message", async ({ id, texts, cachedOnly = false }: { id: number
       env.cacheDir = cacheDir;
       // A search may load the cached model but must never start a download or repair.
       env.allowLocalModels = cachedOnly;
-      env.localModelPath = cacheDir;
+      // hub.js falls back here after custom-cache misses or errors. Never create this path.
+      env.localModelPath = join(cacheDir, ".no-local");
       env.allowRemoteModels = !cachedOnly;
       env.useFSCache = false;
       env.useCustomCache = true;

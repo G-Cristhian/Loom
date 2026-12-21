@@ -98,10 +98,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     };
     const embedder = createWorkerEmbedder(join(root, "models"));
     const knowledge = new KnowledgeJobs(store, embedder, (event) => send("agents:knowledgeBaseChanged", event));
-    const search = new KnowledgeSearch(store, embedder);
+    const search = new KnowledgeSearch(store, embedder, { check: (id) => knowledge.check(id) });
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
       workspace: await sessions.ensureWorkspace(),
-      knowledge: { check: (id) => knowledge.check(id), search: (id, prompt, signal) => search.search(id, prompt, signal) } });
+      knowledge: search });
     const share = createSessionShareServer({ onChanged: (status) => send("share:changed", status) });
     const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
       appendOutput: createScheduleOutput(root, projects),

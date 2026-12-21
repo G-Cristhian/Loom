@@ -12,12 +12,13 @@ import * as claudeSessions from "../src/sessions/claude-session.js";
 import * as codexSessions from "../src/sessions/codex-session.js";
 import * as geminiSessions from "../src/sessions/gemini-session.js";
 import type { SessionAdapter } from "../src/sessions/session-adapter.js";
-import { KNOWLEDGE_SEARCH_BUDGET_MS, type KnowledgeMatch } from "../src/knowledge-search.js";
+import { KNOWLEDGE_SEARCH_BUDGET_MS, KnowledgeSearch, type KnowledgeMatch } from "../src/knowledge-search.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 import { projectContext } from "../src/projects/context.js";
 import type { SavedProject } from "../src/projects/project.js";
 import { MAX_SESSION_MESSAGES, sessionAtLimit, type SessionEvent } from "../src/sessions/session.js";
 import { S, SESSION_MODEL_PRICING } from "../src/strings.js";
+import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
 import { savedAgent, deferred } from "./agent-fixtures.js";
 import { claudeFixture, codexFixture, geminiFixture, fakeToken, sessionSpawnFixture } from "./cli-fixtures.js";
 
@@ -30,7 +31,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await fs.rm(root, { recursive: true, force: true });
 });
-async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude", platform: NodeJS.Platform = "linux") {
+async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude", platform: NodeJS.Platform = "linux", knowledgeBudgetMs?: number) {
   const claude = claudeFixture();
   const codex = codexFixture();
   const gemini = geminiFixture();
@@ -47,7 +48,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   const kill = vi.fn<typeof process.kill>(() => true);
   const knowledge = { search: vi.fn<(id: string, prompt: string, signal?: AbortSignal) => Promise<KnowledgeMatch[]>>(async () => []),
     check: vi.fn<(id: string) => unknown>(() => undefined) };
-  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, knowledge });
+  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, knowledge, knowledgeBudgetMs });
   runners.push(runner);
   const events: SessionEvent[] = [];
   const emit = (event: SessionEvent) => { events.push(event); };
@@ -1071,4 +1072,28 @@ it.each(["imported", "unsupported", "changed backend"])("does not check or searc
     expect(f.events.at(-1)).toMatchObject({ type: "error", code: "unsupported" });
   } else expect(await f.runner.send(null, { agentId: "ada", text: "question" }, f.emit)).toEqual({ error: reason === "imported" ? "importedReviewRequired" : "unsupported" });
   expect(f.knowledge.search).not.toHaveBeenCalled(); expect(f.knowledge.check).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
+});
+
+it("applies an injectable runner budget to the search service and aborts its hanging embed", async () => {
+  const adapters = observeAdapters(), f = await fixture("claude", "linux", 100);
+  f.agent.knowledgeBase = { folder: join(root, "docs") };
+  const embedder = fakeEmbedder(), hanging = deferred<Float32Array[]>();
+  embedder.embed.mockReturnValue(hanging.promise);
+  const chunks = [{ id: "one", file: "one.txt", text: "One", index: 0 }];
+  const search = new KnowledgeSearch({
+    readKnowledgeVectors: async () => ({ chunks, ids: ["one"], vectors: new Float32Array(384).fill(1) }),
+    readKnowledgeIndex: async () => ({ version: 1, folder: join(root, "docs"), updatedAt: "2026-12-21T00:00:00Z", chunks, files: {}, truncated: false }),
+  }, embedder, { budgetMs: 100 });
+  f.knowledge.search.mockImplementation((id, prompt, signal) => search.search(id, prompt, signal));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await f.send(); await vi.advanceTimersByTimeAsync(0);
+  const signal = embedder.embed.mock.calls[0][1]!.signal!;
+  await vi.advanceTimersByTimeAsync(99);
+  expect(f.start).not.toHaveBeenCalled(); expect(signal.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(signal.aborted).toBe(true); await f.spawned();
+  const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
+  expect(vi.mocked(adapter.args).mock.calls[0][0]).not.toHaveProperty("knowledge");
+  hanging.resolve([new Float32Array(384).fill(1)]);
+  knowledgeReply(f); await f.done(); expect(embedder.close).not.toHaveBeenCalled();
 });

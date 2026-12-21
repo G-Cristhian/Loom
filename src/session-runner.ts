@@ -92,6 +92,7 @@ export function createSessionRunner(options: {
   sessions: SessionFileStore; workspace: string; spawn?: SessionSpawn; timeoutMs?: number;
   platform?: NodeJS.Platform; kill?: typeof process.kill;
   executeTool?: typeof executeTool;
+  knowledgeBudgetMs?: number;
   knowledge?: { search(agentId: string, prompt: string, signal?: AbortSignal): Promise<KnowledgeMatch[]>; check(agentId: string): unknown };
 }) {
   const start = options.spawn ?? spawn;
@@ -300,7 +301,7 @@ export function createSessionRunner(options: {
         try { void Promise.resolve(options.knowledge.check(agent.id)).catch(() => {}); } catch { /* Search is optional. */ }
         turn.search = new AbortController();
         try {
-          return await withKnowledgeSearchBudget((signal) => options.knowledge!.search(agent.id, userText, signal), turn.search.signal);
+          return await withKnowledgeSearchBudget((signal) => options.knowledge!.search(agent.id, userText, signal), turn.search.signal, options.knowledgeBudgetMs);
         } finally { turn.search = undefined; }
       };
       const [status, config, knowledge] = await Promise.all([adapter.status(), context(session, agent, project, !!turn.chain, !!turn.hidden), retrieve()]);

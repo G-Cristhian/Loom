@@ -138,11 +138,11 @@ export class AgentFileStore extends SafeDirectory {
         const metadata = await this.knowledgeVectorMetadataQueued(id, index);
         if (!metadata) return;
         const cached = this.knowledgeVectors.get(id);
-        if (cached && cached.ids.length === index.chunks.length && cached.ids.every((id, row) => id === index.chunks[row].id)) {
+        if (cached && cached.ids.length === index.chunks.length && cached.ids.every((chunkId, row) => chunkId === index.chunks[row].id)) {
           this.knowledgeVectors.delete(id);
-          cached.chunks = index.chunks;
-          this.knowledgeVectors.set(id, cached);
-          return cached;
+          const refreshed = { ...cached, chunks: index.chunks };
+          this.knowledgeVectors.set(id, refreshed);
+          return refreshed;
         }
         this.knowledgeVectors.delete(id);
         let bytes = await fs.readFile(join(directory, "vectors.bin"));
