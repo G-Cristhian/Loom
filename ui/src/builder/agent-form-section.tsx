@@ -69,12 +69,14 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
         raw={raw} rawMode={rawMode} onRawModeChange={setRawMode} error={rawError} onRawChange={changeRaw} />;
     case "skills": return <SkillsEditor skills={draft.skills} onChange={(skills) => setDraft((current) => ({ ...current, skills }))} />;
     case "memory": return <>
+      <CheckRow label={S.memory.enabled} checked={draft.memory.enabled} onCheckedChange={(enabled) => patch("memory", { enabled })} />
+      <Hint>{S.memory.privacy}</Hint>
       <Hint>{S.memory.hint}</Hint>
       <div className="toggle-list">
         {MEMORY_CATEGORIES.map((key) => <CheckRow key={key} label={S.memory.categories[key]} checked={draft.memory.categories[key]}
           onCheckedChange={(checked) => patch("memory", { categories: { ...draft.memory.categories, [key]: checked } })} />)}
       </div>
-      <Field label={S.memory.seed}>
+      <Field label={S.memory.seed} hint={S.memory.seedHint}>
         <Textarea rows={6} value={draft.memory.seed} placeholder={S.memory.seedPlaceholder}
           onChange={(event) => patch("memory", { seed: event.target.value })} />
       </Field>

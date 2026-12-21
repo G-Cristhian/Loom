@@ -11,6 +11,8 @@ import { request } from "../lib/bridge-request";
 import { GEMINI_INSTALL_URL } from "../../../src/gemini-bridge";
 import type { SessionTurn } from "./use-session-events";
 import { useGeminiConnection } from "./use-gemini-connection";
+import { getSession, updateMemory } from "../lib/session-store";
+import { StorageError } from "../../../src/storage-result";
 
 const MarkdownReply = lazy(() => import("./markdown-reply").then((module) => ({ default: module.MarkdownReply })));
 export const STREAMING_MARKDOWN_LIMIT = 20_000;
@@ -86,13 +88,29 @@ const Message = memo(function Message({ message, name, source }: { message: Sess
   if (message.role === "notice") return <p className="text-muted-foreground text-sm truncate" title={message.text}>{message.text}</p>;
   return message.role === "user" ? <p className="session-user profile-text">{message.text}</p> : <Reply message={message} name={name} source={source} />;
 });
-export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error }: {
+export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload }: {
   session: Session; agent?: SavedAgent; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
   onSend: (text: string) => Promise<boolean>; error: boolean;
+  onReload?: (session: Session) => void;
 }) {
   const feed = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [source, setSource] = useState(false);
+  const [updatingMemory, setUpdatingMemory] = useState(false);
+  const [memoryStatus, setMemoryStatus] = useState("");
+  const [memoryError, setMemoryError] = useState<SessionErrorCode | "storage">();
+  const memoryPending = useRef(false);
+  async function update() {
+    if (memoryPending.current || sending || turn?.running) return;
+    memoryPending.current = true; setUpdatingMemory(true); setMemoryStatus(""); setMemoryError(undefined);
+    try {
+      const result = await updateMemory(session.id);
+      onReload?.(await getSession(session.id));
+      setMemoryStatus(S.memory.outcomes[result.outcome]);
+    } catch (error) {
+      setMemoryError(error instanceof StorageError && Object.hasOwn(S.sessions.errors, error.code) ? error.code as SessionErrorCode : "storage");
+    } finally { memoryPending.current = false; setUpdatingMemory(false); }
+  }
   const [streamingTooLong, setStreamingTooLong] = useState(false);
   const streaming = turn?.text ?? "";
   useEffect(() => {
@@ -127,6 +145,10 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
         <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource((value) => !value)}>
           {source ? S.sessions.viewFormatted : S.sessions.viewSource}
         </Button>
+        {agent?.memory.enabled && session.cliSessionId && <Button size="sm" variant="ghost" aria-busy={updatingMemory}
+          disabled={!agentsReady || !!turn?.running || sending || updatingMemory || sessionAtLimit(session, 1)} onClick={() => void update()}>
+          {updatingMemory ? S.memory.updating : S.memory.update}
+        </Button>}
       </div>
     </header>
     <div ref={feed} className="session-feed" role="log" aria-label={S.sessions.feed} onScroll={() => {
@@ -140,12 +162,15 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
       </article>}
     </div>
     <div className="session-footer">
+      <p role="status" aria-live="polite" className="sr-only">{memoryStatus}</p>
+      {memoryError === "storage" ? <Hint error>{S.memory.updateError}</Hint>
+        : memoryError && <SessionError code={memoryError} agentId={session.agentId} backend={session.agentBackend} />}
       {agentsReady && !agent && <Hint>{S.sessions.deletedAgent}</Hint>}
       {atLimit && <Hint>{S.sessions.limit}</Hint>}
       {gemini.error === "failed" ? <RetryHint onRetry={gemini.retry}>{S.settings.geminiKey.loadError}</RetryHint>
         : connectionError && <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />}
       {error && <Hint error>{S.sessions.errors.failed}</Hint>}
-      <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || atLimit || gemini.checking || !!gemini.error
+      <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || updatingMemory || atLimit || gemini.checking || !!gemini.error
         || (isGemini && connectionError === "notInstalled")} onSend={onSend} />
     </div>
   </div>;

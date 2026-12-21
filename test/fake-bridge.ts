@@ -1,4 +1,5 @@
 import { WorkflowFileStore } from "../src/workflow-files.js";
+import type { AgentMemory, MemoryUpdateResult } from "../src/agents/agent-memory.js";
 import type { WorkflowBridge } from "../src/workflows/bridge.js";
 import type { SavedWorkflow, WorkflowControlResult, WorkflowInput, WorkflowRun, WorkflowRunChanged, WorkflowRunResult } from "../src/workflows/workflow.js";
 import type { StorageResult } from "../src/storage-result.js";
@@ -128,6 +129,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     list: vi.fn(() => invoke<SessionSummary[]>("sessions:list")),
     search: vi.fn((query: string) => invoke<SessionSearchResponse>("sessions:search", query)),
     get: vi.fn((id: string) => invoke<Session>("sessions:get", id)),
+    updateMemory: vi.fn((id: string) => invoke<MemoryUpdateResult>("sessions:updateMemory", id)),
     send: vi.fn((id: string | null, input: SessionInput) => invoke<SessionSendResult>("sessions:send", id, input)),
     onEvent: vi.fn((callback: (event: SessionEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; }),
   } satisfies SessionBridge;
@@ -157,6 +159,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     list: vi.fn(() => invoke<SavedAgent[]>("agents:list")),
     save: vi.fn((input: AgentInput, apiKey?: string) => invoke<SavedAgent>("agents:save", input, apiKey)),
     delete: vi.fn((id: string) => invoke<void>("agents:delete", id)),
+    readMemory: vi.fn((id: string) => invoke<AgentMemory>("agents:readMemory", id)),
+    saveMemory: vi.fn((id: string, text: string) => invoke<void>("agents:saveMemory", id, text)),
     addContextFiles: vi.fn((id: string) => invoke<SavedAgent>("agents:addContextFiles", id)),
     removeContextFile: vi.fn((id: string, path: string) => invoke<SavedAgent>("agents:removeContextFile", id, path)),
   } satisfies AgentBridge;

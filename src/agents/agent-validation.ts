@@ -41,7 +41,7 @@ export function recoverAgent(value: unknown): Agent | null {
     backend: backendFor(backendId, models.find((model) => model.id === modelId)?.id ?? models[0].id),
     harness: fields(saved.harness, draft.harness),
     skills: Array.isArray(saved.skills) ? [...new Set(saved.skills.filter((id): id is Agent["skills"][number] => SKILLS.includes(id)))] : draft.skills,
-    memory: { categories: fields(memory.categories, draft.memory.categories), seed: fields(memory, { seed: draft.memory.seed }).seed },
+    memory: { ...fields(memory, { enabled: false, seed: draft.memory.seed }), categories: fields(memory.categories, draft.memory.categories) },
     tools: {
       github: { ...fields(github, draft.tools.github), permission: choice(github.permission, ["read", "write"], draft.tools.github.permission) },
       canvas: fields(tools.canvas, draft.tools.canvas),

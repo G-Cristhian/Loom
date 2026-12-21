@@ -1,4 +1,5 @@
 import type { StorageResult } from "../storage-result.js";
+import type { MemoryUpdateResult } from "../agents/agent-memory.js";
 import type { SessionSearchResponse } from "./session-search.js";
 import type { Session, SessionEvent, SessionInput, SessionSendResult, SessionSummary } from "./session.js";
 
@@ -7,6 +8,7 @@ export interface SessionBridge {
   list(): Promise<StorageResult<SessionSummary[]>>;
   search(query: string): Promise<StorageResult<SessionSearchResponse>>;
   get(id: string): Promise<StorageResult<Session>>;
+  updateMemory(id: string): Promise<StorageResult<MemoryUpdateResult>>;
   send(id: string | null, input: SessionInput): Promise<StorageResult<SessionSendResult>>;
   onEvent(callback: (event: SessionEvent) => void): () => void;
 }

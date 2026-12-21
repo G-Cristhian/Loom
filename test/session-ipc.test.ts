@@ -18,7 +18,7 @@ function fixture() {
 }
 it("registers session channels and sends events only to the registered window", async () => {
   const f = fixture();
-  expect([...f.handlers.keys()]).toEqual(["sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:send"]);
+  expect([...f.handlers.keys()]).toEqual(["sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:updateMemory", "sessions:send"]);
   expect(await f.invoke("sessions:list")).toEqual({ ok: true, value: [] });
   expect(await f.invoke("sessions:search", "  Hello world  ")).toEqual({ ok: true, value: { results: [], more: false } });
   expect(f.sessions.search).toHaveBeenCalledExactlyOnceWith("  Hello world  ");

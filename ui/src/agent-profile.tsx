@@ -11,6 +11,7 @@ import { cn } from "./lib/utils";
 import { agentPath, projectPath } from "./lib/hash-router";
 import { addContextFiles, removeContextFile } from "./lib/agent-store";
 import { ContextFileList } from "./context-file-list";
+import { AgentMemoryEditor } from "./agent-memory-editor";
 
 function PromptPreview({ prompt }: { prompt: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -73,10 +74,15 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
     <div className="profile-grid">
       <ProfileCard title={S.builder.sections.harness}><PromptPreview prompt={prompt} /></ProfileCard>
       <ProfileCard title={S.builder.sections.memory}>
+        <CheckRow label={S.memory.enabled} checked={agent.memory.enabled} disabled />
         <div className="toggle-list">{MEMORY_CATEGORIES.map((key) =>
           <CheckRow key={key} label={S.memory.categories[key]} checked={agent.memory.categories[key]} disabled />
         )}</div>
         {agent.memory.seed && <div><h3>{S.memory.seed}</h3><p className="profile-text">{agent.memory.seed}</p></div>}
+        {agent.memory.enabled ? <AgentMemoryEditor key={agent.id} id={agent.id} /> : <>
+          <Hint>{S.memory.off}</Hint>
+          <a className="underline" href={agentPath(agent.id, true)}>{S.memory.edit}</a>
+        </>}
       </ProfileCard>
       <ProfileCard title={S.contextFiles.title}><ContextFileList scope="agent" id={agent.id} paths={agent.contextFiles}
         onAdd={async () => onSaved(await addContextFiles(agent.id))}
