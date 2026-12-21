@@ -152,7 +152,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await bridge.settings.openReleases();
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
     external.openExternal.mockClear();
-    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "export", "updateMemory", "send", "onEvent"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "export", "setTags", "updateMemory", "send", "onEvent"]);
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const onEvent = vi.fn();
     const unsubscribe = bridge.sessions.onEvent(onEvent);
@@ -160,6 +160,10 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     if (!sent.ok || !("sessionId" in sent.value)) throw new Error("Send failed");
     const sessionId = sent.value.sessionId;
     expect(await bridge.sessions.export({ format: "md", sessionId, content: "# Hello" })).toEqual({ ok: true, value: { canceled: true } });
+    expect(await bridge.sessions.setTags(sessionId, [" Draft ", "draft"]))
+      .toMatchObject({ ok: true, value: { id: sessionId, tags: ["Draft"] } });
+    expect(await bridge.sessions.setTags(sessionId, ["bad,tag"])).toEqual({ ok: false, code: "invalid" });
+    expect(await bridge.sessions.setTags(sessionId, [])).toMatchObject({ ok: true, value: { id: sessionId } });
     expect(await bridge.sessions.updateMemory(sessionId)).toEqual({ ok: true, value: { outcome: "nothing" } });
     expect(sessionRunner.updateMemory).toHaveBeenCalledExactlyOnceWith(sessionId);
     expect(await bridge.sessions.updateMemory("../bad")).toEqual({ ok: false, code: "invalid" });

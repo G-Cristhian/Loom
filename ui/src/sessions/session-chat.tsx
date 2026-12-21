@@ -17,6 +17,8 @@ import { StorageError } from "../../../src/storage-result";
 import { SessionShareControl } from "./session-share-control";
 import { SessionExportControl } from "./session-export-control";
 import { SessionOrigin } from "./session-origin";
+import { SessionTags } from "./session-tags";
+import type { SessionSummary } from "../../../src/sessions/session";
 
 const MarkdownReply = lazy(() => import("./markdown-reply").then((module) => ({ default: module.MarkdownReply })));
 export const STREAMING_MARKDOWN_LIMIT = 20_000;
@@ -100,12 +102,14 @@ const Message = memo(function Message({ message, name, source }: { message: Sess
   </details>;
   return message.role === "user" ? <p className="session-user profile-text">{message.text}</p> : <Reply message={message} name={name} source={source} />;
 });
-export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare, onContinue }: {
+export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare, onContinue, sessions = [], onTagsSaved }: {
   session: Session; agent?: SavedAgent; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
   onSend: (text: string) => Promise<boolean>; error: boolean;
   onReload?: (session: Session) => void;
   onCompare?: (button: HTMLButtonElement) => void;
   onContinue?: () => void;
+  sessions?: SessionSummary[];
+  onTagsSaved?: (session: Session) => void;
 }) {
   const feed = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -172,6 +176,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
         </Button>}
       </div>
     </header>
+    <SessionTags key={session.id} session={session} sessions={sessions} onSaved={onTagsSaved} />
     {session.continuedFrom && <SessionOrigin key={session.continuedFrom.sessionId} previous={session.continuedFrom} />}
     <div ref={feed} className="session-feed" role="log" aria-label={S.sessions.feed} onScroll={() => {
       const element = feed.current!;

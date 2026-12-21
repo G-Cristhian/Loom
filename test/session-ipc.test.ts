@@ -12,13 +12,14 @@ const input = { agentId: "ada", text: "Hello" };
 function fixture() {
   const store = new SessionFileStore(root);
   const sessions = { clear: vi.fn(async () => {}), list: vi.fn(async () => []), search: vi.fn(async (query: unknown) => store.search(query)),
+    setTags: vi.fn((id: unknown, tags: unknown) => store.setTags(id, tags)),
     get: vi.fn(async () => { throw new Error("private path"); }) };
   const sessionRunner = fakeSessionRunner();
   return { ...ipcFixture({ sessions, sessionRunner }), sessions, sessionRunner };
 }
 it("registers session channels and sends events only to the registered window", async () => {
   const f = fixture();
-  expect([...f.handlers.keys()]).toEqual(["sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:updateMemory", "sessions:send"]);
+  expect([...f.handlers.keys()]).toEqual(["sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:updateMemory", "sessions:send", "sessions:setTags"]);
   expect(await f.invoke("sessions:list")).toEqual({ ok: true, value: [] });
   expect(await f.invoke("sessions:search", "  Hello world  ")).toEqual({ ok: true, value: { results: [], more: false } });
   expect(f.sessions.search).toHaveBeenCalledExactlyOnceWith("  Hello world  ");
@@ -38,6 +39,8 @@ it.each(["unknown", "subframe", "missing", "destroyed"])("rejects session calls 
   if (kind === "destroyed") f.contents.isDestroyed.mockReturnValue(true);
   expect(await f.invoke("sessions:clear")).toEqual({ ok: false, code: "invalid" });
   expect(f.sessions.clear).not.toHaveBeenCalled();
+  expect(await f.invoke("sessions:setTags", "session", ["draft"])).toEqual({ ok: false, code: "invalid" });
+  expect(f.sessions.setTags).not.toHaveBeenCalled();
   expect(await f.invoke("sessions:list")).toEqual({ ok: false, code: "invalid" });
   expect(await f.invoke("sessions:search", "Hello")).toEqual({ ok: false, code: "invalid" });
   expect(f.sessions.search).not.toHaveBeenCalled();
@@ -48,11 +51,13 @@ it.each(["unknown", "subframe", "missing", "destroyed"])("rejects session calls 
 it.each([
   ["clear", ["extra"]], ["list", ["extra"]], ["get", []], ["get", ["id", "extra"]],
   ["search", []], ["search", ["Hello", "extra"]],
+  ["setTags", []], ["setTags", ["session"]], ["setTags", ["session", [], "extra"]],
   ["send", []], ["send", [null]], ["send", [null, input, "extra"]],
 ])("rejects the wrong argument count on %s", async (channel, args) => {
   const f = fixture(); expect(await f.invoke(`sessions:${channel}`, ...args as unknown[])).toEqual({ ok: false, code: "invalid" });
   expect(f.sessions.list).not.toHaveBeenCalled(); expect(f.sessions.get).not.toHaveBeenCalled(); expect(f.sessionRunner.send).not.toHaveBeenCalled();
   expect(f.sessions.search).not.toHaveBeenCalled();
+  expect(f.sessions.setTags).not.toHaveBeenCalled();
 });
 
 it.each([undefined, null, 42, {}, [], "", "a", "  a  ", "  ", "x".repeat(201)])("rejects invalid search query %# at IPC", async (query) => {
@@ -80,4 +85,27 @@ it("refuses clearing while busy and reports removal failures", async () => {
   expect(f.sessions.clear).toHaveBeenCalledOnce();
   f.sessions.clear.mockRejectedValueOnce(new Error("private failure"));
   expect(await f.invoke("sessions:clear")).toEqual({ ok: false, code: "storage" });
+});
+
+it.each([undefined, null, "draft", {}, [null], [1], [""], ["x,y"], ["x\ny"], ["x".repeat(33)], Array(21).fill("draft")].map((tags) => ({ tags })))(
+  "rejects invalid tags %# before calling the store", async ({ tags }) => {
+    const f = fixture();
+    expect(await f.invoke("sessions:setTags", "session", tags)).toEqual({ ok: false, code: "invalid" });
+    expect(f.sessions.setTags).not.toHaveBeenCalled();
+  },
+);
+it.each([null, "../bad", "", 1])("rejects invalid tag session id %#", async (id) => {
+  const f = fixture();
+  expect(await f.invoke("sessions:setTags", id, ["draft"])).toEqual({ ok: false, code: "invalid" });
+  expect(f.sessions.setTags).not.toHaveBeenCalled();
+});
+it("returns saved normalized tags during a turn and refuses an unknown session", async () => {
+  const store = new SessionFileStore(root); await store.initialize();
+  const saved = await store.create({ ...input, agentName: "Ada", agentBackend: "claude" });
+  const f = fixture(); f.sessionRunner.busy.mockReturnValue(true);
+  expect(await f.invoke("sessions:setTags", saved.id, [" Draft ", "draft", "client   x"]))
+    .toEqual({ ok: true, value: { ...saved, tags: ["Draft", "client x"] } });
+  expect(f.sessions.setTags).toHaveBeenLastCalledWith(saved.id, ["Draft", "client x"]);
+  expect(await f.invoke("sessions:setTags", saved.id, [])).toEqual({ ok: true, value: saved });
+  expect(await f.invoke("sessions:setTags", "unknown", [])).toEqual({ ok: false, code: "invalid" });
 });

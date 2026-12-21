@@ -6,6 +6,7 @@ import { StorageError } from "./storage-result.js";
 import { foldSessionSearchText, matchSessionSearch, SESSION_SEARCH_LIMIT, sessionSearchDocument, sessionSearchQuery,
   type SessionSearchDocument, type SessionSearchResponse } from "./sessions/session-search.js";
 import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
+import { normalizeSessionTags } from "./sessions/session-tags.js";
 import { cacheSessionSummary, cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, readSessionSummary, sessionAtLimit, sessionId, sessionText,
   type CachedSessionSummary, type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
 
@@ -200,6 +201,18 @@ export class SessionFileStore extends SafeDirectory {
       if (usage) await this.write({ ...saved, usage });
     });
   }
+  setTags(id: unknown, input: unknown): Promise<Session> {
+    const safeId = sessionId(id);
+    const tags = normalizeSessionTags(input);
+    return this.queued(async () => {
+      const { tags: previousTags, ...saved } = await this.read(safeId);
+      const session = { ...saved, ...(tags.length ? { tags } : {}) };
+      await this.write(session);
+      return session;
+    });
+  }
+  // Every update reads the current session inside queued(), including runner
+  // appends, CLI ID changes and usage writes. Mid-turn tag edits are preserved.
   private async write(session: Session): Promise<void> {
     await this.replaceFiles(this.directory, join(this.directory, session.id), { "session.json": JSON.stringify(session) }, { "session.json": undefined });
     this.summaries?.set(session.id, cacheSessionSummary(session));

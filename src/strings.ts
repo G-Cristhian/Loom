@@ -361,6 +361,15 @@ export const S = {
       fallbackName: "Session", agent: "Agent", started: "Started", exported: "Exported", you: "You", failed: " (failed)",
       tool: (name: string, status: string) => `Tool ${name}: ${status}`,
     },
+    tags: {
+      add: "Add tag", placeholder: "Add a tag", remove: (name: string) => `Remove tag ${name}`,
+      removeSymbol: "×", saveError: "Tags could not be saved. Try again.",
+      empty: "Enter a tag.", tooLong: "Tags must be 32 characters or fewer.",
+      characters: "Tags cannot contain commas or control characters.", limit: "A session can have at most 20 tags.",
+      duplicate: "This tag is already added.", filter: "Filter by tag", clear: "Clear tags",
+      showAll: "Show all tags", showLess: "Show fewer tags", more: (count: number) => `+${count}`,
+      matches: (count: number) => `${count} sessions match`, noMatches: "No sessions have all of these tags.",
+    },
     continue: {
       button: "Continue", continuing: "Continuing", continuedFrom: "Continued from", unavailable: "(no longer available)",
       startFresh: "Start fresh instead", deletedAgent: "The original agent was deleted. Pick an agent.",

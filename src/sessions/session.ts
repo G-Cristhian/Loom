@@ -3,6 +3,7 @@ import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
 import { normalizeUsage, type SessionUsage } from "./session-usage.js";
 import { MAX_TOOL_INPUT, MAX_TOOL_OUTPUT, type CustomTool, type ToolStatus } from "../tools/custom-tool.js";
+import { normalizeSessionTags } from "./session-tags.js";
 
 export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
@@ -20,10 +21,12 @@ export interface Session {
   usage?: SessionUsage;
   /** Immutable conversation snapshot, bounded in UTF-16 code units like message text. */
   continuedFrom?: { sessionId: string; title: string; context: string };
+  tags?: string[];
 }
 export interface SessionRunSummary { started: string; durationMs?: number; failed: boolean }
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "createdAt" | "updatedAt" | "usage"> & {
   preview: string; runs: SessionRunSummary[];
+  tags?: string[];
 };
 export interface CachedSessionSummary { summary: SessionSummary; unansweredRunStarted?: string; unansweredRunUpdatedAt?: string }
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
@@ -89,13 +92,15 @@ export function normalizeSession(input: unknown): Session {
     continuedFrom = { sessionId: sessionId(previous.sessionId),
       title: fieldText(previous.title, { kind: "text", maxLength: 60, required: true }), context: previous.context };
   }
+  const tags = raw.tags === undefined ? [] : normalizeSessionTags(raw.tags);
   return { id: sessionId(raw.id), agentId: sessionId(raw.agentId), agentName: fieldText(raw.agentName, { kind: "text", maxLength: 200, required: true }),
     agentBackend: raw.agentBackend, title: fieldText(raw.title, { kind: "text", maxLength: 60, required: true }),
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,
     ...(usage === undefined ? {} : { usage }),
     ...(continuedFrom === undefined ? {} : { continuedFrom }),
     ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }),
-    ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }) };
+    ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }),
+    ...(tags.length ? { tags } : {}) };
 }
 /** One pass; the existing MAX_SESSION_MESSAGES limit also bounds the run array. */
 export function cacheSessionSummary(session: Session): CachedSessionSummary {
@@ -126,7 +131,8 @@ export function cacheSessionSummary(session: Session): CachedSessionSummary {
   if (answer && !waiting) { finishRun(); pending = undefined; }
   return { summary: { id, agentId, agentName, ...(projectId ? { projectId } : {}), title, createdAt, updatedAt,
     ...(session.usage ? { usage: { ...session.usage } } : {}),
-    preview: preview ?? "", runs }, ...(pending ? { unansweredRunStarted: pending.createdAt,
+    preview: preview ?? "", runs,
+    ...(session.tags?.length ? { tags: [...session.tags] } : {}) }, ...(pending ? { unansweredRunStarted: pending.createdAt,
       ...(progress ? { unansweredRunUpdatedAt: progress } : {}) } : {}) };
 }
 
@@ -136,7 +142,8 @@ export function readSessionSummary({ summary, unansweredRunStarted, unansweredRu
   if (unansweredRunStarted !== undefined && !(now - Date.parse(unansweredRunUpdatedAt ?? unansweredRunStarted) < LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS)) {
     runs.push({ started: unansweredRunStarted, failed: true });
   }
-  return { ...summary, runs, ...(summary.usage ? { usage: { ...summary.usage } } : {}) };
+  return { ...summary, runs, ...(summary.usage ? { usage: { ...summary.usage } } : {}),
+    ...(summary.tags ? { tags: [...summary.tags] } : {}) };
 }
 
 export function sessionSummary(session: Session, now = Date.now()): SessionSummary {

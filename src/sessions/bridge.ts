@@ -21,4 +21,5 @@ export interface SessionBridge {
   updateMemory(id: string): Promise<StorageResult<MemoryUpdateResult>>;
   send(id: string | null, input: SessionInput): Promise<StorageResult<SessionSendResult>>;
   onEvent(callback: (event: SessionEvent) => void): () => void;
+  setTags(id: string, tags: string[]): Promise<StorageResult<Session>>;
 }
