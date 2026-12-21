@@ -25,6 +25,10 @@ export const BACKENDS = {
   ] },
 } as const satisfies Record<string, BackendDefinition>;
 
+export function supportsImages(backend: BackendId, _model: string): boolean {
+  return backend === "claude" || backend === "gemini";
+}
+
 // Applied while recovering an agent, only when the target is in the saved backend's list;
 // normal saves persist the recovered id.
 export const RETIRED_MODELS: Readonly<Record<string, (typeof BACKENDS)[BackendId]["models"][number]["id"]>> = {

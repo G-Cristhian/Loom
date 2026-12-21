@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { SafeDirectory } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
+import { decodeImages, detectImageType } from "./session-image-files.js";
+import { attachmentFile, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, type SessionImageInput } from "./sessions/session-images.js";
 import { foldSessionSearchText, matchSessionSearch, SESSION_SEARCH_LIMIT, sessionSearchDocument, sessionSearchQuery,
   type SessionSearchDocument, type SessionSearchResponse } from "./sessions/session-search.js";
 import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
@@ -135,14 +137,19 @@ export class SessionFileStore extends SafeDirectory {
     if (saved.id !== id) throw new StorageError("invalid");
     return saved;
   }
-  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom"> & { text: string; title?: string }, notices: string[] = []): Promise<Session> {
+  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();
     const id = randomUUID();
     const text = sessionText(input.text);
+    const images = decodeImages(input.images ?? []);
     const session = normalizeSession({ ...input, id, title: (input.title ?? text).trim().replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").slice(0, 60), createdAt: now, updatedAt: now,
       messages: [...this.notices(notices, now), { id: randomUUID(), role: "user", text, createdAt: now }] });
     return this.queued(async () => {
-      await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
+      if (images.length) {
+        await this.createUniqueFolder(this.directory, id, {});
+        try { await this.writeImages(session, session.messages.at(-1)!, images); }
+        catch (error) { await this.remove(join(this.directory, id)); throw error; }
+      } else await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
       this.summaries?.set(id, cacheSessionSummary(session));
       this.updateSearchCache(session);
       return session;
@@ -151,10 +158,11 @@ export class SessionFileStore extends SafeDirectory {
   private notices(texts: string[], createdAt: string): SessionMessage[] {
     return texts.map((text) => normalizeMessage({ id: randomUUID(), role: "notice", text, createdAt }));
   }
-  appendUserMessage(id: unknown, text: string, notices: string[] = []): Promise<Session> {
+  appendUserMessage(id: unknown, text: string, notices: string[] = [], inputImages?: SessionImageInput[]): Promise<Session> {
     const safeId = sessionId(id);
     const now = new Date().toISOString();
     const message: SessionMessage = { id: randomUUID(), role: "user", text: sessionText(text), createdAt: now };
+    const images = decodeImages(inputImages ?? []);
     return this.queued(async () => {
       const saved = await this.read(safeId);
       if (sessionAtLimit(saved)) throw new StorageError("invalid");
@@ -162,7 +170,8 @@ export class SessionFileStore extends SafeDirectory {
       const fresh = [...new Set(notices)].filter((text) => !existing.has(text));
       const added = sessionAtLimit(saved, fresh.length) ? [] : this.notices(fresh, now);
       const session = { ...saved, updatedAt: now, messages: [...saved.messages, ...added, message] };
-      await this.write(session);
+      if (images.length) await this.writeImages(session, message, images);
+      else await this.write(session);
       return session;
     });
   }
@@ -211,6 +220,58 @@ export class SessionFileStore extends SafeDirectory {
       await this.write(session);
       return session;
     });
+  }
+  attachment(id: unknown, file: unknown): Promise<string> {
+    const safeId = sessionId(id);
+    const safeFile = attachmentFile(file);
+    return this.queued(async () => {
+      const session = await this.read(safeId);
+      const attachment = session.messages.flatMap((message) => message.role === "user" ? message.attachments ?? [] : [])
+        .find((item) => item.file === safeFile);
+      if (!attachment) throw new StorageError("invalid");
+      const path = join(this.directory, safeId, "attachments", safeFile);
+      const info = await this.stat(path);
+      if (!info?.isFile() || info.size > MAX_IMAGE_BYTES || info.size !== attachment.bytes) throw new StorageError("invalid");
+      // Bound the read too, including when a file grows after stat.
+      const handle = await fs.open(path, "r");
+      try {
+        const bytes = Buffer.alloc(info.size + 1);
+        let length = 0;
+        while (length < bytes.length) {
+          const read = await handle.read(bytes, length, bytes.length - length, null);
+          if (!read.bytesRead) break;
+          length += read.bytesRead;
+        }
+        const data = bytes.subarray(0, length);
+        if (length !== attachment.bytes || detectImageType(data) !== attachment.type) throw new StorageError("invalid");
+        return `data:${attachment.type};base64,${data.toString("base64")}`;
+      } finally { await handle.close(); }
+    });
+  }
+  /** Hold the store queue while staging images, then publish the message last. */
+  private async writeImages(session: Session, message: SessionMessage, images: ReturnType<typeof decodeImages>): Promise<void> {
+    if (message.role !== "user") throw new StorageError("invalid");
+    const folder = join(this.directory, session.id, "attachments");
+    await this.ensureDirectory(folder);
+    const pending = new Map<string, string>();
+    const written: string[] = [];
+    message.attachments = images.map((image, index) => ({ file: `${message.id}-${index + 1}.${IMAGE_EXTENSIONS[image.type]}`,
+      name: image.name, type: image.type, bytes: image.bytes.length }));
+    try {
+      for (const [index, image] of images.entries()) {
+        const temporary = join(this.directory, `.tmp-${randomUUID()}`);
+        pending.set(temporary, join(folder, message.attachments[index].file));
+        await fs.writeFile(temporary, image.bytes, { flag: "wx", mode: 0o600 });
+      }
+      for (const [temporary, destination] of pending) {
+        await fs.rename(temporary, destination);
+        pending.delete(temporary); written.push(destination);
+      }
+      await this.write(session);
+    } catch (error) {
+      await Promise.all(written.map((path) => fs.rm(path, { force: true })));
+      throw error;
+    } finally { await Promise.all([...pending.keys()].map((path) => fs.rm(path, { force: true }))); }
   }
   // Every update reads the current session inside queued(), including runner
   // appends, CLI ID changes and usage writes. Mid-turn tag edits are preserved.

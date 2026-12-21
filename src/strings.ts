@@ -371,6 +371,16 @@ export const S = {
       showAll: "Show all tags", showLess: "Show fewer tags", more: (count: number) => `+${count}`,
       matches: (count: number) => `${count} ${count === 1 ? "session matches" : "sessions match"}`, noMatches: "No sessions have all of these tags.",
     },
+    images: {
+      attach: "Attach image", hint: "Images work with Claude and Gemini agents.",
+      unsupported: "This agent's model can't read images.",
+      remove: (name: string) => `Remove ${name}`,
+      wrongType: "Choose a PNG, JPG, WEBP or GIF image.",
+      tooLarge: "Each image must be 5 MiB or smaller.",
+      tooMany: "Attach up to 4 images per message.",
+      totalTooLarge: "Images must total 15 MiB or less per message.",
+      readError: "This image could not be read.", loadError: "This image could not be loaded.", close: "Close",
+    },
     continue: {
       button: "Continue", continuing: "Continuing", continuedFrom: "Continued from", unavailable: "(no longer available)",
       startFresh: "Start fresh instead", deletedAgent: "The original agent was deleted. Pick an agent.",

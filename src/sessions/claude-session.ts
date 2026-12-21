@@ -12,7 +12,9 @@ export function claudeSession(cli: Pick<ClaudeCli, "status" | "resolve">): Sessi
     args: ({ prompt, model, cliSessionId }) => ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--include-partial-messages", "--system-prompt", prompt, "--model", model, "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep",
       ...(cliSessionId ? ["--resume", cliSessionId] : [])],
-    input: (text) => JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n",
+    input: (text, { images }) => JSON.stringify({ type: "user", message: { role: "user", content: images?.length
+      ? [...images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.type, data: image.data } })), { type: "text", text }]
+      : text } }) + "\n",
     parse(line) {
       const value = JSON.parse(line);
       const events: RunnerEvent[] = [];

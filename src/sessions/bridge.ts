@@ -22,4 +22,5 @@ export interface SessionBridge {
   send(id: string | null, input: SessionInput): Promise<StorageResult<SessionSendResult>>;
   onEvent(callback: (event: SessionEvent) => void): () => void;
   setTags(id: string, tags: string[]): Promise<StorageResult<Session>>;
+  attachment(id: string, file: string): Promise<StorageResult<string>>;
 }

@@ -5,6 +5,9 @@ import { isAbsolute } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { AgentFileStore } from "./agent-files.js";
 import type { SavedAgent } from "./agents/agent.js";
+import { supportsImages } from "./agents/agent-data.js";
+import { prepareImageDirectory } from "./session-image-files.js";
+import type { SessionImageInput } from "./sessions/session-images.js";
 import type { SavedProject } from "./projects/project.js";
 import { readContextFiles } from "./context-file-reader.js";
 import type { ProjectFileStore } from "./project-files.js";
@@ -21,7 +24,7 @@ import { fieldText } from "./text-validation.js";
 import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession, tomlString } from "./sessions/codex-session.js";
 import { geminiSession } from "./sessions/gemini-session.js";
-import type { SessionAdapter } from "./sessions/session-adapter.js";
+import type { SessionAdapter, TurnConfig } from "./sessions/session-adapter.js";
 import { continuationContext, fitContinuationBlock } from "./sessions/session-continuation.js";
 import { priceUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { executeTool } from "./tools/tool-executor.js";
@@ -46,6 +49,8 @@ interface Turn {
   deltaTimer?: ReturnType<typeof setTimeout>; pending?: { text: string; replace?: true };
   hidden?: (result: HiddenResult) => void;
   chain?: ToolChain;
+  images?: SessionImageInput[];
+  imageFiles?: Promise<{ directory: string; paths: string[] }>;
 }
 
 /** Frame bytes before decoding so both the buffer and each JSON line are bounded. */
@@ -167,9 +172,16 @@ export function createSessionRunner(options: {
   async function finish(turn: Turn, code?: SessionErrorCode, finalText?: string) {
     if (turn.ended) return;
     turn.ended = true;
+    turn.images = undefined;
     clearTimeout(turn.timer);
     flushDelta(turn);
     if (code && turn.child) kill(turn.child);
+    if (turn.imageFiles) {
+      try {
+        const { directory } = await turn.imageFiles;
+        await fs.rm(directory, { recursive: true, force: true });
+      } catch { code = "failed"; if (turn.child) kill(turn.child); }
+    }
     let message: SessionMessage | undefined;
     let usage: SessionUsage | undefined;
     try { usage = turn.usage ? priceUsage(turn.usage) : undefined; } catch { /* Usage must not change the turn outcome. */ }
@@ -248,7 +260,7 @@ export function createSessionRunner(options: {
     child.stdin?.on("error", failed);
     child.stdout?.on("error", failed);
   }
-  async function context(session: Session, agent: SavedAgent, project?: SavedProject, enabled = false, hidden = false) {
+  async function context(session: Session, agent: SavedAgent, project?: SavedProject, enabled = false, hidden = false): Promise<TurnConfig> {
     let memory = "";
     if (agent.memory.enabled) {
       try { memory = (await options.agents.readMemory(agent.id)).text; }
@@ -281,12 +293,22 @@ export function createSessionRunner(options: {
       if (turn.ended || stopped) return;
       if (!resolved) { await finish(turn, "notInstalled"); return; }
       if ("error" in resolved) { await finish(turn, resolved.error); return; }
+      if (turn.images?.length) {
+        config.images = turn.images;
+        if (agent.backend.id === "gemini") {
+          turn.imageFiles = prepareImageDirectory(turn.images);
+          const files = await turn.imageFiles;
+          if (turn.ended || stopped) return;
+          config.imageDirectory = files.directory; config.imagePaths = files.paths;
+        }
+      }
       const child = start(resolved.command, adapter.args(config), { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", "ignore"] });
       turn.child = child;
       children.add(child);
       attach(turn, child);
       if (!child.stdin || !child.stdout) { await finish(turn, "failed"); return; }
       child.stdin.end(adapter.input(text, config));
+      turn.images = undefined;
     } catch (error) { await finish(turn, error instanceof StorageError && error.code === "continuationTooLarge" ? error.code : "failed"); }
   }
   return {
@@ -359,6 +381,10 @@ export function createSessionRunner(options: {
         }
         const agent = (await options.agents.list()).find((item) => item.id === request.agentId);
         if (!agent) throw new StorageError("invalid");
+        if (request.images?.length && !supportsImages(agent.backend.id, agent.backend.model)) {
+          throw new StorageError("imagesUnsupported");
+        }
+        turn.images = request.images;
         const backend = session?.agentBackend ?? agent.backend.id;
         if (!isSessionBackend(backend)) { cleanup(); release(turn); return { error: "unsupported" }; }
         const project = request.projectId ? (await options.projects.list()).find((item) => item.id === request.projectId) : undefined;
@@ -366,7 +392,7 @@ export function createSessionRunner(options: {
           : await readContextFiles([...(project?.contextFiles ?? []), ...agent.contextFiles]);
         if (turn.ended || stopped || call.signal?.aborted) throw new StorageError("failed");
         if (session) {
-          session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices);
+          session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices, request.images);
         } else {
           session = await options.sessions.create({ ...request, title: call.title, agentName: agent.identity.name, agentBackend: backend,
             ...(continuedFrom ? { continuedFrom } : {}) }, contextFiles.notices);

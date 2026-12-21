@@ -6,10 +6,13 @@ export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): Sessi
   return {
     status: () => cli.status(),
     resolve: () => cli.resolve(),
-    args: ({ model, cliSessionId }) => ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", model,
-      ...(cliSessionId ? ["--resume", cliSessionId] : [])],
+    args: ({ model, cliSessionId, imageDirectory }) => ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", model,
+      ...(cliSessionId ? ["--resume", cliSessionId] : []), ...(imageDirectory ? ["--include-directories", imageDirectory] : [])],
     // Gemini retains first-turn instructions, including continuation background.
-    input: (text, { prompt, cliSessionId }) => cliSessionId ? text : `<agent_instructions>\n${prompt}\n</agent_instructions>\n\n${text}`,
+    input: (text, { prompt, cliSessionId, imagePaths }) => {
+      const input = cliSessionId ? text : `<agent_instructions>\n${prompt}\n</agent_instructions>\n\n${text}`;
+      return input + (imagePaths?.length ? "\n" + imagePaths.map((path) => `@${path.replace(/ /g, "\\ ")}`).join("\n") : "");
+    },
     parse(line) {
       const value = JSON.parse(line);
       if (!value || typeof value !== "object") return [];

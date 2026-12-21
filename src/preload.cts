@@ -155,6 +155,7 @@ const bridge: LoomBridge = {
     get: (id) => ipcRenderer.invoke("sessions:get", id),
     export: (input) => ipcRenderer.invoke("sessions:export", input),
     setTags: (id, tags) => ipcRenderer.invoke("sessions:setTags", id, tags),
+    attachment: (id, file) => ipcRenderer.invoke("sessions:attachment", id, file),
     updateMemory: (id) => ipcRenderer.invoke("sessions:updateMemory", id),
     send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),
     onEvent: (callback) => {

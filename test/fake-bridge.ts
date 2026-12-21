@@ -149,6 +149,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     get: vi.fn((id: string) => invoke<Session>("sessions:get", id)),
     export: vi.fn<SessionBridge["export"]>(async () => ({ ok: true, value: { canceled: true } })),
     setTags: vi.fn((id: string, tags: string[]) => invoke<Session>("sessions:setTags", id, tags)),
+    attachment: vi.fn((id: string, file: string) => invoke<string>("sessions:attachment", id, file)),
     updateMemory: vi.fn((id: string) => invoke<MemoryUpdateResult>("sessions:updateMemory", id)),
     send: vi.fn((id: string | null, input: SessionInput) => invoke<SessionSendResult>("sessions:send", id, input)),
     onEvent: vi.fn((callback: (event: SessionEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; }),
