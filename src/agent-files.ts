@@ -1,4 +1,5 @@
 import { parseKnowledgeIndex, type KnowledgeIndex } from "./agents/knowledge-index.js";
+import { KNOWLEDGE_DIMENSIONS, knowledgeVectorMetadata, parseKnowledgeVectorMetadata, type KnowledgeVectors } from "./agents/knowledge-vectors.js";
 import { S } from "./strings.js";
 import { AgentVersionFiles } from "./agent-version-files.js";
 import { versionEqual, versionState, stateFromVersion, type VersionDetail, type VersionList } from "./agents/agent-versions.js";
@@ -84,27 +85,67 @@ export class AgentFileStore extends SafeDirectory {
 
   readKnowledgeIndex(id: string): Promise<KnowledgeIndex | undefined> {
     if (!validSlugId(id)) throw new StorageError("invalid");
-    return this.queued(async () => {
-      const cached = this.knowledgeIndexes.get(id);
-      if (cached) return cached;
-      try {
-        const index = await this.readJson(join(this.folder(id), "knowledge", "chunks.json"), parseKnowledgeIndex);
-        if (index) this.knowledgeIndexes.set(id, index);
-        return index;
-      }
-      catch { return undefined; }
-    });
+    return this.queued(() => this.readKnowledgeIndexQueued(id));
+  }
+
+  private async readKnowledgeIndexQueued(id: string): Promise<KnowledgeIndex | undefined> {
+    const cached = this.knowledgeIndexes.get(id);
+    if (cached) return cached;
+    try {
+      const index = await this.readJson(join(this.folder(id), "knowledge", "chunks.json"), parseKnowledgeIndex);
+      if (index) this.knowledgeIndexes.set(id, index);
+      return index;
+    }
+    catch { return undefined; }
   }
 
   writeKnowledgeIndex(id: string, index: KnowledgeIndex, current: () => boolean): Promise<boolean> {
     if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
-      if (!current() || (await this.readAgent(id))?.knowledgeBase?.folder !== index.folder) return false;
+      if ((await this.readAgent(id))?.knowledgeBase?.folder !== index.folder || !current()) return false;
       const directory = join(this.folder(id), "knowledge");
       await this.ensureDirectory(directory);
-      await this.replaceFiles(directory, directory, { "chunks.json": JSON.stringify(index) }, { "chunks.json": undefined });
-      this.knowledgeIndexes.set(id, index);
-      return true;
+      const written = await this.replaceFiles(directory, directory, { "chunks.json": JSON.stringify(index) }, { "chunks.json": undefined }, TEMP_PREFIX, current);
+      if (written) this.knowledgeIndexes.set(id, index);
+      return written;
+    });
+  }
+
+  readKnowledgeVectors(id: string): Promise<KnowledgeVectors | undefined> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      try {
+        const directory = join(this.folder(id), "knowledge");
+        const index = await this.readKnowledgeIndexQueued(id);
+        if (!index || (await this.readAgent(id))?.knowledgeBase?.folder !== index.folder) return;
+        const metadata = await this.readJson(join(directory, "vectors.json"), (raw) => parseKnowledgeVectorMetadata(raw, index));
+        if (!metadata) return;
+        const path = join(directory, "vectors.bin");
+        const info = await this.stat(path);
+        const length = metadata.ids.length * KNOWLEDGE_DIMENSIONS;
+        if (!info?.isFile() || info.size !== length * 4) return;
+        const bytes = await fs.readFile(path);
+        if (bytes.byteLength !== length * 4) return;
+        const vectors = new Float32Array(length);
+        for (let i = 0; i < length; i++) vectors[i] = bytes.readFloatLE(i * 4);
+        if (!vectors.every(Number.isFinite)) return;
+        return { chunks: index.chunks, vectors, ids: metadata.ids };
+      } catch { return undefined; }
+    });
+  }
+
+  writeKnowledgeVectors(id: string, index: KnowledgeIndex, vectors: Float32Array, current: () => boolean): Promise<boolean> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if ((await this.readAgent(id))?.knowledgeBase?.folder !== index.folder || !current()) return false;
+      const directory = join(this.folder(id), "knowledge");
+      const chunks = await this.readKnowledgeIndexQueued(id);
+      const metadata = knowledgeVectorMetadata(index);
+      if (!chunks || !parseKnowledgeVectorMetadata(metadata, chunks) || !current()) return false;
+      if (vectors.length !== index.chunks.length * KNOWLEDGE_DIMENSIONS || !vectors.every(Number.isFinite)) throw new StorageError("invalid");
+      const bytes = Buffer.alloc(vectors.length * 4);
+      for (let i = 0; i < vectors.length; i++) bytes.writeFloatLE(vectors[i], i * 4);
+      return this.replaceFiles(directory, directory, { "vectors.bin": bytes, "vectors.json": JSON.stringify(metadata) }, { "vectors.json": undefined }, TEMP_PREFIX, current);
     });
   }
 

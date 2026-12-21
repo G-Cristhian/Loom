@@ -11,8 +11,8 @@ export interface KnowledgeIndex {
   files: Record<string, KnowledgeFileEntry>; chunks: KnowledgeChunk[];
 }
 export type KnowledgeBaseStatus = { state: "none" | "notIndexed" | "failed" }
-  | { state: "indexing"; done: number; total: number }
-  | { state: "chunked"; files: number; chunks: number; updatedAt: string; truncated: boolean;
+  | { state: "indexing"; phase: "reading" | "model" | "embedding"; done: number; total: number }
+  | ({ state: "chunked"; embedError?: true } | { state: "indexed" }) & { files: number; chunks: number; updatedAt: string; truncated: boolean;
       noText: number; tooLarge: number; error: number };
 export type KnowledgeBaseEvent = KnowledgeBaseStatus & { agentId: string };
 
@@ -45,9 +45,10 @@ export function parseKnowledgeIndex(value: unknown): KnowledgeIndex | undefined 
   return value as unknown as KnowledgeIndex;
 }
 
-export function knowledgeIndexStatus(index: KnowledgeIndex): KnowledgeBaseStatus {
+export function knowledgeIndexStatus(index: KnowledgeIndex, indexed = false, embedError = false): KnowledgeBaseStatus {
   const entries = Object.values(index.files);
-  return { state: "chunked", files: entries.length, chunks: index.chunks.length, updatedAt: index.updatedAt, truncated: index.truncated,
+  return { ...(indexed ? { state: "indexed" as const } : { state: "chunked" as const, ...(embedError ? { embedError: true as const } : {}) }),
+    files: entries.length, chunks: index.chunks.length, updatedAt: index.updatedAt, truncated: index.truncated,
     noText: entries.filter((file) => file.status === "noText").length,
     tooLarge: entries.filter((file) => file.status === "tooLarge").length,
     error: entries.filter((file) => file.status === "error").length };
