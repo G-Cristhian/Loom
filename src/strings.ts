@@ -1,6 +1,5 @@
-import { MAX_KNOWLEDGE_FILE_BYTES, MAX_KNOWLEDGE_CHUNKS } from "./agents/knowledge-limits.js";
+import { MAX_KNOWLEDGE_BASE_FILES, MAX_KNOWLEDGE_FILE_BYTES, MAX_KNOWLEDGE_CHUNKS } from "./agents/knowledge-limits.js";
 import { SESSION_SEARCH_LIMIT } from "./sessions/session-search.js";
-import { MAX_KNOWLEDGE_BASE_FILES } from "./agents/knowledge-base.js";
 
 // Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
 export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
@@ -29,6 +28,8 @@ function scheduleSlotTime(slot: string, now = Date.now()): string {
     ...(today ? {} : { month: "short", day: "numeric" } as const), hour: "numeric", minute: "2-digit",
   }).format(date);
 }
+
+const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
 
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
@@ -368,18 +369,26 @@ export const S = {
   },
   knowledgeBase: {
     title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel",
-    hint: "These files are split into text chunks for the knowledge base. Search will be added later. Supported types are TXT, Markdown, PDF and Word (.docx).",
+    hint: "Loom indexes these files so the agent can search them. Search will be added in a later update. Supported types are TXT, Markdown, PDF and Word (.docx).",
     dialogTitle: "Choose a knowledge base folder",
-    indexing: "Indexing", chunked: "Chunked", failed: "Failed", reindex: "Reindex",
+    indexing: "Indexing", chunked: "Chunked", indexed: "Indexed", failed: "Failed", reindex: "Reindex",
     reading: (done: number, total: number) => `Reading ${done} of ${total} files.`,
+    model: "Loading the search model.",
+    downloading: "Downloading the search model. This happens once.",
+    embedding: (done: number, total: number) => `Embedding ${done} of ${total} chunks.`,
+    embedError: {
+      download: "The search model download failed. Check your internet connection, then choose Reindex.",
+      unavailable: "The search model is unavailable. Restart Loom to try again.",
+      save: "The search data could not be saved.",
+    },
     chunkSummary: (chunks: number, files: number) => `${chunks} chunks from ${files} files.`,
     noText: (count: number) => `${count} ${count === 1 ? "file has" : "files have"} no readable text.`,
-    tooLarge: (count: number) => `${count} ${count === 1 ? "file is" : "files are"} larger than ${MAX_KNOWLEDGE_FILE_BYTES / (1024 * 1024)} MB and ${count === 1 ? "was" : "were"} skipped.`,
+    tooLarge: (count: number) => `${count} ${count === 1 ? "file is" : "files are"} larger than ${megabytes(MAX_KNOWLEDGE_FILE_BYTES)} and ${count === 1 ? "was" : "were"} skipped.`,
     readErrors: (count: number) => `${count} ${count === 1 ? "file" : "files"} could not be read.`,
     chunkLimit: `Only the first ${MAX_KNOWLEDGE_CHUNKS.toLocaleString("en-US")} chunks were kept.`,
     indexError: "The knowledge base could not be indexed.",
-    indexingStarted: "The knowledge base is being indexed.", indexingFinished: "The knowledge base has been chunked.",
-    fileProblems: { noText: "This file has no readable text.", tooLarge: `This file is larger than ${MAX_KNOWLEDGE_FILE_BYTES / (1024 * 1024)} MB and was skipped.`,
+    indexingStarted: "The knowledge base is being indexed.", indexingFinished: "The knowledge base has been indexed.",
+    fileProblems: { noText: "This file has no readable text.", tooLarge: `This file is larger than ${megabytes(MAX_KNOWLEDGE_FILE_BYTES)} and was skipped.`,
       error: "This file could not be read." },
     notIndexed: "Not indexed", loading: "The files in this folder are being listed.",
     empty: "No supported files in this folder.",
@@ -394,7 +403,7 @@ export const S = {
     types: { txt: "TXT", md: "Markdown", pdf: "PDF", docx: "Word (.docx)" },
     size: (bytes: number) => bytes < 1024 ? `${bytes} B`
       : bytes < 1024 * 1024 ? `${(bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KB`
-        : `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`,
+        : megabytes(bytes),
   },
   contextFiles: {
     title: "Context files", add: "Add file", remove: "Remove file",

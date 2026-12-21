@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { KnowledgeJobs, type KnowledgeWork, type KnowledgeWorker } from "../src/knowledge-jobs.js";
+import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
 import { buildKnowledgeIndex } from "../src/knowledge-index.js";
 import type { KnowledgeIndex } from "../src/agents/knowledge-index.js";
 import { deferred, draft, fakeKeychain } from "./agent-fixtures.js";
@@ -22,20 +23,20 @@ beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-jobs-")); folder = join(root, "docs"); await fs.mkdir(folder);
   await fs.writeFile(join(folder, "note.txt"), "A pretend paper dragon sails home.");
   store = new AgentFileStore(root, fakeKeychain(), root); await store.initialize(); await store.save(draft());
-  await store.setKnowledgeBase("ada", folder); jobs = new KnowledgeJobs(store, emit, worker);
+  await store.setKnowledgeBase("ada", folder); jobs = new KnowledgeJobs(store, fakeEmbedder(), emit, worker);
 });
 afterEach(async () => { vi.restoreAllMocks(); await jobs.close(); await fs.rm(root, { recursive: true, force: true }); });
 const started = (count = 1) => vi.waitFor(() => expect(worker).toHaveBeenCalledTimes(count));
 async function finish(n = 0) {
   const { work, result } = calls[n]; result.resolve(await buildKnowledgeIndex(work.folder, work.previous, { force: work.force, listing: work.listing }));
 }
-const chunked = (id = "ada") => vi.waitFor(async () => expect((await jobs.status(id)).state).toBe("chunked"));
+const chunked = (id = "ada") => vi.waitFor(async () => expect((await jobs.status(id)).state).toBe("indexed"));
 
 it("checks metadata, skips an unchanged index and forces a full reindex on request", async () => {
   expect(await jobs.status("ada")).toEqual({ state: "notIndexed" });
-  expect(await jobs.check("ada")).toEqual({ state: "indexing", done: 0, total: 1 });
+  expect(await jobs.check("ada")).toEqual({ state: "indexing", phase: "reading", done: 0, total: 1 });
   await started(); await finish(); await chunked();
-  expect(await jobs.check("ada")).toMatchObject({ state: "chunked", files: 1, chunks: 1 }); expect(worker).toHaveBeenCalledOnce();
+  expect(await jobs.check("ada")).toMatchObject({ state: "indexed", files: 1, chunks: 1 }); expect(worker).toHaveBeenCalledOnce();
   await jobs.check("ada", true); await started(2); expect(calls[1].work.force).toBe(true); await finish(1); await chunked();
   await fs.writeFile(join(folder, "note.txt"), "The pretend dragon changes its route.");
   await jobs.check("ada"); await started(3); await finish(2); await chunked();
@@ -89,10 +90,10 @@ it("throttles progress while status stays current and always sends the final eve
   await jobs.check("ada"); await started(); const now = vi.spyOn(Date, "now").mockReturnValue(1000);
   for (let done = 0; done <= 200; done++) calls[0].progress(done, 200);
   expect(emit.mock.calls.filter(([event]) => event.state === "indexing")).toHaveLength(2);
-  expect(await jobs.status("ada")).toEqual({ state: "indexing", done: 200, total: 200 });
+  expect(await jobs.status("ada")).toEqual({ state: "indexing", phase: "reading", done: 200, total: 200 });
   now.mockReturnValue(1250); calls[0].progress(200, 200);
   expect(emit.mock.calls.filter(([event]) => event.state === "indexing")).toHaveLength(3);
-  now.mockRestore(); await finish(); await chunked(); expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: "ada", state: "chunked" }));
+  now.mockRestore(); await finish(); await chunked(); expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: "ada", state: "indexed" }));
 });
 it.each(["worker", "write"])("reports a whole-run %s failure and allows Retry", async (kind) => {
   await jobs.check("ada"); await started();
@@ -119,7 +120,7 @@ it.each(["remove", "delete"])("rejects a late result at the write gate after %s"
   if (action === "remove") await store.setKnowledgeBase("ada", null); else await store.delete("ada");
   release.resolve(); await jobs.close();
   await expect(fs.stat(join(root, "agents", "ada", "knowledge"))).rejects.toMatchObject({ code: "ENOENT" });
-  expect(emit.mock.calls.some(([event]) => event.state === "chunked")).toBe(false);
+  expect(emit.mock.calls.some(([event]) => event.state === "indexed")).toBe(false);
 });
 
 it("lists the folder only once per job and supplies that snapshot to the worker", async () => {
@@ -130,7 +131,7 @@ it("lists the folder only once per job and supplies that snapshot to the worker"
   expect(list.mock.calls.filter(([path]) => path === folder)).toHaveLength(1);
 });
 it("terminates a stalled worker, marks it failed and starts the next queued job", async () => {
-  await jobs.close(); jobs = new KnowledgeJobs(store, emit, worker, 1000);
+  await jobs.close(); jobs = new KnowledgeJobs(store, fakeEmbedder(), emit, worker, 1000);
   // Cancellation deliberately does not settle this worker's result.
   worker.mockImplementationOnce((work, progress) => {
     const result = deferred<KnowledgeIndex>(), cancel = vi.fn();
@@ -149,7 +150,7 @@ it("terminates a stalled worker, marks it failed and starts the next queued job"
   await finish(1); await chunked("bea");
 });
 it("resets the stall watchdog on progress, even when the progress event is throttled", async () => {
-  await jobs.close(); jobs = new KnowledgeJobs(store, emit, worker, 1000);
+  await jobs.close(); jobs = new KnowledgeJobs(store, fakeEmbedder(), emit, worker, 1000);
   await jobs.check("ada"); await started();
   vi.useFakeTimers();
   try {

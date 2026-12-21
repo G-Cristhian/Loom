@@ -1,3 +1,4 @@
+import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
 import { listKnowledgeBaseFiles } from "../src/knowledge-base-files.js";
 import { AgentFileStore } from "../src/agent-files.js";
 import { draft, fakeKeychain } from "./agent-fixtures.js";
@@ -53,7 +54,7 @@ it("marks a real throwing worker as failed through startKnowledgeWorker", async 
   await fs.mkdir(data); await fs.mkdir(folder); await fs.writeFile(join(folder, "note.txt"), "A fictional test note.");
   const store = new AgentFileStore(data, fakeKeychain(), data);
   await store.initialize(); await store.save(draft()); await store.setKnowledgeBase("ada", folder);
-  const emit = vi.fn(), jobs = new KnowledgeJobs(store, emit, start);
+  const emit = vi.fn(), jobs = new KnowledgeJobs(store, fakeEmbedder(), emit, start);
   try {
     await fs.writeFile(entry, 'throw new Error("A pretend worker crash");');
     expect(await jobs.check("ada")).toMatchObject({ state: "indexing" });

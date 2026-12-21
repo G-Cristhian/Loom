@@ -1,4 +1,6 @@
 import { WorkflowFileStore } from "../src/workflow-files.js";
+import * as embedModule from "../src/knowledge-embed.js";
+import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
 import * as workflowRunnerModule from "../src/workflow-runner.js";
 import { pausedWorkflowRun, workflowInput, workflowRun } from "./workflow-fixtures.js";
 import * as shareModule from "../src/session-share-server.js";
@@ -82,6 +84,7 @@ const signals = ["SIGINT", "SIGTERM"] as const;
 let originalSignals: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-desktop-"));
+  vi.spyOn(embedModule, "createWorkerEmbedder").mockReturnValue(fakeEmbedder());
   vi.spyOn(imageFiles, "sweepImageDirectories").mockResolvedValue();
   vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
   vi.spyOn(claudeModule, "createClaudeCli").mockReturnValue(claudeFixture().cli);
@@ -108,6 +111,9 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   const opening = runDesktop(f.electron);
   f.app.emit("second-instance");
   await opening;
+  expect(embedModule.createWorkerEmbedder).toHaveBeenCalledExactlyOnceWith(join(root, "Loom", "models"));
+  const embedder = vi.mocked(embedModule.createWorkerEmbedder).mock.results[0].value;
+  expect(embedder.embed).not.toHaveBeenCalled();
   const window = f.Window.instances[0];
   const stopScheduler = vi.spyOn(createScheduler.mock.results[0].value, "stop");
   const stopAll = vi.spyOn(createRunner.mock.results[0].value, "stopAll");
@@ -129,6 +135,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   f.app.quit.mockClear();
   expect(stopAll).toHaveBeenCalledOnce();
   expect(stopScheduler).toHaveBeenCalledOnce();
+  expect(embedder.close).toHaveBeenCalledOnce();
   expect(stopScheduler.mock.invocationCallOrder[0]).toBeLessThan(stopAll.mock.invocationCallOrder[0]);
   expect(cancelClaude).toHaveBeenCalledOnce();
   expect(cancelCodex).toHaveBeenCalledOnce();

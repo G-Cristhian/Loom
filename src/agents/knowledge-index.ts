@@ -1,5 +1,5 @@
-import { MAX_KNOWLEDGE_CHUNKS, CHUNK_SIZE } from "./knowledge-limits.js";
-import { knowledgeBaseFileType, MAX_KNOWLEDGE_BASE_FILES, type KnowledgeBaseListing, type KnowledgeBaseFile, type KnowledgeBaseFileType } from "./knowledge-base.js";
+import { MAX_KNOWLEDGE_CHUNKS, CHUNK_SIZE, MAX_KNOWLEDGE_BASE_FILES } from "./knowledge-limits.js";
+import { knowledgeBaseFileType, type KnowledgeBaseListing, type KnowledgeBaseFile, type KnowledgeBaseFileType } from "./knowledge-base.js";
 import type { KnowledgeChunk } from "./knowledge-chunks.js";
 
 export type KnowledgeFileStatus = "ok" | "noText" | "tooLarge" | "error";
@@ -10,9 +10,10 @@ export interface KnowledgeIndex {
   version: 1; folder: string; updatedAt: string; truncated: boolean;
   files: Record<string, KnowledgeFileEntry>; chunks: KnowledgeChunk[];
 }
+export type KnowledgeEmbedError = "download" | "unavailable" | "save";
 export type KnowledgeBaseStatus = { state: "none" | "notIndexed" | "failed" }
-  | { state: "indexing"; done: number; total: number }
-  | { state: "chunked"; files: number; chunks: number; updatedAt: string; truncated: boolean;
+  | { state: "indexing"; phase: "reading" | "model" | "embedding"; done: number; total: number; downloading?: boolean }
+  | ({ state: "chunked"; embedError?: KnowledgeEmbedError } | { state: "indexed" }) & { files: number; chunks: number; updatedAt: string; truncated: boolean;
       noText: number; tooLarge: number; error: number };
 export type KnowledgeBaseEvent = KnowledgeBaseStatus & { agentId: string };
 
@@ -45,9 +46,10 @@ export function parseKnowledgeIndex(value: unknown): KnowledgeIndex | undefined 
   return value as unknown as KnowledgeIndex;
 }
 
-export function knowledgeIndexStatus(index: KnowledgeIndex): KnowledgeBaseStatus {
+export function knowledgeIndexStatus(index: KnowledgeIndex, indexed = false, embedError?: KnowledgeEmbedError): KnowledgeBaseStatus {
   const entries = Object.values(index.files);
-  return { state: "chunked", files: entries.length, chunks: index.chunks.length, updatedAt: index.updatedAt, truncated: index.truncated,
+  return { ...(indexed ? { state: "indexed" as const } : { state: "chunked" as const, ...(embedError ? { embedError } : {}) }),
+    files: entries.length, chunks: index.chunks.length, updatedAt: index.updatedAt, truncated: index.truncated,
     noText: entries.filter((file) => file.status === "noText").length,
     tooLarge: entries.filter((file) => file.status === "tooLarge").length,
     error: entries.filter((file) => file.status === "error").length };

@@ -98,7 +98,8 @@ export class SafeDirectory {
     }
   }
 
-  protected async replaceFiles(directory: string, folder: string, files: Record<string, string>, current: Record<string, string | undefined> = {}, temporaryPrefix = TEMP_PREFIX): Promise<boolean> {
+  protected async replaceFiles(directory: string, folder: string, files: Record<string, string | Uint8Array>, current: Record<string, string | undefined> = {}, temporaryPrefix = TEMP_PREFIX,
+    isCurrent: () => boolean = () => true): Promise<boolean> {
     if (!(await this.stat(folder))?.isDirectory()) throw new StorageError("storage");
     const pending = new Map<string, string>();
     try {
@@ -106,7 +107,7 @@ export class SafeDirectory {
         const path = join(folder, name);
         const info = await lstatIfPresent(path);
         if (info && !info.isFile()) throw new StorageError("storage");
-        const previous = Object.hasOwn(current, name) ? current[name] : info ? await fs.readFile(path, "utf8") : undefined;
+        const previous = Object.hasOwn(current, name) ? current[name] : info && typeof content === "string" ? await fs.readFile(path, "utf8") : undefined;
         if (previous === content) continue;
         const temporary = join(directory, `${temporaryPrefix}${randomUUID()}`);
         pending.set(temporary, path);
@@ -115,6 +116,7 @@ export class SafeDirectory {
       const written = pending.size > 0;
       // Stage every changed file before replacing any original, preserving the supplied order.
       for (const [temporary, path] of pending) {
+        if (!isCurrent()) return false;
         await fs.rename(temporary, path);
         pending.delete(temporary);
       }

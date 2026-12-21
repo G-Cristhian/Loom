@@ -1,9 +1,10 @@
+import { MAX_KNOWLEDGE_FILE_BYTES } from "../src/agents/knowledge-limits.js";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { extractKnowledgeText, MAX_KNOWLEDGE_FILE_BYTES, normalizeKnowledgeText } from "../src/knowledge-extract.js";
+import { extractKnowledgeText, normalizeKnowledgeText } from "../src/knowledge-extract.js";
 let root: string;
 beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-extract-")); });
 afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });

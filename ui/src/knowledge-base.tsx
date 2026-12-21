@@ -1,7 +1,8 @@
+import { MAX_KNOWLEDGE_BASE_FILES } from "../../src/agents/knowledge-limits.js";
 import { useEffect, useRef, useState } from "react";
 import type { KnowledgeBaseStatus } from "../../src/agents/knowledge-index.js";
 import type { SavedAgent } from "../../src/agents/agent.js";
-import { MAX_KNOWLEDGE_BASE_FILES, type KnowledgeBaseListing } from "../../src/agents/knowledge-base.js";
+import type { KnowledgeBaseListing } from "../../src/agents/knowledge-base.js";
 import { S } from "../../src/strings";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
@@ -45,7 +46,8 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
   function applyStatus(value: KnowledgeBaseStatus) {
     if (lastIndexState.current !== undefined && lastIndexState.current !== value.state) {
       if (value.state === "indexing") setStatus(text.indexingStarted);
-      if (lastIndexState.current === "indexing" && value.state === "chunked") setStatus(text.indexingFinished);
+      if (lastIndexState.current === "indexing" && value.state === "indexed") setStatus(text.indexingFinished);
+      if (lastIndexState.current === "indexing" && value.state === "chunked" && value.embedError) setStatus(text.embedError[value.embedError]);
       if (lastIndexState.current === "indexing" && value.state === "failed") setStatus(text.indexError);
     }
     lastIndexState.current = value.state;
@@ -71,7 +73,7 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
       if (cancelled || event.agentId !== agent.id) return;
       received = true; invalidateResponse();
       applyStatus(event);
-      if (event.state === "chunked") setRetry((value) => value + 1);
+      if (event.state === "chunked" || event.state === "indexed") setRetry((value) => value + 1);
     });
     void request(() => window.loom.agents.checkKnowledgeBase(agent.id)).then((value) => {
       if (!cancelled && !received) applyStatus(value);
@@ -111,14 +113,16 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
     {folder && <>
       <p className="mono break-all">{folder}</p>
       <Badge className="self-start">{indexStatus.state === "indexing" ? text.indexing
-        : indexStatus.state === "chunked" ? text.chunked : indexStatus.state === "failed" ? text.failed : text.notIndexed}</Badge>
-      {indexStatus.state === "indexing" && <p className="hint">{text.reading(indexStatus.done, indexStatus.total)}</p>}
-      {indexStatus.state === "chunked" && <>
+        : indexStatus.state === "indexed" ? text.indexed : indexStatus.state === "chunked" ? text.chunked : indexStatus.state === "failed" ? text.failed : text.notIndexed}</Badge>
+      {indexStatus.state === "indexing" && <p className="hint">{indexStatus.phase === "model" ? (indexStatus.downloading ? text.downloading : text.model)
+        : indexStatus.phase === "embedding" ? text.embedding(indexStatus.done, indexStatus.total) : text.reading(indexStatus.done, indexStatus.total)}</p>}
+      {(indexStatus.state === "chunked" || indexStatus.state === "indexed") && <>
         <Hint>{text.chunkSummary(indexStatus.chunks, indexStatus.files)}</Hint>
         {indexStatus.noText > 0 && <Hint>{text.noText(indexStatus.noText)}</Hint>}
         {indexStatus.tooLarge > 0 && <Hint>{text.tooLarge(indexStatus.tooLarge)}</Hint>}
         {indexStatus.error > 0 && <Hint>{text.readErrors(indexStatus.error)}</Hint>}
         {indexStatus.truncated && <Hint>{text.chunkLimit}</Hint>}
+        {indexStatus.state === "chunked" && indexStatus.embedError && <Hint error>{text.embedError[indexStatus.embedError]}</Hint>}
       </>}
       {indexStatus.state === "failed" && <Hint error>{text.indexError}</Hint>}
     </>}

@@ -1,6 +1,7 @@
+import { MAX_KNOWLEDGE_BASE_FILES } from "./agents/knowledge-limits.js";
 import fs from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { knowledgeBaseFileType, MAX_KNOWLEDGE_BASE_ENTRIES, MAX_KNOWLEDGE_BASE_FILES,
+import { knowledgeBaseFileType, MAX_KNOWLEDGE_BASE_ENTRIES,
   type KnowledgeBase, type KnowledgeBaseListing } from "./agents/knowledge-base.js";
 import { record } from "./agents/agent-validation.js";
 import { StorageError } from "./storage-result.js";

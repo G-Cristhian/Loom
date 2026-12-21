@@ -1,3 +1,4 @@
+import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
 import type { KnowledgeBaseStatus } from "../src/agents/knowledge-index.js";
 import fs from "node:fs/promises";
 import { join } from "node:path";
@@ -100,18 +101,23 @@ it("reports missing folders and maps listing errors to a safe storage error", as
 
 it("returns status shapes, requests checks and forces Retry through validated IPC", async () => {
   const knowledge = { status: vi.fn<() => Promise<KnowledgeBaseStatus>>(async () => ({ state: "notIndexed" })),
-    check: vi.fn(async () => ({ state: "indexing" as const, done: 0, total: 1 })) };
+    check: vi.fn(async () => ({ state: "indexing" as const, phase: "reading" as const, done: 0, total: 1 })) };
   const f = ipcFixture({ store, knowledge });
   expect(await f.invoke("agents:knowledgeBaseStatus", "ada")).toEqual({ ok: true, value: { state: "none" } });
   expect(knowledge.status).not.toHaveBeenCalled();
   await store.setKnowledgeBase("ada", join(root, "docs"));
   expect(await f.invoke("agents:knowledgeBaseStatus", "ada")).toEqual({ ok: true, value: { state: "notIndexed" } });
-  expect(await f.invoke("agents:checkKnowledgeBase", "ada")).toEqual({ ok: true, value: { state: "indexing", done: 0, total: 1 } });
+  expect(await f.invoke("agents:checkKnowledgeBase", "ada")).toEqual({ ok: true, value: { state: "indexing", phase: "reading", done: 0, total: 1 } });
   expect(knowledge.check).toHaveBeenLastCalledWith("ada", false);
   await f.invoke("agents:reindexKnowledgeBase", "ada"); expect(knowledge.check).toHaveBeenLastCalledWith("ada", true);
   const status = { state: "chunked", files: 4, chunks: 2, updatedAt: new Date().toISOString(), truncated: true, noText: 1, tooLarge: 1, error: 1 };
   knowledge.status.mockResolvedValueOnce(status as KnowledgeBaseStatus);
   expect(await f.invoke("agents:knowledgeBaseStatus", "ada")).toEqual({ ok: true, value: status });
+  for (const value of [{ ...status, state: "indexed" }, { ...status, embedError: "download" }, { ...status, embedError: "unavailable" }, { ...status, embedError: "save" },
+    { state: "indexing", phase: "model", done: 0, total: 1000 }, { state: "indexing", phase: "embedding", done: 32, total: 1000 }]) {
+    knowledge.status.mockResolvedValueOnce(value as KnowledgeBaseStatus);
+    expect(await f.invoke("agents:knowledgeBaseStatus", "ada")).toEqual({ ok: true, value });
+  }
   knowledge.status.mockResolvedValueOnce({ state: "failed" });
   expect(await f.invoke("agents:knowledgeBaseStatus", "ada")).toEqual({ ok: true, value: { state: "failed" } });
 });
@@ -150,7 +156,7 @@ it("reads the agent once per status call and reuses the parsed index for status 
   await store.setKnowledgeBase("ada", folder); await store.writeKnowledgeIndex("ada", await buildKnowledgeIndex(folder), () => true);
   // A new store exercises the cold disk read, then the same-session cache.
   store = new AgentFileStore(root, fakeKeychain(), root);
-  const knowledge = new KnowledgeJobs(store), f = ipcFixture({ store, knowledge });
+  const knowledge = new KnowledgeJobs(store, fakeEmbedder()), f = ipcFixture({ store, knowledge });
   const get = vi.spyOn(store, "get"), read = vi.spyOn(fs, "readFile");
   try {
     for (let n = 0; n < 2; n++) {

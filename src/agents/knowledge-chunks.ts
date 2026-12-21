@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 
 import { CHUNK_SIZE } from "./knowledge-limits.js";
-export { MAX_KNOWLEDGE_CHUNKS, CHUNK_SIZE } from "./knowledge-limits.js";
 const CHUNK_BOUNDARY_WINDOW = 100;
 export const CHUNK_OVERLAP = 50;
 export interface KnowledgeChunk { id: string; file: string; index: number; text: string }

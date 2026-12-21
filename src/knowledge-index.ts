@@ -1,7 +1,8 @@
+import { MAX_KNOWLEDGE_CHUNKS } from "./agents/knowledge-limits.js";
 import type { KnowledgeBaseListing } from "./agents/knowledge-base.js";
 import { listKnowledgeBaseFiles } from "./knowledge-base-files.js";
 import { extractKnowledgeText } from "./knowledge-extract.js";
-import { knowledgeChunks, MAX_KNOWLEDGE_CHUNKS, type KnowledgeChunk } from "./agents/knowledge-chunks.js";
+import { knowledgeChunks, type KnowledgeChunk } from "./agents/knowledge-chunks.js";
 import { knowledgeFileReusable, type KnowledgeIndex } from "./agents/knowledge-index.js";
 
 /** Plain worker logic, with injectable extraction for incremental tests. */
