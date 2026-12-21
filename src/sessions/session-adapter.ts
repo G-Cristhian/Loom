@@ -1,4 +1,5 @@
 import { validTokenCount } from "./session-usage.js";
+import type { SessionImageInput } from "./session-images.js";
 
 export type RunnerEvent =
   | { type: "cliId"; id: unknown }
@@ -11,7 +12,10 @@ export function usageEvents(tokensIn: unknown, tokensOut: unknown, model?: strin
   return validTokenCount(tokensIn) && validTokenCount(tokensOut)
     ? [{ type: "usage", tokensIn, tokensOut, ...(model === undefined ? {} : { model }) }] : [];
 }
-export interface TurnConfig { prompt: string; model: string; cwd: string; cliSessionId?: string }
+export interface TurnConfig {
+  prompt: string; model: string; cwd: string; cliSessionId?: string;
+  images?: SessionImageInput[]; imageDirectory?: string; imagePaths?: string[];
+}
 export type CliResolution = { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
 export interface SessionAdapter {
   status(): Promise<{ installed: boolean; ready: boolean }>;

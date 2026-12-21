@@ -12,6 +12,7 @@ import { NEW_AGENT_ROUTE, NEW_SESSION_ROUTE, sessionPath } from "../lib/hash-rou
 import { sessionAgent } from "../lib/session-agent";
 import { Composer, SessionError } from "./session-chat";
 import { useGeminiConnection } from "./use-gemini-connection";
+import { supportsImages } from "../../../src/agents/agent-data";
 
 export function SessionLauncher({ profile, agents, projects, templates, loading, resourcesError, sending, error, onSend, continuation }: {
   profile?: Profile; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loading: boolean; resourcesError: boolean;
@@ -80,7 +81,9 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
     {gemini.error === "failed" ? <RetryHint onRetry={gemini.retry}>{S.settings.geminiKey.loadError}</RetryHint>
       : gemini.error && <SessionError code={gemini.error} agentId={agentId} backend="gemini" />}
     <Composer value={text} onChange={changeText} disabled={sending || gemini.checking || !!gemini.error} canSend={!!agent}
-      onSend={(text) => onSend({ agentId, ...(projectId && projects.some((project) => project.id === projectId) ? { projectId } : {}), text,
+      imagesSupported={!!agent && supportsImages(agent.backend.id, agent.backend.model)}
+      onSend={(text, images) => onSend({ agentId, ...(projectId && projects.some((project) => project.id === projectId) ? { projectId } : {}), text,
+        ...(images?.length ? { images } : {}),
         ...(continuation ? { continueFrom: continuation.id } : {}) })} />
   </>;
   return <div className="session-center"><Card className="panel session-launcher"><h1 ref={heading} tabIndex={-1}>{S.sessions.launcher}</h1>

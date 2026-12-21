@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Profile } from "../../../src/profile/profile";
 import { S } from "../../../src/strings";
+import { sessionErrors } from "../../../src/agents/import-review";
 import { sessionSummary, type Session, type SessionInput, type SessionMessage, type SessionSummary } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
 import type { SavedProject } from "../../../src/projects/project";
@@ -142,7 +143,7 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
     try {
       const result = await sendSession(isLauncher ? null : id, input);
       if ("error" in result) {
-        if (route.current === previousRoute) setSendError(S.sessions.errors[result.error]);
+        if (route.current === previousRoute) setSendError(sessionErrors[result.error]);
         return false;
       }
       if (route.current === previousRoute) {
@@ -151,8 +152,8 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
       }
       return true;
     } catch (error) {
-      if (route.current === previousRoute) setSendError(error instanceof StorageError && error.code === "continuationUnavailable"
-        ? S.sessions.continue.loadError : S.sessions.errors.failed);
+      if (route.current === previousRoute) setSendError(error instanceof StorageError && error.code === "imagesUnsupported" ? S.sessions.images.unsupported
+        : error instanceof StorageError && error.code === "continuationUnavailable" ? S.sessions.continue.loadError : S.sessions.errors.failed);
       return false;
     }
     finally { pending.current = false; setSending(false); }
@@ -176,11 +177,12 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
       setSession((current) => current?.id === saved.id ? { ...current, tags: saved.tags } : current);
       setItems((current) => current.map((item) => item.id === saved.id ? { ...item, tags: saved.tags } : item));
     }}
-    agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError}
+    agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError} sendError={sendError}
     onCompare={(button) => { compareTrigger.current = button; setCompareOpen(true); }}
     onContinue={() => navigate(sessionContinuePath(id))}
     onReload={(saved) => { if (route.current === saved.id) setSession(saved); patchRow(saved); }}
-    onSend={(text) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text })} />;
+    onSend={(text, images) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text,
+      ...(images?.length ? { images } : {}) })} />;
   else if (loadingSession) pane = <EmptyState><Hint>{S.sessions.loading}</Hint></EmptyState>;
   const project = projects.find((item) => item.id === session?.projectId);
   if (!isLauncher && !loadError && session?.id === id && project?.localPath?.trim()) {

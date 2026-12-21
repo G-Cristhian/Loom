@@ -16,9 +16,11 @@ import * as keychainModule from "../src/keychain.js";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import * as geminiModule from "../src/gemini-cli.js";
+import * as imageFiles from "../src/session-image-files.js";
 import { runDesktop } from "../src/desktop.js";
 import { scheduleInput } from "./schedule-fixtures.js";
 import { S } from "../src/strings.js";
+import { pathToFileURL } from "node:url";
 
 let root: string;
 let createScheduler: MockInstance<typeof schedulerModule.createScheduler>;
@@ -46,7 +48,7 @@ function fixture() {
       isDestroyed: () => this.destroyed,
       mainFrame: { url: "" },
       setWindowOpenHandler: vi.fn(),
-      session: { setPermissionRequestHandler: vi.fn() },
+      session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() },
     });
     destroyed = false;
     minimized = false;
@@ -80,6 +82,7 @@ const signals = ["SIGINT", "SIGTERM"] as const;
 let originalSignals: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-desktop-"));
+  vi.spyOn(imageFiles, "sweepImageDirectories").mockResolvedValue();
   vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
   vi.spyOn(claudeModule, "createClaudeCli").mockReturnValue(claudeFixture().cli);
   vi.spyOn(codexModule, "createCodexCli").mockReturnValue(codexFixture().cli);
@@ -141,7 +144,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(await fs.readdir(join(root, "Loom", "schedules"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "templates"))).toEqual([]);
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
-    "agents:list", "agents:save", "agents:delete", "agents:readMemory", "agents:saveMemory", "agents:addContextFiles", "agents:removeContextFile", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete", "projects:addContextFiles", "projects:removeContextFile", "editor:list", "editor:read", "editor:write", "contextFiles:status",
+    "agents:list", "agents:save", "agents:delete", "agents:readMemory", "agents:saveMemory", "agents:addContextFiles", "agents:removeContextFile", "agents:export", "agents:pickImport", "agents:previewImport", "agents:import", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete", "projects:addContextFiles", "projects:removeContextFile", "editor:list", "editor:read", "editor:write", "contextFiles:status",
     "templates:list", "templates:save", "templates:delete",
     "profile:get", "profile:save", "profile:storage", "profile:export",
     "teams:list", "teams:create", "teams:update", "teams:delete",
@@ -150,7 +153,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
-    "sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:updateMemory", "sessions:send", "sessions:setTags", "sessions:export",
+    "sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:attachment", "sessions:updateMemory", "sessions:send", "sessions:setTags", "sessions:export",
     "share:start", "share:stop", "share:status",
     "links:open",
     "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
@@ -216,6 +219,46 @@ it("quits before readiness or window creation when the single-instance lock fail
   expect(f.Window.instances).toHaveLength(0);
   expect(f.loadFile).not.toHaveBeenCalled();
   expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
+});
+
+it("restricts media checks and requests to main-page audio while preserving other main-window checks", async () => {
+  const f = fixture();
+  await runDesktop(f.electron);
+  const contents = f.Window.instances[0].webContents;
+  const request = contents.session.setPermissionRequestHandler.mock.calls[0][0];
+  const check = contents.session.setPermissionCheckHandler.mock.calls[0][0];
+  expect(contents.session.setPermissionCheckHandler.mock.invocationCallOrder[0]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
+  const page = pathToFileURL(f.loadFile.mock.calls[0][0]).href;
+  const base = { contents, permission: "media", requestingUrl: `${page}?theme=dark#/sessions/new`, origin: "file://", mediaTypes: ["audio"], mediaType: "audio", isMainFrame: true, allowed: true };
+  const cases = [
+    base,
+    { ...base, isMainFrame: false, allowed: false },
+    { ...base, mediaTypes: ["video"], mediaType: "video", allowed: false },
+    { ...base, mediaTypes: ["audio", "video"], mediaType: "unknown", allowed: false },
+    { ...base, mediaTypes: [], mediaType: undefined, allowed: false },
+    { ...base, mediaTypes: undefined, mediaType: "unknown", allowed: false },
+    { ...base, requestingUrl: "https://example.com/", origin: "https://example.com", allowed: false },
+    { ...base, requestingUrl: "file:///tmp/other.html", allowed: false },
+    { ...base, requestingUrl: undefined, allowed: false },
+    { ...base, origin: "https://example.com", allowed: false },
+    { ...base, contents: null, allowed: false },
+    { ...base, contents: new f.Window({}).webContents, allowed: false },
+  ];
+  for (const row of cases) {
+    const callback = vi.fn();
+    request(row.contents, row.permission, callback, { isMainFrame: row.isMainFrame, requestingUrl: row.requestingUrl, securityOrigin: row.origin, mediaTypes: row.mediaTypes });
+    expect(callback).toHaveBeenCalledExactlyOnceWith(row.allowed);
+    expect(check(row.contents, row.permission, row.origin, { isMainFrame: row.isMainFrame, requestingUrl: row.requestingUrl, mediaType: row.mediaType })).toBe(row.allowed);
+  }
+  for (const permission of ["clipboard-sanitized-write", "geolocation", "notifications", "display-capture", "camera"]) {
+    for (const sender of [contents, new f.Window({}).webContents, null]) {
+      const callback = vi.fn();
+      const details = { isMainFrame: true, requestingUrl: base.requestingUrl, mediaTypes: ["audio"] };
+      request(sender, permission, callback, details);
+      expect(callback).toHaveBeenCalledExactlyOnceWith(false);
+      expect(check(sender, permission, base.origin, details)).toBe(sender === contents);
+    }
+  }
 });
 
 it("reports a failed load with fixed wording and exits without showing the window", async () => {
@@ -468,4 +511,42 @@ it.each(["quit", "window"])("stops sharing on %s and waits for shutdown before q
   expect(f.app.quit).not.toHaveBeenCalled();
   finish();
   if (kind === "quit") await vi.waitFor(() => expect(f.app.quit).toHaveBeenCalledOnce());
+});
+
+it("starts the image sweep without waiting for cleanup", async () => {
+  let finish!: () => void;
+  vi.mocked(imageFiles.sweepImageDirectories).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const f = fixture(); await runDesktop(f.electron);
+  expect(imageFiles.sweepImageDirectories).toHaveBeenCalledOnce();
+  expect(f.Window.instances[0].show).toHaveBeenCalledOnce();
+  expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
+  finish();
+});
+it.each([false, true])("waits for session image cleanup under the same five-second quit cap, timeout %s", async (timeout) => {
+  vi.useFakeTimers();
+  createScheduler.mockReturnValueOnce({ ...schedulerControls(), start: vi.fn(async () => {}), stop: vi.fn(async () => {}) });
+  vi.spyOn(workflowRunnerModule, "createWorkflowRunner").mockReturnValueOnce({ continue: vi.fn(), stopRun: vi.fn(), run: vi.fn(), isRunning: vi.fn(() => false), stop: vi.fn(async () => {}) });
+  const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
+  const f = fixture(); await runDesktop(f.electron);
+  const runner = createRunner.mock.results[0].value;
+  const busy = vi.spyOn(runner, "busy").mockReturnValue(true);
+  const stopAll = vi.spyOn(runner, "stopAll");
+  f.app.emit("before-quit", { preventDefault: vi.fn() });
+  expect(stopAll).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(4999); expect(f.app.quit).not.toHaveBeenCalled();
+  if (!timeout) busy.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(1); expect(f.app.quit).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("quits promptly when session cleanup finishes before the cap", async () => {
+  vi.useFakeTimers();
+  createScheduler.mockReturnValueOnce({ ...schedulerControls(), start: vi.fn(async () => {}), stop: vi.fn(async () => {}) });
+  const createRunner = vi.spyOn(sessionModule, "createSessionRunner");
+  const f = fixture(); await runDesktop(f.electron);
+  const busy = vi.spyOn(createRunner.mock.results[0].value, "busy").mockReturnValue(true);
+  f.app.emit("before-quit", { preventDefault: vi.fn() });
+  await vi.advanceTimersByTimeAsync(100); expect(f.app.quit).not.toHaveBeenCalled();
+  busy.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(25); expect(f.app.quit).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
 });

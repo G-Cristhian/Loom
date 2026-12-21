@@ -4,6 +4,7 @@ import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-vali
 import { normalizeUsage, type SessionUsage } from "./session-usage.js";
 import { MAX_TOOL_INPUT, MAX_TOOL_OUTPUT, type CustomTool, type ToolStatus } from "../tools/custom-tool.js";
 import { normalizeSessionTags } from "./session-tags.js";
+import { imageInputs, messageAttachments, type SessionAttachment, type SessionImageInput } from "./session-images.js";
 
 export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
@@ -11,7 +12,7 @@ export const MAX_SESSION_MESSAGES = 1_000;
 export const MAX_NOTICE_TEXT = 1_000;
 export const MAX_CONTINUATION_CONTEXT = 40_000;
 export type SessionMessage = { id: string; text: string; createdAt: string } & (
-  { role: "user" | "notice"; failed?: never } | { role: "agent"; failed?: true }
+  { role: "user"; failed?: never; attachments?: SessionAttachment[] } | { role: "notice"; failed?: never } | { role: "agent"; failed?: true }
   | { role: "tool"; failed?: never; tool: { name: string; type: CustomTool["type"]; input?: string; status: ToolStatus; detail?: string; durationMs: number } }
 );
 export interface Session {
@@ -29,11 +30,11 @@ export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "pro
   tags?: string[];
 };
 export interface CachedSessionSummary { summary: SessionSummary; unansweredRunStarted?: string; unansweredRunUpdatedAt?: string }
-export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
+export type SessionSendResult = { sessionId: string } | { error: "unsupported" | "importedReviewRequired" };
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
-export interface SessionInput { agentId: string; projectId?: string; text: string; continueFrom?: string }
-export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy" | "continuationTooLarge";
+export interface SessionInput { agentId: string; projectId?: string; text: string; continueFrom?: string; images?: SessionImageInput[] }
+export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy" | "continuationTooLarge" | "importedReviewRequired";
 export type SessionEvent = { sessionId: string } & (
   { type: "started" } | { type: "delta"; text: string; replace?: true } | { type: "message"; message: SessionMessage }
   | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode }
@@ -55,10 +56,12 @@ export function sessionInput(input: unknown): SessionInput {
   const raw = object(input);
   return { agentId: sessionId(raw.agentId), text: sessionText(raw.text),
     ...(raw.continueFrom === undefined ? {} : { continueFrom: sessionId(raw.continueFrom) }),
-    ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }) };
+    ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }),
+    ...(raw.images === undefined ? {} : { images: imageInputs(raw.images) }) };
 }
 export function normalizeMessage(input: unknown): SessionMessage {
   const raw = object(input);
+  if (raw.attachments !== undefined && raw.role !== "user") throw new StorageError("invalid");
   if (raw.role === "tool") {
     const tool = object(raw.tool);
     if (raw.failed !== undefined || typeof raw.text !== "string" || new TextEncoder().encode(raw.text).length > MAX_TOOL_OUTPUT
@@ -76,7 +79,9 @@ export function normalizeMessage(input: unknown): SessionMessage {
   if (raw.failed !== undefined && (raw.failed !== true || raw.role !== "agent")) throw new StorageError("invalid");
   const base = { id: sessionId(raw.id), text: sessionText(raw.text, raw.role === "notice" ? MAX_NOTICE_TEXT : raw.role === "user" ? MAX_MESSAGE_TEXT : MAX_REPLY_TEXT),
     createdAt: normalizeCreatedAt(raw.createdAt) };
-  return raw.role === "agent" ? { ...base, role: "agent", ...(raw.failed ? { failed: true } : {}) } : { ...base, role: raw.role };
+  return raw.role === "agent" ? { ...base, role: "agent", ...(raw.failed ? { failed: true } : {}) }
+    : raw.role === "user" ? { ...base, role: "user", ...(raw.attachments === undefined ? {} : { attachments: messageAttachments(raw.attachments, base.id) }) }
+    : { ...base, role: raw.role };
 }
 export function normalizeSession(input: unknown): Session {
   const raw = object(input);

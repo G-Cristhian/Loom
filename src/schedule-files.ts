@@ -119,6 +119,19 @@ export class ScheduleFileStore extends SafeDirectory {
   async create(input: unknown): Promise<SavedSchedule> {
     const normalized = normalizeSchedule(input);
     await this.validateOutputProject(normalized);
+    return this.createNormalized(normalized);
+  }
+  // Imported schedules have no project, so file output has no safe destination.
+  async importDisabled(input: unknown): Promise<SavedSchedule> {
+    const normalized = normalizeSchedule(input);
+    if (normalized.enabled || normalized.projectId || normalized.output?.webhook) throw new StorageError("invalid");
+    if (normalized.output) {
+      const { notify } = normalized.output;
+      normalized.output = notify === undefined ? undefined : { notify };
+    }
+    return this.createNormalized(normalized);
+  }
+  private createNormalized(normalized: ScheduleSaveInput): Promise<SavedSchedule> {
     return this.queued(async () => {
       const slug = nameSlug(normalized.name, "schedule");
       // The create form owns the /new route.

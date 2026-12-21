@@ -7,6 +7,7 @@ import { Badge } from "./components/ui/badge";
 import { NewAgent } from "./new-agent";
 import { AgentEdit } from "./agent-edit";
 import { AgentProfile } from "./agent-profile";
+import { ImportAgents } from "./transfer/import-agents";
 import { ProjectCreator } from "./project-creator";
 import { ProjectDetail } from "./project-detail";
 import { DeleteConfirmation } from "./delete-confirmation";
@@ -315,6 +316,10 @@ export function App() {
     </>;
   }
 
+  if (router.route === "#/agents") content = <ImportAgents onImported={async () => {
+    const saved = await listAgents(); setAgents(saved); setLoadError(false);
+  }}>{content}</ImportAgents>;
+
   return (
     <div className="app-shell">
       <header className="app-topbar">
@@ -349,6 +354,7 @@ export function App() {
                   <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
                   <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
                   <Badge>{modelLabel(agent.backend)}</Badge>
+                  {agent.imported && <Badge>{S.transfer.imported}</Badge>}
                 </Card>
               </LibraryLink>
             </li>)}

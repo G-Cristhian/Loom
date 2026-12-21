@@ -13,13 +13,14 @@ function fixture() {
   const store = new SessionFileStore(root);
   const sessions = { clear: vi.fn(async () => {}), list: vi.fn(async () => []), search: vi.fn(async (query: unknown) => store.search(query)),
     setTags: vi.fn((id: unknown, tags: unknown) => store.setTags(id, tags)),
+    attachment: vi.fn((id: unknown, file: unknown) => store.attachment(id, file)),
     get: vi.fn(async () => { throw new Error("private path"); }) };
   const sessionRunner = fakeSessionRunner();
   return { ...ipcFixture({ sessions, sessionRunner }), sessions, sessionRunner };
 }
 it("registers session channels and sends events only to the registered window", async () => {
   const f = fixture();
-  expect([...f.handlers.keys()]).toEqual(["sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:updateMemory", "sessions:send", "sessions:setTags"]);
+  expect([...f.handlers.keys()]).toEqual(["sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:attachment", "sessions:updateMemory", "sessions:send", "sessions:setTags"]);
   expect(await f.invoke("sessions:list")).toEqual({ ok: true, value: [] });
   expect(await f.invoke("sessions:search", "  Hello world  ")).toEqual({ ok: true, value: { results: [], more: false } });
   expect(f.sessions.search).toHaveBeenCalledExactlyOnceWith("  Hello world  ");

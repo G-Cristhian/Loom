@@ -6,6 +6,7 @@ import { BACKENDS, backendFor, type AgentColor, type BackendId, type HarnessBloc
 export type Harness = Record<HarnessBlock, string>;
 
 export interface Agent {
+  imported?: true;
   id: string;
   identity: { name: string; role: string; color: AgentColor };
   backend: { id: BackendId; model: string; authMethod?: "cli" };
@@ -24,7 +25,7 @@ export interface Agent {
   hasApiKey: boolean;
 }
 
-export type AgentDraft = Omit<Agent, "id" | "createdAt" | "hasApiKey">;
+export type AgentDraft = Omit<Agent, "id" | "createdAt" | "hasApiKey" | "imported">;
 
 export type AgentInput = AgentDraft | Agent;
 

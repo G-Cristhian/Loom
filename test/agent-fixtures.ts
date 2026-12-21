@@ -15,6 +15,7 @@ import { vi } from "vitest";
 import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type SavedAgent } from "../src/agents/agent.js";
 import type { StorageResult } from "../src/storage-result.js";
 import { registerAgentHandlers } from "../src/agent-ipc.js";
+import { registerAgentTransferHandlers } from "../src/agent-transfer-ipc.js";
 import { registerProjectHandlers } from "../src/project-ipc.js";
 import { registerEditorHandlers } from "../src/project-editor-ipc.js";
 import { ProjectEditorStore } from "../src/project-editor.js";
@@ -68,7 +69,8 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, projects, templates, teams, workflows, workflowRunner, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile, links }: {
+export function ipcFixture({ store, transfer, projects, templates, teams, workflows, workflowRunner, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile, links }: {
+  transfer?: Omit<Parameters<typeof registerAgentTransferHandlers>[2], "window" | "dialog">;
   links?: boolean;
   profile?: Omit<Parameters<typeof registerProfileHandlers>[2], "window" | "dialog">;
   settings?: Omit<Parameters<typeof registerSettingsHandlers>[2], "shell" | "window" | "dialog">;
@@ -95,6 +97,7 @@ export function ipcFixture({ store, projects, templates, teams, workflows, workf
   const window = Object.assign(new EventEmitter(), { webContents: contents }) as unknown as BrowserWindow;
   const dialog = { showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })), showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
   if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog });
+  if (transfer) registerAgentTransferHandlers(ipcMain, contents as unknown as WebContents, { ...transfer, window, dialog });
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects, { window, dialog });
   if (projects) registerEditorHandlers(ipcMain, contents as unknown as WebContents, new ProjectEditorStore(projects));
   if (store || projects) registerContextFilesHandlers(ipcMain, contents as unknown as WebContents, { agent: store, project: projects });

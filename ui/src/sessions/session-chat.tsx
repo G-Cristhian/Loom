@@ -1,7 +1,8 @@
-import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useRef, useState } from "react";
 import { hasToolType } from "../../../src/tools/custom-tool";
 import { S } from "../../../src/strings";
 import { MAX_MESSAGE_TEXT, sessionAtLimit, type Session, type SessionErrorCode, type SessionMessage } from "../../../src/sessions/session";
+import { sessionErrors } from "../../../src/agents/import-review";
 import type { SavedAgent } from "../../../src/agents/agent";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
@@ -19,6 +20,11 @@ import { SessionExportControl } from "./session-export-control";
 import { SessionOrigin } from "./session-origin";
 import { SessionTags } from "./session-tags";
 import type { SessionSummary } from "../../../src/sessions/session";
+import { supportsImages } from "../../../src/agents/agent-data";
+import type { SessionImageInput } from "../../../src/sessions/session-images";
+import { ImageAttachments, MessageImages } from "./image-attachments";
+import { useDictation } from "./use-dictation";
+import { DictationButton } from "./dictation-button";
 
 const MarkdownReply = lazy(() => import("./markdown-reply").then((module) => ({ default: module.MarkdownReply })));
 export const STREAMING_MARKDOWN_LIMIT = 20_000;
@@ -51,28 +57,48 @@ export function SessionError({ code, agentId, backend }: { code: SessionErrorCod
       }}>{S.sessions.gemini.install}</a>}
     {installError && <Hint error>{S.backend.cli.installError}</Hint>}
   </div>;
-  return <div><Hint error>{S.sessions.errors[code]}</Hint>
+  return <div><Hint error>{sessionErrors[code]}</Hint>
+    {code === "importedReviewRequired" && <a className="underline" href={agentPath(agentId, true)}>{S.common.editAgent}</a>}
     {(code === "notInstalled" || code === "notConnected") && <a className="underline" href={agentPath(agentId, true)}>{S.sessions.backend}</a>}
   </div>;
 }
-export function Composer({ disabled, canSend = true, onSend, value, onChange }: {
-  disabled: boolean; canSend?: boolean; onSend: (text: string) => Promise<boolean>;
+export function Composer({ disabled, canSend = true, onSend, value, onChange, imagesSupported = false }: {
+  disabled: boolean; canSend?: boolean; onSend: (text: string, images?: SessionImageInput[]) => Promise<boolean>;
   value?: string; onChange?: (text: string) => void;
+  imagesSupported?: boolean;
 }) {
   const [draft, setDraft] = useState("");
+  const [images, setImages] = useState<SessionImageInput[]>([]);
+  const [reading, setReading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const pending = useRef(false);
+  const hintId = useId();
+  const messageField = useRef<HTMLTextAreaElement>(null);
+  const blocked = !imagesSupported && images.length > 0;
   const text = value ?? draft;
   function setText(next: string) { if (value === undefined) setDraft(next); onChange?.(next); }
+  const dictation = useDictation({ textarea: messageField, text, onChange: setText, maxLength: MAX_MESSAGE_TEXT, disabled: disabled || sending });
   async function send() {
-    if (disabled || !canSend || !text.trim()) return;
-    if (await onSend(text)) setText("");
+    if (disabled || pending.current || reading || blocked || !canSend || !text.trim()) return;
+    dictation.stop(true);
+    dictation.clearMessage();
+    pending.current = true; setSending(true);
+    try {
+      if (await (images.length ? onSend(text, images) : onSend(text))) { setText(""); setImages([]); }
+    } finally { pending.current = false; setSending(false); }
   }
   return <form className="session-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-    <Textarea aria-label={S.sessions.message} placeholder={S.sessions.placeholder} maxLength={MAX_MESSAGE_TEXT}
-      disabled={disabled} value={text} onChange={(event) => setText(event.target.value)}
+    <Textarea ref={messageField} aria-label={S.sessions.message} placeholder={S.sessions.placeholder} maxLength={MAX_MESSAGE_TEXT}
+      disabled={disabled || sending} value={text} onChange={(event) => setText(event.target.value)}
+      onSelect={dictation.saveSelection}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
       }} />
-    <Button type="submit" disabled={disabled || !canSend || !text.trim()}>{S.sessions.send}</Button>
+    <ImageAttachments images={images} onChange={setImages} supported={imagesSupported} disabled={disabled || sending} hintId={hintId} reading={reading} onReading={setReading} messageField={messageField}>
+      <DictationButton dictation={dictation} />
+    </ImageAttachments>
+    <Button type="submit" disabled={disabled || sending || reading || blocked || !canSend || !text.trim()}
+      aria-describedby={blocked ? hintId : undefined}>{S.sessions.send}</Button>
   </form>;
 }
 const Reply = memo(function Reply({ message, name, source }: { message: SessionMessage; name: string; source: boolean }) {
@@ -90,7 +116,7 @@ const Reply = memo(function Reply({ message, name, source }: { message: SessionM
     {failed && <Hint error>{S.sessions.copyError}</Hint>}
   </article>;
 });
-const Message = memo(function Message({ message, name, source }: { message: SessionMessage; name: string; source: boolean }) {
+const Message = memo(function Message({ message, name, source, sessionId }: { message: SessionMessage; name: string; source: boolean; sessionId: string }) {
   if (message.role === "notice") return <p className="text-muted-foreground text-sm truncate" title={message.text}>{message.text}</p>;
   if (message.role === "tool") return <details className="rounded-md border p-3" aria-label={S.tools.custom.row(message.tool.name)}>
     <summary className="cursor-pointer break-words">
@@ -100,16 +126,20 @@ const Message = memo(function Message({ message, name, source }: { message: Sess
     {message.tool.input !== undefined && <div><h4>{S.tools.custom.input}</h4><pre className="whitespace-pre-wrap break-words font-mono text-sm">{message.tool.input}</pre></div>}
     <div><h4>{S.tools.custom.output}</h4><pre className="whitespace-pre-wrap break-words font-mono text-sm">{message.text}</pre></div>
   </details>;
-  return message.role === "user" ? <p className="session-user profile-text">{message.text}</p> : <Reply message={message} name={name} source={source} />;
+  return message.role === "user" ? <div className="session-user">
+    {!!message.attachments?.length && <MessageImages sessionId={sessionId} attachments={message.attachments} />}
+    <p className="profile-text">{message.text}</p>
+  </div> : <Reply message={message} name={name} source={source} />;
 });
-export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare, onContinue, sessions = [], onTagsSaved }: {
+export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare, onContinue, sessions = [], onTagsSaved, sendError }: {
   session: Session; agent?: SavedAgent; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
-  onSend: (text: string) => Promise<boolean>; error: boolean;
+  onSend: (text: string, images?: SessionImageInput[]) => Promise<boolean>; error: boolean;
   onReload?: (session: Session) => void;
   onCompare?: (button: HTMLButtonElement) => void;
   onContinue?: () => void;
   sessions?: SessionSummary[];
   onTagsSaved?: (session: Session) => void;
+  sendError?: string;
 }) {
   const feed = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -127,7 +157,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
       try { onReload?.(await getSession(session.id)); }
       catch { /* Keep the successful outcome; the next session load can show the notice. */ }
     } catch (error) {
-      setMemoryError(error instanceof StorageError && Object.hasOwn(S.sessions.errors, error.code) ? error.code as SessionErrorCode : "storage");
+      setMemoryError(error instanceof StorageError && Object.hasOwn(sessionErrors, error.code) ? error.code as SessionErrorCode : "storage");
     } finally { memoryPending.current = false; setUpdatingMemory(false); }
   }
   const [streamingTooLong, setStreamingTooLong] = useState(false);
@@ -182,7 +212,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
       const element = feed.current!;
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 64;
     }}>
-      {session.messages.map((message) => <Message key={message.id} message={message} name={session.agentName} source={source} />)}
+      {session.messages.map((message) => <Message key={message.id} message={message} sessionId={session.id} name={session.agentName} source={source} />)}
       {turn?.running && <article className="session-reply"><strong>{session.agentName}</strong>
         {plainStreaming ? <p className="profile-text">{visibleStreaming}<span className="session-pulse" role="status" aria-label={S.sessions.running} /></p>
           : <><FormattedReply text={visibleStreaming} /><span className="session-pulse" role="status" aria-label={S.sessions.running} /></>}
@@ -197,11 +227,11 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
       {atLimit && <Hint>{S.sessions.limit}</Hint>}
       {gemini.error === "failed" ? <RetryHint onRetry={gemini.retry}>{S.settings.geminiKey.loadError}</RetryHint>
         : connectionError && <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />}
-      {error && <Hint error>{S.sessions.errors.failed}</Hint>}
+      {error && <Hint error>{sendError ?? S.sessions.errors.failed}</Hint>}
       <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || updatingMemory || atLimit || gemini.checking || !!gemini.error
-        || (isGemini && connectionError === "notInstalled")} onSend={(text) => {
+        || (isGemini && connectionError === "notInstalled")} imagesSupported={!!agent && supportsImages(agent.backend.id, agent.backend.model)} onSend={(text, images) => {
           setMemoryStatus(""); setMemoryError(undefined);
-          return onSend(text);
+          return images?.length ? onSend(text, images) : onSend(text);
         }} />
     </div>
   </div>;

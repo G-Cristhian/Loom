@@ -11,6 +11,7 @@ import { registerTemplateHandlers } from "./template-ipc.js";
 import { SettingsFileStore } from "./settings-files.js";
 import { registerSettingsHandlers } from "./settings-ipc.js";
 import { SessionFileStore } from "./session-files.js";
+import { sweepImageDirectories } from "./session-image-files.js";
 import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
 import { createSessionShareServer } from "./session-share-server.js";
@@ -22,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { AgentFileStore } from "./agent-files.js";
 import { registerAgentHandlers } from "./agent-ipc.js";
+import { registerAgentTransferHandlers } from "./agent-transfer-ipc.js";
 import { ProjectFileStore } from "./project-files.js";
 import { registerProjectHandlers } from "./project-ipc.js";
 import { ProjectEditorStore } from "./project-editor.js";
@@ -40,6 +42,7 @@ import { createGeminiKey } from "./gemini-key.js";
 import { createGeminiCli } from "./gemini-cli.js";
 import { registerGeminiHandlers } from "./gemini-ipc.js";
 import { S } from "./strings.js";
+import { allowAudioPermission } from "./media-permission.js";
 
 type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell" | "Notification">;
 
@@ -49,6 +52,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     app.quit();
     return;
   }
+  void sweepImageDirectories();
   let window: Electron.BrowserWindow | undefined;
   const notifications = new Set<Electron.Notification>();
   let closing = false;
@@ -125,13 +129,19 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       event.preventDefault();
       if (closing) { app.exit(0); return; }
       closing = true;
-      const stopped = Promise.allSettled([scheduler.stop(), workflowRunner.stop(), share.stop()]);
+      const servicesStopped = [scheduler.stop(), workflowRunner.stop(), share.stop()];
       sessionRunner.stopAll();
+      let idleTimer: ReturnType<typeof setInterval> | undefined;
+      const sessionsStopped = new Promise<void>((resolve) => {
+        if (!sessionRunner.busy()) { resolve(); return; }
+        idleTimer = setInterval(() => { if (!sessionRunner.busy()) resolve(); }, 25);
+      });
+      const stopped = Promise.allSettled([...servicesStopped, sessionsStopped]);
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
-      // Give cancelled turns up to five seconds to save their run logs.
+      // Share one five-second cap for image cleanup and session, schedule and workflow saves.
       let timer: ReturnType<typeof setTimeout>;
       const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); });
-      const quit = () => { clearTimeout(timer); readyToQuit = true; app.quit(); };
+      const quit = () => { clearInterval(idleTimer); clearTimeout(timer); readyToQuit = true; app.quit(); };
       void Promise.race([stopped, timeout]).then(quit, quit);
     });
     await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), workflows.initialize(), schedules.initialize(), sessions.initialize(), state.initialize()]);
@@ -153,6 +163,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     });
     const page = new URL("./ui/index.html", import.meta.url);
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog });
+    registerAgentTransferHandlers(ipcMain, window.webContents, { agents: store, schedules, workflows, root, window, dialog });
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
     registerEditorHandlers(ipcMain, window.webContents, new ProjectEditorStore(projects));
     registerContextFilesHandlers(ipcMain, window.webContents, { agent: store, project: projects });
@@ -177,7 +188,24 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     window.webContents.on("will-redirect", (event) => event.preventDefault());
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    const mainContents = window.webContents;
+    mainContents.session.setPermissionRequestHandler((contents, permission, callback, details) => callback(allowAudioPermission({
+      mainContents, contents, permission, pageUrl: page.href, requestingUrl: details?.requestingUrl,
+      requestingOrigin: details && "securityOrigin" in details ? details.securityOrigin : undefined,
+      mediaTypes: details && "mediaTypes" in details ? details.mediaTypes : undefined,
+      isMainFrame: details?.isMainFrame,
+    })));
+    mainContents.session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
+      // Installed Electron typings do not specify the default for checks. Preserve
+      // non-media checks for the main window only; requests still use the audio rule.
+      if (permission !== "media") return contents === mainContents;
+      return allowAudioPermission({
+        mainContents, contents, permission, pageUrl: page.href, requestingOrigin, requestingUrl: details?.requestingUrl,
+        // Electron checks one media type at a time, unlike permission requests.
+        mediaTypes: details?.mediaType ? [details.mediaType] : undefined,
+        isMainFrame: details?.isMainFrame,
+      });
+    });
     await window.loadFile(fileURLToPath(page), { query: { theme: settings.current.theme ?? "light" } });
     if (!window.isDestroyed()) {
       window.show();

@@ -9,6 +9,7 @@ import { parallelGroups, parallelOutput } from "./workflows/parallel-groups.js";
 import type { SavedWorkflow, WorkflowControlResult, WorkflowRun, WorkflowRunChanged, WorkflowRunFailure, WorkflowRunResult, WorkflowRunStep } from "./workflows/workflow.js";
 import { checkRunResources, RUN_TIMEOUT_MS } from "./run-resources.js";
 import { S, scheduleDateTime } from "./strings.js";
+import { runReasons } from "./agents/import-review.js";
 
 const errors = S.workflows.runErrors;
 const conditionTest = new vm.Script('new RegExp(pattern, ignoreCase ? "i" : "").test(previous)');
@@ -64,7 +65,7 @@ export function createWorkflowRunner(options: {
       try { options.onSessionEvent?.(event); } catch { /* A renderer failure must not lose the result. */ }
       if (outcome) return;
       if (event.type === "done") outcome = { response: event.message.text };
-      else if (event.type === "error") outcome = { error: S.schedules.reasons[event.code === "busy" ? "failed" : event.code] };
+      else if (event.type === "error") outcome = { error: runReasons[event.code === "busy" ? "failed" : event.code] };
       if (outcome && !sending) resolve(outcome);
     }, { timeoutMs: RUN_TIMEOUT_MS, signal,
       title: S.workflows.sessionTitle(workflow.name, index + 1, run.steps.length, scheduleDateTime(now())) }).then((result) => {
@@ -84,7 +85,7 @@ export function createWorkflowRunner(options: {
         // if this intermediate save fails; the outcome save retries the session id.
         try { await write(workflow, run); } catch { /* Persist the outcome after completion. */ }
       }
-    } else outcome = { error: S.schedules.reasons[result.error] };
+    } else outcome = { error: runReasons[result.error] };
     if (stopped) return { error: errors.closedDuringRun };
     return outcome ?? Promise.race([completion, closed.then(() => ({ error: errors.closedDuringRun }))]);
   }
@@ -182,7 +183,8 @@ export function createWorkflowRunner(options: {
           try {
             const resource = await Promise.race([checkRunResources(member, options.agents, options.projects), abortedPromise(signal)]);
             if (signal.aborted) outcome = { error: errors.closedDuringRun };
-            else if (resource) outcome = { error: errors.resource(S.schedules.reasons[resource], resource.startsWith("agent") ? member.agentId : member.projectId!) };
+            else if (resource) outcome = { error: errors.resource(runReasons[resource],
+              resource.startsWith("agent") || resource === "importedReviewRequired" ? member.agentId : member.projectId!) };
             else outcome = await send(workflow, run, member, index + offset, signal, closed);
           } catch { outcome = { error: S.schedules.reasons.failed }; }
           controllers.delete(controller);

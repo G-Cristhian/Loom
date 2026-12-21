@@ -12,6 +12,8 @@ import { agentPath, projectPath } from "./lib/hash-router";
 import { addContextFiles, removeContextFile } from "./lib/agent-store";
 import { ContextFileList } from "./context-file-list";
 import { AgentMemoryEditor } from "./agent-memory-editor";
+import { ExportAgents } from "./transfer/export-agents";
+import { ImportedBanner } from "./transfer/imported-banner";
 
 function PromptPreview({ prompt }: { prompt: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -72,6 +74,8 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
       </time></Hint>
       <Hint className="mono" aria-label={S.profile.folder}>{agent.folder}</Hint>
     </ProfileHeader>
+    <ImportedBanner imported={agent.imported} contextFiles={agent.contextFiles} />
+    <ExportAgents agentId={agent.id} />
     <div className="profile-grid">
       <ProfileCard title={S.builder.sections.harness}><PromptPreview prompt={prompt} /></ProfileCard>
       <ProfileCard title={S.builder.sections.memory}>

@@ -1,4 +1,5 @@
 import { WorkflowFileStore } from "../src/workflow-files.js";
+import { S } from "../src/strings.js";
 import { pausedWorkflowRun, workflowInput, workflowRun } from "./workflow-fixtures.js";
 import { GEMINI_KEY_URL, GEMINI_INSTALL_URL } from "../src/gemini-bridge.js";
 import { createGeminiKey } from "../src/gemini-key.js";
@@ -68,6 +69,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const settings = new SettingsFileStore(root);
     await settings.initialize();
     const { invoke, external, contents, dialog, ipcMain, window } = ipcFixture({ links: true, gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, workflows, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+      transfer: { agents: store, schedules, workflows, root },
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli, gemini: { detected: () => "/fake/gemini" } } });
     registerSessionExportHandler(ipcMain, window.webContents, { sessions, window, dialog, BrowserWindow: fakePdfWindow().Window });
     const shareStatus = { sessionId: "shared-session", title: "Shared", port: 8765, url: `http://127.0.0.1:8765/s/${"a".repeat(43)}` };
@@ -152,7 +154,8 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await bridge.settings.openReleases();
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
     external.openExternal.mockClear();
-    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "export", "setTags", "updateMemory", "send", "onEvent"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "export", "setTags", "attachment", "updateMemory", "send", "onEvent"]);
+    expect(await bridge.sessions.attachment("../bad", "../bad")).toEqual({ ok: false, code: "invalid" });
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const onEvent = vi.fn();
     const unsubscribe = bridge.sessions.onEvent(onEvent);
@@ -246,7 +249,11 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.delete(project.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     expect(await fs.readdir(join(root, "projects"))).toEqual([]);
-    expect(Object.keys(bridge.agents)).toEqual(["list", "save", "delete", "readMemory", "saveMemory", "addContextFiles", "removeContextFile"]);
+    expect(Object.keys(bridge.agents)).toEqual(["export", "pickImport", "previewImport", "import", "list", "save", "delete", "readMemory", "saveMemory", "addContextFiles", "removeContextFile"]);
+    expect(await bridge.agents.export(null)).toMatchObject({ ok: true, value: { canceled: true } });
+    expect(await bridge.agents.pickImport()).toEqual({ ok: true, value: { canceled: true } });
+    expect(await bridge.agents.previewImport("{")).toMatchObject({ ok: true, value: { ok: false, errors: [S.transfer.invalidJson] } });
+    expect(await bridge.agents.import("{", {})).toMatchObject({ ok: true, value: { agents: 0, errors: [S.transfer.invalidJson] } });
     expect(await bridge.agents.list()).toEqual({ ok: true, value: [] });
     const saved = await bridge.agents.save(draft(), "secret-test-key");
     expect(await bridge.agents.readMemory("ada")).toEqual({ ok: true, value: { text: "", overLimit: false } });
@@ -385,7 +392,7 @@ it("keeps the sandbox preload error codes, stored IDs and reply caps in sync", a
     const { validSessionEvent, sessionErrorCodes } = runInNewContext(compiled + "\n({ validSessionEvent, sessionErrorCodes });", {
       exports: {}, require: () => ({ contextBridge: { exposeInMainWorld() {} }, ipcRenderer: {} }),
     }) as { validSessionEvent: (event: unknown) => boolean; sessionErrorCodes: string[] };
-    const codes = { unsupported: true, notInstalled: true, notConnected: true, failed: true, timeout: true, busy: true, continuationTooLarge: true } satisfies Record<SessionErrorCode, true>;
+    const codes = { unsupported: true, notInstalled: true, notConnected: true, failed: true, timeout: true, busy: true, continuationTooLarge: true, importedReviewRequired: true } satisfies Record<SessionErrorCode, true>;
     expect(sessionErrorCodes).toEqual(Object.keys(codes));
     for (const code of Object.keys(codes)) expect(validSessionEvent({ sessionId: "session", type: "error", code })).toBe(true);
     const sessions = new SessionFileStore(root); await sessions.initialize();
