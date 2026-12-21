@@ -131,12 +131,30 @@ const bridge: LoomBridge = {
     removeToken: () => ipcRenderer.invoke("claude:removeToken"),
     openInstallGuide: () => ipcRenderer.invoke("claude:openInstallGuide"),
   },
+  share: {
+    start: (input) => ipcRenderer.invoke("share:start", input),
+    stop: () => ipcRenderer.invoke("share:stop"),
+    status: () => ipcRenderer.invoke("share:status"),
+    onChanged: (callback) => {
+      const listener = (_event: unknown, input: unknown) => {
+        if (input === null) { callback(null); return; }
+        if (!input || typeof input !== "object") return;
+        const status = input as import("./sessions/session-share.js").SessionShareStatus;
+        if (validId(status.sessionId) && typeof status.title === "string" && typeof status.url === "string"
+          && Number.isInteger(status.port) && status.port >= 1024 && status.port <= 65535
+          && new RegExp(`^http://127[.]0[.]0[.]1:${status.port}/s/[A-Za-z0-9_-]{43}$`).test(status.url)) callback(status);
+      };
+      ipcRenderer.on("share:changed", listener);
+      return () => { ipcRenderer.removeListener("share:changed", listener); };
+    },
+  },
   sessions: {
     clear: () => ipcRenderer.invoke("sessions:clear"),
     list: () => ipcRenderer.invoke("sessions:list"),
     search: (query) => ipcRenderer.invoke("sessions:search", query),
     get: (id) => ipcRenderer.invoke("sessions:get", id),
     export: (input) => ipcRenderer.invoke("sessions:export", input),
+    setTags: (id, tags) => ipcRenderer.invoke("sessions:setTags", id, tags),
     updateMemory: (id) => ipcRenderer.invoke("sessions:updateMemory", id),
     send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),
     onEvent: (callback) => {

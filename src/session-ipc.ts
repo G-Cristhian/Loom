@@ -3,9 +3,11 @@ import type { SessionFileStore } from "./session-files.js";
 import type { createSessionRunner } from "./session-runner.js";
 import { StorageError } from "./storage-result.js";
 import { storageHandler } from "./storage-ipc.js";
+import { sessionId } from "./sessions/session.js";
+import { normalizeSessionTags } from "./sessions/session-tags.js";
 
 export function registerSessionHandlers(ipcMain: Pick<IpcMain, "handle">, contents: WebContents,
-  store: Pick<SessionFileStore, "list" | "search" | "get" | "clear">, runner: Pick<ReturnType<typeof createSessionRunner>, "send" | "busy" | "updateMemory">): void {
+  store: Pick<SessionFileStore, "list" | "search" | "get" | "clear" | "setTags">, runner: Pick<ReturnType<typeof createSessionRunner>, "send" | "busy" | "updateMemory">): void {
   const handle = storageHandler(ipcMain, contents);
   handle("sessions:clear", 0, async () => {
     if (runner.busy()) throw new StorageError("busy");
@@ -18,4 +20,5 @@ export function registerSessionHandlers(ipcMain: Pick<IpcMain, "handle">, conten
   handle("sessions:send", 2, (id, input) => runner.send(id, input, (event) => {
     if (!contents.isDestroyed()) contents.send("sessions:event", event);
   }, { tools: true }));
+  handle("sessions:setTags", 2, (id, tags) => store.setTags(sessionId(id), normalizeSessionTags(tags)));
 }

@@ -21,6 +21,15 @@ export function exportFilename(agentName: string, createdAt: string, ext: Sessio
   return `${name}${suffix}.${ext}`;
 }
 
+function sessionMessageParts(session: Session) {
+  const text = S.sessions.export;
+  return session.messages.map((message) => {
+    if (message.role === "tool") return { role: message.role, text: text.tool(message.tool.name.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "), message.tool.status) };
+    if (message.role === "notice") return { role: message.role, text: message.text };
+    return { role: message.role, heading: message.role === "user" ? text.you : session.agentName + (message.failed ? text.failed : ""), text: message.text };
+  });
+}
+
 /** Only the public conversation content is shared by Markdown and HTML exports. */
 export function sessionExportParts(session: Session, now: Date) {
   const text = S.sessions.export;
@@ -31,11 +40,17 @@ export function sessionExportParts(session: Session, now: Date) {
       { label: text.started, value: localDateTime(new Date(session.createdAt)) },
       { label: text.exported, value: localDateTime(now) },
     ],
-    messages: session.messages.map((message) => {
-      if (message.role === "tool") return { role: message.role, text: text.tool(message.tool.name.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "), message.tool.status) };
-      if (message.role === "notice") return { role: message.role, text: message.text };
-      return { role: message.role, heading: message.role === "user" ? text.you : session.agentName + (message.failed ? text.failed : ""), text: message.text };
-    }),
+    messages: sessionMessageParts(session),
+  };
+}
+
+export const SESSION_SHARE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+
+export function sessionShareParts(session: Session) {
+  return {
+    agentName: session.agentName,
+    date: localDate(new Date(session.createdAt)),
+    messages: sessionMessageParts(session).filter((message) => message.role === "user" || message.role === "agent"),
   };
 }
 

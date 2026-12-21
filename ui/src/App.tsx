@@ -20,6 +20,7 @@ import { ProfilePage } from "./profile-page";
 import { TopbarAvatar } from "./topbar-avatar";
 import { WorkflowsScreen } from "./workflows/workflows-screen";
 import { SchedulesScreen } from "./schedules/schedules-screen";
+import { SessionShareBanner } from "./sessions/session-share-banner";
 import { SessionsScreen } from "./sessions/sessions-screen";
 import { SessionCompare } from "./sessions/session-compare";
 import { parseSessionCompareRoute, parseSessionContinueRoute } from "./lib/hash-router";
@@ -363,6 +364,7 @@ export function App() {
         </section>}
       </aside>
       <main className={`page-content${sessionRoute || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
+        <SessionShareBanner />
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}

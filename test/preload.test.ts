@@ -8,8 +8,9 @@ import { SettingsFileStore } from "../src/settings-files.js";
 import { RELEASES_URL } from "../src/settings-ipc.js";
 import { EventEmitter } from "node:events";
 import { SessionFileStore } from "../src/session-files.js";
+import { registerSessionShareHandlers } from "../src/session-share-ipc.js";
 import { registerSessionExportHandler } from "../src/session-export-ipc.js";
-import { fakePdfWindow } from "./session-export-fixtures.js";
+import { fakePdfWindow, exportSession } from "./session-export-fixtures.js";
 import { MAX_REPLY_TEXT, type SessionErrorCode } from "../src/sessions/session.js";
 import { validSlugId } from "../src/text-validation.js";
 import fs from "node:fs/promises";
@@ -69,6 +70,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const { invoke, external, contents, dialog, ipcMain, window } = ipcFixture({ links: true, gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, workflows, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli, gemini: { detected: () => "/fake/gemini" } } });
     registerSessionExportHandler(ipcMain, window.webContents, { sessions, window, dialog, BrowserWindow: fakePdfWindow().Window });
+    const shareStatus = { sessionId: "shared-session", title: "Shared", port: 8765, url: `http://127.0.0.1:8765/s/${"a".repeat(43)}` };
+    const share = { start: vi.fn(async () => shareStatus), stop: vi.fn(async () => {}), status: vi.fn(() => shareStatus) };
+    registerSessionShareHandlers(ipcMain, window.webContents, { sessions: { get: vi.fn(async () => ({ ...exportSession(), id: "shared-session", title: "Shared" })) }, share });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
@@ -85,7 +89,17 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["links", "editor", "profile", "settings", "agents", "projects", "templates", "workflows", "schedules", "teams", "contextFiles", "claude", "sessions", "codex", "gemini"]);
+    expect(Object.keys(bridge)).toEqual(["links", "editor", "profile", "settings", "agents", "projects", "templates", "workflows", "schedules", "teams", "contextFiles", "claude", "share", "sessions", "codex", "gemini"]);
+    expect(Object.keys(bridge.share)).toEqual(["start", "stop", "status", "onChanged"]);
+    expect(await bridge.share.status()).toEqual({ ok: true, value: shareStatus });
+    expect(await bridge.share.start({ sessionId: "shared-session", content: "<p>Snapshot</p>", port: 8765 })).toEqual({ ok: true, value: shareStatus });
+    expect(share.start).toHaveBeenCalledWith({ sessionId: "shared-session", title: "Shared", content: "<p>Snapshot</p>", port: 8765 });
+    expect(await bridge.share.stop()).toEqual({ ok: true, value: undefined });
+    const shareChanged = vi.fn(); const offShare = bridge.share.onChanged(shareChanged);
+    renderer.emit("share:changed", {}, shareStatus); renderer.emit("share:changed", {}, null);
+    for (const invalid of [undefined, {}, { ...shareStatus, port: 0 }, { ...shareStatus, url: "http://foreign.test" }, { ...shareStatus, sessionId: "../invalid" }]) renderer.emit("share:changed", {}, invalid);
+    expect(shareChanged.mock.calls).toEqual([[shareStatus], [null]]);
+    offShare(); expect(renderer.listenerCount("share:changed")).toBe(0);
     expect(Object.keys(bridge.links)).toEqual(["open"]);
     expect(await bridge.links.open("https://example.com/docs")).toEqual({ ok: true, value: undefined });
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith("https://example.com/docs");
@@ -138,7 +152,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await bridge.settings.openReleases();
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
     external.openExternal.mockClear();
-    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "export", "updateMemory", "send", "onEvent"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "export", "setTags", "updateMemory", "send", "onEvent"]);
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const onEvent = vi.fn();
     const unsubscribe = bridge.sessions.onEvent(onEvent);
@@ -146,6 +160,10 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     if (!sent.ok || !("sessionId" in sent.value)) throw new Error("Send failed");
     const sessionId = sent.value.sessionId;
     expect(await bridge.sessions.export({ format: "md", sessionId, content: "# Hello" })).toEqual({ ok: true, value: { canceled: true } });
+    expect(await bridge.sessions.setTags(sessionId, [" Draft ", "draft"]))
+      .toMatchObject({ ok: true, value: { id: sessionId, tags: ["Draft"] } });
+    expect(await bridge.sessions.setTags(sessionId, ["bad,tag"])).toEqual({ ok: false, code: "invalid" });
+    expect(await bridge.sessions.setTags(sessionId, [])).toMatchObject({ ok: true, value: { id: sessionId } });
     expect(await bridge.sessions.updateMemory(sessionId)).toEqual({ ok: true, value: { outcome: "nothing" } });
     expect(sessionRunner.updateMemory).toHaveBeenCalledExactlyOnceWith(sessionId);
     expect(await bridge.sessions.updateMemory("../bad")).toEqual({ ok: false, code: "invalid" });

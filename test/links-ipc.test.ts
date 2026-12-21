@@ -45,3 +45,10 @@ it("returns a safe error when opening fails", async () => {
   f.external.openExternal.mockRejectedValueOnce(new Error("private failure"));
   expect(await f.invoke("links:open", "https://example.com")).toEqual({ ok: false, code: "storage" });
 });
+
+it("opens the local session share URL through the existing policy", async () => {
+  const f = ipcFixture({ links: true });
+  const url = `http://127.0.0.1:8765/s/${"a".repeat(43)}`;
+  expect(await f.invoke("links:open", url)).toEqual({ ok: true, value: undefined });
+  expect(f.external.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+});

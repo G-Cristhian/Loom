@@ -1,8 +1,16 @@
 import type { StorageResult } from "../storage-result.js";
+import type { SessionShareRequest, SessionShareResult, SessionShareStatus } from "./session-share.js";
 import type { SessionExportRequest, SessionExportResult } from "./session-export.js";
 import type { MemoryUpdateResult } from "../agents/agent-memory.js";
 import type { SessionSearchResponse } from "./session-search.js";
 import type { Session, SessionEvent, SessionInput, SessionSendResult, SessionSummary } from "./session.js";
+
+export interface SessionShareBridge {
+  start(input: SessionShareRequest): Promise<StorageResult<SessionShareResult>>;
+  stop(): Promise<StorageResult<void>>;
+  status(): Promise<StorageResult<SessionShareStatus | null>>;
+  onChanged(callback: (status: SessionShareStatus | null) => void): () => void;
+}
 
 export interface SessionBridge {
   clear(): Promise<StorageResult<void>>;
@@ -13,4 +21,5 @@ export interface SessionBridge {
   updateMemory(id: string): Promise<StorageResult<MemoryUpdateResult>>;
   send(id: string | null, input: SessionInput): Promise<StorageResult<SessionSendResult>>;
   onEvent(callback: (event: SessionEvent) => void): () => void;
+  setTags(id: string, tags: string[]): Promise<StorageResult<Session>>;
 }

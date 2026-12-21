@@ -21,6 +21,7 @@ import type { SessionTurn } from "./use-session-events";
 import { useSessionSearch } from "./use-session-search";
 import { SessionComparePicker } from "./session-compare-picker";
 import { sessionComparePath } from "../lib/hash-router";
+import { SessionTagBadges, SessionTagFilter, useSessionTagFilter } from "./session-tag-filter";
 
 function withReplies(session: Session, messages: SessionMessage[] = []): Session {
   const ids = new Set(session.messages.map((item) => item.id));
@@ -43,6 +44,17 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
     searchInput.current?.focus();
   }
   const [items, setItems] = useState<SessionSummary[]>([]);
+  const tagFilter = useSessionTagFilter(items);
+  const firstTagToggle = useRef<HTMLButtonElement>(null);
+  function clearTags() {
+    tagFilter.clear();
+    (firstTagToggle.current ?? searchInput.current)?.focus();
+  }
+  const summaries = new Map(items.map((item) => [item.id, item]));
+  const filteredItems = items.filter(tagFilter.matches);
+  const filteredResults = search.response?.results.filter((item) => tagFilter.matches(summaries.get(item.id))) ?? [];
+  const matchCount = search.active ? filteredResults.length : filteredItems.length;
+  const matchesReady = !search.active || (!!search.response && !search.loading && !search.stale && !search.error);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const [loading, setLoading] = useState(true);
@@ -160,6 +172,10 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
     profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
     sending={sending} error={sendError} onSend={send} />;
   else if (session?.id === id) pane = <SessionChat key={id} session={session} agent={agents.find((agent) => agent.id === session.agentId)}
+    sessions={items} onTagsSaved={(saved) => {
+      setSession((current) => current?.id === saved.id ? { ...current, tags: saved.tags } : current);
+      setItems((current) => current.map((item) => item.id === saved.id ? { ...item, tags: saved.tags } : item));
+    }}
     agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError}
     onCompare={(button) => { compareTrigger.current = button; setCompareOpen(true); }}
     onContinue={() => navigate(sessionContinuePath(id))}
@@ -183,17 +199,23 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
             }} /></Field>
           {query && <Button variant="ghost" size="sm" onClick={clearSearch}>{S.sessions.search.clear}</Button>}
         </div>
+        <SessionTagFilter filter={tagFilter} firstToggle={firstTagToggle} onClear={clearTags} />
       </div>
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only"><span key={search.announcement?.key}>{search.announcement?.text}</span></div>
+      {(!!tagFilter.tags.length || tagFilter.changed) && <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">
+        {tagFilter.changed && matchesReady && <span key={tagFilter.selected.join(",")}>{S.sessions.tags.matches(matchCount)}</span>}
+      </p>}
+      {!!tagFilter.selected.length && !matchCount && (search.active ? !!search.response && !search.loading && !search.error : !loading && !listError)
+        && <EmptyState><Hint>{S.sessions.tags.noMatches}</Hint><Button variant="outline" onClick={clearTags}>{S.sessions.tags.clear}</Button></EmptyState>}
       {search.active ? <>
         {search.loading && <Hint>{S.sessions.search.loading}</Hint>}
         {search.error && <EmptyState><Hint error>{S.sessions.search.error}</Hint>
           <Button variant="outline" onClick={search.retry}>{S.common.retry}</Button></EmptyState>}
         {search.response && <>
-          {!search.response.results.length && <EmptyState><Hint>{S.sessions.search.noResults(search.query)}</Hint></EmptyState>}
-          <ul>{search.response.results.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
+          {!search.response.results.length && !tagFilter.selected.length && <EmptyState><Hint>{S.sessions.search.noResults(search.query)}</Hint></EmptyState>}
+          <ul>{filteredResults.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
             <Card className="library-card session-search-result">
-              <strong>{item.title}</strong><span>{item.agentName}</span>
+              <strong>{item.title}</strong><SessionTagBadges tags={summaries.get(item.id)?.tags} /><span>{item.agentName}</span>
               <time dateTime={item.updatedAt}>{mediumDateFormat.format(new Date(item.updatedAt))}</time>
               <p className="session-search-snippet">{item.snippet.cutBefore && S.sessions.search.ellipsis}{item.snippet.before}<mark>{item.snippet.match}</mark>{item.snippet.after}{item.snippet.cutAfter && S.sessions.search.ellipsis}</p>
             </Card>
@@ -203,8 +225,8 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
       </> : <>
         {loading && <Hint>{S.sessions.loading}</Hint>}
         {listError && <div><Hint error>{S.sessions.listError}</Hint><Button variant="outline" onClick={() => setRetryList((value) => value + 1)}>{S.common.retry}</Button></div>}
-        <ul>{items.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
-          <Card className="library-card"><strong>{item.agentName}</strong><span>{item.preview}</span></Card>
+        <ul>{filteredItems.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
+          <Card className="library-card"><strong>{item.agentName}</strong><span>{item.preview}</span><SessionTagBadges tags={item.tags} /></Card>
         </LibraryLink></li>)}</ul>
       </>}
     </aside>
