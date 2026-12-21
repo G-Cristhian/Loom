@@ -75,3 +75,53 @@ it("closes once, rejects outstanding requests and never starts another worker", 
   await expect(embedder.embed(["two"])).rejects.toThrow("unavailable");
   expect(mock.Worker).toHaveBeenCalledOnce();
 });
+
+it("runs a priority request ahead of both queued job batches after the active batch", async () => {
+  const first = embedder.embed(["in flight"]), second = embedder.embed(["queued job one"]), third = embedder.embed(["queued job two"]);
+  const search = embedder.embed(["prompt"], { priority: true });
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+  result(1); await first;
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ id: 4, texts: ["prompt"], cachedOnly: true });
+  result(4); await search;
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ id: 2, texts: ["queued job one"] });
+  result(2); await second;
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ id: 3, texts: ["queued job two"] });
+  result(3); await third;
+  expect(worker.terminate).not.toHaveBeenCalled(); expect(mock.Worker).toHaveBeenCalledOnce();
+});
+
+it("removes an aborted queued request immediately and never sends it", async () => {
+  const controller = new AbortController(), first = embedder.embed(["job"]);
+  const rejected = expect(embedder.embed(["prompt"], { priority: true, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  const later = embedder.embed(["later"]);
+  controller.abort(); await rejected;
+  result(1); await first;
+  expect(worker.postMessage.mock.calls.map(([message]) => message.id)).toEqual([1, 3]);
+  result(3); await later;
+  expect(embedder.unavailable).toBe(false); expect(worker.terminate).not.toHaveBeenCalled();
+});
+
+it.each(["result", "error", "invalid"])("rejects an aborted in-flight search immediately and drops its late %s", async (type) => {
+  const controller = new AbortController(), state = vi.fn(); embedder.onState(state);
+  const rejected = expect(embedder.embed(["prompt"], { priority: true, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  const later = embedder.embed(["job"]);
+  worker.emit("message", { id: 1, type: "model", downloading: true });
+  controller.abort(); await rejected;
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+  worker.emit("message", { id: 1, type: "embedding" });
+  worker.emit("message", { id: 1, type, buffer: new Float32Array(384).fill(NaN).buffer });
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ id: 2, texts: ["job"] });
+  expect(state).not.toHaveBeenCalled(); expect(console.warn).not.toHaveBeenCalled();
+  result(2); await later;
+  expect(embedder.unavailable).toBe(false); expect(worker.terminate).not.toHaveBeenCalled(); expect(mock.Worker).toHaveBeenCalledOnce();
+});
+
+it("does not start a worker for an already aborted request and removes settled abort listeners", async () => {
+  const controller = new AbortController(); controller.abort();
+  await expect(embedder.embed(["prompt"], { signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  expect(mock.Worker).not.toHaveBeenCalled();
+  const next = new AbortController(), remove = vi.spyOn(next.signal, "removeEventListener");
+  const request = embedder.embed(["prompt"], { signal: next.signal }); result(1); await request;
+  expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+  next.abort(); expect(embedder.unavailable).toBe(false);
+});

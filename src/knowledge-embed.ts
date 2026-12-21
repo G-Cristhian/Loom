@@ -3,14 +3,16 @@ import { embeddingFailureReason } from "./knowledge-embed-errors.js";
 import { KNOWLEDGE_DIMENSIONS } from "./agents/knowledge-vectors.js";
 
 export type EmbedderState = "model" | "download" | "embedding" | "unavailable";
+export interface EmbedOptions { priority?: boolean; signal?: AbortSignal }
 export interface Embedder {
-  embed(texts: string[]): Promise<Float32Array[]>;
+  embed(texts: string[], options?: EmbedOptions): Promise<Float32Array[]>;
   close(): Promise<void>;
   readonly unavailable: boolean;
   onState(listener: (state: EmbedderState) => void): () => void;
 }
 interface Request {
   id: number; texts: string[]; resolve: (rows: Float32Array[]) => void; reject: (error: Error) => void;
+  priority: boolean; aborted: boolean;
 }
 
 /** One lazy worker for the app's lifetime. Native ONNX bindings cannot be loaded in a replacement worker. */
@@ -23,7 +25,7 @@ export function createWorkerEmbedder(cacheDir: string): Embedder {
   function fail(reason = "The embedding worker stopped.", warn = true) {
     if (dead) return;
     dead = true;
-    if (warn) console.warn("Knowledge embedding:", reason);
+    if (warn && !active?.priority && !active?.aborted) console.warn("Knowledge embedding:", reason);
     closing ??= worker ? worker.terminate().then(() => {}, () => {}) : Promise.resolve();
     const error = new Error("Knowledge embedder is unavailable until restart");
     active?.reject(error); active = undefined;
@@ -40,11 +42,16 @@ export function createWorkerEmbedder(cacheDir: string): Embedder {
         worker.on("exit", () => fail());
         worker.on("message", (message) => {
           if (!active || message?.id !== active.id) return;
-          if (message.type === "model" || message.type === "embedding") { signal(message.type === "model" && message.downloading === true ? "download" : message.type); return; }
+          if (message.type === "model" || message.type === "embedding") {
+            // Foreground searches do not drive indexing progress or its watchdogs.
+            if (!active.priority && !active.aborted) signal(message.type === "model" && message.downloading === true ? "download" : message.type);
+            return;
+          }
           const request = active;
+          if (request.aborted) { active = undefined; send(); return; }
           if (message.type === "error") {
             active = undefined;
-            console.warn("Knowledge embedding:", typeof message.reason === "string" ? message.reason : "The model request failed.");
+            if (!request.priority) console.warn("Knowledge embedding:", typeof message.reason === "string" ? message.reason : "The model request failed.");
             request.reject(new Error("Knowledge embedding failed"));
           } else if (message.type === "result" && message.buffer instanceof ArrayBuffer
             && message.buffer.byteLength === request.texts.length * KNOWLEDGE_DIMENSIONS * 4) {
@@ -56,17 +63,30 @@ export function createWorkerEmbedder(cacheDir: string): Embedder {
           send();
         });
       }
-      worker.postMessage({ id: active.id, texts: active.texts });
+      worker.postMessage({ id: active.id, texts: active.texts, ...(active.priority ? { cachedOnly: true } : {}) });
     } catch (error) { fail(embeddingFailureReason(error)); }
   }
   return {
     get unavailable() { return dead; },
     onState(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    embed(texts) {
+    embed(texts, options = {}) {
+      if (options.signal?.aborted) return Promise.reject(new DOMException("The operation was aborted", "AbortError"));
       if (dead) return Promise.reject(new Error("Knowledge embedder is unavailable until restart"));
       if (!texts.length) return Promise.resolve([]);
       return new Promise((resolve, reject) => {
-        queue.push({ id: ++nextId, texts: [...texts], resolve, reject }); send();
+        const cleanup = () => options.signal?.removeEventListener("abort", abort);
+        const request: Request = { id: ++nextId, texts: [...texts], priority: !!options.priority, aborted: false,
+          resolve: (rows) => { cleanup(); resolve(rows); }, reject: (error) => { cleanup(); reject(error); } };
+        const abort = () => {
+          request.aborted = true;
+          const index = queue.indexOf(request);
+          if (index >= 0) queue.splice(index, 1);
+          // Keep an aborted in-flight request in its slot until the worker replies.
+          request.reject(new DOMException("The operation was aborted", "AbortError"));
+        };
+        options.signal?.addEventListener("abort", abort, { once: true });
+        if (options.priority) queue.unshift(request); else queue.push(request);
+        send();
       });
     },
     close() {

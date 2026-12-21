@@ -1,12 +1,17 @@
 import fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { KnowledgeJobs, type KnowledgeWorker } from "../src/knowledge-jobs.js";
 import { buildKnowledgeIndex } from "../src/knowledge-index.js";
 import { deferred, draft, fakeKeychain } from "./agent-fixtures.js";
 import { fakeEmbedder, fakeVector } from "./knowledge-embed-fixtures.js";
+import { createWorkerEmbedder } from "../src/knowledge-embed.js";
+
+const mock = vi.hoisted(() => ({ Worker: vi.fn() }));
+vi.mock("node:worker_threads", () => ({ Worker: mock.Worker }));
 
 let root: string, folder: string, store: AgentFileStore, jobs: KnowledgeJobs, embedder: ReturnType<typeof fakeEmbedder>;
 const emit = vi.fn();
@@ -259,4 +264,37 @@ it.each(["model", "embedding"] as const)("the %s watchdog frees the queue, skips
     await jobs.check("bea", true); await indexed("bea");
     expect(embedder.embed).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
+});
+
+it.each(["queued", "in flight"])("an aborted %s search does not fail or stall jobs sharing its worker", async (position) => {
+  await jobs.close();
+  const embeddingWorker = Object.assign(new EventEmitter(), { postMessage: vi.fn(), terminate: vi.fn(async () => 0) });
+  mock.Worker.mockImplementation(function () { return embeddingWorker; });
+  const shared = createWorkerEmbedder(join(root, "models")), controller = new AbortController();
+  jobs = new KnowledgeJobs(store, shared, emit, worker, 1000, 10_000, 2000);
+  const prompt = () => expect(shared.embed(["prompt"], { priority: true, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  let rejected: Promise<unknown>;
+  try {
+    if (position === "in flight") rejected = prompt();
+    await jobs.check("ada");
+    await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "indexing", phase: "embedding" }));
+    if (position === "queued") rejected = prompt();
+    controller.abort(); await rejected!;
+    if (position === "in flight") {
+      embeddingWorker.emit("message", { id: 1, type: "model", downloading: true });
+      expect(await jobs.status("ada")).toMatchObject({ state: "indexing", phase: "embedding" });
+      embeddingWorker.emit("message", { id: 1, type: "error" });
+    }
+    const jobId = position === "queued" ? 1 : 2;
+    expect(embeddingWorker.postMessage).toHaveBeenLastCalledWith({ id: jobId, texts: ["A fictional paper dragon."] });
+    embeddingWorker.emit("message", { id: jobId, type: "result", buffer: fakeVector("A fictional paper dragon.").buffer });
+    await indexed();
+    await fs.writeFile(join(folder, "note.txt"), "A new fictional document.");
+    await jobs.check("ada");
+    await vi.waitFor(() => expect(embeddingWorker.postMessage).toHaveBeenLastCalledWith({ id: 3, texts: ["A new fictional document."] }));
+    embeddingWorker.emit("message", { id: 3, type: "result", buffer: fakeVector("A new fictional document.").buffer });
+    await indexed();
+    expect(emit.mock.calls.some(([event]) => event.state === "failed" || event.embedError)).toBe(false);
+    expect(shared.unavailable).toBe(false); expect(embeddingWorker.terminate).not.toHaveBeenCalled();
+  } finally { await jobs.close(); await shared.close(); }
 });

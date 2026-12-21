@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { AgentFileStore } from "./agent-files.js";
+import { withKnowledgeSearchBudget, type KnowledgeMatch } from "./knowledge-search.js";
 import type { SavedAgent } from "./agents/agent.js";
 import { supportsImages } from "./agents/agent-data.js";
 import { prepareImageDirectory } from "./session-image-files.js";
@@ -51,6 +52,7 @@ interface Turn {
   chain?: ToolChain;
   images?: SessionImageInput[];
   imageFiles?: Promise<{ directory: string; paths: string[] }>;
+  search?: AbortController;
 }
 
 /** Frame bytes before decoding so both the buffer and each JSON line are bounded. */
@@ -90,6 +92,7 @@ export function createSessionRunner(options: {
   sessions: SessionFileStore; workspace: string; spawn?: SessionSpawn; timeoutMs?: number;
   platform?: NodeJS.Platform; kill?: typeof process.kill;
   executeTool?: typeof executeTool;
+  knowledge?: { search(agentId: string, prompt: string, signal?: AbortSignal): Promise<KnowledgeMatch[]>; check(agentId: string): unknown };
 }) {
   const start = options.spawn ?? spawn;
   const execute = options.executeTool ?? executeTool;
@@ -175,6 +178,7 @@ export function createSessionRunner(options: {
   async function finish(turn: Turn, code?: SessionErrorCode, finalText?: string) {
     if (turn.ended) return;
     turn.ended = true;
+    turn.search?.abort();
     turn.images = undefined;
     clearTimeout(turn.timer);
     flushDelta(turn);
@@ -281,7 +285,7 @@ export function createSessionRunner(options: {
       ? project.localPath : options.workspace;
     return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId };
   }
-  async function run(turn: Turn, session: Session, agent: SavedAgent, text: string, project?: SavedProject) {
+  async function run(turn: Turn, session: Session, agent: SavedAgent, text: string, project?: SavedProject, userText = text) {
     try {
       if (agent.imported) {
         await finish(turn, "importedReviewRequired"); return;
@@ -290,7 +294,17 @@ export function createSessionRunner(options: {
       const adapter = adapters[agent.backend.id];
       turn.adapter = adapter;
       turn.cliId = turn.savedCliId = session.cliSessionId;
-      const [status, config] = await Promise.all([adapter.status(), context(session, agent, project, !!turn.chain, !!turn.hidden)]);
+      const retrieve = async (): Promise<KnowledgeMatch[]> => {
+        if (!options.knowledge || !agent.knowledgeBase || session.cliSessionId || turn.hidden || turn.ended || stopped) return [];
+        // The change check is independent of the search budget and never delays launch.
+        try { void Promise.resolve(options.knowledge.check(agent.id)).catch(() => {}); } catch { /* Search is optional. */ }
+        turn.search = new AbortController();
+        try {
+          return await withKnowledgeSearchBudget((signal) => options.knowledge!.search(agent.id, userText, signal), turn.search.signal);
+        } finally { turn.search = undefined; }
+      };
+      const [status, config, knowledge] = await Promise.all([adapter.status(), context(session, agent, project, !!turn.chain, !!turn.hidden), retrieve()]);
+      if (knowledge.length) config.knowledge = knowledge;
       turn.model = config.model;
       if (turn.ended) return;
       if (!status.installed) { await finish(turn, "notInstalled"); return; }
@@ -421,7 +435,7 @@ export function createSessionRunner(options: {
         emit(turn, { sessionId: turn.id, type: "started" });
         if (turn.ended) return { sessionId: session.id };
         turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000);
-        void run(turn, session, agent, contextFiles.prefix + request.text, project);
+        void run(turn, session, agent, contextFiles.prefix + request.text, project, request.text);
         return { sessionId: session.id };
       } catch (error) { cleanup(); release(turn); throw error instanceof StorageError ? error : new StorageError("storage"); }
     },

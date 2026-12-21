@@ -9,7 +9,7 @@ const mock = vi.hoisted(() => ({ env: { cacheDir: "", allowLocalModels: true, al
   pipeline: vi.fn(), extract: vi.fn(), on: vi.fn(), postMessage: vi.fn(), workerData: { cacheDir: "" } }));
 vi.mock("@huggingface/transformers", () => ({ env: mock.env, pipeline: mock.pipeline }));
 vi.mock("node:worker_threads", () => ({ workerData: mock.workerData, parentPort: { on: mock.on, postMessage: mock.postMessage } }));
-let root: string, handle: (request: { id: number; texts: string[] }) => Promise<void>;
+let root: string, handle: (request: { id: number; texts: string[]; cachedOnly?: boolean }) => Promise<void>;
 beforeEach(async () => {
   vi.resetModules(); vi.resetAllMocks();
   root = await fs.mkdtemp(join(tmpdir(), "loom-mocked-model-"));
@@ -76,4 +76,27 @@ it("reports non-float output as invalid so main can retire the broken worker", a
   mock.extract.mockResolvedValueOnce({ data: [1, 2, 3] });
   await handle({ id: 1, texts: ["one"] });
   expect(mock.postMessage).toHaveBeenLastCalledWith({ id: 1, type: "invalid" });
+});
+
+it("skips a search with no cached model and lets a later job load it", async () => {
+  await handle({ id: 1, texts: ["prompt"], cachedOnly: true });
+  expect(mock.pipeline).not.toHaveBeenCalled(); expect(mock.extract).not.toHaveBeenCalled();
+  expect(mock.postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1, type: "error" }));
+  await handle({ id: 2, texts: ["job"] });
+  expect(mock.pipeline).toHaveBeenCalledOnce();
+  expect(mock.env.allowRemoteModels).toBe(true);
+});
+
+it.each([false, true])("loads only cached files for a search without download or repair (failure: %s)", async (fails) => {
+  const path = join(mock.workerData.cacheDir, KNOWLEDGE_MODEL, "onnx", "model_quantized.onnx");
+  await fs.mkdir(join(path, ".."), { recursive: true }); await fs.writeFile(path, "fake model");
+  if (fails) mock.pipeline.mockRejectedValueOnce(new Error("invalid model"));
+  await handle({ id: 1, texts: ["prompt"], cachedOnly: true });
+  expect(mock.pipeline).toHaveBeenCalledExactlyOnceWith("feature-extraction", KNOWLEDGE_MODEL, { dtype: KNOWLEDGE_DTYPE, local_files_only: true });
+  expect(mock.env).toMatchObject({ allowRemoteModels: false, localModelPath: mock.workerData.cacheDir });
+  expect(await fs.readFile(path, "utf8")).toBe("fake model");
+  expect(mock.postMessage.mock.calls.at(-1)![0].type).toBe(fails ? "error" : "result");
+  await handle({ id: 2, texts: ["job"] });
+  expect(mock.pipeline).toHaveBeenCalledTimes(fails ? 2 : 1);
+  expect(mock.postMessage.mock.calls.at(-1)![0].type).toBe("result");
 });

@@ -1,5 +1,6 @@
 import { KnowledgeJobs } from "./knowledge-jobs.js";
 import { createWorkerEmbedder } from "./knowledge-embed.js";
+import { KnowledgeSearch } from "./knowledge-search.js";
 import { createWorkflowRunner } from "./workflow-runner.js";
 import { WorkflowFileStore } from "./workflow-files.js";
 import { registerWorkflowHandlers } from "./workflow-ipc.js";
@@ -91,14 +92,16 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const workflows = new WorkflowFileStore(root, agentExists, async (id) => !!await projects.get(id), (id) => workflowRunner.isRunning(id));
     const schedules = new ScheduleFileStore(root, { projects, keychain });
     const sessions = new SessionFileStore(root);
-    const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
-      workspace: await sessions.ensureWorkspace() });
     const state = new SchedulerStateStore(root);
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
     };
     const embedder = createWorkerEmbedder(join(root, "models"));
     const knowledge = new KnowledgeJobs(store, embedder, (event) => send("agents:knowledgeBaseChanged", event));
+    const search = new KnowledgeSearch(store, embedder);
+    const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
+      workspace: await sessions.ensureWorkspace(),
+      knowledge: { check: (id) => knowledge.check(id), search: (id, prompt, signal) => search.search(id, prompt, signal) } });
     const share = createSessionShareServer({ onChanged: (status) => send("share:changed", status) });
     const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
       appendOutput: createScheduleOutput(root, projects),
