@@ -59,6 +59,9 @@ const bridge: LoomBridge = {
     saveMemory: (id, text) => ipcRenderer.invoke("agents:saveMemory", id, text),
     addContextFiles: (id) => ipcRenderer.invoke("agents:addContextFiles", id),
     removeContextFile: (id, path) => ipcRenderer.invoke("agents:removeContextFile", id, path),
+    chooseKnowledgeBase: (id) => ipcRenderer.invoke("agents:chooseKnowledgeBase", id),
+    removeKnowledgeBase: (id) => ipcRenderer.invoke("agents:removeKnowledgeBase", id),
+    knowledgeBaseFiles: (id) => ipcRenderer.invoke("agents:knowledgeBaseFiles", id),
   },
   projects: {
     list: () => ipcRenderer.invoke("projects:list"),

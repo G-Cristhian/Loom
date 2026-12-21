@@ -1,5 +1,6 @@
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import type { AgentMemory, MemoryUpdateResult } from "../src/agents/agent-memory.js";
+import type { KnowledgeBaseListing } from "../src/agents/knowledge-base.js";
 import type { WorkflowBridge } from "../src/workflows/bridge.js";
 import type { SavedWorkflow, WorkflowControlResult, WorkflowInput, WorkflowRun, WorkflowRunChanged, WorkflowRunResult } from "../src/workflows/workflow.js";
 import type { StorageResult } from "../src/storage-result.js";
@@ -194,6 +195,9 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     saveMemory: vi.fn((id: string, text: string) => invoke<void>("agents:saveMemory", id, text)),
     addContextFiles: vi.fn((id: string) => invoke<SavedAgent>("agents:addContextFiles", id)),
     removeContextFile: vi.fn((id: string, path: string) => invoke<SavedAgent>("agents:removeContextFile", id, path)),
+    chooseKnowledgeBase: vi.fn((id: string) => invoke<SavedAgent>("agents:chooseKnowledgeBase", id)),
+    removeKnowledgeBase: vi.fn((id: string) => invoke<SavedAgent>("agents:removeKnowledgeBase", id)),
+    knowledgeBaseFiles: vi.fn((id: string) => invoke<KnowledgeBaseListing>("agents:knowledgeBaseFiles", id)),
   } satisfies AgentBridge;
   const projects = {
     list: vi.fn(() => invoke<SavedProject[]>("projects:list")),

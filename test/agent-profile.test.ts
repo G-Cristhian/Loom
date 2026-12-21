@@ -94,7 +94,7 @@ it("shows the complete profile, read-only memory states, ordered skills, permiss
   const time = screen.getByRole("main").querySelector("time")!;
   expect(time.dateTime).toBe(agent.updatedAt);
   expect(time.textContent).toBe(new Date(agent.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
-  const titles = [S.builder.sections.harness, S.builder.sections.memory, S.contextFiles.title, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo];
+  const titles = [S.builder.sections.harness, S.builder.sections.memory, S.contextFiles.title, S.knowledgeBase.title, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo];
   expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(titles);
   for (const title of titles) {
     expect(main().getByRole("region", { name: title })).toBeTruthy();

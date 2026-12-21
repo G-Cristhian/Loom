@@ -2,12 +2,13 @@ import type { IpcMain, WebContents } from "electron";
 import type { AgentFileStore } from "./agent-files.js";
 import { storageHandler } from "./storage-ipc.js";
 import { registerContextFileActions } from "./context-files-ipc.js";
+import { registerKnowledgeBaseActions } from "./knowledge-base-ipc.js";
 import type { FilePicker } from "./file-picker.js";
 
 export function registerAgentHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   contents: WebContents,
-  store: Pick<AgentFileStore, "list" | "save" | "delete" | "updateContextFiles" | "readMemory" | "saveMemory" | "versions" | "version" | "restore">,
+  store: Pick<AgentFileStore, "list" | "get" | "save" | "delete" | "updateContextFiles" | "setKnowledgeBase" | "readMemory" | "saveMemory" | "versions" | "version" | "restore">,
   picker: FilePicker,
 ): void {
   const handle = storageHandler(ipcMain, contents);
@@ -20,4 +21,5 @@ export function registerAgentHandlers(
   handle("agents:readMemory", 1, (id) => store.readMemory(id));
   handle("agents:saveMemory", 2, (id, text) => store.saveMemory(id, text));
   registerContextFileActions(handle, "agents", store, picker);
+  registerKnowledgeBaseActions(handle, store, picker);
 }

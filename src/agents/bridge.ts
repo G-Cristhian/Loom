@@ -3,8 +3,12 @@ import type { StorageResult } from "../storage-result.js";
 import type { AgentMemory } from "./agent-memory.js";
 import type { AgentExportResult, AgentImportResult, ImportChoices, ImportPreview, PickImportResult } from "./transfer-types.js";
 import type { VersionDetail, VersionList } from "./agent-versions.js";
+import type { KnowledgeBaseListing } from "./knowledge-base.js";
 
 export interface AgentBridge {
+  chooseKnowledgeBase(id: string): Promise<StorageResult<SavedAgent>>;
+  removeKnowledgeBase(id: string): Promise<StorageResult<SavedAgent>>;
+  knowledgeBaseFiles(id: string): Promise<StorageResult<KnowledgeBaseListing>>;
   versions(id: string): Promise<StorageResult<VersionList>>;
   version(id: string, file: string): Promise<StorageResult<VersionDetail>>;
   restore(id: string, file: string): Promise<StorageResult<SavedAgent>>;

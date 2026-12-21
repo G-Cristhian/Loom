@@ -364,6 +364,25 @@ export const S = {
     deleteError: "The template could not be removed. Try again.", replaceTitle: "Replace your message?",
     replaceDescription: "The template will replace what you've typed.", replace: "Replace", keep: "Keep my message",
   },
+  knowledgeBase: {
+    title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel", retry: "Retry",
+    hint: "These files will be searchable by the agent once indexing is added. Supported types are TXT, Markdown, PDF and Word (.docx).",
+    dialogTitle: "Choose a knowledge base folder", versionLabel: "Knowledge base folder",
+    notIndexed: "Not indexed", loading: "The files in this folder are being listed.",
+    empty: "No supported files in this folder.",
+    missing: "This folder can't be found. It may have been moved or deleted.",
+    skipped: (count: number) => `${count} other ${count === 1 ? "file was" : "files were"} skipped.`,
+    truncated: "Showing the first 500 files.", visitLimit: "This folder is too large to list completely.",
+    loadError: "The files in this folder could not be listed.",
+    chooseError: "The folder could not be saved. Try again.", removeError: "The folder could not be removed. Try again.",
+    removeTitle: "Remove the knowledge base folder?",
+    removeDescription: "The agent will no longer use this folder. The files in the folder will stay on your computer.",
+    saved: "The knowledge base folder was saved.", removed: "The knowledge base folder was removed.",
+    types: { txt: "TXT", md: "Markdown", pdf: "PDF", docx: "Word (.docx)" },
+    size: (bytes: number) => bytes < 1024 ? `${bytes} B`
+      : bytes < 1024 * 1024 ? `${(bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KB`
+        : `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`,
+  },
   contextFiles: {
     title: "Context files", add: "Add file", remove: "Remove file",
     empty: "No context files yet. Files added here are sent with the first message of every session.",

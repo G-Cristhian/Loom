@@ -15,6 +15,8 @@ import { SafeDirectory, TEMP_PREFIX, json, missing } from "./safe-directory.js";
 import { KeychainError, type Keychain } from "./keychain.js";
 import { object } from "./text-validation.js";
 import { normalizeContextFiles, validateContextFiles } from "./context-files.js";
+import { normalizeKnowledgeBase, validKnowledgeBaseFolder } from "./knowledge-base-files.js";
+import type { KnowledgeBase } from "./agents/knowledge-base.js";
 import { readBounded } from "./bounded-file-reader.js";
 import { appendMemoryText, MAX_AGENT_MEMORY, type AgentMemory } from "./agents/agent-memory.js";
 
@@ -40,6 +42,11 @@ function needsReview(raw: string | undefined): boolean {
 }
 function contextPaths(raw: string | undefined): string[] {
   return normalizeContextFiles(record(parseJson(raw)).contextFiles);
+}
+type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported">;
+function agentMetadata(agent: AgentMetadata): string {
+  return json({ contextFiles: agent.contextFiles, ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
+    ...(agent.imported ? { imported: true } : {}) });
 }
 
 export class AgentFileStore extends SafeDirectory {
@@ -75,7 +82,7 @@ export class AgentFileStore extends SafeDirectory {
     } catch (error) { if (missing(error)) return undefined; throw error; }
   }
 
-  private metadata(agent: Agent & Pick<SavedAgent, "contextFiles">, updatedAt: string): SavedAgent {
+  private metadata(agent: Agent & AgentMetadata, updatedAt: string): SavedAgent {
     const folder = this.folder(agent.id);
     return {
       ...agent, updatedAt,
@@ -94,6 +101,7 @@ export class AgentFileStore extends SafeDirectory {
   private agentFromFiles(id: string, files: (AgentFile | undefined)[]): SavedAgent | null {
     const [identityRaw, backendRaw, config, skills, tools, memory, metadata] = files.map((file) => file?.content);
     const contextFiles = contextPaths(metadata);
+    const knowledgeBase = normalizeKnowledgeBase(record(parseJson(metadata)).knowledgeBase);
     const identity = parseJson(identityRaw);
     const backend = parseJson(backendRaw);
     const harness = config === undefined ? undefined : configToHarness(config);
@@ -107,7 +115,7 @@ export class AgentFileStore extends SafeDirectory {
     let updatedAt = agent.createdAt;
     try { updatedAt = newestMtime(files, agent.createdAt); }
     catch { /* Display metadata must not hide an otherwise readable agent. */ }
-    return this.metadata({ ...agent, contextFiles }, updatedAt);
+    return this.metadata({ ...agent, contextFiles, ...(knowledgeBase ? { knowledgeBase } : {}) }, updatedAt);
   }
 
   list(): Promise<SavedAgent[]> {
@@ -198,9 +206,9 @@ export class AgentFileStore extends SafeDirectory {
     });
   }
 
-  private files(agent: Agent & Pick<SavedAgent, "contextFiles">): Record<string, string> {
+  private files(agent: Agent & AgentMetadata): Record<string, string> {
     return {
-      "agent.json": json({ contextFiles: agent.contextFiles, ...(agent.imported ? { imported: true } : {}) }),
+      "agent.json": agentMetadata(agent),
       "identity.json": json({ ...agent.identity, createdAt: agent.createdAt }),
       "harness.md": harnessToConfig(agent.harness),
       "skills.json": json(agent.skills),
@@ -213,7 +221,7 @@ export class AgentFileStore extends SafeDirectory {
 
   async save(rawInput: unknown, apiKey?: unknown, transfer?: { imported: true; contextFiles: string[] }): Promise<SavedAgent> {
     // Context paths are owned by the main-process picker, including on updates.
-    const { contextFiles: _ignored, imported: _imported, ...editable } = object(rawInput);
+    const { contextFiles: _ignored, imported: _imported, knowledgeBase: _knowledgeBase, ...editable } = object(rawInput);
     const input: unknown = editable;
     if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid");
     const importedPaths = transfer ? validateContextFiles(transfer.contextFiles) : undefined;
@@ -222,7 +230,7 @@ export class AgentFileStore extends SafeDirectory {
 
   // Restore calls this within the same queue, avoiding nested queued() calls.
   private async saveQueued(input: AgentInput, apiKey?: string, transfer?: { imported: true; contextFiles: string[] },
-    restore?: { restoredFrom: string; contextFiles: string[] }): Promise<SavedAgent> {
+    restore?: { restoredFrom: string; contextFiles: string[]; knowledgeBase?: KnowledgeBase }): Promise<SavedAgent> {
     if (!(await this.stat(this.agentsDirectory))?.isDirectory()) throw new StorageError("storage");
     const updating = "id" in input;
     let id: string;
@@ -246,11 +254,13 @@ export class AgentFileStore extends SafeDirectory {
     }
     const hadKey = keyReference(parseJson(current["backend.json"]));
     const reviewing = !transfer && !restore && updating && needsReview(current["agent.json"]);
-    const agent: Agent & Pick<SavedAgent, "contextFiles"> = {
+    const knowledgeBase = restore ? restore.knowledgeBase : previous?.knowledgeBase;
+    const agent: Agent & AgentMetadata = {
       ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
       backend: backendFor(input.backend.id, input.backend.model),
       hasApiKey: !!apiKey || hadKey,
       contextFiles: restore?.contextFiles ?? transfer?.contextFiles ?? contextPaths(current["agent.json"]),
+      ...(knowledgeBase ? { knowledgeBase } : {}),
       ...(transfer || (restore && previous?.imported) ? { imported: true as const } : {}),
     };
     let previousKey: string | undefined;
@@ -292,7 +302,7 @@ export class AgentFileStore extends SafeDirectory {
     // A failed review-marker write leaves the saved settings gated. The key
     // already belongs to the committed settings and must not be rolled back.
     if (reviewing) written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
-      "agent.json": json({ contextFiles: agent.contextFiles }),
+      "agent.json": agentMetadata(agent),
     }) || written;
     // The commit succeeded. Display metadata must never roll back its key or fail the save.
     let updatedAt: string;
@@ -325,10 +335,10 @@ export class AgentFileStore extends SafeDirectory {
       // Strict update validation needs createdAt and hasApiKey from the current agent, not the snapshot.
       const input = { ...agentDraft(version.agent), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey };
       if (!validAgentInput(input)) throw new StorageError("invalid");
-      if (versionEqual(versionState(current), { agent: version.agent, contextFiles: version.contextFiles })) return current;
+      if (versionEqual(versionState(current), versionState({ ...version.agent, contextFiles: version.contextFiles, knowledgeBase: version.knowledgeBase }))) return current;
       await this.history.preserveCurrent(current.id, versionState(current));
       return this.saveQueued(input,
-        undefined, undefined, { restoredFrom: version.savedAt, contextFiles: version.contextFiles });
+        undefined, undefined, { restoredFrom: version.savedAt, contextFiles: version.contextFiles, knowledgeBase: version.knowledgeBase });
     });
   }
 
@@ -340,12 +350,28 @@ export class AgentFileStore extends SafeDirectory {
       const contextFiles = validateContextFiles(await change([...saved.contextFiles]));
       if (JSON.stringify(contextFiles) === JSON.stringify(saved.contextFiles)) return saved;
       const written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
-        "agent.json": json({ contextFiles, ...(saved.imported ? { imported: true } : {}) }),
+        "agent.json": agentMetadata({ ...saved, contextFiles }),
       });
       try {
         await this.history.recordSave(id, versionState(saved), versionState({ ...saved, contextFiles }), "save");
       } catch { console.warn(S.agents.versions.recordError); }
       return { ...saved, contextFiles, updatedAt: written ? new Date().toISOString() : saved.updatedAt };
+    });
+  }
+
+  setKnowledgeBase(id: unknown, folder: unknown): Promise<SavedAgent> {
+    if (!validSlugId(id) || (folder !== null && !validKnowledgeBaseFolder(folder))) throw new StorageError("invalid");
+    return this.queued(async () => {
+      const saved = await this.readAgent(id);
+      if (!saved) throw new StorageError("invalid");
+      if ((saved.knowledgeBase?.folder ?? null) === folder) return saved;
+      const { knowledgeBase: _previous, ...rest } = saved;
+      const next = { ...rest, ...(folder === null ? {} : { knowledgeBase: { folder } }) };
+      const written = await this.replaceFiles(this.agentsDirectory, this.folder(id), { "agent.json": agentMetadata(next) });
+      try {
+        await this.history.recordSave(id, versionState(saved), versionState(next), "save");
+      } catch { console.warn(S.agents.versions.recordError); }
+      return { ...next, updatedAt: written ? new Date().toISOString() : saved.updatedAt };
     });
   }
 
