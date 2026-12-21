@@ -62,20 +62,20 @@ it("shows Chunked while vectors are missing without announcing a successful inde
   expect(screen.getByText(text.chunked)).toBeTruthy(); expect(screen.getByRole("status").textContent).toBe("");
   expect(screen.queryByRole("alert")).toBeNull();
 });
-it.each([false, true])("announces only an embedding error when indexing becomes Chunked (error: %s)", async (embedError) => {
+it.each([undefined, "download", "unavailable", "save"] as const)("announces only an embedding error when indexing becomes Chunked (error: %s)", async (embedError) => {
   const f = await fixture({ state: "notIndexed" });
   act(() => f.emitKnowledgeBaseChanged({ agentId: "ada", state: "indexing", phase: "embedding", done: 0, total: 12 }));
   const live = screen.getByRole("status"); expect(live.textContent).toBe(text.indexingStarted);
-  await act(async () => f.emitKnowledgeBaseChanged({ agentId: "ada", ...finished, state: "chunked", ...(embedError ? { embedError: true as const } : {}) }));
+  await act(async () => f.emitKnowledgeBaseChanged({ agentId: "ada", ...finished, state: "chunked", ...(embedError ? { embedError } : {}) }));
   await screen.findByText(text.empty);
-  expect(live.textContent).toBe(embedError ? text.embedError : text.indexingStarted);
+  expect(live.textContent).toBe(embedError ? text.embedError[embedError] : text.indexingStarted);
   expect(screen.getByText(text.chunked)).toBeTruthy();
   expect(f.knowledgeBaseFiles).toHaveBeenCalledTimes(2);
 });
 
 it("shows the embed error, retries and recovers to Indexed", async () => {
-  const f = await fixture({ ...finished, state: "chunked", embedError: true });
-  expect(screen.getByText(text.chunked)).toBeTruthy(); expect(screen.getByRole("alert").textContent).toBe(text.embedError);
+  const f = await fixture({ ...finished, state: "chunked", embedError: "download" });
+  expect(screen.getByText(text.chunked)).toBeTruthy(); expect(screen.getByRole("alert").textContent).toBe(text.embedError.download);
   f.reindexKnowledgeBase.mockResolvedValueOnce({ ok: true, value: { state: "indexing", phase: "model", done: 0, total: 12 } });
   fireEvent.click(screen.getByRole("button", { name: text.reindex }));
   await screen.findByText(text.model); expect(screen.queryByRole("alert")).toBeNull();
@@ -87,8 +87,19 @@ it("shows the embed error, retries and recovers to Indexed", async () => {
 });
 it("updates an Indexed card when the shared worker becomes unavailable", async () => {
   const f = await fixture(finished);
-  await act(async () => f.emitKnowledgeBaseChanged({ agentId: "ada", ...finished, state: "chunked", embedError: true }));
+  await act(async () => f.emitKnowledgeBaseChanged({ agentId: "ada", ...finished, state: "chunked", embedError: "unavailable" }));
   await screen.findByText(text.empty);
-  expect(screen.getByRole("alert").textContent).toBe(text.embedError); expect(screen.getByText(text.chunked)).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toBe(text.embedError.unavailable); expect(screen.getByText(text.chunked)).toBeTruthy();
   expect(screen.queryByText(text.indexed)).toBeNull();
+});
+
+it("shows downloading only when the model is missing from the cache", async () => {
+  await fixture({ state: "indexing", phase: "model", downloading: true, done: 0, total: 1 });
+  expect(screen.getByText(text.downloading)).toBeTruthy();
+  expect(screen.queryByText(text.model)).toBeNull();
+});
+it.each(["download", "unavailable", "save"] as const)("renders the %s error text on a silent initial status", async (embedError) => {
+  await fixture({ ...finished, state: "chunked", embedError });
+  expect(screen.getByRole("alert").textContent).toBe(text.embedError[embedError]);
+  expect(screen.getByRole("status").textContent).toBe("");
 });

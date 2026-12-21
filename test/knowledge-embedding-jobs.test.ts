@@ -93,7 +93,7 @@ it.each([false, true])("does not apply the chunk watchdog to slow model or embed
     await jobs.check("ada"); await vi.waitFor(() => expect(embedder.embed).toHaveBeenCalledOnce());
     for (const phase of ["model", "embedding"] as const) {
       embedder.signal(phase);
-      await vi.advanceTimersByTimeAsync(120_001);
+      await vi.advanceTimersByTimeAsync(20_001);
       expect(await jobs.status("ada")).toMatchObject({ state: "indexing", phase });
     }
   } finally { vi.useRealTimers(); }
@@ -138,26 +138,26 @@ it.each(["remove", "delete"])("guards a delayed vector write after %s", async (a
   release.resolve(); await jobs.close();
   await expect(fs.stat(directory())).rejects.toMatchObject({ code: "ENOENT" });
 });
-it("keeps chunks on failure, shows the error and recovers with an embed-only Reindex", async () => {
+it("keeps chunks on failure, shows the error and recovers with a full Reindex", async () => {
   embedder.embed.mockRejectedValueOnce(new Error("offline fake download"));
   await jobs.check("ada");
-  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: true, chunks: 1 }));
+  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "download", chunks: 1 }));
   expect(await store.readKnowledgeIndex("ada")).toBeDefined(); expect(await store.readKnowledgeVectors("ada")).toBeUndefined();
-  expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ state: "chunked", embedError: true }));
-  expect(await jobs.check("ada", true)).toMatchObject({ state: "indexing", phase: "embedding" }); await indexed();
-  expect(worker).toHaveBeenCalledOnce(); expect(embedder.embed).toHaveBeenCalledTimes(2);
+  expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ state: "chunked", embedError: "download" }));
+  expect(await jobs.check("ada", true)).toMatchObject({ state: "indexing", phase: "reading" }); await indexed();
+  expect(worker).toHaveBeenCalledTimes(2); expect(embedder.embed).toHaveBeenCalledTimes(2);
   expect(await jobs.status("ada")).not.toHaveProperty("embedError");
 });
 it("shows the error for every observed agent after worker death, including agents with saved vectors", async () => {
   await seed(); await store.save(draft("Bea")); await store.setKnowledgeBase("bea", folder); await indexed("bea");
   emit.mockClear(); embedder.embed.mockClear(); embedder.signal("unavailable");
   for (const agentId of ["ada", "bea"]) {
-    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(expect.objectContaining({ agentId, state: "chunked", embedError: true })));
-    expect(await jobs.status(agentId)).toMatchObject({ state: "chunked", embedError: true });
-    expect(await jobs.check(agentId)).toMatchObject({ state: "chunked", embedError: true });
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(expect.objectContaining({ agentId, state: "chunked", embedError: "unavailable" })));
+    expect(await jobs.status(agentId)).toMatchObject({ state: "chunked", embedError: "unavailable" });
+    expect(await jobs.check(agentId)).toMatchObject({ state: "chunked", embedError: "unavailable" });
   }
   await jobs.check("ada", true);
-  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: true }));
+  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "unavailable" }));
   expect(embedder.embed).not.toHaveBeenCalled(); expect(embedder.close).not.toHaveBeenCalled();
 });
 it("drops old embeddings on folder change and restore while keeping the shared embedder alive", async () => {
@@ -181,7 +181,82 @@ it("does not publish Indexed if the worker dies while the vector write is queued
     embedder.signal("unavailable"); return original(...args);
   });
   await jobs.check("ada");
-  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: true }));
+  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "unavailable" }));
   expect(await store.readKnowledgeVectors("ada")).toBeUndefined();
   expect(emit.mock.calls.some(([event]) => event.state === "indexed")).toBe(false);
+});
+
+it("does not decode vectors when opening an already indexed card", async () => {
+  await seed();
+  const read = vi.spyOn(fs, "readFile"), decode = vi.spyOn(store, "readKnowledgeVectors");
+  expect(await jobs.status("ada")).toMatchObject({ state: "indexed" });
+  expect(await jobs.check("ada")).toMatchObject({ state: "indexed" });
+  expect(decode).not.toHaveBeenCalled();
+  expect(read.mock.calls.some(([path]) => String(path).endsWith("vectors.bin") || String(path).endsWith("chunks.json"))).toBe(false);
+});
+it("does not retry a failed download on card open, even when files change", async () => {
+  embedder.embed.mockRejectedValueOnce(new Error("offline"));
+  await jobs.check("ada");
+  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "download" }));
+  expect(await jobs.check("ada")).toMatchObject({ state: "chunked", embedError: "download" });
+  await fs.writeFile(join(folder, "note.txt"), "Changed fictional note.");
+  await jobs.check("ada");
+  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "download" }));
+  expect(embedder.embed).toHaveBeenCalledOnce();
+  await jobs.check("ada", true); await indexed();
+  expect(embedder.embed).toHaveBeenCalledTimes(2);
+});
+it("Reindex reads every file, including error files after an embedding failure", async () => {
+  await fs.writeFile(join(folder, "stable.txt"), "An imaginary boat.");
+  const failed = await buildKnowledgeIndex(folder);
+  failed.files["note.txt"] = { ...failed.files["note.txt"], status: "error", chunks: 0 }; failed.chunks = failed.chunks.filter((chunk) => chunk.file !== "note.txt");
+  await store.writeKnowledgeIndex("ada", failed, () => true);
+  embedder.embed.mockRejectedValueOnce(new Error("offline"));
+  worker.mockImplementationOnce(() => ({ result: Promise.resolve(failed), cancel: vi.fn() }));
+  await jobs.check("ada");
+  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "download", error: 1 }));
+  // Force rereads both the error entry and the unchanged readable file.
+  await jobs.check("ada", true); await indexed();
+  expect(worker.mock.calls[1][0].force).toBe(true);
+  expect((await store.readKnowledgeIndex("ada"))!.files["note.txt"].status).toBe("ok");
+  expect(embedder.embed).toHaveBeenLastCalledWith(["A fictional paper dragon.", "An imaginary boat."]);
+  await fs.rm(join(directory(), "vectors.bin"));
+  const read = vi.spyOn(fs, "open");
+  await jobs.check("ada", true); await indexed();
+  expect(worker).toHaveBeenCalledTimes(3);
+  expect(read.mock.calls.some(([path]) => String(path) === join(folder, "note.txt"))).toBe(true);
+});
+it.each(["reject", "false"])("reports a save failure when the vector write returns %s", async (kind) => {
+  const write = vi.spyOn(store, "writeKnowledgeVectors");
+  if (kind === "reject") write.mockRejectedValueOnce(new Error("fake disk full")); else write.mockResolvedValueOnce(false);
+  await jobs.check("ada");
+  await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "save" }));
+  expect(await jobs.check("ada")).toMatchObject({ state: "chunked", embedError: "save" });
+});
+it.each(["model", "embedding"] as const)("the %s watchdog frees the queue, skips a stalled worker, discards late output and permits reuse after settlement", async (phase) => {
+  await jobs.close();
+  jobs = new KnowledgeJobs(store, embedder, emit, worker, 1000, 10_000, 2000);
+  const pending = deferred<Float32Array[]>();
+  embedder.embed.mockImplementationOnce(() => {
+    if (phase === "model") embedder.signal(phase);
+    return pending.promise;
+  });
+  vi.useFakeTimers();
+  try {
+    await jobs.check("ada"); await vi.waitFor(() => expect(embedder.embed).toHaveBeenCalledOnce());
+    await store.save(draft("Bea")); await store.setKnowledgeBase("bea", folder);
+    const timeout = phase === "model" ? 10_000 : 2000;
+    await vi.advanceTimersByTimeAsync(timeout - 100);
+    expect(await jobs.status("ada")).toMatchObject({ state: "indexing", phase });
+    await vi.advanceTimersByTimeAsync(101);
+    await vi.waitFor(async () => expect(await jobs.status("bea")).toMatchObject({ state: "chunked", embedError: "download", chunks: 1 }));
+    expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "download" });
+    expect(worker).toHaveBeenCalledTimes(2); expect(embedder.embed).toHaveBeenCalledOnce();
+    expect(embedder.close).not.toHaveBeenCalled();
+    pending.resolve([fakeVector("A fictional paper dragon.")]); await Promise.resolve();
+    expect(await store.readKnowledgeVectors("ada")).toBeUndefined();
+    expect(emit.mock.calls.some(([event]) => event.agentId === "ada" && event.state === "indexed")).toBe(false);
+    await jobs.check("bea", true); await indexed("bea");
+    expect(embedder.embed).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
 });

@@ -6,14 +6,14 @@ import { KNOWLEDGE_MODEL, KNOWLEDGE_DTYPE, KNOWLEDGE_DIMENSIONS } from "../src/a
 import { fakeVector } from "./knowledge-embed-fixtures.js";
 
 const mock = vi.hoisted(() => ({ env: { cacheDir: "", allowLocalModels: true, allowRemoteModels: true },
-  pipeline: vi.fn(), extract: vi.fn(), on: vi.fn(), postMessage: vi.fn(), workerData: { cacheDir: "", allowRemoteModels: true } }));
+  pipeline: vi.fn(), extract: vi.fn(), on: vi.fn(), postMessage: vi.fn(), workerData: { cacheDir: "" } }));
 vi.mock("@huggingface/transformers", () => ({ env: mock.env, pipeline: mock.pipeline }));
 vi.mock("node:worker_threads", () => ({ workerData: mock.workerData, parentPort: { on: mock.on, postMessage: mock.postMessage } }));
 let root: string, handle: (request: { id: number; texts: string[] }) => Promise<void>;
 beforeEach(async () => {
-  vi.resetModules(); vi.clearAllMocks();
+  vi.resetModules(); vi.resetAllMocks();
   root = await fs.mkdtemp(join(tmpdir(), "loom-mocked-model-"));
-  mock.workerData.cacheDir = join(root, "models"); mock.workerData.allowRemoteModels = true;
+  mock.workerData.cacheDir = join(root, "models");
   mock.pipeline.mockResolvedValue(mock.extract);
   mock.extract.mockImplementation(async (texts: string[]) => ({ dims: [texts.length, KNOWLEDGE_DIMENSIONS],
     data: Float32Array.from(texts.flatMap((text) => [...fakeVector(text)])) }));
@@ -25,7 +25,8 @@ afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
 it("loads the q8 feature extractor once with the app cache and normalized mean pooling", async () => {
   expect(mock.pipeline).not.toHaveBeenCalled();
   await handle({ id: 7, texts: ["one", "two"] });
-  expect(mock.env).toEqual({ cacheDir: join(root, "models"), allowLocalModels: false, allowRemoteModels: true });
+  expect(mock.env).toMatchObject({ cacheDir: join(root, "models"), allowLocalModels: false, allowRemoteModels: true,
+    useFSCache: false, useCustomCache: true, customCache: { match: expect.any(Function), put: expect.any(Function) } });
   expect(mock.pipeline).toHaveBeenCalledExactlyOnceWith("feature-extraction", KNOWLEDGE_MODEL, { dtype: KNOWLEDGE_DTYPE });
   expect(mock.extract).toHaveBeenLastCalledWith(["one", "two"], { pooling: "mean", normalize: true });
   expect(mock.postMessage.mock.calls.map(([message]) => message.type)).toEqual(["model", "embedding", "result"]);
@@ -39,20 +40,40 @@ it("loads the q8 feature extractor once with the app cache and normalized mean p
 it("answers a failed load safely and retries in the same worker", async () => {
   mock.pipeline.mockRejectedValueOnce(new Error("private download failure"));
   await handle({ id: 1, texts: ["one"] });
-  expect(mock.postMessage).toHaveBeenLastCalledWith({ id: 1, type: "error", error: "Knowledge embedding failed" });
+  expect(mock.postMessage).toHaveBeenLastCalledWith({ id: 1, type: "error", reason: "The model download failed." });
   await handle({ id: 2, texts: ["two"] });
   expect(mock.pipeline).toHaveBeenCalledTimes(2); expect(mock.postMessage.mock.calls.at(-1)![0].type).toBe("result");
 });
-it("supports an offline empty-cache smoke test without remote or local model access", async () => {
-  mock.workerData.allowRemoteModels = false;
-  vi.resetModules(); await import("../src/knowledge-embed-worker.js");
-  const offline = mock.on.mock.calls.at(-1)![1]; await offline({ id: 1, texts: ["one"] });
-  expect(mock.env.allowRemoteModels).toBe(false); expect(mock.env.allowLocalModels).toBe(false);
+it("reports a short safe inference reason", async () => {
+  mock.extract.mockRejectedValueOnce(new Error("private inference failure /outside/userData and secret input"));
+  await handle({ id: 5, texts: ["private input"] });
+  expect(mock.postMessage).toHaveBeenLastCalledWith({ id: 5, type: "error", reason: "The model runtime could not complete the request." });
 });
-it.each(["shape", "values", "inference"])("returns an error for invalid %s", async (kind) => {
-  if (kind === "shape") mock.extract.mockResolvedValueOnce({ dims: [1, 12], data: new Float32Array(12) });
-  if (kind === "values") mock.extract.mockResolvedValueOnce({ dims: [1, 384], data: new Float32Array(384).fill(NaN) });
-  if (kind === "inference") mock.extract.mockRejectedValueOnce(new Error("private inference failure"));
-  await handle({ id: 5, texts: ["one"] });
-  expect(mock.postMessage).toHaveBeenLastCalledWith({ id: 5, type: "error", error: "Knowledge embedding failed" });
+it.each([false, true])("repairs a truncated legacy cache and retries the pipeline once (second failure: %s)", async (failsAgain) => {
+  const path = join(mock.workerData.cacheDir, KNOWLEDGE_MODEL, "onnx", "model_quantized.onnx");
+  await fs.mkdir(join(path, ".."), { recursive: true }); await fs.writeFile(path, "truncated");
+  mock.pipeline.mockRejectedValueOnce(new Error(`Invalid protobuf at ${path}`));
+  mock.pipeline.mockImplementationOnce(async () => {
+    await expect(fs.stat(join(mock.workerData.cacheDir, KNOWLEDGE_MODEL))).rejects.toMatchObject({ code: "ENOENT" });
+    if (failsAgain) throw new Error("Invalid protobuf on retry");
+    return mock.extract;
+  });
+  await handle({ id: 1, texts: ["one"] });
+  expect(mock.pipeline).toHaveBeenCalledTimes(2);
+  expect(mock.postMessage.mock.calls.slice(0, 2).map(([message]) => message)).toEqual([
+    { id: 1, type: "model", downloading: false }, { id: 1, type: "model", downloading: true },
+  ]);
+  expect(mock.postMessage.mock.calls.at(-1)![0]).toMatchObject(failsAgain
+    ? { type: "error", reason: "The model file is incomplete or invalid." } : { type: "result" });
+});
+it("does not retry a failed first download with no cached model files", async () => {
+  mock.pipeline.mockRejectedValue(new Error("offline download"));
+  await handle({ id: 1, texts: ["one"] });
+  expect(mock.pipeline).toHaveBeenCalledOnce();
+  expect(mock.postMessage).toHaveBeenLastCalledWith({ id: 1, type: "error", reason: "The model download failed." });
+});
+it("reports non-float output as invalid so main can retire the broken worker", async () => {
+  mock.extract.mockResolvedValueOnce({ data: [1, 2, 3] });
+  await handle({ id: 1, texts: ["one"] });
+  expect(mock.postMessage).toHaveBeenLastCalledWith({ id: 1, type: "invalid" });
 });

@@ -1,9 +1,10 @@
+import { MAX_KNOWLEDGE_BASE_FILES } from "../src/agents/knowledge-limits.js";
 import fs from "node:fs/promises";
 import type { Dir } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { knowledgeBaseFileType, MAX_KNOWLEDGE_BASE_ENTRIES, MAX_KNOWLEDGE_BASE_FILES } from "../src/agents/knowledge-base.js";
+import { knowledgeBaseFileType, MAX_KNOWLEDGE_BASE_ENTRIES } from "../src/agents/knowledge-base.js";
 import { listKnowledgeBaseFiles, validKnowledgeBaseFolder, MAX_KNOWLEDGE_BASE_PATH } from "../src/knowledge-base-files.js";
 
 let root: string;

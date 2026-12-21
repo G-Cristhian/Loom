@@ -29,6 +29,8 @@ function scheduleSlotTime(slot: string, now = Date.now()): string {
   }).format(date);
 }
 
+const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
+
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
   agents: {
@@ -371,17 +373,22 @@ export const S = {
     dialogTitle: "Choose a knowledge base folder",
     indexing: "Indexing", chunked: "Chunked", indexed: "Indexed", failed: "Failed", reindex: "Reindex",
     reading: (done: number, total: number) => `Reading ${done} of ${total} files.`,
-    model: "Downloading the search model. This happens once.",
+    model: "Loading the search model.",
+    downloading: "Downloading the search model. This happens once.",
     embedding: (done: number, total: number) => `Embedding ${done} of ${total} chunks.`,
-    embedError: "The search model could not be loaded. Check your internet connection, then choose Reindex.",
+    embedError: {
+      download: "The search model download failed. Check your internet connection, then choose Reindex.",
+      unavailable: "The search model is unavailable. Restart Loom to try again.",
+      save: "The search data could not be saved.",
+    },
     chunkSummary: (chunks: number, files: number) => `${chunks} chunks from ${files} files.`,
     noText: (count: number) => `${count} ${count === 1 ? "file has" : "files have"} no readable text.`,
-    tooLarge: (count: number) => `${count} ${count === 1 ? "file is" : "files are"} larger than ${MAX_KNOWLEDGE_FILE_BYTES / (1024 * 1024)} MB and ${count === 1 ? "was" : "were"} skipped.`,
+    tooLarge: (count: number) => `${count} ${count === 1 ? "file is" : "files are"} larger than ${megabytes(MAX_KNOWLEDGE_FILE_BYTES)} and ${count === 1 ? "was" : "were"} skipped.`,
     readErrors: (count: number) => `${count} ${count === 1 ? "file" : "files"} could not be read.`,
     chunkLimit: `Only the first ${MAX_KNOWLEDGE_CHUNKS.toLocaleString("en-US")} chunks were kept.`,
     indexError: "The knowledge base could not be indexed.",
     indexingStarted: "The knowledge base is being indexed.", indexingFinished: "The knowledge base has been indexed.",
-    fileProblems: { noText: "This file has no readable text.", tooLarge: `This file is larger than ${MAX_KNOWLEDGE_FILE_BYTES / (1024 * 1024)} MB and was skipped.`,
+    fileProblems: { noText: "This file has no readable text.", tooLarge: `This file is larger than ${megabytes(MAX_KNOWLEDGE_FILE_BYTES)} and was skipped.`,
       error: "This file could not be read." },
     notIndexed: "Not indexed", loading: "The files in this folder are being listed.",
     empty: "No supported files in this folder.",
@@ -396,7 +403,7 @@ export const S = {
     types: { txt: "TXT", md: "Markdown", pdf: "PDF", docx: "Word (.docx)" },
     size: (bytes: number) => bytes < 1024 ? `${bytes} B`
       : bytes < 1024 * 1024 ? `${(bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KB`
-        : `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`,
+        : megabytes(bytes),
   },
   contextFiles: {
     title: "Context files", add: "Add file", remove: "Remove file",

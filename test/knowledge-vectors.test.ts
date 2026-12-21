@@ -9,8 +9,12 @@ import { KNOWLEDGE_MODEL, KNOWLEDGE_DTYPE } from "../src/agents/knowledge-vector
 import { draft, fakeKeychain } from "./agent-fixtures.js";
 import { fakeVector } from "./knowledge-embed-fixtures.js";
 
+const mock = vi.hoisted(() => ({ endian: "LE" as "LE" | "BE" }));
+vi.mock("node:os", async (original) => ({ ...await original<typeof import("node:os")>(), endianness: () => mock.endian }));
+
 let root: string, folder: string, directory: string, store: AgentFileStore, index: KnowledgeIndex, vectors: Float32Array;
 beforeEach(async () => {
+  mock.endian = "LE";
   root = await fs.mkdtemp(join(tmpdir(), "loom-vectors-")); folder = join(root, "docs"); await fs.mkdir(folder);
   await fs.writeFile(join(folder, "a.txt"), "First fictional document.");
   await fs.writeFile(join(folder, "b.md"), "Second fictional document.");
@@ -136,4 +140,47 @@ it("drops staged vector files if cancellation arrives before replacement", async
   });
   expect(await store.writeKnowledgeVectors("ada", index, vectors, () => current)).toBe(false);
   expect(await fs.readdir(directory)).toEqual(["chunks.json"]);
+});
+
+it("checks metadata and exact size without reading vectors.bin or reparsing chunks", async () => {
+  await save();
+  const read = vi.spyOn(fs, "readFile");
+  expect(await store.knowledgeVectorsReady("ada", index)).toBe(true);
+  expect(read.mock.calls.map(([path]) => String(path))).toEqual([join(directory, "vectors.json")]);
+  await fs.truncate(join(directory, "vectors.bin"), 4);
+  expect(await store.knowledgeVectorsReady("ada", index)).toBe(false);
+});
+it.each([false, true])("decodes LE floats directly, copying only an unaligned buffer (unaligned: %s)", async (unaligned) => {
+  await save();
+  const bytes = await fs.readFile(join(directory, "vectors.bin"));
+  const backing = Buffer.alloc(bytes.length + 4);
+  bytes.copy(backing, unaligned ? 1 : 0);
+  const buffer = backing.subarray(unaligned ? 1 : 0, (unaligned ? 1 : 0) + bytes.length);
+  const original = fs.readFile.bind(fs);
+  vi.spyOn(fs, "readFile").mockImplementation((...args) => String(args[0]).endsWith("vectors.bin") ? Promise.resolve(buffer) : original(...args));
+  const result = (await store.readKnowledgeVectors("ada"))!;
+  expect(result.vectors).toEqual(vectors);
+  expect(result.vectors.byteOffset % 4).toBe(0);
+  if (!unaligned) {
+    expect(result.vectors.buffer).toBe(buffer.buffer);
+    expect(result.vectors.byteOffset).toBe(buffer.byteOffset);
+  } else expect(result.vectors.buffer).not.toBe(buffer.buffer);
+});
+
+it("round trips little-endian disk bytes on a big-endian host", async () => {
+  mock.endian = "BE";
+  expect(await save()).toBe(true);
+  const bytes = await fs.readFile(join(directory, "vectors.bin"));
+  expect(bytes.readFloatLE(0)).toBe(vectors[0]);
+  expect((await store.readKnowledgeVectors("ada"))!.vectors).toEqual(vectors);
+});
+it("writes an LE subarray without copying its backing buffer or adjacent rows", async () => {
+  const backing = new Float32Array(vectors.length + 8).fill(-100);
+  backing.set(vectors, 4); vectors = backing.subarray(4, vectors.length + 4);
+  const write = vi.spyOn(fs, "writeFile");
+  expect(await save()).toBe(true);
+  const bytes = write.mock.calls.find(([, contents]) => Buffer.isBuffer(contents))![1] as Buffer;
+  expect(bytes.buffer).toBe(vectors.buffer); expect(bytes.byteOffset).toBe(vectors.byteOffset);
+  expect(bytes.byteLength).toBe(vectors.byteLength);
+  expect((await store.readKnowledgeVectors("ada"))!.vectors).toEqual(vectors);
 });

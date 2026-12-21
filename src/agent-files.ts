@@ -6,7 +6,7 @@ import { versionEqual, versionState, stateFromVersion, type VersionDetail, type 
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { join, sep } from "node:path";
-import { homedir } from "node:os";
+import { endianness, homedir } from "node:os";
 import { agentDraft, type Agent, type AgentInput, type SavedAgent } from "./agents/agent.js";
 import { backendFor } from "./agents/agent-data.js";
 import { agentSlug, record, recoverAgent, validAgentInput, validApiKey } from "./agents/agent-validation.js";
@@ -111,6 +111,21 @@ export class AgentFileStore extends SafeDirectory {
     });
   }
 
+  knowledgeVectorsReady(id: string, index: KnowledgeIndex): Promise<boolean> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => !!await this.knowledgeVectorMetadataQueued(id, index));
+  }
+
+  private async knowledgeVectorMetadataQueued(id: string, index: KnowledgeIndex) {
+    try {
+      const directory = join(this.folder(id), "knowledge");
+      const metadata = await this.readJson(join(directory, "vectors.json"), (raw) => parseKnowledgeVectorMetadata(raw, index));
+      if (!metadata) return;
+      const info = await this.stat(join(directory, "vectors.bin"));
+      if (info?.isFile() && info.size === metadata.ids.length * KNOWLEDGE_DIMENSIONS * 4) return metadata;
+    } catch { return undefined; }
+  }
+
   readKnowledgeVectors(id: string): Promise<KnowledgeVectors | undefined> {
     if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
@@ -118,16 +133,19 @@ export class AgentFileStore extends SafeDirectory {
         const directory = join(this.folder(id), "knowledge");
         const index = await this.readKnowledgeIndexQueued(id);
         if (!index || (await this.readAgent(id))?.knowledgeBase?.folder !== index.folder) return;
-        const metadata = await this.readJson(join(directory, "vectors.json"), (raw) => parseKnowledgeVectorMetadata(raw, index));
+        const metadata = await this.knowledgeVectorMetadataQueued(id, index);
         if (!metadata) return;
-        const path = join(directory, "vectors.bin");
-        const info = await this.stat(path);
+        let bytes = await fs.readFile(join(directory, "vectors.bin"));
         const length = metadata.ids.length * KNOWLEDGE_DIMENSIONS;
-        if (!info?.isFile() || info.size !== length * 4) return;
-        const bytes = await fs.readFile(path);
         if (bytes.byteLength !== length * 4) return;
-        const vectors = new Float32Array(length);
-        for (let i = 0; i < length; i++) vectors[i] = bytes.readFloatLE(i * 4);
+        let vectors: Float32Array;
+        if (endianness() === "LE") {
+          if (bytes.byteOffset % 4) bytes = Buffer.from(bytes);
+          vectors = new Float32Array(bytes.buffer, bytes.byteOffset, length);
+        } else {
+          vectors = new Float32Array(length);
+          for (let i = 0; i < length; i++) vectors[i] = bytes.readFloatLE(i * 4);
+        }
         if (!vectors.every(Number.isFinite)) return;
         return { chunks: index.chunks, vectors, ids: metadata.ids };
       } catch { return undefined; }
@@ -142,9 +160,9 @@ export class AgentFileStore extends SafeDirectory {
       const chunks = await this.readKnowledgeIndexQueued(id);
       const metadata = knowledgeVectorMetadata(index);
       if (!chunks || !parseKnowledgeVectorMetadata(metadata, chunks) || !current()) return false;
-      if (vectors.length !== index.chunks.length * KNOWLEDGE_DIMENSIONS || !vectors.every(Number.isFinite)) throw new StorageError("invalid");
-      const bytes = Buffer.alloc(vectors.length * 4);
-      for (let i = 0; i < vectors.length; i++) bytes.writeFloatLE(vectors[i], i * 4);
+      if (vectors.length !== index.chunks.length * KNOWLEDGE_DIMENSIONS) throw new StorageError("invalid");
+      const bytes = endianness() === "LE" ? Buffer.from(vectors.buffer, vectors.byteOffset, vectors.byteLength) : Buffer.alloc(vectors.byteLength);
+      if (endianness() !== "LE") for (let i = 0; i < vectors.length; i++) bytes.writeFloatLE(vectors[i], i * 4);
       return this.replaceFiles(directory, directory, { "vectors.bin": bytes, "vectors.json": JSON.stringify(metadata) }, { "vectors.json": undefined }, TEMP_PREFIX, current);
     });
   }

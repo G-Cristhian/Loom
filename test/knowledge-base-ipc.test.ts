@@ -113,7 +113,7 @@ it("returns status shapes, requests checks and forces Retry through validated IP
   const status = { state: "chunked", files: 4, chunks: 2, updatedAt: new Date().toISOString(), truncated: true, noText: 1, tooLarge: 1, error: 1 };
   knowledge.status.mockResolvedValueOnce(status as KnowledgeBaseStatus);
   expect(await f.invoke("agents:knowledgeBaseStatus", "ada")).toEqual({ ok: true, value: status });
-  for (const value of [{ ...status, state: "indexed" }, { ...status, embedError: true },
+  for (const value of [{ ...status, state: "indexed" }, { ...status, embedError: "download" }, { ...status, embedError: "unavailable" }, { ...status, embedError: "save" },
     { state: "indexing", phase: "model", done: 0, total: 1000 }, { state: "indexing", phase: "embedding", done: 32, total: 1000 }]) {
     knowledge.status.mockResolvedValueOnce(value as KnowledgeBaseStatus);
     expect(await f.invoke("agents:knowledgeBaseStatus", "ada")).toEqual({ ok: true, value });

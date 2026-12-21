@@ -31,8 +31,9 @@ function validKnowledgeEvent(value: unknown): value is import("./agents/knowledg
   if (["none", "notIndexed", "failed"].includes(e.state as string)) return true;
   if (e.state === "indexing") return ["reading", "model", "embedding"].includes(e.phase as string)
     && count(e.done, e.phase === "reading" ? KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES : KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS) && count(e.total, e.phase === "reading" ? KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES : KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS)
-    && (e.done as number) <= (e.total as number);
-  return (e.state === "chunked" || e.state === "indexed") && (e.embedError === undefined || (e.state === "chunked" && e.embedError === true))
+    && (e.done as number) <= (e.total as number)
+    && (e.downloading === undefined || (e.phase === "model" && typeof e.downloading === "boolean"));
+  return (e.state === "chunked" || e.state === "indexed") && (e.embedError === undefined || (e.state === "chunked" && ["download", "unavailable", "save"].includes(e.embedError as string)))
     && count(e.files, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.chunks) && count(e.noText, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES)
     && count(e.tooLarge, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.error, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && (e.noText as number) + (e.tooLarge as number) + (e.error as number) <= (e.files as number)
     && typeof e.updatedAt === "string" && Number.isFinite(Date.parse(e.updatedAt)) && typeof e.truncated === "boolean";

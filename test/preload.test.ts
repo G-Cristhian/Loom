@@ -295,18 +295,20 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
       { agentId: "ada", state: "indexing", phase: "reading", done: -1, total: 1 }, { agentId: "ada", state: "indexing", phase: "reading", done: 2, total: 1 },
       { agentId: "ada", state: "indexing", done: 0, total: 1 },
       { agentId: "ada", state: "indexing", phase: "unknown", done: 0, total: 1 },
+      { agentId: "ada", state: "indexing", phase: "model", downloading: "yes", done: 0, total: 1 },
+      { agentId: "ada", state: "indexing", phase: "reading", downloading: true, done: 0, total: 1 },
       { agentId: "ada", state: "indexing", phase: "reading", done: 0, total: 501 },
       { agentId: "ada", state: "indexing", phase: "embedding", done: 0, total: 20_001 },
-      { ...finished, embedError: false }, { ...finished, state: "indexed", embedError: true },
+      { ...finished, embedError: false }, { ...finished, embedError: true }, { ...finished, embedError: "unknown" }, { ...finished, state: "indexed", embedError: true },
       { ...finished, chunks: 20_001 }, { ...finished, noText: 5 }, { ...finished, updatedAt: "invalid" }]) {
       renderer.emit("agents:knowledgeBaseChanged", {}, value);
     }
     expect(knowledgeChanged).not.toHaveBeenCalled();
     const events = [{ agentId: "ada", state: "none" }, { agentId: "ada", state: "notIndexed" },
       { agentId: "ada", state: "indexing", phase: "reading", done: 1, total: 4 },
-      { agentId: "ada", state: "indexing", phase: "model", done: 0, total: 20_000 },
+      { agentId: "ada", state: "indexing", phase: "model", downloading: true, done: 0, total: 20_000 },
       { agentId: "ada", state: "indexing", phase: "embedding", done: 32, total: 20_000 },
-      finished, { ...finished, state: "indexed" }, { ...finished, embedError: true }, { agentId: "ada", state: "failed" }];
+      finished, { ...finished, state: "indexed" }, { ...finished, embedError: "download" }, { ...finished, embedError: "unavailable" }, { ...finished, embedError: "save" }, { agentId: "ada", state: "failed" }];
     for (const event of events) renderer.emit("agents:knowledgeBaseChanged", {}, event);
     expect(knowledgeChanged.mock.calls).toEqual(events.map((event) => [event]));
     offKnowledge(); renderer.emit("agents:knowledgeBaseChanged", {}, finished); expect(knowledgeChanged).toHaveBeenCalledTimes(events.length);
