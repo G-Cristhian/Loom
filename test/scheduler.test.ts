@@ -702,3 +702,39 @@ it("saves a successful completion after stop with a Stopped webhook error and no
   await f.done(); await stopping;
   expect(await f.runs()).toMatchObject([{ status: "ran", webhookError: "Stopped" }]); expect(f.fetch).not.toHaveBeenCalled();
 });
+
+it("uses the new URL and secret after an edit during a run, preserving the run schedule name", async () => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  await f.schedules.update(f.saved.id, { ...scheduleInput({ trigger: f.saved.trigger }), output: { webhook: { url: webhookUrl, secret: "old-secret" } } });
+  await f.engine.start(); await f.tick();
+  const url = "https://new.example.test/result";
+  await f.schedules.update(f.saved.id, { ...scheduleInput({ name: "Renamed", trigger: f.saved.trigger }), output: { webhook: { url, secret: "new-secret" } } });
+  await f.done();
+  expect(f.fetch).toHaveBeenCalledExactlyOnceWith(url, expect.objectContaining({ headers: { "Content-Type": "application/json", "X-Loom-Secret": "new-secret" } }));
+  expect(JSON.parse(f.fetch.mock.calls[0][1]!.body as string).scheduleName).toBe(f.saved.name);
+  expect((await f.runs())[0].webhookError).toBeUndefined();
+});
+it.each(["clear", "delete", "replace"])("does not send or record a webhook error when the schedule changes during a run: %s", async (change) => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  const write = vi.spyOn(f.schedules, "writeRun");
+  await f.engine.start(); await f.tick();
+  if (change === "clear") await f.schedules.update(f.saved.id, scheduleInput({ trigger: f.saved.trigger }));
+  else {
+    await f.schedules.delete(f.saved.id);
+    if (change === "replace") await f.schedules.create(scheduleInput({ trigger: f.saved.trigger, output: { webhook: { url: webhookUrl } } }));
+  }
+  const id = [...f.callbacks.keys()][0];
+  f.callbacks.get(id)!({ sessionId: id, type: "done", message: { id: "reply", role: "agent", text: "Reply", createdAt: new Date().toISOString() } });
+  await vi.waitFor(async () => expect((await f.engine.status(f.saved.id)).running).toBe(false), { interval: 1 });
+  expect(f.fetch).not.toHaveBeenCalled(); expect(write).toHaveBeenCalledOnce();
+  expect(write.mock.calls[0][1]).not.toHaveProperty("webhookError");
+  const runs = await f.runs(); expect(runs).toHaveLength(change === "clear" ? 1 : 0);
+});
+it("records secret missing for a saved marker without a keychain entry and sends nothing", async () => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  await f.schedules.update(f.saved.id, { ...scheduleInput({ trigger: f.saved.trigger }), output: { webhook: { url: webhookUrl, secret: "test-secret" } } });
+  await f.keychain.delete(`schedule-webhook:${f.saved.id}`);
+  await f.engine.start(); await f.tick(); await f.done();
+  expect(await f.runs()).toMatchObject([{ status: "ran", webhookError: S.schedules.webhook.missing }]);
+  expect(f.fetch).not.toHaveBeenCalled();
+});

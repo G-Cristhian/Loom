@@ -3,8 +3,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { requestScheduleWebhook, sendScheduleWebhook, WEBHOOK_TIMEOUT_MS, type WebhookPayload } from "../src/schedule-webhook.js";
 import { webhookSecret, webhookUrl } from "../src/schedules/webhook.js";
 import { S } from "../src/strings.js";
-import { deferred, fakeKeychain, savedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent } from "./agent-fixtures.js";
 import { scheduleDate, scheduleInput } from "./schedule-fixtures.js";
+import { StorageError } from "../src/storage-result.js";
+import type { ScheduleFileStore } from "../src/schedule-files.js";
 import type { SavedSchedule } from "../src/schedules/schedule.js";
 
 const text = S.schedules.webhook;
@@ -14,10 +16,10 @@ const reply = { response: payload.response, finishedAt: payload.timestamp };
 function fixture(secret = false) {
   const schedule: SavedSchedule = { ...scheduleInput({ output: { webhook: { url, ...(secret ? { secret: "keychain" } : {}) } } }),
     id: "review", createdAt: scheduleDate, updatedAt: scheduleDate };
-  const keychain = fakeKeychain();
+  const schedules = { webhookTarget: vi.fn<ScheduleFileStore["webhookTarget"]>(async () => ({ url, ...(secret ? { secret: "test-secret" } : {}) })) };
   const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 204 }));
   const agents = { get: vi.fn(async () => savedAgent()) };
-  return { schedule, keychain, fetch, agents, send: () => sendScheduleWebhook(schedule, reply, { keychain, fetch, agents }) };
+  return { schedule, schedules, fetch, agents, send: () => sendScheduleWebhook(schedule, reply, { schedules, fetch, agents }) };
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -42,13 +44,12 @@ it.each(["", " ", "x".repeat(513), "secret\n", "secret\r", "\tsecret", "secret\0
   });
 it.each([false, true])("sends exactly the JSON fields and headers with manual redirects, secret: %s", async (secret) => {
   const f = fixture(secret);
-  if (secret) await f.keychain.set("schedule-webhook:review", "test-secret");
   expect(await f.send()).toBeUndefined();
   expect(f.fetch).toHaveBeenCalledExactlyOnceWith(url, {
     method: "POST", body: JSON.stringify(payload), headers: { "Content-Type": "application/json", ...(secret ? { "X-Loom-Secret": "test-secret" } : {}) },
     signal: expect.any(AbortSignal), redirect: "manual",
   });
-  if (!secret) { expect(f.keychain.available).not.toHaveBeenCalled(); expect(f.keychain.get).not.toHaveBeenCalled(); }
+  expect(f.schedules.webhookTarget).toHaveBeenCalledExactlyOnceWith(f.schedule.id, f.schedule.createdAt);
 });
 it.each([200, 201, 202, 204, 299, 302, 307, 399, 400, 500])("handles HTTP %i without reading its body or retrying", async (status) => {
   const f = fixture();
@@ -80,13 +81,13 @@ it("times out after ten seconds even if fetch ignores abort and closes a late re
   pending.resolve({ status: 200, body: { cancel } } as unknown as Response);
   await vi.advanceTimersByTimeAsync(0); expect(cancel).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0);
 });
-it.each(["keychain", "agent"])("bounds a stalled %s lookup and never sends after it resolves", async (dependency) => {
-  vi.useFakeTimers(); const f = fixture(dependency === "keychain");
-  const key = deferred<string>(); const agent = deferred<ReturnType<typeof savedAgent>>();
-  if (dependency === "keychain") f.keychain.get.mockReturnValue(key.promise); else f.agents.get.mockReturnValue(agent.promise);
+it.each(["target", "agent"])("bounds a stalled %s lookup and never sends after it resolves", async (dependency) => {
+  vi.useFakeTimers(); const f = fixture(dependency === "target");
+  const key = deferred<{ url: string; secret: string }>(); const agent = deferred<ReturnType<typeof savedAgent>>();
+  if (dependency === "target") f.schedules.webhookTarget.mockReturnValue(key.promise); else f.agents.get.mockReturnValue(agent.promise);
   const sending = f.send(); await vi.advanceTimersByTimeAsync(WEBHOOK_TIMEOUT_MS);
   expect(await sending).toBe(text.timeout);
-  key.resolve("private-secret"); agent.resolve(savedAgent()); await vi.advanceTimersByTimeAsync(0);
+  key.resolve({ url, secret: "private-secret" }); agent.resolve(savedAgent()); await vi.advanceTimersByTimeAsync(0);
   expect(f.fetch).not.toHaveBeenCalled(); expect(vi.getTimerCount()).toBe(0);
 });
 it.each([false, true])("returns Stopped for an abort, already stopped: %s", async (already) => {
@@ -99,19 +100,17 @@ it.each([false, true])("returns Stopped for an abort, already stopped: %s", asyn
 });
 it.each(["missing", "unavailable", "read", "invalid"])("does not send with a %s keychain secret", async (kind) => {
   const f = fixture(true);
-  if (kind === "unavailable") f.keychain.available.mockResolvedValue(false);
-  if (kind === "read") f.keychain.get.mockRejectedValue(new Error("private tool output"));
-  if (kind === "invalid") f.keychain.get.mockResolvedValue("bad\nsecret");
+  f.schedules.webhookTarget.mockRejectedValue(new StorageError(kind === "missing" ? "invalid" : "keychain", kind === "missing" ? "output.webhook.secret" : undefined));
   expect(await f.send()).toBe(kind === "missing" ? text.missing : text.keychainReadError);
   expect(f.fetch).not.toHaveBeenCalled();
 });
-it.each(["http://127.0.0.1:1", "https://user@example.test", "bad URL"])("rechecks %s before accessing keychain or fetch", async (url) => {
-  const f = fixture(true); f.schedule.output!.webhook!.url = url;
-  expect(await f.send()).toBe(text.invalid); expect(f.keychain.get).not.toHaveBeenCalled(); expect(f.fetch).not.toHaveBeenCalled();
+it.each(["http://127.0.0.1:1", "https://user@example.test", "bad URL"])("rechecks %s before fetch", async (url) => {
+  const f = fixture(true); f.schedules.webhookTarget.mockResolvedValue({ url });
+  expect(await f.send()).toBe(text.invalid); expect(f.fetch).not.toHaveBeenCalled();
 });
 it("does nothing with an empty or absent webhook", async () => {
-  const f = fixture(); f.schedule.output!.webhook!.url = ""; expect(await f.send()).toBeUndefined();
-  delete f.schedule.output; expect(await f.send()).toBeUndefined(); expect(f.fetch).not.toHaveBeenCalled();
+  const f = fixture(); f.schedules.webhookTarget.mockResolvedValue({ url: "" }); expect(await f.send()).toBeUndefined();
+  f.schedules.webhookTarget.mockResolvedValue(undefined); expect(await f.send()).toBeUndefined(); expect(f.fetch).not.toHaveBeenCalled();
 });
 it("reads the current agent name at send time and falls back to its id on read failure", async () => {
   const f = fixture(); f.agents.get.mockResolvedValue(savedAgent({ identity: { name: "Renamed", role: "", color: "blue" } }));

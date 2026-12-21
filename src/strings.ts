@@ -114,6 +114,7 @@ export const S = {
   },
   schedules: {
     webhook: {
+      urlRequired: "Enter a webhook URL before adding a secret.",
       url: "Webhook URL", secret: "Secret", savedSecret: "Secret saved", removeSecret: "Remove secret",
       hint: "Sends the schedule name, agent name, prompt, full response and completion time as JSON when a run succeeds. Leave blank to turn off.",
       secretHint: "Optional. Sent as the X-Loom-Secret header.",
@@ -194,7 +195,7 @@ export const S = {
       enabledHint: "Disabled schedules won't fire until turned on.", save: "Save schedule", delete: "Delete schedule",
     },
     history: {
-      outputError: "Output error", webhookError: "Webhook failed", webhookFailure: (error: string) => `Webhook failed: ${error}`,
+      outputError: "Output error", webhookError: (error?: string) => error ? `Webhook failed: ${error}` : "Webhook failed",
       manual: "Manual", openSession: "Open session",
       title: "Run history", count: (count: number) => `Run history (${count})`, prompt: "Prompt", response: "Response",
       reason: "Skip reason", error: "Error", empty: "No runs yet. This schedule hasn't fired, or was just created.",

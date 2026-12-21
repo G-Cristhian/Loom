@@ -39,14 +39,24 @@ export class SafeDirectory {
     await this.sweepTemp(directory);
   }
 
-  protected async createUniqueFolder(directory: string, slug: string, files: Record<string, string> | ((id: string) => Record<string, string>), folders: string[] = []): Promise<string> {
+  protected async uniqueFolderId(directory: string, slug: string): Promise<string> {
     if (!(await this.stat(directory))?.isDirectory()) throw new StorageError("storage");
     const taken = new Set(await fs.readdir(directory));
     let id = slug;
     for (let suffix = 2; taken.has(id); suffix++) id = `${slug}-${suffix}`;
+    return id;
+  }
+
+  protected async createUniqueFolder(directory: string, slug: string, files: Record<string, string> | ((id: string) => Record<string, string>), folders: string[] = []): Promise<string> {
+    const id = await this.uniqueFolderId(directory, slug);
+    await this.createFolder(directory, id, typeof files === "function" ? files(id) : files, folders);
+    return id;
+  }
+
+  protected async createFolder(directory: string, id: string, files: Record<string, string>, folders: string[] = []): Promise<void> {
     const temporary = await fs.mkdtemp(join(directory, TEMP_PREFIX));
     try {
-      for (const [file, content] of Object.entries(typeof files === "function" ? files(id) : files)) {
+      for (const [file, content] of Object.entries(files)) {
         await fs.writeFile(join(temporary, file), content, { encoding: "utf8", flag: "wx", mode: 0o600 });
       }
       for (const folder of folders) await fs.mkdir(join(temporary, folder));
@@ -54,7 +64,6 @@ export class SafeDirectory {
       const occupied = await lstatIfPresent(destination);
       if (occupied) throw new StorageError("storage");
       await fs.rename(temporary, destination);
-      return id;
     } catch (error) {
       await this.remove(temporary).catch(() => {});
       throw error;

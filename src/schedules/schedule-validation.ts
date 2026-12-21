@@ -31,7 +31,18 @@ export function outputFilePath(value: unknown): string {
     return path;
   } catch { throw new StorageError("invalid", "output.file"); }
 }
-export function normalizeOutput(input: unknown): ScheduleOutputInput | undefined {
+function parseWebhook(input: unknown, saved: boolean): ScheduleOutputInput["webhook"] {
+  if (input === undefined) return undefined;
+  const hook = object(input);
+  onlyKeys(hook, ["url", "secret"]);
+  const url = webhookUrl(hook.url);
+  if (saved && hook.secret !== undefined && hook.secret !== "keychain") throw new StorageError("invalid");
+  const secret = hook.secret === undefined || hook.secret === null ? hook.secret : webhookSecret(hook.secret);
+  return url ? { url, ...(secret === undefined ? {} : { secret }) } : undefined;
+}
+export function normalizeOutput(input: unknown, saved: true): ScheduleOutput | undefined;
+export function normalizeOutput(input: unknown, saved?: false): ScheduleOutputInput | undefined;
+export function normalizeOutput(input: unknown, saved = false): ScheduleOutputInput | undefined {
   if (input === undefined) return undefined;
   const raw = object(input);
   onlyKeys(raw, ["file", "notify", "webhook"]);
@@ -39,49 +50,32 @@ export function normalizeOutput(input: unknown): ScheduleOutputInput | undefined
   const value = typeof raw.file === "string" ? raw.file.trim() : raw.file;
   const file = value === undefined || value === "" ? undefined : outputFilePath(value);
   let webhook: ScheduleOutputInput["webhook"];
-  if (raw.webhook !== undefined) {
-    const hook = object(raw.webhook);
-    onlyKeys(hook, ["url", "secret"]);
-    const url = webhookUrl(hook.url);
-    const secret = hook.secret === undefined || hook.secret === null ? hook.secret : webhookSecret(hook.secret);
-    if (url) webhook = { url, ...(secret === undefined ? {} : { secret }) };
+  try { webhook = parseWebhook(raw.webhook, saved); }
+  catch (error) {
+    if (!saved) throw error;
+    // An invalid saved webhook must not hide the schedule.
   }
   return file || raw.notify || webhook ? { ...(file ? { file } : {}), ...(raw.notify ? { notify: true } : {}), ...(webhook ? { webhook } : {}) } : undefined;
 }
-export function normalizeSchedule(input: unknown): ScheduleSaveInput {
-  const raw = object(input);
-  onlyKeys(raw, inputKeys);
-  const output = normalizeOutput(raw.output);
+function scheduleFields(raw: Record<string, unknown>): Omit<ScheduleSaveInput, "output"> {
   return {
-    ...(output ? { output } : {}),
     name: fieldText(raw.name, { kind: "text", required: true, maxLength: MAX_SCHEDULE_NAME }),
     agentId: scheduleId(raw.agentId), ...(raw.projectId === undefined ? {} : { projectId: scheduleId(raw.projectId) }),
     prompt: sessionText(raw.prompt, MAX_SCHEDULE_PROMPT), enabled: scheduleEnabled(raw.enabled), trigger: normalizeTrigger(raw.trigger),
   };
 }
+export function normalizeSchedule(input: unknown): ScheduleSaveInput {
+  const raw = object(input);
+  onlyKeys(raw, inputKeys);
+  const output = normalizeOutput(raw.output);
+  return { ...scheduleFields(raw), ...(output ? { output } : {}) };
+}
 export function normalizeSavedSchedule(input: unknown): Schedule {
   const raw = object(input);
-  const { createdAt, updatedAt, output: savedOutput, ...editable } = raw;
-  let output: ScheduleOutput | undefined;
-  if (savedOutput !== undefined) {
-    const { webhook: savedWebhook, ...other } = object(savedOutput);
-    const normalized = normalizeOutput(other);
-    if (normalized) {
-      const { webhook: _unused, ...settings } = normalized;
-      output = settings;
-    }
-    if (savedWebhook !== undefined) {
-      try {
-        const hook = object(savedWebhook);
-        onlyKeys(hook, ["url", "secret"]);
-        const url = webhookUrl(hook.url);
-        if (!url || (hook.secret !== undefined && hook.secret !== "keychain")) throw new StorageError("invalid");
-        output = { ...output, webhook: { url, ...(hook.secret === "keychain" ? { secret: "keychain" } : {}) } };
-      } catch { /* An invalid saved webhook must not hide the schedule. */ }
-    }
-  }
-  const { output: _unused, ...fields } = normalizeSchedule(editable);
-  return { ...fields, ...(output ? { output } : {}), createdAt: normalizeCreatedAt(createdAt), updatedAt: normalizeCreatedAt(updatedAt) };
+  onlyKeys(raw, [...inputKeys, "createdAt", "updatedAt"]);
+  const output = normalizeOutput(raw.output, true);
+  return { ...scheduleFields(raw), ...(output ? { output } : {}),
+    createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt) };
 }
 export function normalizeScheduleRun(input: unknown): ScheduleRun {
   const raw = object(input);

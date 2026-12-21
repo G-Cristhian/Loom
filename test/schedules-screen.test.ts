@@ -824,7 +824,11 @@ async function webhookEditing(savedSecret = true) {
   const f = await fixture();
   const saved = await f.scheduleStore.create({ ...scheduleInput(), output: { webhook: { url: webhookUrl, ...(savedSecret ? { secret: "original-test-secret" } : {}) } } });
   f.open(schedulePath(saved.id)); await screen.findByRole("textbox", { name: text.form.name });
-  await waitFor(() => expect(secretField().disabled).toBe(false));
+  await waitFor(() => {
+    expect(secretField().disabled).toBe(false);
+    expect(select(text.form.agent).disabled).toBe(false);
+    expect(select(text.form.project).disabled).toBe(false);
+  });
   return { ...f, saved, account: `schedule-webhook:${saved.id}` };
 }
 it("renders webhook fields, a saved-secret placeholder and only the webhook host in the output summary", async () => {
@@ -890,9 +894,10 @@ it("keeps the password draft and a safe inline error when keychain save fails, t
 });
 it("creates webhook output through the new schedule form", async () => {
   const f = await fixture(); f.open(NEW_SCHEDULE_ROUTE); await screen.findByRole("option", { name: "Ada" });
-  await waitFor(() => expect(secretField().disabled).toBe(false));
+  expect(secretField().disabled).toBe(true);
   await f.user.type(textbox(text.form.name), "Webhook schedule"); await f.user.selectOptions(select(text.form.agent), "ada");
   await f.user.type(textbox(text.form.task), "Send a report."); await f.user.type(textbox(text.webhook.url), webhookUrl);
+  await waitFor(() => expect(secretField().disabled).toBe(false));
   await f.user.type(secretField(), "new-schedule-secret"); await f.user.click(button(text.form.save));
   await screen.findByText(text.webhook.sendsTo("hooks.example.test"));
   expect(secretField().value).toBe(""); expect(secretField().placeholder).toBe(text.webhook.savedSecret);
@@ -902,12 +907,12 @@ it("shows Webhook failed alongside an output error in collapsed and expanded run
   const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
   const outputError = text.output.writeError("notes/log.md");
   await f.scheduleStore.writeRun(saved.id, scheduleRun({ outputError, webhookError: "HTTP 500" }), saved.createdAt);
-  f.open(schedulePath(saved.id)); await screen.findByText(text.history.webhookFailure("HTTP 500"));
+  f.open(schedulePath(saved.id)); await screen.findByText(text.history.webhookError("HTTP 500"));
   const summary = historyPanel().querySelector("summary")!;
-  expect(within(summary).getByText(text.history.webhookFailure("HTTP 500")).classList.contains("hint")).toBe(true);
+  expect(within(summary).getByText(text.history.webhookError("HTTP 500")).classList.contains("hint")).toBe(true);
   expect(within(summary).getByText(outputError)).toBeTruthy();
   await f.user.click(summary);
-  expect(within(historyPanel()).getByRole("heading", { name: text.history.webhookError })).toBeTruthy();
+  expect(within(historyPanel()).getByRole("heading", { name: text.history.webhookError() })).toBeTruthy();
   expect(within(historyPanel()).getByRole("heading", { name: text.history.outputError })).toBeTruthy();
   expect(within(historyPanel()).getByText("HTTP 500")).toBeTruthy(); expect(within(summary).getByText(text.history.status.ran)).toBeTruthy();
 });
@@ -918,4 +923,40 @@ it("routes notification open events to the schedule with Run history and null to
   expect(location.hash).toBe(schedulePath(saved.id)); expect(await screen.findByText(text.history.count(0))).toBeTruthy();
   await act(async () => f.emitScheduleOpen(null));
   await screen.findByText(text.select); expect(location.hash).toBe("#/schedules");
+});
+
+it.each(["clear URL", "remove secret"])("allows %s with a saved secret and an unavailable keychain", async (kind) => {
+  const f = await fixture();
+  const saved = await f.scheduleStore.create({ ...scheduleInput(), output: { webhook: { url: webhookUrl, secret: "saved-secret" } } });
+  f.keychain.available.mockResolvedValue(false); f.keychain.delete.mockClear();
+  f.open(schedulePath(saved.id)); await screen.findByText(text.webhook.unavailable);
+  expect(secretField().disabled).toBe(true); expect(button(text.webhook.removeSecret).disabled).toBe(false);
+  if (kind === "clear URL") await f.user.clear(textbox(text.webhook.url));
+  else await f.user.click(button(text.webhook.removeSecret));
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.get(saved.id))?.output).toEqual(kind === "clear URL" ? undefined : { webhook: { url: webhookUrl } });
+  expect(f.keychain.delete).not.toHaveBeenCalled();
+});
+it("disables the secret field and Remove secret when the URL is empty", async () => {
+  const f = await webhookEditing();
+  await f.user.clear(textbox(text.webhook.url));
+  expect(secretField().disabled).toBe(true); expect(button(text.webhook.removeSecret).disabled).toBe(true);
+  expect(screen.getByText(text.webhook.urlRequired)).toBeTruthy();
+  await f.user.type(secretField(), "cannot-type"); expect(secretField().value).toBe("");
+  await f.user.type(textbox(text.webhook.url), webhookUrl);
+  expect(secretField().disabled).toBe(false); expect(button(text.webhook.removeSecret).disabled).toBe(false);
+});
+it("disables the secret field while keychain availability is pending but permits URL-only saves", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const pending = deferred<Awaited<ReturnType<typeof f.schedules.keychainAvailable>>>();
+  f.schedules.keychainAvailable.mockReturnValue(pending.promise);
+  f.open(schedulePath(saved.id)); await screen.findByRole("textbox", { name: text.webhook.url });
+  await f.user.type(textbox(text.webhook.url), webhookUrl);
+  expect(secretField().disabled).toBe(true); expect(screen.queryByText(text.webhook.unavailable)).toBeNull();
+  await waitFor(() => expect(button(text.form.save).disabled).toBe(false));
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.get(saved.id))?.output).toEqual({ webhook: { url: webhookUrl } });
+  expect(secretField().disabled).toBe(true);
+  await act(async () => pending.resolve({ ok: true, value: true }));
+  await waitFor(() => expect(secretField().disabled).toBe(false));
 });

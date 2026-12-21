@@ -88,7 +88,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
     };
-    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state, keychain,
+    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
       appendOutput: createScheduleOutput(root, projects),
       notify: ({ scheduleId, title, body }) => {
         if (!Notification.isSupported()) return;

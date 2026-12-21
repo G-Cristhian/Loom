@@ -1,8 +1,9 @@
 import type { AgentFileStore } from "./agent-files.js";
-import type { Keychain } from "./keychain.js";
+import type { ScheduleFileStore } from "./schedule-files.js";
+import { StorageError } from "./storage-result.js";
 import type { ScheduleReply } from "./schedule-output.js";
 import { MAX_OUTPUT_ERROR, type SavedSchedule } from "./schedules/schedule.js";
-import { scheduleWebhookAccount, webhookSecret, webhookUrl } from "./schedules/webhook.js";
+import { webhookUrl } from "./schedules/webhook.js";
 import { S } from "./strings.js";
 
 export const WEBHOOK_TIMEOUT_MS = 10_000;
@@ -63,36 +64,35 @@ async function post(url: string, payload: WebhookPayload, secret: string | undef
   return response.status >= 300 && response.status < 400 ? text.redirect(response.status) : text.http(response.status);
 }
 
-/** Request layer for an already checked URL, also exercised against loopback HTTP servers. */
+// Exported so loopback HTTP tests exercise the request layer without weakening the production HTTPS check.
 export function requestScheduleWebhook(url: string, payload: WebhookPayload, options: RequestOptions & { secret?: string } = {}): Promise<string | undefined> {
   return withDeadline(options, (signal) => post(url, payload, options.secret, signal, options.fetch ?? fetch));
 }
 
-/** Production entry: always validate HTTPS before reading a secret or making a request. */
+/** Production entry: resolve the current target and validate HTTPS before sending. */
 export async function sendScheduleWebhook(schedule: SavedSchedule, reply: ScheduleReply, options: RequestOptions & {
-  keychain?: Keychain; agents: Pick<AgentFileStore, "get">;
+  schedules: Pick<ScheduleFileStore, "webhookTarget">; agents: Pick<AgentFileStore, "get">;
 }): Promise<string | undefined> {
-  let url: string | undefined;
-  try { url = webhookUrl(schedule.output?.webhook?.url ?? ""); }
-  catch { return text.invalid; }
-  if (!url) return undefined;
   return withDeadline(options, async (signal) => {
-    let secret: string | undefined;
-    if (schedule.output?.webhook?.secret === "keychain") {
-      try {
-        if (!options.keychain || !await options.keychain.available()) return text.keychainReadError;
-        signal.throwIfAborted();
-        const saved = await options.keychain.get(scheduleWebhookAccount(schedule.id));
-        signal.throwIfAborted();
-        if (!saved) return text.missing;
-        secret = webhookSecret(saved);
-      } catch { return signal.aborted ? text.stopped : text.keychainReadError; }
+    let target: Awaited<ReturnType<ScheduleFileStore["webhookTarget"]>>;
+    try { target = await options.schedules.webhookTarget(schedule.id, schedule.createdAt); }
+    catch (error) {
+      if (error instanceof StorageError) {
+        if (error.code === "keychain") return text.keychainReadError;
+        if (error.field === "output.webhook.secret") return text.missing;
+      }
+      return text.network;
     }
+    if (!target) return undefined;
+    let url: string | undefined;
+    try { url = webhookUrl(target.url); }
+    catch { return text.invalid; }
+    if (!url) return undefined;
     let agentName = schedule.agentId;
     try { agentName = (await options.agents.get(schedule.agentId))?.identity.name ?? schedule.agentId; }
     catch { /* A deleted or unreadable agent still has its saved id. */ }
     signal.throwIfAborted();
     return post(url, { scheduleName: schedule.name, agentName, prompt: schedule.prompt,
-      response: reply.response, timestamp: reply.finishedAt }, secret, signal, options.fetch ?? fetch);
+      response: reply.response, timestamp: reply.finishedAt }, target.secret, signal, options.fetch ?? fetch);
   });
 }

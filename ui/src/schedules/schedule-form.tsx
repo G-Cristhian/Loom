@@ -43,7 +43,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const [removeSecret, setRemoveSecret] = useState(false);
   const [keychainAvailable, setKeychainAvailable] = useState<boolean>();
   const [webhookSaveError, setWebhookSaveError] = useState<string>();
-  const hasSecret = !!initial?.output?.webhook?.hasSecret && !removeSecret && !!url;
+  const hasSecret = !!initial?.output?.webhook?.hasSecret && !removeSecret;
   const [supported, setSupported] = useState<boolean>();
   const [fileError, setFileError] = useState<string>();
   useEffect(() => {
@@ -103,12 +103,17 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
     setWebhookSaveError(undefined);
     try { await onSave(input); }
     catch (error) {
-      if (error instanceof StorageError && error.field === "output.file") setFileError(text.output.invalidFile);
-      if (error instanceof StorageError && error.field === "output.webhook.url") setWebhookSaveError(text.webhook.invalidUrl);
-      if (error instanceof StorageError && error.field === "output.webhook.secret") setWebhookSaveError(text.webhook.invalidSecret);
-      if (error instanceof StorageError && error.code === "keychain") {
-        setWebhookSaveError(text.webhook.keychainSaveError);
-        throw new StorageError("storage");
+      if (error instanceof StorageError) {
+        const messages: Record<string, string> = {
+          "output.file": text.output.invalidFile,
+          "output.webhook.url": text.webhook.invalidUrl,
+          "output.webhook.secret": text.webhook.invalidSecret,
+          keychain: text.webhook.keychainSaveError,
+        };
+        const message = messages[error.code === "keychain" ? error.code : error.field ?? ""];
+        if (error.field === "output.file") setFileError(message);
+        else setWebhookSaveError(message);
+        if (error.code === "keychain") throw new StorageError("storage");
       }
       throw error;
     }
@@ -194,12 +199,12 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
               if (!event.target.value) { setSecret(""); setRemoveSecret(false); }
             }} />
           </Field>
-          <Field label={text.webhook.secret} hint={text.webhook.secretHint} error={secretError}>
-            <Input type="password" autoComplete="new-password" value={secret} disabled={!keychainAvailable}
+          <Field label={text.webhook.secret} hint={url ? text.webhook.secretHint : text.webhook.urlRequired} error={secretError}>
+            <Input type="password" autoComplete="new-password" value={secret} disabled={!url || keychainAvailable !== true}
               placeholder={hasSecret ? text.webhook.savedSecret : undefined}
               onChange={(event) => { setSecret(event.target.value); setWebhookSaveError(undefined); }} />
           </Field>
-          {hasSecret && <Button type="button" variant="ghost" disabled={!keychainAvailable} onClick={() => {
+          {hasSecret && <Button type="button" variant="ghost" disabled={!url} onClick={() => {
             setSecret(""); setRemoveSecret(true); setSaved(false); setWebhookSaveError(undefined);
           }}>{text.webhook.removeSecret}</Button>}
           {keychainAvailable === false && <Hint>{text.webhook.unavailable}</Hint>}

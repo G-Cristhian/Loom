@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ScheduleFileStore } from "../src/schedule-files.js";
 import { MAX_OUTPUT_ERROR, scheduleView, type ScheduleSaveInput } from "../src/schedules/schedule.js";
 import { normalizeSavedSchedule, normalizeSchedule, normalizeScheduleRun } from "../src/schedules/schedule-validation.js";
-import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
+import { deferred, fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 import { scheduleDate, scheduleInput, scheduleRun } from "./schedule-fixtures.js";
 
 const url = "https://example.test/hook";
@@ -149,3 +149,59 @@ it.each([{ url: "http://example.test", secret }, { url, secret: "bad\nvalue" }, 
     await expect(store.create({ ...scheduleInput(), output: { webhook } })).rejects.toMatchObject({ code: "invalid" });
     expect(keychain.get).not.toHaveBeenCalled(); expect(keychain.set).not.toHaveBeenCalled(); expect(await store.list()).toEqual([]);
   });
+
+it.each(["clear URL", "remove secret"])("drops the marker without keychain access when unavailable: %s", async (kind) => {
+  const saved = await store.create(input(secret));
+  keychain.available.mockResolvedValue(false); keychain.get.mockClear(); keychain.delete.mockClear(); keychain.set.mockClear();
+  const updated = await store.update(saved.id, kind === "clear URL" ? input(undefined, "") : input(null));
+  expect(updated.output).toEqual(kind === "clear URL" ? undefined : { webhook: { url } });
+  expect((await store.get(saved.id))?.output).toEqual(updated.output);
+  expect(keychain.get).not.toHaveBeenCalled(); expect(keychain.delete).not.toHaveBeenCalled(); expect(keychain.set).not.toHaveBeenCalled();
+});
+it("deletes a schedule without a secret without calling the keychain", async () => {
+  const saved = await store.create(input());
+  await store.delete(saved.id);
+  expect(await store.get(saved.id)).toBeUndefined();
+  expect(keychain.available).not.toHaveBeenCalled(); expect(keychain.delete).not.toHaveBeenCalled();
+});
+it.each(["missing", "unavailable", "read", "invalid"])("rejects a %s secret when resolving the current target", async (kind) => {
+  const saved = await store.create(input(secret));
+  if (kind === "missing") await keychain.delete(account);
+  if (kind === "unavailable") keychain.available.mockResolvedValue(false);
+  if (kind === "read") keychain.get.mockRejectedValue(new Error("private tool output"));
+  if (kind === "invalid") keychain.get.mockResolvedValue("bad\nsecret");
+  await expect(store.webhookTarget(saved.id, saved.createdAt)).rejects.toMatchObject(kind === "missing"
+    ? { code: "invalid", field: "output.webhook.secret" } : { code: "keychain" });
+});
+it("does not resolve a target for a different schedule creation date", async () => {
+  const saved = await store.create(input(secret)); keychain.get.mockClear();
+  expect(await store.webhookTarget(saved.id, "2000-01-01T00:00:00.000Z")).toBeUndefined();
+  expect(keychain.get).not.toHaveBeenCalled();
+});
+it.each([false, true])("queues target reads behind the entire save including rollback: %s", async (fail) => {
+  const saved = await store.create(input(secret));
+  const writing = deferred<void>(); const release = deferred<void>();
+  const rename = fs.rename.bind(fs);
+  vi.spyOn(fs, "rename").mockImplementationOnce(async (...args) => {
+    writing.resolve(); await release.promise;
+    if (fail) throw new Error("file write failed");
+    return rename(...args);
+  });
+  const saving = store.update(saved.id, input("replacement", "https://new.example.test/hook"));
+  const outcome = saving.catch(() => undefined);
+  await writing.promise;
+  expect(await keychain.get(account)).toBe("replacement"); keychain.get.mockClear();
+  const resolved = vi.fn();
+  const target = store.webhookTarget(saved.id, saved.createdAt).then((value) => { resolved(); return value; });
+  await Promise.resolve(); await Promise.resolve();
+  expect(resolved).not.toHaveBeenCalled(); expect(keychain.get).not.toHaveBeenCalled();
+  release.resolve(); await outcome;
+  expect(await target).toEqual(fail ? { url, secret } : { url: "https://new.example.test/hook", secret: "replacement" });
+});
+
+it("still deletes a schedule with invalid saved data without calling the keychain", async () => {
+  const saved = await store.create(input());
+  await fs.writeFile(path(), "invalid JSON");
+  await store.delete(saved.id);
+  expect(await store.get(saved.id)).toBeUndefined(); expect(keychain.delete).not.toHaveBeenCalled();
+});

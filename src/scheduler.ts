@@ -10,20 +10,19 @@ import type { RunNowResult, SavedSchedule, ScheduleRun, ScheduleStatus, SkipNext
 import { MAX_MISSED_SLOTS, MINUTE, minute, scheduleSlots, type Slots } from "./schedules/slots.js";
 import { notificationBody, type ScheduleNotification, type ScheduleReply } from "./schedule-output.js";
 import { S, scheduleDateTime } from "./strings.js";
-import type { Keychain } from "./keychain.js";
 import { sendScheduleWebhook } from "./schedule-webhook.js";
 
 export const SCHEDULE_TIMEOUT_MS = RUN_TIMEOUT_MS;
 const reasons = S.schedules.reasons;
 
 export function createScheduler(options: {
-  schedules: Pick<ScheduleFileStore, "list" | "get" | "writeRun">;
+  schedules: Pick<ScheduleFileStore, "list" | "get" | "writeRun" | "webhookTarget">;
   runner: Pick<ReturnType<typeof createSessionRunner>, "send">;
   agents: Pick<AgentFileStore, "get">; projects: Pick<ProjectFileStore, "get">;
   state: Pick<SchedulerStateStore, "get" | "set">;
   appendOutput?: (schedule: SavedSchedule, reply: ScheduleReply) => Promise<void>;
   notify?: (notification: ScheduleNotification) => void;
-  keychain?: Keychain; fetch?: typeof fetch;
+  fetch?: typeof fetch;
   now?: () => number;
   setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout;
   isWindowOpen: () => boolean;
@@ -166,7 +165,7 @@ export function createScheduler(options: {
         if (result.status === "ran" && schedule.output?.webhook) {
           try {
             webhookError = await sendScheduleWebhook(schedule, { finishedAt, response: result.response! }, {
-              agents: options.agents, keychain: options.keychain, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,
+              agents: options.agents, schedules: options.schedules, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,
             });
           } catch { webhookError = S.schedules.webhook.network; }
         }
