@@ -1,3 +1,4 @@
+import { knowledgeFileUnchanged } from "./agents/knowledge-index.js";
 import fs from "node:fs/promises";
 import type { KnowledgeJobs } from "./knowledge-jobs.js";
 import type { AgentFileStore } from "./agent-files.js";
@@ -39,7 +40,7 @@ export function registerKnowledgeBaseActions(handle: ReturnType<typeof storageHa
     if (listing.status === "ok" && index?.folder === saved.knowledgeBase.folder) {
       for (const file of listing.files) {
         const entry = index.files[file.path];
-        if (entry?.size === file.size && entry.mtimeMs === file.mtimeMs) file.status = entry.status;
+        if (knowledgeFileUnchanged(file, entry)) file.status = entry.status;
       }
     }
     return listing;
@@ -49,7 +50,7 @@ export function registerKnowledgeBaseActions(handle: ReturnType<typeof storageHa
       const saved = await agent(id);
       if (!saved.knowledgeBase) return { state: "none" };
       if (!jobs) return { state: "notIndexed" };
-      return action === "knowledgeBaseStatus" ? jobs.status(id as string) : jobs.check(id as string, action === "reindexKnowledgeBase");
+      return action === "knowledgeBaseStatus" ? jobs.status(id as string, saved) : jobs.check(id as string, action === "reindexKnowledgeBase");
     });
   }
 }

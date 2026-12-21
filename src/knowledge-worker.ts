@@ -1,10 +1,10 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { buildKnowledgeIndex } from "./knowledge-index.js";
-import type { KnowledgeIndex } from "./agents/knowledge-index.js";
+import type { KnowledgeWork } from "./knowledge-jobs.js";
 
-const { folder, previous, force } = workerData as { folder: string; previous?: KnowledgeIndex; force: boolean };
+const { folder, listing, previous, force } = workerData as KnowledgeWork;
 try {
-  const index = await buildKnowledgeIndex(folder, previous, { force,
+  const index = await buildKnowledgeIndex(folder, previous, { force, listing,
     progress: (done, total) => parentPort!.postMessage({ type: "progress", done, total }),
   });
   parentPort!.postMessage({ type: "result", index });

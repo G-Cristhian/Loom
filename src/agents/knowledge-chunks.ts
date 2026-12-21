@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
-export const MAX_KNOWLEDGE_CHUNKS = 20_000;
-export const CHUNK_SIZE = 500;
+import { CHUNK_SIZE } from "./knowledge-limits.js";
+export { MAX_KNOWLEDGE_CHUNKS, CHUNK_SIZE } from "./knowledge-limits.js";
+const CHUNK_BOUNDARY_WINDOW = 100;
 export const CHUNK_OVERLAP = 50;
 export interface KnowledgeChunk { id: string; file: string; index: number; text: string }
 
@@ -16,7 +17,7 @@ export function* knowledgeChunks(text: string, file: string): Generator<Knowledg
   while (start < text.length) {
     let end = safeBoundary(text, Math.min(start + CHUNK_SIZE, text.length));
     if (end < text.length) {
-      const from = Math.max(start, end - 100);
+      const from = Math.max(start, end - CHUNK_BOUNDARY_WINDOW);
       const tail = text.slice(from, end);
       const paragraph = tail.lastIndexOf("\n\n");
       const sentence = [...tail.matchAll(/[.!?]["')\]]*(?=\s)/g)].at(-1);

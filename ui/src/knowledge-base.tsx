@@ -19,8 +19,8 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState("");
   const [indexStatus, setIndexStatus] = useState<KnowledgeBaseStatus>({ state: "notIndexed" });
-  const statusRevision = useRef(0);
-  const lastIndexState = useRef<KnowledgeBaseStatus["state"]>("notIndexed");
+  const reindexRequest = useRef(async () => {});
+  const lastIndexState = useRef<KnowledgeBaseStatus["state"] | undefined>(undefined);
   const [confirm, setConfirm] = useState(false);
   const pending = useRef(false);
   const active = useRef(true);
@@ -43,10 +43,10 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
   }
 
   function applyStatus(value: KnowledgeBaseStatus) {
-    if (lastIndexState.current !== value.state) {
+    if (lastIndexState.current !== undefined && lastIndexState.current !== value.state) {
       if (value.state === "indexing") setStatus(text.indexingStarted);
-      if (value.state === "chunked") setStatus(text.indexingFinished);
-      if (value.state === "failed") setStatus(text.indexError);
+      if (lastIndexState.current === "indexing" && value.state === "chunked") setStatus(text.indexingFinished);
+      if (lastIndexState.current === "indexing" && value.state === "failed") setStatus(text.indexError);
     }
     lastIndexState.current = value.state;
     setIndexStatus(value);
@@ -54,13 +54,22 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
 
   useEffect(() => {
     let cancelled = false, received = false;
-    statusRevision.current++;
-    lastIndexState.current = "notIndexed";
+    let invalidateResponse = () => {};
+    lastIndexState.current = undefined;
+    reindexRequest.current = async () => {
+      received = true;
+      let superseded = false;
+      invalidateResponse = () => { superseded = true; };
+      try {
+        const value = await request(() => window.loom.agents.reindexKnowledgeBase(agent.id));
+        if (!cancelled && !superseded) applyStatus(value);
+      } catch { if (!cancelled && !superseded) applyStatus({ state: "failed" }); }
+    };
     setIndexStatus({ state: folder ? "notIndexed" : "none" });
-    if (!folder) return;
+    if (!folder) return () => { cancelled = true; };
     const off = window.loom.agents.onKnowledgeBaseChanged((event) => {
       if (cancelled || event.agentId !== agent.id) return;
-      received = true; statusRevision.current++;
+      received = true; invalidateResponse();
       applyStatus(event);
       if (event.state === "chunked") setRetry((value) => value + 1);
     });
@@ -73,11 +82,8 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
   async function reindex() {
     if (pending.current) return;
     pending.current = true; setBusy(true);
-    const revision = statusRevision.current;
-    try {
-      const value = await request(() => window.loom.agents.reindexKnowledgeBase(agent.id));
-      if (active.current && revision === statusRevision.current) applyStatus(value);
-    } catch { if (active.current && revision === statusRevision.current) applyStatus({ state: "failed" }); }
+    statusElement.current?.focus();
+    try { await reindexRequest.current(); }
     finally { pending.current = false; if (active.current) setBusy(false); }
   }
 
@@ -136,7 +142,7 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
     </>)}
     {error && !confirm && <Hint error>{error}</Hint>}
     <p ref={statusElement} tabIndex={-1} role="status" aria-live="polite" className="hint">
-      {folder && !listing && !loadError ? text.loading : status}
+      {status || (folder && !listing && !loadError ? text.loading : "")}
     </p>
     <ConfirmDialog open={confirm} title={text.removeTitle} description={text.removeDescription}
       confirmLabel={text.remove} cancelLabel={text.cancel} busy={busy} error={error}

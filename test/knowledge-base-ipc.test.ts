@@ -85,7 +85,7 @@ it("resolves a picked symlink before saving and listing the folder", async () =>
   expect(await f.invoke("agents:chooseKnowledgeBase", "ada")).toMatchObject({ ok: true, value: { knowledgeBase: { folder: realFolder } } });
   expect((await store.get("ada"))?.knowledgeBase).toEqual({ folder: realFolder });
   expect(await f.invoke("agents:knowledgeBaseFiles", "ada")).toEqual({ ok: true, value: {
-    status: "ok", files: [{ path: "note.md", size: 3, type: "md" }], skipped: 0, truncated: false,
+    status: "ok", files: [{ path: "note.md", size: 3, mtimeMs: expect.any(Number), type: "md" }], skipped: 0, truncated: false,
   } });
 });
 
@@ -128,10 +128,36 @@ it("attaches cached per-file problems only while the metadata still matches", as
   expect(result.value.files[0].status).toBeUndefined();
 });
 
-it("checks again when the picker selects the current folder", async () => {
-  const folder = join(root, "docs"); await store.setKnowledgeBase("ada", folder);
+it.each([false, true])("checks again without resetting when the picker selects the current real folder (symlink: %s)", async (symlink) => {
+  const folder = join(root, "docs"); await fs.mkdir(folder); await store.setKnowledgeBase("ada", await fs.realpath(folder));
+  const { buildKnowledgeIndex } = await import("../src/knowledge-index.js");
+  const index = await buildKnowledgeIndex(folder); await store.writeKnowledgeIndex("ada", index, () => true);
+  const changed = vi.fn(); store.onKnowledgeBaseChanged(changed);
+  const picked = symlink ? join(root, "link") : folder;
+  if (symlink) await fs.symlink(folder, picked);
   const knowledge = { status: vi.fn(), check: vi.fn(async () => ({ state: "notIndexed" as const })) };
   const f = ipcFixture({ store, knowledge });
-  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [folder] });
-  await f.invoke("agents:chooseKnowledgeBase", "ada"); expect(knowledge.check).toHaveBeenCalledExactlyOnceWith("ada");
+  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [picked] });
+  expect(await f.invoke("agents:chooseKnowledgeBase", "ada")).toMatchObject({ ok: true, value: { knowledgeBase: { folder: await fs.realpath(folder) } } });
+  expect(knowledge.check).toHaveBeenCalledExactlyOnceWith("ada");
+  expect(changed).not.toHaveBeenCalled(); expect(await store.readKnowledgeIndex("ada")).toEqual(index);
+});
+
+it("reads the agent once per status call and reuses the parsed index for status and files", async () => {
+  const { KnowledgeJobs } = await import("../src/knowledge-jobs.js");
+  const { buildKnowledgeIndex } = await import("../src/knowledge-index.js");
+  const folder = join(root, "docs"); await fs.mkdir(folder); await fs.writeFile(join(folder, "empty.txt"), " ");
+  await store.setKnowledgeBase("ada", folder); await store.writeKnowledgeIndex("ada", await buildKnowledgeIndex(folder), () => true);
+  // A new store exercises the cold disk read, then the same-session cache.
+  store = new AgentFileStore(root, fakeKeychain(), root);
+  const knowledge = new KnowledgeJobs(store), f = ipcFixture({ store, knowledge });
+  const get = vi.spyOn(store, "get"), read = vi.spyOn(fs, "readFile");
+  try {
+    for (let n = 0; n < 2; n++) {
+      expect(await f.invoke("agents:knowledgeBaseStatus", "ada")).toMatchObject({ ok: true, value: { state: "chunked", noText: 1 } });
+      expect(get).toHaveBeenCalledTimes(n + 1);
+    }
+    expect(await f.invoke("agents:knowledgeBaseFiles", "ada")).toMatchObject({ ok: true, value: { files: [{ status: "noText" }] } });
+    expect(read.mock.calls.filter(([path]) => String(path).endsWith("chunks.json"))).toHaveLength(1);
+  } finally { await knowledge.close(); }
 });

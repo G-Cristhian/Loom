@@ -27,7 +27,7 @@ beforeEach(async () => {
 afterEach(async () => { vi.restoreAllMocks(); await jobs.close(); await fs.rm(root, { recursive: true, force: true }); });
 const started = (count = 1) => vi.waitFor(() => expect(worker).toHaveBeenCalledTimes(count));
 async function finish(n = 0) {
-  const { work, result } = calls[n]; result.resolve(await buildKnowledgeIndex(work.folder, work.previous, { force: work.force }));
+  const { work, result } = calls[n]; result.resolve(await buildKnowledgeIndex(work.folder, work.previous, { force: work.force, listing: work.listing }));
 }
 const chunked = (id = "ada") => vi.waitFor(async () => expect((await jobs.status(id)).state).toBe("chunked"));
 
@@ -120,4 +120,58 @@ it.each(["remove", "delete"])("rejects a late result at the write gate after %s"
   release.resolve(); await jobs.close();
   await expect(fs.stat(join(root, "agents", "ada", "knowledge"))).rejects.toMatchObject({ code: "ENOENT" });
   expect(emit.mock.calls.some(([event]) => event.state === "chunked")).toBe(false);
+});
+
+it("lists the folder only once per job and supplies that snapshot to the worker", async () => {
+  const list = vi.spyOn(fs, "opendir");
+  await jobs.check("ada"); await started();
+  expect(calls[0].work.listing).toMatchObject({ status: "ok", files: [{ path: "note.txt" }] });
+  await finish(); await chunked();
+  expect(list.mock.calls.filter(([path]) => path === folder)).toHaveLength(1);
+});
+it("terminates a stalled worker, marks it failed and starts the next queued job", async () => {
+  await jobs.close(); jobs = new KnowledgeJobs(store, emit, worker, 1000);
+  // Cancellation deliberately does not settle this worker's result.
+  worker.mockImplementationOnce((work, progress) => {
+    const result = deferred<KnowledgeIndex>(), cancel = vi.fn();
+    calls.push({ work, progress, result, cancel }); return { result: result.promise, cancel };
+  });
+  await store.save(draft("Bea"));
+  await jobs.check("ada"); await started();
+  await store.setKnowledgeBase("bea", folder);
+  vi.useFakeTimers();
+  try { calls[0].progress(0, 1); await vi.advanceTimersByTimeAsync(1001); }
+  finally { vi.useRealTimers(); }
+  await started(2);
+  expect(await jobs.status("ada")).toEqual({ state: "failed" });
+  expect(calls[0].cancel).toHaveBeenCalledOnce();
+  expect(emit).toHaveBeenCalledWith({ agentId: "ada", state: "failed" });
+  await finish(1); await chunked("bea");
+});
+it("resets the stall watchdog on progress, even when the progress event is throttled", async () => {
+  await jobs.close(); jobs = new KnowledgeJobs(store, emit, worker, 1000);
+  await jobs.check("ada"); await started();
+  vi.useFakeTimers();
+  try {
+    calls[0].progress(0, 1);
+    await vi.advanceTimersByTimeAsync(900); calls[0].progress(0, 1);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(calls[0].cancel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(101);
+    expect(calls[0].cancel).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+  expect(await jobs.status("ada")).toEqual({ state: "failed" });
+});
+it("deleting an agent releases the queue even if its worker never settles", async () => {
+  worker.mockImplementationOnce((work, progress) => {
+    const result = deferred<KnowledgeIndex>(), cancel = vi.fn();
+    calls.push({ work, progress, result, cancel }); return { result: result.promise, cancel };
+  });
+  await jobs.check("ada"); await started();
+  await store.save(draft("Bea")); await store.setKnowledgeBase("bea", folder);
+  await store.delete("ada"); await started(2);
+  expect(calls[0].cancel).toHaveBeenCalled(); expect(await jobs.status("ada")).toEqual({ state: "none" });
+  await finish(1); await chunked("bea");
+  calls[0].result.resolve(await buildKnowledgeIndex(folder)); await jobs.close();
+  await expect(fs.stat(join(root, "agents", "ada"))).rejects.toMatchObject({ code: "ENOENT" });
 });

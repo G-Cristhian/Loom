@@ -49,6 +49,7 @@ function agentMetadata(agent: AgentMetadata): string {
 export class AgentFileStore extends SafeDirectory {
   private readonly agentsDirectory: string;
   private readonly history: AgentVersionFiles;
+  private readonly knowledgeIndexes = new Map<string, KnowledgeIndex>();
   private readonly knowledgeListeners = new Set<(id: string, folder?: string) => void>();
 
   constructor(root: string, private readonly keychain: Keychain, private readonly home = homedir()) {
@@ -76,6 +77,7 @@ export class AgentFileStore extends SafeDirectory {
   }
 
   private async resetKnowledge(id: string, folder?: string): Promise<void> {
+    this.knowledgeIndexes.delete(id);
     for (const listener of this.knowledgeListeners) listener(id, folder);
     await this.remove(join(this.folder(id), "knowledge"));
   }
@@ -83,7 +85,13 @@ export class AgentFileStore extends SafeDirectory {
   readKnowledgeIndex(id: string): Promise<KnowledgeIndex | undefined> {
     if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
-      try { return await this.readJson(join(this.folder(id), "knowledge", "chunks.json"), parseKnowledgeIndex); }
+      const cached = this.knowledgeIndexes.get(id);
+      if (cached) return cached;
+      try {
+        const index = await this.readJson(join(this.folder(id), "knowledge", "chunks.json"), parseKnowledgeIndex);
+        if (index) this.knowledgeIndexes.set(id, index);
+        return index;
+      }
       catch { return undefined; }
     });
   }
@@ -94,7 +102,8 @@ export class AgentFileStore extends SafeDirectory {
       if (!current() || (await this.readAgent(id))?.knowledgeBase?.folder !== index.folder) return false;
       const directory = join(this.folder(id), "knowledge");
       await this.ensureDirectory(directory);
-      await this.replaceFiles(directory, directory, { "chunks.json": json(index) }, { "chunks.json": undefined });
+      await this.replaceFiles(directory, directory, { "chunks.json": JSON.stringify(index) }, { "chunks.json": undefined });
+      this.knowledgeIndexes.set(id, index);
       return true;
     });
   }
@@ -369,6 +378,7 @@ export class AgentFileStore extends SafeDirectory {
       // Strict update validation needs createdAt and hasApiKey from the current agent, not the snapshot.
       const input = { ...agentDraft(version.agent), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey };
       if (!validAgentInput(input)) throw new StorageError("invalid");
+      this.knowledgeIndexes.delete(current.id);
       if (versionEqual(versionState(current), stateFromVersion(version))) return current;
       await this.history.preserveCurrent(current.id, versionState(current));
       return this.saveQueued(input,
@@ -416,6 +426,7 @@ export class AgentFileStore extends SafeDirectory {
       const folder = this.folder(id);
       const hadKey = keyReference(parseJson((await this.readFile(join(folder, "backend.json")))?.content));
       await this.removeFolder(this.agentsDirectory, id, async () => {
+        this.knowledgeIndexes.delete(id);
         for (const listener of this.knowledgeListeners) listener(id);
         if (hadKey) {
           try { await this.keychain.delete(id); } catch { /* The agent is already hidden. */ }

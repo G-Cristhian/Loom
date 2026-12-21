@@ -1,10 +1,11 @@
+import { KnowledgeLimits } from "./agents/knowledge-limits.js";
 import { contextBridge, ipcRenderer } from "electron";
 import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
 
 const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired"] satisfies readonly SessionErrorCode[];
 
-// Sandboxed preloads can require Electron only. All other imports must be types.
+// Sandboxed preloads can require Electron only. Other imports must be types or inlined const enums.
 function validId(value: unknown): value is string {
   return typeof value === "string" && !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
     && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
@@ -26,11 +27,11 @@ function validKnowledgeEvent(value: unknown): value is import("./agents/knowledg
   if (!value || typeof value !== "object") return false;
   const e = value as Record<string, unknown>;
   if (!validId(e.agentId)) return false;
-  const count = (n: unknown, max = 20_000) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
+  const count = (n: unknown, max = KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
   if (["none", "notIndexed", "failed"].includes(e.state as string)) return true;
-  if (e.state === "indexing") return count(e.done, 500) && count(e.total, 500) && (e.done as number) <= (e.total as number);
-  return e.state === "chunked" && count(e.files, 500) && count(e.chunks) && count(e.noText, 500)
-    && count(e.tooLarge, 500) && count(e.error, 500) && (e.noText as number) + (e.tooLarge as number) + (e.error as number) <= (e.files as number)
+  if (e.state === "indexing") return count(e.done, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.total, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && (e.done as number) <= (e.total as number);
+  return e.state === "chunked" && count(e.files, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.chunks) && count(e.noText, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES)
+    && count(e.tooLarge, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.error, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && (e.noText as number) + (e.tooLarge as number) + (e.error as number) <= (e.files as number)
     && typeof e.updatedAt === "string" && Number.isFinite(Date.parse(e.updatedAt)) && typeof e.truncated === "boolean";
 }
 const bridge: LoomBridge = {

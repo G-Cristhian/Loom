@@ -57,14 +57,34 @@ it("uses exactly the supported listing and preserves per-file problems without a
   expect(index.files["large.txt"].status).toBe("tooLarge"); expect(index.chunks).toHaveLength(2);
   expect(parseKnowledgeIndex(index)).toEqual(index);
 });
-it("caps at 20,000 chunks while retaining metadata and problems for every listed file", async () => {
-  await write("a.txt", "x".repeat(9_100_000)); await write("b.md"); await write("c.txt", " ");
-  const index = await buildKnowledgeIndex(folder);
+it("stops extraction at the cap and recovers omitted files after a large file is removed", async () => {
+  await write("a.txt", "x".repeat(9_100_000)); await write("b.pdf"); await write("c.docx");
+  const extract = vi.fn(extractKnowledgeText), index = await buildKnowledgeIndex(folder, undefined, { extract });
+  expect(extract.mock.calls.map((call) => call[1])).toEqual(["a.txt"]);
   expect(index.chunks).toHaveLength(20_000); expect(index.truncated).toBe(true);
-  expect(index.files["a.txt"].chunks).toBe(20_000); expect(index.files["b.md"].chunks).toBe(0);
-  expect(index.files["c.txt"].status).toBe("noText"); expect(parseKnowledgeIndex(index)).toEqual(index);
-  const extract = vi.fn(extractKnowledgeText), reused = await buildKnowledgeIndex(folder, index, { extract });
-  expect(extract).not.toHaveBeenCalled(); expect(reused.truncated).toBe(true); expect(reused.chunks).toEqual(index.chunks);
+  expect(index.files["a.txt"]).toMatchObject({ chunks: 20_000, truncated: true });
+  expect(index.files["b.pdf"]).toMatchObject({ chunks: 0, truncated: true });
+  expect(index.files["c.docx"]).toMatchObject({ chunks: 0, truncated: true });
+  expect(parseKnowledgeIndex(index)).toEqual(index);
+  expect(knowledgeIndexChanged(folder, await listKnowledgeBaseFiles(folder), index)).toBe(false);
+  extract.mockClear();
+  const reused = await buildKnowledgeIndex(folder, index, { extract });
+  expect(extract.mock.calls.map((call) => call[1])).toEqual(["a.txt"]);
+  expect(reused.truncated).toBe(true); expect(reused.chunks).toEqual(index.chunks);
+  await fs.rm(join(folder, "a.txt"));
+  const recovered = vi.fn(async () => ({ status: "ok" as const, text: "A fictional recovered document." }));
+  const next = await buildKnowledgeIndex(folder, reused, { extract: recovered });
+  expect(recovered.mock.calls).toHaveLength(2); expect(next.chunks).toHaveLength(2);
+  expect(next.truncated).toBe(false); expect(Object.values(next.files).some((file) => file.truncated)).toBe(false);
+  expect(knowledgeIndexChanged(folder, await listKnowledgeBaseFiles(folder), next)).toBe(false);
+});
+it("retries error entries with unchanged metadata on the next check", async () => {
+  await write("a.txt");
+  const first = await buildKnowledgeIndex(folder, undefined, { extract: async () => ({ status: "error" }) });
+  expect(knowledgeIndexChanged(folder, await listKnowledgeBaseFiles(folder), first)).toBe(true);
+  const extract = vi.fn(extractKnowledgeText), next = await buildKnowledgeIndex(folder, first, { extract });
+  expect(extract).toHaveBeenCalledOnce(); expect(next.files["a.txt"].status).toBe("ok");
+  expect(knowledgeIndexChanged(folder, await listKnowledgeBaseFiles(folder), next)).toBe(false);
 });
 it("does not mark exactly 20,000 chunks truncated", async () => {
   await write("a.txt", "x".repeat(500 + 450 * 19_999));
@@ -90,7 +110,10 @@ it("writes atomically with private permissions, sweeps stale temps and ignores k
   await write("a.txt"); const index = await buildKnowledgeIndex(folder);
   const before = await store.get("ada"), versions = await store.versions("ada");
   expect(await store.writeKnowledgeIndex("ada", index, () => true)).toBe(true);
+  expect(await fs.readFile(join(path(), "chunks.json"), "utf8")).toBe(JSON.stringify(index));
+  const read = vi.spyOn(fs, "readFile");
   expect(await store.readKnowledgeIndex("ada")).toEqual(index);
+  expect(read).not.toHaveBeenCalled(); read.mockRestore();
   expect((await fs.stat(join(path(), "chunks.json"))).mode & 0o777).toBe(0o600);
   expect(await fs.readdir(path())).toEqual(["chunks.json"]);
   await fs.writeFile(join(path(), ".tmp-interrupted"), "fake temporary data"); await store.initialize();
@@ -118,6 +141,27 @@ it("clears the index on folder changes, removal and version restoration", async 
 it("refuses stale commits and never recreates a deleted agent", async () => {
   await write("a.txt"); const index = await buildKnowledgeIndex(folder);
   expect(await store.writeKnowledgeIndex("ada", index, () => false)).toBe(false);
-  await store.delete("ada"); expect(await store.writeKnowledgeIndex("ada", index, () => true)).toBe(false);
+  await store.writeKnowledgeIndex("ada", index, () => true);
+  await store.delete("ada"); expect(await store.readKnowledgeIndex("ada")).toBeUndefined();
+  expect(await store.writeKnowledgeIndex("ada", index, () => true)).toBe(false);
   await expect(fs.stat(join(root, "agents", "ada"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("drops the parsed cache when restoring a version with the same folder", async () => {
+  await write("a.txt"); const index = await buildKnowledgeIndex(folder);
+  const chosen = (await store.versions("ada")).versions[0];
+  await store.writeKnowledgeIndex("ada", index, () => true);
+  await store.restore("ada", chosen.file);
+  const read = vi.spyOn(fs, "readFile");
+  expect(await store.readKnowledgeIndex("ada")).toEqual(index);
+  expect(read.mock.calls.filter(([path]) => String(path).endsWith("chunks.json"))).toHaveLength(1);
+});
+
+it("reuses complete files but rereads partial files in a truncated index", async () => {
+  await write("a.txt"); await write("b.txt"); const previous = await buildKnowledgeIndex(folder);
+  previous.truncated = true; previous.files["b.txt"].truncated = true;
+  previous.files["b.txt"].chunks = 0; previous.chunks = previous.chunks.filter((chunk) => chunk.file === "a.txt");
+  const extract = vi.fn(extractKnowledgeText), next = await buildKnowledgeIndex(folder, previous, { extract });
+  expect(extract.mock.calls.map((call) => call[1])).toEqual(["b.txt"]);
+  expect(next.chunks).toHaveLength(2); expect(next.truncated).toBe(false);
 });

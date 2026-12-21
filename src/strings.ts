@@ -1,3 +1,4 @@
+import { MAX_KNOWLEDGE_FILE_BYTES, MAX_KNOWLEDGE_CHUNKS } from "./agents/knowledge-limits.js";
 import { SESSION_SEARCH_LIMIT } from "./sessions/session-search.js";
 import { MAX_KNOWLEDGE_BASE_FILES } from "./agents/knowledge-base.js";
 
@@ -373,12 +374,12 @@ export const S = {
     reading: (done: number, total: number) => `Reading ${done} of ${total} files.`,
     chunkSummary: (chunks: number, files: number) => `${chunks} chunks from ${files} files.`,
     noText: (count: number) => `${count} ${count === 1 ? "file has" : "files have"} no readable text.`,
-    tooLarge: (count: number) => `${count} ${count === 1 ? "file is" : "files are"} larger than 20 MB and ${count === 1 ? "was" : "were"} skipped.`,
+    tooLarge: (count: number) => `${count} ${count === 1 ? "file is" : "files are"} larger than ${MAX_KNOWLEDGE_FILE_BYTES / (1024 * 1024)} MB and ${count === 1 ? "was" : "were"} skipped.`,
     readErrors: (count: number) => `${count} ${count === 1 ? "file" : "files"} could not be read.`,
-    chunkLimit: "Only the first 20,000 chunks were kept.",
+    chunkLimit: `Only the first ${MAX_KNOWLEDGE_CHUNKS.toLocaleString("en-US")} chunks were kept.`,
     indexError: "The knowledge base could not be indexed.",
     indexingStarted: "The knowledge base is being indexed.", indexingFinished: "The knowledge base has been chunked.",
-    fileProblems: { noText: "This file has no readable text.", tooLarge: "This file is larger than 20 MB and was skipped.",
+    fileProblems: { noText: "This file has no readable text.", tooLarge: `This file is larger than ${MAX_KNOWLEDGE_FILE_BYTES / (1024 * 1024)} MB and was skipped.`,
       error: "This file could not be read." },
     notIndexed: "Not indexed", loading: "The files in this folder are being listed.",
     empty: "No supported files in this folder.",
