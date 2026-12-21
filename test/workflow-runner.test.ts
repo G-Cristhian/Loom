@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createWorkflowRunner } from "../src/workflow-runner.js";
+import { StorageError } from "../src/storage-result.js";
 import { S, scheduleDateTime } from "../src/strings.js";
 import { MAX_MESSAGE_TEXT, MAX_REPLY_TEXT, type SessionEvent, type SessionSendResult } from "../src/sessions/session.js";
 import type { SavedWorkflow, WorkflowRun } from "../src/workflows/workflow.js";
@@ -720,4 +721,25 @@ it("quit records all members even if one session setup never resolves", async ()
   const before = structuredClone(f.latest()); const writes = f.writes.length;
   setup.resolve({ sessionId: "late-session" }); await vi.advanceTimersByTimeAsync(1);
   expect(f.writes).toHaveLength(writes); expect(f.latest()).toEqual(before);
+});
+it("records an aborted setup that throws failed as cancelled without a session id", async () => {
+  const f = parallelFixture(); const setup = deferred();
+  f.send.mockImplementationOnce(async (_id, _input, emit, call) => {
+    call?.signal?.addEventListener("abort", () => emit({ type: "error", sessionId: "temporary", code: "failed" }), { once: true });
+    await setup.promise;
+    if (call?.signal?.aborted) throw new StorageError("failed");
+    return { sessionId: "unexpected" };
+  });
+  await f.engine.run(f.saved.id); await f.waitSend(2); await vi.advanceTimersByTimeAsync(1);
+  const before = f.writes.length;
+  f.callbacks[0]({ type: "error", sessionId: "failed", code: "failed" }); await vi.advanceTimersByTimeAsync(1);
+  expect(f.send.mock.calls[0][3]?.signal?.aborted).toBe(true); expect(f.writes).toHaveLength(before);
+  setup.resolve(); await f.waitEnd();
+  expect(f.writes).toHaveLength(before + 1);
+  expect(f.latest()).toMatchObject({ status: "failed", steps: [
+    { status: "cancelled", error: S.workflows.runErrors.parallelCancelled(2) },
+    { status: "failed", error: S.schedules.reasons.failed }, { status: "cancelled" },
+  ] });
+  expect(f.latest().steps[0].sessionId).toBeUndefined();
+  expect(f.latest().steps.some((step) => step.status === "running" || step.response !== undefined)).toBe(false);
 });

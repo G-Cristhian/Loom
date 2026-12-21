@@ -57,7 +57,7 @@ export const S = {
   },
   workflows: {
     parallel: {
-      toggle: "Run in parallel with next step",
+      toggle: (step: number) => `Run step ${step} in parallel with the next step`,
       firstOutputHint: "{{output}} will be left blank in this parallel group because there is no previous step.",
       label: (first: number, last: number) => `Steps ${first} to ${last} run in parallel`,
       output: (step: number) => `Step ${step} output:`,

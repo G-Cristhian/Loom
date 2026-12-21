@@ -638,18 +638,32 @@ it("keeps later option numbers when filtering a step named end", async () => {
   }
 });
 
-const parallelToggle = (position: number) => step(position).getByRole("checkbox", { name: text.parallel.toggle });
+const parallelToggle = (position: number) => step(position).getByRole("checkbox", { name: text.parallel.toggle(position) });
+it.each(["on", "off", "join"])("keeps keyboard focus on the parallel toggle after %s", async (change) => {
+  const steps = branchingSteps();
+  if (change === "off") steps[0].parallel = true;
+  if (change === "join") steps[1].parallel = true;
+  const f = await editing({ steps });
+  parallelToggle(1).focus(); await f.user.keyboard(" ");
+  expect(document.activeElement).toBe(parallelToggle(1));
+  expect(parallelToggle(1).getAttribute("aria-checked")).toBe(change === "off" ? "false" : "true");
+  if (change === "join") expect(screen.getByRole("group", { name: text.parallel.label(1, 3) })).toBeTruthy();
+});
 it("toggles parallel groups, includes flags in dirty state, and saves only enabled flags", async () => {
   const f = await editing({ steps: branchingSteps() }); await waitFor(() => expect(button(text.run).disabled).toBe(false));
-  expect(step(3).queryByRole("checkbox", { name: text.parallel.toggle })).toBeNull();
+  expect(step(3).queryByRole("checkbox", { name: text.parallel.toggle(3) })).toBeNull();
   await f.user.click(parallelToggle(1));
   const block = screen.getByRole("group", { name: text.parallel.label(1, 2) });
+  expect(block.hasAttribute("aria-label")).toBe(false);
+  expect(document.getElementById(block.getAttribute("aria-labelledby")!)).toBe(within(block).getByText(text.parallel.label(1, 2)));
+  expect(document.activeElement).toBe(parallelToggle(1));
   expect(block.className).toContain("border-l-4"); expect(within(block).getByRole("group", { name: text.step(1) })).toBeTruthy();
   expect(within(block).getByRole("group", { name: text.step(2) })).toBeTruthy();
   expect(button(text.run).disabled).toBe(true);
   expect(disabled(step(1).getByRole("checkbox", { name: text.form.pause(1) }))).toBe(true);
   expect(step(2).queryByRole("button", { name: text.condition.add })).toBeNull();
   await f.user.click(parallelToggle(1)); expect(button(text.run).disabled).toBe(false);
+  expect(document.activeElement).toBe(parallelToggle(1));
   await f.user.click(parallelToggle(1)); await f.user.click(parallelToggle(2));
   expect(screen.getByRole("group", { name: text.parallel.label(1, 3) })).toBeTruthy();
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
@@ -663,13 +677,15 @@ it.each(["pause", "condition", "target"])("disables a join that would invalidate
   if (kind === "target") steps[1].condition = workflowCondition({ onMatch: "three" });
   await editing({ steps });
   expect(disabled(parallelToggle(2))).toBe(true);
-  expect(step(2).getByText(kind === "pause" ? text.parallel.errors.pause : kind === "condition" ? text.parallel.errors.condition : text.parallel.errors.target(3, 2))).toBeTruthy();
+  const hint = step(2).getByText(kind === "pause" ? text.parallel.errors.pause : kind === "condition" ? text.parallel.errors.condition : text.parallel.errors.target(3, 2));
+  expect(document.getElementById(parallelToggle(2).getAttribute("aria-describedby")!)).toBe(hint);
 });
 it("keeps the parallel flag when moved to last, shows its error, and lets the user turn it off", async () => {
   const steps = [workflowStep({ id: "one", parallel: true }), workflowStep({ id: "two" })];
   const f = await editing({ steps }); await f.user.click(button(text.moveStepDown(1)));
   expect(parallelToggle(2).getAttribute("aria-checked")).toBe("true");
   expect(step(2).getByRole("alert").textContent).toBe(text.parallel.errors.last);
+  expect(document.getElementById(parallelToggle(2).getAttribute("aria-describedby")!)).toBe(step(2).getByRole("alert"));
   await f.user.click(button(text.form.save)); expect(f.workflows.update).not.toHaveBeenCalled();
   await f.user.click(parallelToggle(2)); expect(step(2).queryByText(text.parallel.errors.last)).toBeNull();
   await f.user.click(button(text.form.save)); await screen.findByText(text.saved);

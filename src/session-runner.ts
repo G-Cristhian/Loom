@@ -334,7 +334,7 @@ export function createSessionRunner(options: {
         if (event.type === "done" || event.type === "error") cleanup();
         callback(event);
       }, text: "", ended: false };
-      const abort = () => stopTurn(active.get(turn.id) ?? turn);
+      const abort = () => stopTurn(turn);
       active.set(turn.id, turn);
       call.signal?.addEventListener("abort", abort, { once: true });
       try {
@@ -350,6 +350,7 @@ export function createSessionRunner(options: {
         const project = request.projectId ? (await options.projects.list()).find((item) => item.id === request.projectId) : undefined;
         const contextFiles = session?.cliSessionId ? { prefix: "", notices: [] }
           : await readContextFiles([...(project?.contextFiles ?? []), ...agent.contextFiles]);
+        if (turn.ended || stopped || call.signal?.aborted) throw new StorageError("failed");
         if (session) {
           session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices);
         } else {

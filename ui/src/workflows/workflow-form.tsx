@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
 import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type SavedWorkflow, type WorkflowInput, type WorkflowStep } from "../../../src/workflows/workflow.js";
@@ -50,15 +50,21 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
   const [announcement, setAnnouncement] = useState({ message: "", sequence: 0 });
   const form = useRef<HTMLFormElement>(null);
   const stepElements = useRef(new Map<string, HTMLFieldSetElement>());
-  const focusStep = useRef<{ id: string; direction?: -1 | 1; condition?: "pattern" | "add" } | null>(null);
+  const focusStep = useRef<{ id: string; direction?: -1 | 1; target?: "pattern" | "add" | "parallel" } | null>(null);
   const { agents, projects, agentsLoading, projectsLoading, agentsError, projectsError } = resources;
   const resourcesUnavailable = agentsLoading || projectsLoading || agentsError || projectsError;
   const keptAgents = new Set(initial?.steps.map((step) => step.agentId));
   const keptProjects = new Set(initial?.steps.flatMap((step) => step.projectId ? [step.projectId] : []));
   const nameInvalid = invalid(draft.name, workflowName);
-  const stepIds = draft.steps.map((step) => step.id);
-  const groups = parallelGroups(draft.steps);
-  const parallelErrors = workflowParallelErrors(draft.steps, stepIds);
+  const { stepIds, groups, parallelErrors, joinErrors } = useMemo(() => {
+    const stepIds = draft.steps.map((step) => step.id);
+    const groups = parallelGroups(draft.steps);
+    const parallelErrors = workflowParallelErrors(draft.steps, stepIds);
+    const joinErrors = draft.steps.map((step, index) => step.parallel || index === draft.steps.length - 1 ? [] : workflowParallelErrors(
+      draft.steps.map((item, position) => position === index ? { ...item, parallel: true } : item), stepIds
+    ).filter((error) => !parallelErrors.some((existing) => existing.field === error.field && existing.message === error.message)));
+    return { stepIds, groups, parallelErrors, joinErrors };
+  }, [draft.steps]);
   const routeStarts = groups.map(({ start }) => stepIds[start]);
   const conditionErrors = draft.steps.map((step, index) => {
     if (!step.condition) return undefined;
@@ -77,11 +83,11 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useLayoutEffect(() => {
     if (focusStep.current) {
-      const { id, direction, condition } = focusStep.current;
+      const { id, direction, target } = focusStep.current;
       const fieldset = stepElements.current.get(id);
       const button = direction === undefined ? null : fieldset?.querySelector<HTMLButtonElement>(`[data-move-direction="${direction}"]`);
-      const conditionTarget = condition && fieldset?.querySelector<HTMLElement>(`[data-condition-${condition}]`);
-      (conditionTarget || (button && !button.disabled ? button : fieldset))?.focus();
+      const focusTarget = target && fieldset?.querySelector<HTMLElement>(target === "parallel" ? '[data-parallel] [role="checkbox"]' : `[data-condition-${target}]`);
+      (focusTarget || (button && !button.disabled ? button : fieldset))?.focus();
       focusStep.current = null;
     }
   }, [draft.steps]);
@@ -128,9 +134,9 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
           const index = start + offset;
           const parallelError = parallelErrors.find((error) => error.field === `steps.${index}.parallel`);
           const pauseError = parallelErrors.find((error) => error.field === `steps.${index}.pauseForReview`);
-          const joinErrors = step.parallel || index === draft.steps.length - 1 ? [] : workflowParallelErrors(
-            draft.steps.map((item, position) => position === index ? { ...item, parallel: true } : item), stepIds
-          ).filter((error) => !parallelErrors.some((existing) => existing.field === error.field && existing.message === error.message));
+          const joinError = joinErrors[index][0];
+          const joinHintId = `parallel-join-${step.id}`;
+          const parallelErrorId = `parallel-error-${step.id}`;
           const agentMissing = !!step.agentId && !agentsLoading && !agentsError && !agents.some((agent) => agent.id === step.agentId);
           const projectMissing = !!step.projectId && !projectsLoading && !projectsError && !projects.some((project) => project.id === step.projectId);
           return <Card key={step.id} className="panel">
@@ -171,25 +177,27 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
                 error={attempt && stepErrors[index].prompt ? text.promptError(MAX_WORKFLOW_PROMPT) : undefined}>
                 <Textarea required rows={5} maxLength={MAX_WORKFLOW_PROMPT} value={step.prompt} onChange={(event) => updateStep(step.id, { prompt: event.target.value })} />
               </Field>
-              {(index < draft.steps.length - 1 || step.parallel) && <>
-                <CheckRow label={text.parallel.toggle} checked={!!step.parallel} disabled={!step.parallel && !!joinErrors.length} onCheckedChange={(parallel) => {
+              {(index < draft.steps.length - 1 || step.parallel) && <div className="form" data-parallel>
+                <CheckRow label={text.parallel.toggle(index + 1)} checked={!!step.parallel} disabled={!step.parallel && !!joinError}
+                  describedBy={[joinError && joinHintId, parallelError && parallelErrorId].filter(Boolean).join(" ") || undefined} onCheckedChange={(parallel) => {
+                  focusStep.current = { id: step.id, target: "parallel" };
                   const { parallel: _parallel, ...withoutParallel } = step;
                   change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? { ...withoutParallel, ...(parallel ? { parallel: true } : {}) } : item) });
                 }} />
-                {joinErrors[0] && <Hint>{joinErrors[0].message}</Hint>}
-                {parallelError && <Hint error>{parallelError.message}</Hint>}
-              </>}
+                {joinError && <Hint id={joinHintId}>{joinError.message}</Hint>}
+                {parallelError && <Hint id={parallelErrorId} error>{parallelError.message}</Hint>}
+              </div>}
               <CheckRow label={text.form.pause(index + 1)} checked={step.pauseForReview} disabled={index < end && !step.pauseForReview} onCheckedChange={(pauseForReview) => updateStep(step.id, { pauseForReview })} />
               {index < end && <Hint>{text.parallel.pauseHint}</Hint>}
               {pauseError && <Hint error>{pauseError.message}</Hint>}
               {start < end && index > 0 && <Hint>{text.parallel.conditionHint}</Hint>}
               {step.condition ? <ConditionEditor condition={step.condition} index={index} stepIds={stepIds} routeStarts={routeStarts} error={attempt || index > start ? conditionErrors[index] : undefined}
                 onChange={(condition) => updateStep(step.id, { condition })} onRemove={() => {
-                  focusStep.current = { id: step.id, condition: "add" };
+                  focusStep.current = { id: step.id, target: "add" };
                   const { condition: _condition, ...withoutCondition } = step;
                   change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? withoutCondition : item) });
                 }} /> : index > 0 && index === start && <Button type="button" variant="outline" className="self-start" data-condition-add onClick={() => {
-                  focusStep.current = { id: step.id, condition: "pattern" };
+                  focusStep.current = { id: step.id, target: "pattern" };
                   updateStep(step.id, {
                     condition: { mode: "text", pattern: "", ignoreCase: true, onMatch: draft.steps[end + 1]?.id ?? "end" },
                   });
