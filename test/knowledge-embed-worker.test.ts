@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import nodeFs from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -9,7 +10,7 @@ const mock = vi.hoisted(() => ({ env: { cacheDir: "", allowLocalModels: true, al
   pipeline: vi.fn(), extract: vi.fn(), on: vi.fn(), postMessage: vi.fn(), workerData: { cacheDir: "" } }));
 vi.mock("@huggingface/transformers", () => ({ env: mock.env, pipeline: mock.pipeline }));
 vi.mock("node:worker_threads", () => ({ workerData: mock.workerData, parentPort: { on: mock.on, postMessage: mock.postMessage } }));
-let root: string, handle: (request: { id: number; texts: string[] }) => Promise<void>;
+let root: string, handle: (request: { id: number; texts: string[]; cachedOnly?: boolean }) => Promise<void>;
 beforeEach(async () => {
   vi.resetModules(); vi.resetAllMocks();
   root = await fs.mkdtemp(join(tmpdir(), "loom-mocked-model-"));
@@ -20,7 +21,7 @@ beforeEach(async () => {
   await import("../src/knowledge-embed-worker.js");
   handle = mock.on.mock.calls[0][1];
 });
-afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
+afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); await fs.rm(root, { recursive: true, force: true }); });
 
 it("loads the q8 feature extractor once with the app cache and normalized mean pooling", async () => {
   expect(mock.pipeline).not.toHaveBeenCalled();
@@ -76,4 +77,59 @@ it("reports non-float output as invalid so main can retire the broken worker", a
   mock.extract.mockResolvedValueOnce({ data: [1, 2, 3] });
   await handle({ id: 1, texts: ["one"] });
   expect(mock.postMessage).toHaveBeenLastCalledWith({ id: 1, type: "invalid" });
+});
+
+it("skips a search with no cached model and lets a later job load it", async () => {
+  await handle({ id: 1, texts: ["prompt"], cachedOnly: true });
+  expect(mock.pipeline).not.toHaveBeenCalled(); expect(mock.extract).not.toHaveBeenCalled();
+  expect(mock.postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1, type: "error" }));
+  await handle({ id: 2, texts: ["job"] });
+  expect(mock.pipeline).toHaveBeenCalledOnce();
+  expect(mock.env.allowRemoteModels).toBe(true);
+});
+
+it.each([false, true])("loads only cached files for a search without download or repair (failure: %s)", async (fails) => {
+  const path = join(mock.workerData.cacheDir, KNOWLEDGE_MODEL, "onnx", "model_quantized.onnx");
+  await fs.mkdir(join(path, ".."), { recursive: true }); await fs.writeFile(path, "fake model");
+  if (fails) mock.pipeline.mockRejectedValueOnce(new Error("invalid model"));
+  await handle({ id: 1, texts: ["prompt"], cachedOnly: true });
+  expect(mock.pipeline).toHaveBeenCalledExactlyOnceWith("feature-extraction", KNOWLEDGE_MODEL, { dtype: KNOWLEDGE_DTYPE, local_files_only: true });
+  expect(mock.env).toMatchObject({ allowRemoteModels: false, allowLocalModels: true, localModelPath: join(mock.workerData.cacheDir, ".no-local") });
+  expect(await fs.readFile(path, "utf8")).toBe("fake model");
+  expect(mock.postMessage.mock.calls.at(-1)![0].type).toBe(fails ? "error" : "result");
+  await handle({ id: 2, texts: ["job"] });
+  expect(mock.pipeline).toHaveBeenCalledTimes(fails ? 2 : 1);
+  expect(mock.postMessage.mock.calls.at(-1)![0].type).toBe("result");
+});
+
+it.each(["regular", "symlink", "missing"])("uses only the checked cache through installed hub.js for a %s file", async (kind) => {
+  const model = join(mock.workerData.cacheDir, KNOWLEDGE_MODEL);
+  await fs.mkdir(join(model, "onnx"), { recursive: true });
+  await fs.writeFile(join(model, "onnx", "model_quantized.onnx"), "fake weights");
+  const config = join(model, "config.json"), target = join(root, "outside-cache.json");
+  await fs.writeFile(target, '{"fake":true}');
+  if (kind === "symlink") await fs.symlink(target, config);
+  if (kind === "regular") await fs.writeFile(config, '{"fake":true}');
+  // Import only the installed file loader and environment, never a pipeline or native runtime.
+  const hubUrl = new URL("../node_modules/@huggingface/transformers/src/utils/hub.js", import.meta.url).href;
+  const envUrl = new URL("../node_modules/@huggingface/transformers/src/env.js", import.meta.url).href;
+  const { getModelFile } = await import(/* @vite-ignore */ hubUrl);
+  const { env } = await import(/* @vite-ignore */ envUrl);
+  const fetch = vi.fn(() => { throw new Error("Unexpected network request"); }); vi.stubGlobal("fetch", fetch);
+  const read = vi.spyOn(fs, "readFile"), stream = vi.spyOn(nodeFs, "createReadStream");
+  mock.pipeline.mockImplementationOnce(async (_task, name, options) => {
+    Object.assign(env, mock.env);
+    expect(new TextDecoder().decode(await getModelFile(name, "config.json", true, options))).toBe('{"fake":true}');
+    expect(new TextDecoder().decode(await getModelFile(name, "onnx/model_quantized.onnx", true, options))).toBe("fake weights");
+    return mock.extract;
+  });
+  await handle({ id: 1, texts: ["prompt"], cachedOnly: true });
+  expect(mock.pipeline).toHaveBeenCalledOnce();
+  expect(mock.postMessage.mock.calls.at(-1)![0].type).toBe(kind === "regular" ? "result" : "error");
+  if (kind !== "regular") {
+    expect(mock.extract).not.toHaveBeenCalled();
+    expect(read.mock.calls.some(([path]) => [config, target].includes(String(path)))).toBe(false);
+  }
+  expect(stream).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
+  await expect(fs.lstat(join(mock.workerData.cacheDir, ".no-local"))).rejects.toMatchObject({ code: "ENOENT" });
 });

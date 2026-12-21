@@ -7,7 +7,8 @@ import { buildKnowledgeIndex } from "../src/knowledge-index.js";
 import type { KnowledgeIndex } from "../src/agents/knowledge-index.js";
 import { KNOWLEDGE_MODEL, KNOWLEDGE_DTYPE } from "../src/agents/knowledge-vectors.js";
 import { draft, fakeKeychain } from "./agent-fixtures.js";
-import { fakeVector } from "./knowledge-embed-fixtures.js";
+import { fakeEmbedder, fakeVector } from "./knowledge-embed-fixtures.js";
+import { KnowledgeSearch } from "../src/knowledge-search.js";
 
 const mock = vi.hoisted(() => ({ endian: "LE" as "LE" | "BE" }));
 vi.mock("node:os", async (original) => ({ ...await original<typeof import("node:os")>(), endianness: () => mock.endian }));
@@ -184,3 +185,92 @@ it("writes an LE subarray without copying its backing buffer or adjacent rows", 
   expect(bytes.byteLength).toBe(vectors.byteLength);
   expect((await store.readKnowledgeVectors("ada"))!.vectors).toEqual(vectors);
 });
+
+it("reuses decoded vectors on the second search without reading vectors.bin", async () => {
+  await save();
+  const search = new KnowledgeSearch(store, fakeEmbedder()), read = vi.spyOn(fs, "readFile");
+  expect(await search.search("ada", "question")).toHaveLength(2);
+  expect(await search.search("ada", "next question")).toHaveLength(2);
+  expect(read.mock.calls.filter(([path]) => String(path).endsWith("vectors.bin"))).toHaveLength(1);
+});
+
+it("invalidates decoded vectors after a successful write", async () => {
+  await save(); const previous = await store.readKnowledgeVectors("ada");
+  vectors.fill(0.5); await save();
+  const read = vi.spyOn(fs, "readFile"), next = await store.readKnowledgeVectors("ada");
+  expect(next).not.toBe(previous); expect(next!.vectors).toEqual(vectors);
+  expect(read.mock.calls.filter(([path]) => String(path).endsWith("vectors.bin"))).toHaveLength(1);
+});
+
+it.each(["reset", "delete", "restore"])("clears decoded vectors on %s even when the same ids reappear", async (action) => {
+  await save(); const previous = await store.readKnowledgeVectors("ada");
+  const backup = join(root, "backup"); await fs.cp(join(root, "agents", "ada"), backup, { recursive: true });
+  if (action === "reset") await store.setKnowledgeBase("ada", null);
+  if (action === "delete") await store.delete("ada");
+  if (action === "restore") await store.restore("ada", (await store.versions("ada")).versions[0].file);
+  // Reintroduce identical files without using the write method that also clears the cache.
+  await fs.cp(backup, join(root, "agents", "ada"), { recursive: true });
+  const read = vi.spyOn(fs, "readFile"), next = await store.readKnowledgeVectors("ada");
+  expect(next).toEqual(previous); expect(next).not.toBe(previous);
+  expect(read.mock.calls.filter(([path]) => String(path).endsWith("vectors.bin"))).toHaveLength(1);
+});
+
+it("never returns a cached row for a changed index or stale metadata", async () => {
+  await save(); await store.readKnowledgeVectors("ada");
+  await fs.writeFile(join(folder, "a.txt"), "Another fictional document.");
+  await store.writeKnowledgeIndex("ada", await buildKnowledgeIndex(folder), () => true);
+  expect(await store.readKnowledgeVectors("ada")).toBeUndefined();
+  await store.writeKnowledgeIndex("ada", index, () => true);
+  expect(await store.readKnowledgeVectors("ada")).toBeDefined();
+  await fs.writeFile(join(directory, "vectors.json"), JSON.stringify({ ...await metadata(), ids: [] }));
+  expect(await store.readKnowledgeVectors("ada")).toBeUndefined();
+});
+
+it("keeps only the two most recently used agents in the decoded cache", async () => {
+  await save();
+  for (const name of ["Bea", "Cy"]) {
+    const agent = await store.save(draft(name)); await store.setKnowledgeBase(agent.id, folder);
+    await store.writeKnowledgeIndex(agent.id, index, () => true);
+    await store.writeKnowledgeVectors(agent.id, index, vectors, () => true);
+  }
+  const ada = await store.readKnowledgeVectors("ada"), bea = await store.readKnowledgeVectors("bea");
+  expect((await store.readKnowledgeVectors("ada"))!.vectors).toBe(ada!.vectors); // Refresh Ada before inserting Cy.
+  const cy = await store.readKnowledgeVectors("cy"), read = vi.spyOn(fs, "readFile");
+  expect((await store.readKnowledgeVectors("ada"))!.vectors).toBe(ada!.vectors);
+  expect((await store.readKnowledgeVectors("cy"))!.vectors).toBe(cy!.vectors);
+  const nextBea = await store.readKnowledgeVectors("bea"); expect(nextBea!.vectors).not.toBe(bea!.vectors); expect(nextBea).toEqual(bea);
+  expect(read.mock.calls.filter(([path]) => String(path).endsWith("vectors.bin")).map(([path]) => String(path)))
+    .toEqual([join(root, "agents", "bea", "knowledge", "vectors.bin")]);
+  expect((await store.readKnowledgeVectors("ada"))!.vectors).not.toBe(ada!.vectors);
+});
+
+it("refreshes cached chunk metadata without changing a previously returned snapshot", async () => {
+  await save();
+  const previous = (await store.readKnowledgeVectors("ada"))!;
+  const refreshedIndex = { ...index, chunks: index.chunks.map((chunk) => ({ ...chunk, file: "renamed.txt" })) };
+  await store.writeKnowledgeIndex("ada", refreshedIndex, () => true);
+  const read = vi.spyOn(fs, "readFile"), next = (await store.readKnowledgeVectors("ada"))!;
+  expect(next).not.toBe(previous);
+  expect(next.chunks).toBe(refreshedIndex.chunks);
+  expect(previous.chunks).toBe(index.chunks);
+  expect(next.vectors).toBe(previous.vectors);
+  expect(read.mock.calls.filter(([path]) => String(path).endsWith("vectors.bin"))).toHaveLength(0);
+});
+
+it.each(["missing agent", "no folder", "no index", "empty index", "wrong folder", "missing metadata"])(
+  "search skips %s through the vector store without embedding", async (reason) => {
+    await save();
+    if (reason === "no folder") await store.setKnowledgeBase("ada", null);
+    if (reason === "no index") await fs.rm(join(directory, "chunks.json"));
+    if (reason === "empty index") {
+      const empty = { ...index, chunks: [] };
+      await store.writeKnowledgeIndex("ada", empty, () => true);
+      await store.writeKnowledgeVectors("ada", empty, new Float32Array(), () => true);
+    }
+    if (reason === "wrong folder") await fs.writeFile(join(directory, "chunks.json"), JSON.stringify({ ...index, folder: join(root, "other") }));
+    if (reason === "missing metadata") await fs.rm(join(directory, "vectors.json"));
+    store = new AgentFileStore(root, fakeKeychain(), root);
+    const embedder = fakeEmbedder(), search = new KnowledgeSearch(store, embedder);
+    expect(await search.search(reason === "missing agent" ? "missing" : "ada", "question")).toEqual([]);
+    expect(embedder.embed).not.toHaveBeenCalled();
+  });

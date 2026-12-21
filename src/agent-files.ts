@@ -51,6 +51,7 @@ export class AgentFileStore extends SafeDirectory {
   private readonly agentsDirectory: string;
   private readonly history: AgentVersionFiles;
   private readonly knowledgeIndexes = new Map<string, KnowledgeIndex>();
+  private readonly knowledgeVectors = new Map<string, KnowledgeVectors>();
   private readonly knowledgeListeners = new Set<(id: string, folder?: string) => void>();
 
   constructor(root: string, private readonly keychain: Keychain, private readonly home = homedir()) {
@@ -79,6 +80,7 @@ export class AgentFileStore extends SafeDirectory {
 
   private async resetKnowledge(id: string, folder?: string): Promise<void> {
     this.knowledgeIndexes.delete(id);
+    this.knowledgeVectors.delete(id);
     for (const listener of this.knowledgeListeners) listener(id, folder);
     await this.remove(join(this.folder(id), "knowledge"));
   }
@@ -135,6 +137,14 @@ export class AgentFileStore extends SafeDirectory {
         if (!index || (await this.readAgent(id))?.knowledgeBase?.folder !== index.folder) return;
         const metadata = await this.knowledgeVectorMetadataQueued(id, index);
         if (!metadata) return;
+        const cached = this.knowledgeVectors.get(id);
+        if (cached && cached.ids.length === index.chunks.length && cached.ids.every((chunkId, row) => chunkId === index.chunks[row].id)) {
+          this.knowledgeVectors.delete(id);
+          const refreshed = { ...cached, chunks: index.chunks };
+          this.knowledgeVectors.set(id, refreshed);
+          return refreshed;
+        }
+        this.knowledgeVectors.delete(id);
         let bytes = await fs.readFile(join(directory, "vectors.bin"));
         const length = metadata.ids.length * KNOWLEDGE_DIMENSIONS;
         if (bytes.byteLength !== length * 4) return;
@@ -147,7 +157,10 @@ export class AgentFileStore extends SafeDirectory {
           for (let i = 0; i < length; i++) vectors[i] = bytes.readFloatLE(i * 4);
         }
         if (!vectors.every(Number.isFinite)) return;
-        return { chunks: index.chunks, vectors, ids: metadata.ids };
+        const decoded = { chunks: index.chunks, vectors, ids: metadata.ids };
+        this.knowledgeVectors.set(id, decoded);
+        if (this.knowledgeVectors.size > 2) this.knowledgeVectors.delete(this.knowledgeVectors.keys().next().value!);
+        return decoded;
       } catch { return undefined; }
     });
   }
@@ -163,7 +176,9 @@ export class AgentFileStore extends SafeDirectory {
       if (vectors.length !== index.chunks.length * KNOWLEDGE_DIMENSIONS) throw new StorageError("invalid");
       const bytes = endianness() === "LE" ? Buffer.from(vectors.buffer, vectors.byteOffset, vectors.byteLength) : Buffer.alloc(vectors.byteLength);
       if (endianness() !== "LE") for (let i = 0; i < vectors.length; i++) bytes.writeFloatLE(vectors[i], i * 4);
-      return this.replaceFiles(directory, directory, { "vectors.bin": bytes, "vectors.json": JSON.stringify(metadata) }, { "vectors.json": undefined }, TEMP_PREFIX, current);
+      const written = await this.replaceFiles(directory, directory, { "vectors.bin": bytes, "vectors.json": JSON.stringify(metadata) }, { "vectors.json": undefined }, TEMP_PREFIX, current);
+      if (written) this.knowledgeVectors.delete(id);
+      return written;
     });
   }
 
@@ -438,6 +453,7 @@ export class AgentFileStore extends SafeDirectory {
       const input = { ...agentDraft(version.agent), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey };
       if (!validAgentInput(input)) throw new StorageError("invalid");
       this.knowledgeIndexes.delete(current.id);
+      this.knowledgeVectors.delete(current.id);
       if (versionEqual(versionState(current), stateFromVersion(version))) return current;
       await this.history.preserveCurrent(current.id, versionState(current));
       return this.saveQueued(input,
@@ -486,6 +502,7 @@ export class AgentFileStore extends SafeDirectory {
       const hadKey = keyReference(parseJson((await this.readFile(join(folder, "backend.json")))?.content));
       await this.removeFolder(this.agentsDirectory, id, async () => {
         this.knowledgeIndexes.delete(id);
+        this.knowledgeVectors.delete(id);
         for (const listener of this.knowledgeListeners) listener(id);
         if (hadKey) {
           try { await this.keychain.delete(id); } catch { /* The agent is already hidden. */ }
