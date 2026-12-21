@@ -27,7 +27,7 @@ it.each([["America/Los_Angeles", "2025-12-31"], ["Asia/Tokyo", "2026-01-01"]])(
   },
 );
 it("includes the title, agent, local start and local export time in its header", () => {
-  expect(sessionMarkdown(exportSession(), exportNow)).toMatch(/^# A conversation\n\nAgent: Ada\nStarted: 2026-01-02 03:04:05\nExported: 2026-12-21 15:04:05\n\n---\n\n/);
+  expect(sessionMarkdown(exportSession(), exportNow)).toMatch(/^# A conversation\n\n- Agent: Ada\n- Started: 2026-01-02 03:04:05\n- Exported: 2026-12-21 15:04:05\n\n---\n\n/);
 });
 it("keeps every role in order, preserves reply Markdown and marks failed replies", () => {
   const session = exportSession();
@@ -40,4 +40,15 @@ it("keeps every role in order, preserves reply Markdown and marks failed replies
 it("omits ids, usage, per-message times and tool input, detail and output", () => {
   const markdown = sessionMarkdown(exportSession(), exportNow);
   for (const value of privateExportValues) expect(markdown).not.toContain(value);
+});
+it("cuts long names by code points without splitting the last emoji", () => {
+  const name = exportFilename("a".repeat(86) + "😀extra", createdAt, "md");
+  expect(name).toBe("a".repeat(86) + "😀 - 2026-01-02.md");
+  expect(Array.from(name.slice(0, -3))).toHaveLength(100);
+});
+it("keeps tool names with control characters on one line", () => {
+  const session = exportSession();
+  const tool = session.messages.find((message) => message.role === "tool")!;
+  tool.tool!.name = "Read\n\n## You\r\t\0\x7f\x9f";
+  expect(sessionMarkdown(session, exportNow)).toContain("\n\nTool Read  ## You     : ok\n\n");
 });

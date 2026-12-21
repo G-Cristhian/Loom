@@ -1,9 +1,12 @@
+import { existsSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { WebContents } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { registerSessionExportHandler, MAX_EXPORT_BYTES, PDF_TIMEOUT_MS } from "../src/session-export-ipc.js";
+import { registerSessionExportHandler, PDF_TIMEOUT_MS } from "../src/session-export-ipc.js";
+import { MAX_EXPORT_BYTES } from "../src/sessions/session-export.js";
 import { SessionFileStore } from "../src/session-files.js";
 import { StorageError } from "../src/storage-result.js";
 import { S } from "../src/strings.js";
@@ -16,16 +19,23 @@ afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); await fs.rm(ro
 function fixture(realFiles = false) {
   const ipc = ipcFixture();
   const pdf = fakePdfWindow();
+  const main = ipc.window;
+  const tempDirectories: string[] = [];
+  const makeTempDir = vi.fn(async () => {
+    const directory = await fs.mkdtemp(join(root, "loom-export-"));
+    tempDirectories.push(directory);
+    return directory;
+  });
   const sessions = { get: vi.fn<SessionFileStore["get"]>(async () => exportSession()) };
   const files = { writeFile: vi.fn<typeof fs.writeFile>(async () => {}), rename: vi.fn<typeof fs.rename>(async () => {}), rm: vi.fn<typeof fs.rm>(async () => {}) };
   const target = join(root, "chosen.export");
   ipc.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: target });
   registerSessionExportHandler(ipc.ipcMain, ipc.contents as unknown as WebContents, {
-    sessions, window: ipc.window, dialog: ipc.dialog, BrowserWindow: pdf.Window, ...(realFiles ? {} : { files }),
+    sessions, window: ipc.window, dialog: ipc.dialog, BrowserWindow: pdf.Window, makeTempDir, ...(realFiles ? {} : { files }),
   });
   const input = { format: "md", sessionId: "private-session-id", content: "# Conversation\n\nHello café" };
   const save = (changes = {}) => ipc.invoke("sessions:export", { ...input, ...changes });
-  return { ...ipc, ...pdf, sessions, files, target, input, save };
+  return { ...ipc, ...pdf, main, makeTempDir, tempDirectories, sessions, files, target, input, save };
 }
 
 it.each(["md", "html", "pdf"] as const)("cancels %s without creating a PDF window or writing", async (format) => {
@@ -44,7 +54,7 @@ it.each(["md", "html"])("writes %s as UTF-8 via an exclusive sibling temp file a
   expect(await f.save({ format })).toEqual({ ok: true, value: { canceled: false } });
   const temporary = String(f.files.writeFile.mock.calls[0][0]);
   expect(dirname(temporary)).toBe(root); expect(temporary).not.toBe(f.target);
-  expect(f.files.writeFile).toHaveBeenCalledExactlyOnceWith(temporary, f.input.content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  expect(f.files.writeFile).toHaveBeenCalledExactlyOnceWith(temporary, f.input.content, { encoding: "utf8", flag: "wx" });
   expect(f.files.rename).toHaveBeenCalledExactlyOnceWith(temporary, f.target);
   expect(f.files.rm).toHaveBeenCalledExactlyOnceWith(temporary, { force: true });
   expect(f.files.writeFile.mock.invocationCallOrder[0]).toBeLessThan(f.files.rename.mock.invocationCallOrder[0]);
@@ -53,20 +63,33 @@ it.each(["md", "html"])("writes %s as UTF-8 via an exclusive sibling temp file a
 it("prints the HTML in a locked down window, saves the returned bytes and destroys it", async () => {
   const f = fixture();
   const content = "<!doctype html><html><body>café</body></html>";
+  f.loadFile.mockImplementationOnce(async (path) => {
+    expect(path).toBe(join(f.tempDirectories[0], "export.html"));
+    expect(await fs.readFile(path, "utf8")).toBe(content);
+    expect((await fs.stat(path)).mode & 0o777).toBe(0o600);
+    const window = f.Window.instances[0];
+    window.destroy.mockImplementationOnce(() => {
+      expect(existsSync(path)).toBe(true);
+      window.destroyed = true;
+    });
+  });
   expect(await f.save({ format: "pdf", content })).toEqual({ ok: true, value: { canceled: false } });
   const window = f.Window.instances[0];
   expect(window.options).toEqual({ show: false, webPreferences: {
-    javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: "export-pdf",
+    javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: expect.stringMatching(/^export-pdf-/),
   } });
-  expect(f.loadURL).toHaveBeenCalledExactlyOnceWith(`data:text/html;charset=utf-8;base64,${Buffer.from(content).toString("base64")}`);
-  expect(f.request.mock.invocationCallOrder[0]).toBeLessThan(f.loadURL.mock.invocationCallOrder[0]);
+  const path = join(f.tempDirectories[0], "export.html");
+  expect(f.loadFile).toHaveBeenCalledExactlyOnceWith(path);
+  await expect(fs.stat(f.tempDirectories[0])).rejects.toMatchObject({ code: "ENOENT" });
+  expect(f.request.mock.invocationCallOrder[0]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
+  expect(f.request).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
   const listener = f.request.mock.calls[0][0] as (details: { url: string }, callback: (result: { cancel: boolean }) => void) => void;
-  for (const url of ["https://example.test/image", "http://example.test", "file:///tmp/file", "blob:example", "about:blank", "data:text/html,hello"]) {
+  for (const url of ["https://example.test/image", "http://example.test", "file:///tmp/file", "blob:example", "about:blank", "data:text/html,hello", pathToFileURL(path).href, pathToFileURL(path).href + "?other", pathToFileURL(join(dirname(path), "other.html")).href]) {
     const callback = vi.fn(); listener({ url }, callback);
-    expect(callback).toHaveBeenCalledExactlyOnceWith({ cancel: !url.startsWith("data:") });
+    expect(callback).toHaveBeenCalledExactlyOnceWith({ cancel: url !== pathToFileURL(path).href && !url.startsWith("data:") });
   }
   expect(f.printToPDF).toHaveBeenCalledExactlyOnceWith({ printBackground: true });
-  expect(f.files.writeFile.mock.calls[0][1]).toEqual(Buffer.from("fake PDF bytes"));
+  expect(f.files.writeFile).toHaveBeenCalledExactlyOnceWith(expect.any(String), Buffer.from("fake PDF bytes"), { flag: "wx" });
   expect(f.files.rename).toHaveBeenCalledOnce();
   expect(window.destroy).toHaveBeenCalledOnce();
   expect(f.popup.mock.calls[0][0]({} as never)).toEqual({ action: "deny" });
@@ -81,27 +104,30 @@ it("prints the HTML in a locked down window, saves the returned bytes and destro
 it.each(["load", "print", "write", "rename", "request"])("destroys the PDF window and sanitizes a %s error", async (stage) => {
   const f = fixture();
   const error = new Error("private failure details");
-  if (stage === "load") f.loadURL.mockRejectedValueOnce(error);
+  if (stage === "load") f.loadFile.mockRejectedValueOnce(error);
   if (stage === "print") f.printToPDF.mockRejectedValueOnce(error);
   if (stage === "write") f.files.writeFile.mockRejectedValueOnce(error);
   if (stage === "rename") f.files.rename.mockRejectedValueOnce(error);
   if (stage === "request") f.request.mockImplementationOnce(() => { throw error; });
   expect(await f.save({ format: "pdf" })).toEqual({ ok: false, code: "storage" });
   expect(f.Window.instances[0].destroy).toHaveBeenCalledOnce();
+  await expect(fs.stat(f.tempDirectories[0])).rejects.toMatchObject({ code: "ENOENT" });
   if (["load", "print", "request"].includes(stage)) expect(f.files.writeFile).not.toHaveBeenCalled();
   else expect(f.files.rm).toHaveBeenCalledOnce();
 });
 it.each(["load", "print"])("times out a pending %s after 30 seconds and ignores late completion", async (stage) => {
   const f = fixture(); vi.useFakeTimers();
-  const loading = deferred(); const printing = deferred<Buffer>();
-  if (stage === "load") f.loadURL.mockReturnValueOnce(loading.promise);
-  else f.printToPDF.mockReturnValueOnce(printing.promise);
+  const loading = deferred(); const printing = deferred<Buffer>(); const started = deferred();
+  if (stage === "load") f.loadFile.mockImplementationOnce(() => { started.resolve(); return loading.promise; });
+  else f.printToPDF.mockImplementationOnce(() => { started.resolve(); return printing.promise; });
   let settled = false;
   const result = f.save({ format: "pdf" }).then((value) => { settled = true; return value; });
+  await started.promise;
   await vi.advanceTimersByTimeAsync(PDF_TIMEOUT_MS - 1); expect(settled).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   expect(await result).toEqual({ ok: false, code: "storage" });
   expect(f.Window.instances[0].destroy).toHaveBeenCalledOnce();
+  await expect(fs.stat(f.tempDirectories[0])).rejects.toMatchObject({ code: "ENOENT" });
   loading.resolve(); printing.resolve(Buffer.from("late PDF"));
   await vi.advanceTimersByTimeAsync(0);
   if (stage === "load") expect(f.printToPDF).not.toHaveBeenCalled();
@@ -175,4 +201,71 @@ it.each(["write", "rename"])("preserves the existing export and removes the temp
   expect(await f.save()).toEqual({ ok: false, code: "storage" });
   expect(await fs.readFile(f.target, "utf8")).toBe("old file");
   expect(await fs.readdir(root)).toEqual(["chosen.export"]);
+});
+it("loads more than 2 MiB of HTML unchanged from the private temp file", async () => {
+  const f = fixture();
+  const content = "<!doctype html><p>" + "é".repeat(2 * 1024 * 1024) + "</p>";
+  f.loadFile.mockImplementationOnce(async (path) => {
+    expect(path).toBe(join(f.tempDirectories[0], "export.html"));
+    expect(await fs.readFile(path, "utf8")).toBe(content);
+  });
+  expect(await f.save({ format: "pdf", content })).toEqual({ ok: true, value: { canceled: false } });
+  expect(f.loadFile).toHaveBeenCalledOnce();
+  await expect(fs.stat(f.tempDirectories[0])).rejects.toMatchObject({ code: "ENOENT" });
+});
+it.each(["md", "html", "pdf"])("appends .%s when the chosen path has no extension", async (format) => {
+  const f = fixture(true);
+  const path = join(root, "chosen");
+  f.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: path });
+  expect(await f.save({ format })).toEqual({ ok: true, value: { canceled: false } });
+  expect(await fs.readFile(`${path}.${format}`)).toEqual(Buffer.from(format === "pdf" ? "fake PDF bytes" : f.input.content));
+  expect(await fs.readdir(root)).toEqual([`chosen.${format}`]);
+});
+it.each(["md", "html", "pdf"])("lets the umask determine exported %s permissions", async (format) => {
+  const f = fixture(true);
+  expect(await f.save({ format })).toEqual({ ok: true, value: { canceled: false } });
+  expect((await fs.stat(f.target)).mode & 0o777).toBe(0o666 & ~process.umask());
+});
+it.each(["load", "print"])("destroys all hidden windows when the main window closes during %s", async (stage) => {
+  const f = fixture();
+  const started = deferred(); const loading = deferred(); const printing = deferred<Buffer>();
+  let count = 0;
+  const entered = () => { if (++count === 2) started.resolve(); };
+  if (stage === "load") f.loadFile.mockImplementation(() => { entered(); return loading.promise; });
+  else f.printToPDF.mockImplementation(() => { entered(); return printing.promise; });
+  const results = Promise.all([f.save({ format: "pdf" }), f.save({ format: "pdf" })]);
+  await started.promise;
+  expect(new Set(f.Window.instances.map((window) => window.options.webPreferences!.partition)).size).toBe(2);
+  // Each partition permits only its own temporary file, even during concurrent exports.
+  for (const [index, call] of f.request.mock.calls.entries()) {
+    const listener = call[0] as (details: { url: string }, callback: (result: { cancel: boolean }) => void) => void;
+    for (const [other, load] of f.loadFile.mock.calls.entries()) {
+      const callback = vi.fn(); listener({ url: pathToFileURL(load[0]).href }, callback);
+      expect(callback).toHaveBeenCalledExactlyOnceWith({ cancel: index !== other });
+    }
+  }
+  f.main.emit("closed");
+  for (const window of f.Window.instances) expect(window.destroy).toHaveBeenCalledOnce();
+  expect(await results).toEqual([{ ok: false, code: "storage" }, { ok: false, code: "storage" }]);
+  for (const directory of f.tempDirectories) await expect(fs.stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+  loading.resolve(); printing.resolve(Buffer.from("late PDF"));
+  await Promise.resolve();
+  expect(f.files.writeFile).not.toHaveBeenCalled();
+  if (stage === "load") expect(f.printToPDF).not.toHaveBeenCalled();
+});
+it("cleans up without opening a hidden window if the main window closes during temp setup", async () => {
+  const f = fixture(); const created = deferred(); const proceed = deferred();
+  const makeTempDir = f.makeTempDir.getMockImplementation()!;
+  f.makeTempDir.mockImplementationOnce(async () => {
+    const directory = await makeTempDir();
+    created.resolve(); await proceed.promise;
+    return directory;
+  });
+  const result = f.save({ format: "pdf" });
+  await created.promise;
+  f.main.emit("closed"); proceed.resolve();
+  expect(await result).toEqual({ ok: false, code: "storage" });
+  expect(f.Window.instances).toHaveLength(0);
+  await expect(fs.stat(f.tempDirectories[0])).rejects.toMatchObject({ code: "ENOENT" });
+  expect(f.files.writeFile).not.toHaveBeenCalled();
 });

@@ -334,8 +334,9 @@ export const S = {
   },
   sessions: {
     export: {
-      label: "Export", formats: { md: "Markdown (.md)", html: "HTML (.html)", pdf: "PDF (.pdf)" },
+      label: "Export", format: "Export format", formats: { md: "Markdown (.md)", html: "HTML (.html)", pdf: "PDF (.pdf)" },
       success: "Exported.", error: "The session could not be exported. Try again.",
+      tooLarge: "This session is too large to export.",
       fallbackName: "Session", agent: "Agent", started: "Started", exported: "Exported", you: "You", failed: " (failed)",
       tool: (name: string, status: string) => `Tool ${name}: ${status}`,
     },

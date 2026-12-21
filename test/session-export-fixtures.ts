@@ -26,7 +26,7 @@ export function exportSession(): Session {
 export const privateExportValues = ["private-", "987654", "876543", "765432", "654321", "2026-02-03", "2026-03-04", "tokensIn", "tokensOut", "estimatedCost"];
 
 export function fakePdfWindow() {
-  const loadURL = vi.fn(async (_url: string) => {});
+  const loadFile = vi.fn(async (_path: string) => {});
   const printToPDF = vi.fn<WebContents["printToPDF"]>(async () => Buffer.from("fake PDF bytes"));
   const request = vi.fn<WebContents["session"]["webRequest"]["onBeforeRequest"]>();
   const permissions = vi.fn<WebContents["session"]["setPermissionRequestHandler"]>();
@@ -37,10 +37,10 @@ export function fakePdfWindow() {
     events = Object.assign(new EventEmitter(), { printToPDF, setWindowOpenHandler: popup,
       session: { webRequest: { onBeforeRequest: request }, setPermissionRequestHandler: permissions } });
     webContents = this.events as unknown as WebContents;
-    loadURL = loadURL;
+    loadFile = loadFile;
     isDestroyed = () => this.destroyed;
     destroy = vi.fn(() => { this.destroyed = true; });
     constructor(public options: BrowserWindowConstructorOptions) { Window.instances.push(this); }
   }
-  return { Window, loadURL, printToPDF, request, permissions, popup };
+  return { Window, loadFile, printToPDF, request, permissions, popup };
 }
