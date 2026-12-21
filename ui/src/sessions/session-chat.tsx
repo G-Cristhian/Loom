@@ -14,6 +14,7 @@ import type { SessionTurn } from "./use-session-events";
 import { useGeminiConnection } from "./use-gemini-connection";
 import { getSession, updateMemory } from "../lib/session-store";
 import { StorageError } from "../../../src/storage-result";
+import { SessionExportControl } from "./session-export-control";
 
 const MarkdownReply = lazy(() => import("./markdown-reply").then((module) => ({ default: module.MarkdownReply })));
 export const STREAMING_MARKDOWN_LIMIT = 20_000;
@@ -155,6 +156,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
         <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource((value) => !value)}>
           {source ? S.sessions.viewFormatted : S.sessions.viewSource}
         </Button>
+        <SessionExportControl session={session} disabled={sending || !!turn?.running} />
         {agent?.memory.enabled && session.cliSessionId && <Button size="sm" variant="ghost" aria-busy={updatingMemory}
           disabled={!agentsReady || !!turn?.running || sending || updatingMemory || sessionAtLimit(session, 1)} onClick={() => void update()}>
           {updatingMemory ? S.memory.updating : S.memory.update}

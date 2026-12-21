@@ -13,6 +13,7 @@ import { registerSettingsHandlers } from "./settings-ipc.js";
 import { SessionFileStore } from "./session-files.js";
 import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
+import { registerSessionExportHandler } from "./session-export-ipc.js";
 import { registerLinksHandlers } from "./links-ipc.js";
 import type * as Electron from "electron";
 import { fileURLToPath } from "node:url";
@@ -161,6 +162,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);
     registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner);
+    registerSessionExportHandler(ipcMain, window.webContents, { sessions, window, dialog, BrowserWindow });
     registerLinksHandlers(ipcMain, window.webContents, shell);
     registerSettingsHandlers(ipcMain, window.webContents, { settings, window, dialog, root,
       version: app.getVersion(), platform: process.platform, claude, codex, gemini, shell });

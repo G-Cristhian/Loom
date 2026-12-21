@@ -8,6 +8,8 @@ import { SettingsFileStore } from "../src/settings-files.js";
 import { RELEASES_URL } from "../src/settings-ipc.js";
 import { EventEmitter } from "node:events";
 import { SessionFileStore } from "../src/session-files.js";
+import { registerSessionExportHandler } from "../src/session-export-ipc.js";
+import { fakePdfWindow } from "./session-export-fixtures.js";
 import { MAX_REPLY_TEXT, type SessionErrorCode } from "../src/sessions/session.js";
 import { validSlugId } from "../src/text-validation.js";
 import fs from "node:fs/promises";
@@ -64,8 +66,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await profile.initialize();
     const settings = new SettingsFileStore(root);
     await settings.initialize();
-    const { invoke, external, contents, dialog } = ipcFixture({ links: true, gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, workflows, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
+    const { invoke, external, contents, dialog, ipcMain, window } = ipcFixture({ links: true, gemini: createGeminiKey({ keychain }), profile: { profile, root }, store, projects, templates, teams, schedules, workflows, claude: claude.cli, codex: codex.cli, sessions, sessionRunner,
       settings: { settings, root, version: "1.2.3", platform: "linux", claude: claude.cli, codex: codex.cli, gemini: { detected: () => "/fake/gemini" } } });
+    registerSessionExportHandler(ipcMain, window.webContents, { sessions, window, dialog, BrowserWindow: fakePdfWindow().Window });
     const renderer = Object.assign(new EventEmitter(), { invoke });
     contents.send.mockImplementation((channel, value) => renderer.emit(channel, {}, value));
     let bridge!: LoomBridge;
@@ -135,13 +138,14 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await bridge.settings.openReleases();
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
     external.openExternal.mockClear();
-    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "updateMemory", "send", "onEvent"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "export", "updateMemory", "send", "onEvent"]);
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const onEvent = vi.fn();
     const unsubscribe = bridge.sessions.onEvent(onEvent);
     const sent = await bridge.sessions.send(null, { agentId: "ada", text: "Hello" });
     if (!sent.ok || !("sessionId" in sent.value)) throw new Error("Send failed");
     const sessionId = sent.value.sessionId;
+    expect(await bridge.sessions.export({ format: "md", sessionId, content: "# Hello" })).toEqual({ ok: true, value: { canceled: true } });
     expect(await bridge.sessions.updateMemory(sessionId)).toEqual({ ok: true, value: { outcome: "nothing" } });
     expect(sessionRunner.updateMemory).toHaveBeenCalledExactlyOnceWith(sessionId);
     expect(await bridge.sessions.updateMemory("../bad")).toEqual({ ok: false, code: "invalid" });

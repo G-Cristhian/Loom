@@ -333,6 +333,12 @@ export const S = {
     readError: "Loom couldn't read its settings file. Check the file in the data folder, then restart Loom.",
   },
   sessions: {
+    export: {
+      label: "Export", formats: { md: "Markdown (.md)", html: "HTML (.html)", pdf: "PDF (.pdf)" },
+      success: "Exported.", error: "The session could not be exported. Try again.",
+      fallbackName: "Session", agent: "Agent", started: "Started", exported: "Exported", you: "You", failed: " (failed)",
+      tool: (name: string, status: string) => `Tool ${name}: ${status}`,
+    },
     search: {
       label: "Search sessions", placeholder: "Search conversations", clear: "Clear", loading: "Searching sessions...",
       noResults: (query: string) => `No sessions match "${query}".`, error: "Sessions could not be searched.",

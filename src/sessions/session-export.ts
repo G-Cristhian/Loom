@@ -1,0 +1,50 @@
+import { S } from "../strings.js";
+import type { Session } from "./session.js";
+
+export type SessionExportFormat = "md" | "html" | "pdf";
+export interface SessionExportRequest { format: SessionExportFormat; sessionId: string; content: string }
+export interface SessionExportResult { canceled: boolean }
+
+const pad = (value: number) => String(value).padStart(2, "0");
+function localDate(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+function localDateTime(date: Date): string {
+  return `${localDate(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+export function exportFilename(agentName: string, createdAt: string, ext: SessionExportFormat): string {
+  const suffix = ` - ${localDate(new Date(createdAt))}`;
+  const name = agentName.replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/g, "-")
+    .replace(/\s+/g, " ").trim().slice(0, 100 - suffix.length).replace(/[. ]+$/, "") || S.sessions.export.fallbackName;
+  return `${name}${suffix}.${ext}`;
+}
+
+/** Only the public conversation content is shared by Markdown and HTML exports. */
+export function sessionExportParts(session: Session, now: Date) {
+  const text = S.sessions.export;
+  return {
+    title: session.title,
+    metadata: [
+      { label: text.agent, value: session.agentName },
+      { label: text.started, value: localDateTime(new Date(session.createdAt)) },
+      { label: text.exported, value: localDateTime(now) },
+    ],
+    messages: session.messages.map((message) => {
+      if (message.role === "tool") return { role: message.role, text: text.tool(message.tool.name, message.tool.status) };
+      if (message.role === "notice") return { role: message.role, text: message.text };
+      return { role: message.role, heading: message.role === "user" ? text.you : session.agentName + (message.failed ? text.failed : ""), text: message.text };
+    }),
+  };
+}
+
+export function sessionMarkdown(session: Session, now: Date): string {
+  const parts = sessionExportParts(session, now);
+  return [
+    `# ${parts.title}`,
+    parts.metadata.map(({ label, value }) => `${label}: ${value}`).join("\n"),
+    "---",
+    ...parts.messages.map((message) => message.role === "notice" ? `*${message.text}*`
+      : message.role === "tool" ? message.text : `## ${message.heading}\n\n${message.text}`),
+  ].join("\n\n") + "\n";
+}
