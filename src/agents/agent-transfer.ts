@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { inside } from "../project-path.js";
 import { agentDraft, createAgentDraft, type SavedAgent } from "./agent.js";
 import { record, validAgentInput } from "./agent-validation.js";
 import { validateContextFiles } from "../context-files.js";
@@ -7,7 +9,7 @@ import { normalizeWorkflow } from "../workflows/workflow-validation.js";
 import type { SavedWorkflow } from "../workflows/workflow.js";
 import { S } from "../strings.js";
 import { object } from "../text-validation.js";
-import { MAX_TRANSFER_BYTES, type AgentTransfer, type ImportPlan, type TransferSchedule } from "./transfer-types.js";
+import { MAX_TRANSFER_AGENTS, MAX_TRANSFER_SCHEDULES, MAX_TRANSFER_BYTES, type AgentTransfer, type ImportPlan, type TransferSchedule } from "./transfer-types.js";
 
 function pick(value: unknown, keys: readonly string[]): Record<string, unknown> {
   const raw = record(value);
@@ -66,7 +68,7 @@ export function buildExport(agents: readonly SavedAgent[], schedules: readonly S
   };
 }
 
-export function parseImport(text: string): ImportPlan {
+export function parseImport(text: string, root: string): ImportPlan {
   const errors: string[] = [];
   if (typeof text !== "string") return { ok: false, errors: [S.transfer.invalidJson] };
   if (Buffer.byteLength(text, "utf8") > MAX_TRANSFER_BYTES) return { ok: false, errors: [S.transfer.tooLarge] };
@@ -77,6 +79,7 @@ export function parseImport(text: string): ImportPlan {
   if (raw.version !== 1) errors.push(S.transfer.badVersion);
   if (typeof raw.exportedAt !== "string" || !Number.isFinite(Date.parse(raw.exportedAt))) errors.push(S.transfer.badDate);
   if (!Array.isArray(raw.agents)) errors.push(S.transfer.badAgents);
+  if (Array.isArray(raw.agents) && raw.agents.length > MAX_TRANSFER_AGENTS) errors.push(S.transfer.tooManyAgents);
   if (!Array.isArray(raw.workflows)) errors.push(S.transfer.badWorkflows);
   if (errors.length) return { ok: false, errors };
   const plan: AgentTransfer = { format: "loom-agents", version: 1, exportedAt: raw.exportedAt as string, agents: [], workflows: [] };
@@ -91,9 +94,15 @@ export function parseImport(text: string): ImportPlan {
     const agent = portableAgent(entry.agent);
     if (!validAgentInput(agent)) { errors.push(S.transfer.badAgent(label)); continue; }
     let contextFiles: string[];
-    try { contextFiles = validateContextFiles(entry.contextFiles); }
+    try {
+      contextFiles = validateContextFiles(entry.contextFiles);
+      if (contextFiles.some((path) => /^[\\/]{2}/.test(path) || inside(resolve(root), resolve(path)))) {
+        errors.push(S.transfer.unsafePaths(label)); continue;
+      }
+    }
     catch { errors.push(S.transfer.badPaths(label)); continue; }
     if (!Array.isArray(entry.schedules)) { errors.push(S.transfer.badSchedules(label)); continue; }
+    if (entry.schedules.length > MAX_TRANSFER_SCHEDULES) { errors.push(S.transfer.tooManySchedules(label)); continue; }
     const schedules: TransferSchedule[] = [];
     for (const [scheduleIndex, schedule] of entry.schedules.entries()) {
       try { schedules.push(portableSchedule(schedule)); }

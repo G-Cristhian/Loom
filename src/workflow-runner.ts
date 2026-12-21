@@ -183,8 +183,8 @@ export function createWorkflowRunner(options: {
           try {
             const resource = await Promise.race([checkRunResources(member, options.agents, options.projects), abortedPromise(signal)]);
             if (signal.aborted) outcome = { error: errors.closedDuringRun };
-            else if (resource) outcome = { error: resource === "importedReviewRequired" ? runReasons[resource]
-              : errors.resource(runReasons[resource], resource.startsWith("agent") ? member.agentId : member.projectId!) };
+            else if (resource) outcome = { error: errors.resource(runReasons[resource],
+              resource.startsWith("agent") || resource === "importedReviewRequired" ? member.agentId : member.projectId!) };
             else outcome = await send(workflow, run, member, index + offset, signal, closed);
           } catch { outcome = { error: S.schedules.reasons.failed }; }
           controllers.delete(controller);

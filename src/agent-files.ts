@@ -31,6 +31,10 @@ function createdAt(identity: unknown): string {
   const value = record(identity).createdAt;
   return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : new Date(0).toISOString();
 }
+function needsReview(raw: string | undefined): boolean {
+  const metadata = parseJson(raw);
+  return metadata === null || typeof metadata !== "object" || Array.isArray(metadata) || record(metadata).imported === true;
+}
 function contextPaths(raw: string | undefined): string[] {
   return normalizeContextFiles(record(parseJson(raw)).contextFiles);
 }
@@ -69,7 +73,9 @@ export class AgentFileStore extends SafeDirectory {
 
   private async readAgent(id: string): Promise<SavedAgent | null> {
     const folder = this.folder(id);
-    const files = await Promise.all(AGENT_FILES.map((name) => this.readFile(join(folder, name))));
+    const files = await Promise.all(AGENT_FILES.map((name) => name === "agent.json"
+      ? this.readFile(join(folder, name)).catch(() => undefined)
+      : this.readFile(join(folder, name))));
     const [identityRaw, backendRaw, config, skills, tools, memory, metadata] = files.map((file) => file?.content);
     const contextFiles = contextPaths(metadata);
     const identity = parseJson(identityRaw);
@@ -79,7 +85,7 @@ export class AgentFileStore extends SafeDirectory {
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
       createdAt: createdAt(identity), hasApiKey: keyReference(backend),
-      imported: record(parseJson(metadata)).imported,
+      imported: needsReview(metadata),
     });
     if (!agent) return null;
     let updatedAt = agent.createdAt;
@@ -217,7 +223,7 @@ export class AgentFileStore extends SafeDirectory {
         for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
       }
       const hadKey = keyReference(parseJson(current["backend.json"]));
-      const reviewing = !transfer && record(parseJson(current["agent.json"])).imported === true;
+      const reviewing = !transfer && updating && needsReview(current["agent.json"]);
       const agent: Agent & Pick<SavedAgent, "contextFiles"> = {
         ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
         backend: backendFor(input.backend.id, input.backend.model),

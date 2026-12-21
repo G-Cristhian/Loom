@@ -15,7 +15,7 @@ export function AgentEdit({ agent, onExit, ...actions }: AgentFormProps & { agen
     section?.focus({ preventScroll: true });
   } });
   return <div className="builder">
-    <ImportedBanner imported={agent.imported} />
+    <ImportedBanner imported={agent.imported} contextFiles={agent.contextFiles} />
     <FormHeader title={S.common.editAgent} description={S.edit.description} saveLabel={S.edit.save}
       saving={form.saving} error={form.saveError || form.rawError} onSave={form.save} onCancel={onExit} />
     <Card className="panel edit-sections">

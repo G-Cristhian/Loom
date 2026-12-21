@@ -40,9 +40,9 @@ it.each([null, "ada"])("exports %j from stores using local refs, counts and a re
   expect(result).toEqual({ ok: true, value: { canceled: false, agents: id ? 1 : 2, schedules: 1, workflows: id ? 1 : 2, skippedWorkflows: id ? 1 : 0 } });
   expect(f.dialog.showSaveDialog).toHaveBeenCalledWith(f.window, expect.objectContaining({
     defaultPath: id ? "Ada.loom-agents.json" : expect.stringMatching(/^loom-agents-\d{4}-\d{2}-\d{2}\.loom-agents\.json$/),
-    filters: [{ name: S.transfer.fileType, extensions: ["loom-agents.json"] }],
+    filters: [{ name: S.transfer.fileType, extensions: ["json"] }],
   }));
-  const text = await fs.readFile(target, "utf8"); expect(parseImport(text).ok).toBe(true);
+  const text = await fs.readFile(target, "utf8"); expect(parseImport(text, f.data).ok).toBe(true);
   expect(text).not.toContain('"agentId": "ada"'); expect(text).not.toContain('"imported"');
   expect(rename).toHaveBeenCalledWith(expect.stringContaining(".tmp-loom-agents-"), target);
   if (process.platform !== "win32") expect((await fs.stat(target)).mode & 0o777).toBe(0o600);
@@ -130,4 +130,16 @@ it("rejects oversized exports before opening the dialog or creating a file", asy
   expect(await f.invoke("agents:export", null)).toEqual({ ok: false, code: "invalid" });
   expect(f.dialog.showSaveDialog).not.toHaveBeenCalled();
   expect(await fs.readdir(root)).toEqual(["data"]);
+});
+
+it.each([String.raw`\\host\share\file.md`, "//host/share/file.md", "app-data"])("rejects %s pinned paths in picker, dropped preview and direct main import", async (path) => {
+  const f = await fixture(); const { file } = transferFile();
+  file.agents[0].contextFiles = [path === "app-data" ? join(f.data, "agents", "ada", "agent.json") : path];
+  const text = JSON.stringify(file); const input = join(root, "input.json"); await fs.writeFile(input, text);
+  f.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [input] });
+  const errors = [S.transfer.unsafePaths(1)];
+  expect(await f.invoke("agents:pickImport")).toMatchObject({ ok: true, value: { preview: { ok: false, errors } } });
+  expect(await f.invoke("agents:previewImport", text)).toMatchObject({ ok: true, value: { ok: false, errors } });
+  expect(await f.invoke("agents:import", text, {})).toMatchObject({ ok: true, value: { agents: 0, errors } });
+  expect(await f.agents.list()).toEqual([]);
 });

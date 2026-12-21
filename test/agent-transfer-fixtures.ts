@@ -21,5 +21,5 @@ export async function transferStores(root: string) {
   const agents = new AgentFileStore(root, keychain, join(root, "fake-home")); await agents.initialize();
   const schedules = new ScheduleFileStore(root, { keychain }); await schedules.initialize();
   const workflows = new WorkflowFileStore(root, (id) => agents.has(id), async () => false, () => false); await workflows.initialize();
-  return { agents, schedules, workflows, keychain };
+  return { root, agents, schedules, workflows, keychain };
 }

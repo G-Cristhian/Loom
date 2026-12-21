@@ -148,10 +148,12 @@ it("disables duplicate import submissions and reports a partial failure with foc
   await f.user.click(dialog().getByRole("button", { name: text.importConfirm }));
   expect((dialog().getByRole("button", { name: text.importing }) as HTMLButtonElement).disabled).toBe(true);
   expect((dialog().getByRole("button", { name: text.cancel }) as HTMLButtonElement).disabled).toBe(true);
-  await act(async () => pending.resolve({ ok: true, value: { agents: 1, schedules: 0, workflows: 0, skippedAgents: 0, skippedWorkflows: [], errors: [text.importError] } }));
+  await act(async () => pending.resolve({ ok: true, value: { agents: 1, schedules: 0, workflows: 0, savedAgentNames: ["Ada (2)"], skippedAgents: 0, skippedWorkflows: [], errors: [text.importError] } }));
   const summary = await screen.findByText(text.importedSummary(1, 0, 0));
   await waitFor(() => expect(document.activeElement).toBe(summary.closest('[role="status"]')));
   expect(screen.getByText(text.importError)).toBeTruthy(); expect(f.import).toHaveBeenCalledOnce();
+  expect(within(summary.closest('[role="status"]')!).getByText("Ada (2)").tagName).toBe("LI");
+  expect(screen.getByText(text.savedAgents)).toBeTruthy();
 });
 
 it("shows the imported banner in profile and editor and clears it and the badge after saving", async () => {
@@ -191,4 +193,65 @@ it("handles export cancellation and errors without reporting success", async () 
   await f.user.click(main().getByRole("button", { name: text.exportAgent }));
   await f.user.click(dialog().getByRole("button", { name: text.exportConfirm }));
   expect(await screen.findByText(text.exportError)).toBeTruthy(); expect(screen.getByRole("dialog")).toBeTruthy();
+});
+
+it("offers Replace only for the first Bob and previews and saves both final names", async () => {
+  const f = await show([savedAgent({ id: "bob", identity: { name: "Bob", role: "", color: "blue" } })]);
+  const { file } = transferFile(); file.agents.forEach((entry) => { entry.agent.identity.name = "Bob"; });
+  await pick(f, JSON.stringify(file));
+  const selects = dialog().getAllByRole("combobox", { name: text.choice("Bob") }) as HTMLSelectElement[];
+  expect(selects.map((select) => select.value)).toEqual(["rename", "rename"]);
+  expect(within(selects[0]).getByRole("option", { name: text.replace })).toBeTruthy();
+  expect(within(selects[1]).queryByRole("option", { name: text.replace })).toBeNull();
+  expect(dialog().getByText(text.finalName("Bob (2)"))).toBeTruthy();
+  expect(dialog().getByText(text.finalName("Bob (3)"))).toBeTruthy();
+  for (const select of selects) {
+    const hint = document.getElementById(select.getAttribute("aria-describedby")!);
+    expect(hint?.textContent).toBe(text.conflict("Bob"));
+  }
+  await f.user.selectOptions(selects[0], "replace");
+  expect(dialog().getByText(text.replaceHint).getAttribute("role")).toBe("status");
+  expect(dialog().getByText(text.replaceHint).getAttribute("aria-live")).toBe("polite");
+  expect(dialog().getByText(text.finalName("Bob"))).toBeTruthy();
+  expect(dialog().getByText(text.finalName("Bob (2)"))).toBeTruthy();
+  expect(dialog().queryByText(text.finalName("Bob (3)"))).toBeNull();
+  await f.user.click(dialog().getByRole("button", { name: text.importConfirm }));
+  await screen.findByText(text.importedSummary(2, 1, 2));
+  expect((await f.store.list()).map((agent) => agent.identity.name)).toEqual(["Bob", "Bob (2)"]);
+});
+
+it("lists each agent's pinned paths and places Import before the agent list", async () => {
+  const f = await show(); const { file } = transferFile();
+  file.agents[0].contextFiles = ["/fake-project/ada.md", "/fake-project/instructions.txt"];
+  file.agents[1].contextFiles = ["/fake-project/grace.md"];
+  await pick(f, JSON.stringify(file));
+  const button = dialog().getByRole("button", { name: text.importConfirm });
+  for (const entry of file.agents) {
+    const heading = dialog().getByRole("heading", { name: entry.agent.identity.name });
+    expect(button.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const row = within(heading.closest("li")!);
+    expect(row.getByText(text.pinnedPaths)).toBeTruthy();
+    for (const path of entry.contextFiles) expect(row.getByText(path).tagName).toBe("LI");
+  }
+});
+
+it("rejects multiple dropped files without reading or importing either", async () => {
+  const f = await show(); const first = dropFile(JSON.stringify(transferFile().file)); const second = dropFile("{}");
+  fireEvent.drop(document.body, { dataTransfer: { types: ["Files"], files: [first.file, second.file] } });
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", text.multipleFiles);
+  expect(first.read).not.toHaveBeenCalled(); expect(second.read).not.toHaveBeenCalled();
+  expect(f.previewImport).not.toHaveBeenCalled(); expect(f.import).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each(["agents", "schedules"])("shows the %s limit as an alert list and disables import", async (kind) => {
+  const f = await show(); const { file } = transferFile();
+  if (kind === "agents") file.agents = Array.from({ length: 101 }, (_, index) => ({ ...file.agents[0], ref: `a${index + 1}` }));
+  else file.agents[0].schedules = Array.from({ length: 51 }, () => file.agents[0].schedules[0]);
+  await pick(f, JSON.stringify(file));
+  const alert = dialog().getByRole("alert"); expect(alert.tagName).toBe("DIV");
+  expect(within(alert).getByRole("list")).toBeTruthy();
+  expect(within(alert).getByText(kind === "agents" ? text.tooManyAgents : text.tooManySchedules(1))).toBeTruthy();
+  expect(dialog().getByRole("button", { name: text.importConfirm })).toHaveProperty("disabled", true);
+  expect(f.import).not.toHaveBeenCalled();
 });

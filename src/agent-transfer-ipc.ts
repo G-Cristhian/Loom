@@ -27,7 +27,7 @@ export function registerAgentTransferHandlers(ipcMain: Pick<IpcMain, "handle">, 
     if (Buffer.byteLength(text, "utf8") > MAX_TRANSFER_BYTES) throw new StorageError("invalid");
     const result = await options.dialog.showSaveDialog(options.window, {
       defaultPath: agentExportFilename(id === null ? null : agents[0].identity.name, now),
-      filters: [{ name: S.transfer.fileType, extensions: ["loom-agents.json"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
+      filters: [{ name: S.transfer.fileType, extensions: ["json"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
     });
     if (result.canceled) return { canceled: true, ...counts };
     if (!result.filePath) throw new StorageError("storage");
@@ -42,11 +42,11 @@ export function registerAgentTransferHandlers(ipcMain: Pick<IpcMain, "handle">, 
     if (result.filePaths.length !== 1) throw new StorageError("invalid");
     const text = await readAgentImport(result.filePaths[0]);
     if (text === undefined) return { canceled: false, text: "", preview: { ok: false, errors: [S.transfer.tooLarge], conflicts: {} } };
-    return { canceled: false, text, preview: await previewImport(text, options.agents) };
+    return { canceled: false, text, preview: await previewImport(text, options.agents, options.root) };
   });
   handle("agents:previewImport", 1, async (text) => {
     if (typeof text !== "string") throw new StorageError("invalid");
-    return previewImport(text, options.agents);
+    return previewImport(text, options.agents, options.root);
   });
   handle("agents:import", 2, async (text, choices) => {
     if (typeof text !== "string") throw new StorageError("invalid");

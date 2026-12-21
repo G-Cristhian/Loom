@@ -23,7 +23,7 @@ afterEach(async () => {
   vi.useRealTimers(); vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true });
 });
 async function fixture() {
-  const stores = await transferStores(root); const { file } = transferFile();
+  const stores = await transferStores(join(root, "data")); const { file } = transferFile();
   file.agents[0].agent.memory.enabled = true;
   file.agents[0].agent.tools.custom = [{ id: "run-script", name: "run_script", description: "Fixture command", type: "script", path: join(root, "script.sh"), args: [] }];
   file.agents[0].agent.tools.terminal.permission = "full";
@@ -99,7 +99,7 @@ it("the workflow runner refuses the imported agent and cancels remaining steps",
   expect(await engine.run(workflow.id)).toMatchObject({ ok: true });
   await vi.waitFor(() => expect(engine.isRunning(workflow.id)).toBe(false));
   expect(await f.workflows.latestRun(workflow.id)).toMatchObject({ status: "failed", steps: [
-    { status: "failed", error: S.transfer.reviewRequired }, { status: "cancelled" },
+    { status: "failed", error: S.workflows.runErrors.resource(S.transfer.reviewRequired, "ada") }, { status: "cancelled" },
   ] });
   expect(send).not.toHaveBeenCalled(); expect(f.projects.get).not.toHaveBeenCalled();
 });
@@ -116,7 +116,7 @@ it("rechecks the gate when a paused workflow resumes after replacement", async (
   stops.push(() => engine.stop());
   expect(await engine.continue(workflow.id, run.id)).toEqual({ ok: true });
   await vi.waitFor(() => expect(engine.isRunning(workflow.id)).toBe(false));
-  expect((await f.workflows.latestRun(workflow.id))?.steps[1]).toMatchObject({ status: "failed", error: S.transfer.reviewRequired });
+  expect((await f.workflows.latestRun(workflow.id))?.steps[1]).toMatchObject({ status: "failed", error: S.workflows.runErrors.resource(S.transfer.reviewRequired, "grace") });
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -130,4 +130,22 @@ it("refuses tool follow-ups if an active agent is replaced by an import", async 
     result: '```loom-tool\n{"tool":"run_script"}\n```' });
   await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "error", code: "importedReviewRequired" })));
   expect(f.executeTool).not.toHaveBeenCalled(); expect(f.child.start).toHaveBeenCalledOnce(); expect(f.runner.busy()).toBe(false);
+});
+
+it.each(["missing", "invalid-json", "null", "array", "unreadable"])("fails closed for %s review metadata and refuses a fake session", async (kind) => {
+  const f = await fixture();
+  await f.agents.save(agentInput((await f.agents.get("ada"))!));
+  const path = join(f.root, "agents", "ada", "agent.json");
+  if (kind === "missing") await fs.rm(path);
+  else if (kind === "unreadable") {
+    const read = fs.readFile;
+    vi.spyOn(fs, "readFile").mockImplementation((...args: Parameters<typeof fs.readFile>) => {
+      if (String(args[0]) === path) return Promise.reject(Object.assign(new Error("Fixture permission failure"), { code: "EACCES" }));
+      return read(...args);
+    });
+  } else await fs.writeFile(path, kind === "invalid-json" ? "{" : kind === "null" ? "null" : "[]");
+  expect((await f.agents.get("ada"))?.imported).toBe(true);
+  expect((await f.agents.list()).find((agent) => agent.id === "ada")?.imported).toBe(true);
+  expect(await f.runner.send(null, { agentId: "ada", text: "Run" }, vi.fn())).toEqual({ error: "importedReviewRequired" });
+  expect(f.child.start).not.toHaveBeenCalled(); expect(f.status).not.toHaveBeenCalled();
 });

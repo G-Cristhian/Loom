@@ -121,11 +121,14 @@ export class ScheduleFileStore extends SafeDirectory {
     await this.validateOutputProject(normalized);
     return this.createNormalized(normalized);
   }
-  // Imports retain output paths without binding to this computer's projects.
-  // The normal editor still requires a project before saving file output.
+  // Imported schedules have no project, so file output has no safe destination.
   async importDisabled(input: unknown): Promise<SavedSchedule> {
     const normalized = normalizeSchedule(input);
     if (normalized.enabled || normalized.projectId || normalized.output?.webhook) throw new StorageError("invalid");
+    if (normalized.output) {
+      const { notify } = normalized.output;
+      normalized.output = notify === undefined ? undefined : { notify };
+    }
     return this.createNormalized(normalized);
   }
   private createNormalized(normalized: ScheduleSaveInput): Promise<SavedSchedule> {

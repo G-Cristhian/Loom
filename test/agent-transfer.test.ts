@@ -15,7 +15,7 @@ it("round trips settings, seed, paths, schedules and local workflow refs without
   expect(file.agents[0]).toMatchObject({ ref: "a1", agent: agentDraft(f.agents[0]), contextFiles: ["/fake/pinned/context.md"] });
   expect(file.workflows[1].steps.map((step) => step.agentId)).toEqual(["a1", "a2"]);
   expect(file.workflows[1].steps.map((step) => step.id)).toEqual(["s1", "s2"]);
-  expect(parseImport(JSON.stringify(file))).toEqual({ ok: true, plan: file });
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: true, plan: file });
   expect(f.agents).toEqual(snapshot);
 });
 
@@ -34,7 +34,7 @@ it("omits saved record ids, keys, key markers, memory file text, project ids, we
   }
   expect(Object.keys(file.agents[0].agent)).toEqual(["identity", "backend", "harness", "skills", "memory", "tools"]);
   expect(file.agents[0].schedules[0].output).toEqual({ file: "reports/result.md", notify: true });
-  expect(parseImport(text).ok).toBe(true);
+  expect(parseImport(text, "/fake-app-data").ok).toBe(true);
 });
 
 it("keeps custom tool header values exactly as saved", () => {
@@ -42,7 +42,7 @@ it("keeps custom tool header values exactly as saved", () => {
   f.agents[0].tools.custom = [{ id: "fetch", name: "fetch", description: "Fixture only", type: "http", url: "https://fixture.invalid", method: "GET",
     headers: [{ name: "Authorization", value: "Bearer saved-header" }] }];
   const { file } = buildExport(f.agents, [], [], scheduleDate);
-  expect(parseImport(JSON.stringify(file))).toEqual({ ok: true, plan: file });
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: true, plan: file });
   expect(JSON.stringify(file)).toContain("Bearer saved-header");
 });
 
@@ -78,19 +78,19 @@ const invalid: [string, (file: AgentTransfer) => void, string][] = [
 ];
 it.each(invalid)("reports a readable %s error", (_name, mutate, error) => {
   const { file } = transferFile(); mutate(file);
-  const result = parseImport(JSON.stringify(file));
+  const result = parseImport(JSON.stringify(file), "/fake-app-data");
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.errors).toContain(error);
 });
 
 it.each(["{", "not JSON", ""])("rejects invalid JSON: %j", (text) => {
-  expect(parseImport(text)).toEqual({ ok: false, errors: [S.transfer.invalidJson] });
+  expect(parseImport(text, "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.invalidJson] });
 });
 it("enforces the UTF-8 byte limit including multi-byte characters", () => {
-  expect(parseImport("é".repeat(MAX_TRANSFER_BYTES / 2 + 1))).toEqual({ ok: false, errors: [S.transfer.tooLarge] });
+  expect(parseImport("é".repeat(MAX_TRANSFER_BYTES / 2 + 1), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.tooLarge] });
   const valid = JSON.stringify(transferFile().file);
-  expect(parseImport(valid + " ".repeat(MAX_TRANSFER_BYTES - Buffer.byteLength(valid))).ok).toBe(true);
-  expect(parseImport(valid + " ".repeat(MAX_TRANSFER_BYTES - Buffer.byteLength(valid) + 1))).toEqual({ ok: false, errors: [S.transfer.tooLarge] });
+  expect(parseImport(valid + " ".repeat(MAX_TRANSFER_BYTES - Buffer.byteLength(valid)), "/fake-app-data").ok).toBe(true);
+  expect(parseImport(valid + " ".repeat(MAX_TRANSFER_BYTES - Buffer.byteLength(valid) + 1), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.tooLarge] });
 });
 it("ignores unknown fields at every supported level while keeping validators strict", () => {
   const { file } = transferFile();
@@ -102,7 +102,7 @@ it("ignores unknown fields at every supported level while keeping validators str
   Object.assign(file.agents[0].agent, { apiKey: "ignored", hasApiKey: true, id: "ignored" });
   Object.assign(file.agents[0].schedules[0], { projectId: "ignored", id: "ignored", agentId: "ignored" });
   Object.assign(file.workflows[0].steps[0], { projectId: "ignored" });
-  expect(parseImport(JSON.stringify(file))).toEqual({ ok: true, plan: expected });
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: true, plan: expected });
 });
 
 it("ignores injected webhook credentials and nested tool/header extras on import", () => {
@@ -114,5 +114,31 @@ it("ignores injected webhook credentials and nested tool/header extras on import
   const tool = file.agents[0].agent.tools.custom[0];
   Object.assign(tool, { future: true });
   if (tool.type === "http") Object.assign(tool.headers[0], { future: true });
-  expect(parseImport(JSON.stringify(file))).toEqual({ ok: true, plan: expected });
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: true, plan: expected });
+});
+
+it.each([String.raw`\\host\share\file.md`, "//host/share/file.md", "/fake-app-data/agents/ada/agent.json", "/fake-app-data", "/elsewhere/../fake-app-data/private"])("rejects unsafe pinned path %s without opening it", (path) => {
+  const { file } = transferFile(); file.agents[0].contextFiles = [path];
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.unsafePaths(1)] });
+});
+
+it("accepts pinned paths beside the app data folder", () => {
+  const { file } = transferFile(); file.agents[0].contextFiles = ["/fake-app-data-other/context.md"];
+  expect(parseImport(JSON.stringify(file), "/fake-app-data").ok).toBe(true);
+});
+
+it("accepts 100 agents and refuses 101", () => {
+  const { file } = transferFile();
+  file.agents = Array.from({ length: 100 }, (_, index) => ({ ...file.agents[0], ref: `a${index + 1}` }));
+  expect(parseImport(JSON.stringify(file), "/fake-app-data").ok).toBe(true);
+  file.agents.push({ ...file.agents[0], ref: "a101" });
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.tooManyAgents] });
+});
+
+it("accepts 50 schedules per agent and refuses 51", () => {
+  const { file } = transferFile();
+  file.agents[0].schedules = Array.from({ length: 50 }, () => file.agents[0].schedules[0]);
+  expect(parseImport(JSON.stringify(file), "/fake-app-data").ok).toBe(true);
+  file.agents[0].schedules.push(file.agents[0].schedules[0]);
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.tooManySchedules(1)] });
 });
