@@ -10,10 +10,14 @@ export interface FolderWatchHandle {
 }
 export interface FolderWatchFs {
   readdir(path: string): Promise<string[]>;
+  stat(path: string): Promise<Pick<Stats, "dev" | "ino" | "isDirectory">>;
   lstat(path: string): Promise<Pick<Stats, "size" | "mtimeMs" | "isFile" | "isDirectory">>;
   watch(path: string, listener: () => void): FolderWatchHandle;
 }
 export interface ReadyFile { name: string; path: string; mtimeMs: number }
+export function compareReadyFiles(a: ReadyFile, b: ReadyFile): number {
+  return a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name);
+}
 export interface FolderWatcherOptions {
   folder: string; pattern?: string; seen?: string[];
   fs?: FolderWatchFs; platform?: string; now?: () => number;
@@ -25,22 +29,26 @@ interface Observation { size: number; mtimeMs: number; since: number; consumed: 
 const code = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 
 export function createFolderWatcher(options: FolderWatcherOptions) {
-  const io: FolderWatchFs = options.fs ?? { readdir: (path) => fs.readdir(path), lstat: (path) => fs.lstat(path), watch: (path, listener) => watch(path, listener) };
+  const io: FolderWatchFs = options.fs ?? { readdir: (path) => fs.readdir(path), stat: (path) => fs.stat(path), lstat: (path) => fs.lstat(path), watch: (path, listener) => watch(path, listener) };
   const now = options.now ?? Date.now;
   const setTimer = options.setTimer ?? setTimeout;
   const clearTimer = options.clearTimer ?? clearTimeout;
   const matches = compileFilePattern(options.pattern, options.platform ?? process.platform);
+  const eligible = (name: string) => validSeenName(name) && !ignoredFileName(name) && matches(name);
   let seen = new Set(options.seen);
+  let emptyScan = false;
   let baseline = options.seen === undefined;
   let observations = new Map<string, Observation>();
   let stopped = false;
   let generation = 0;
   let handle: FolderWatchHandle | undefined;
+  let identity: { dev: number; ino: number } | undefined;
   let work = Promise.resolve();
   let scanning = false;
   let again = false;
   type Timer = ReturnType<typeof setTimeout>;
   let debounce: Timer | undefined;
+  let firstHint: number | undefined;
   let fallback: Timer | undefined;
   let stable: Timer | undefined;
   let retry: Timer | undefined;
@@ -48,7 +56,7 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
   function close() {
     generation++;
     try { handle?.close(); } catch { /* Close remaining timers even if a handle is already unusable. */ }
-    handle = undefined;
+    handle = undefined; identity = undefined; firstHint = undefined;
     for (const timer of [debounce, fallback, stable, retry]) if (timer !== undefined) clearTimer(timer);
     debounce = fallback = stable = retry = undefined;
   }
@@ -63,7 +71,9 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
   function hint() {
     if (stopped || !handle) return;
     if (debounce !== undefined) clearTimer(debounce);
-    debounce = setTimer(() => { debounce = undefined; void rescan(); }, 1000);
+    firstHint ??= now();
+    debounce = setTimer(() => { debounce = undefined; firstHint = undefined; void rescan(); },
+      Math.min(1000, Math.max(0, 5000 - (now() - firstHint))));
   }
   function armFallback() {
     if (fallback !== undefined || stopped || !handle) return;
@@ -74,22 +84,31 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
     const current = () => !stopped && version === generation;
     // A foreign-platform absolute path may be stored, but must never be watched as a relative path.
     if (!isAbsolute(options.folder)) throw Object.assign(new Error(), { code: "ENOENT" });
-    const folder = await io.lstat(options.folder);
+    const folder = await io.stat(options.folder);
     if (!current()) return;
     if (!folder.isDirectory()) throw Object.assign(new Error(), { code: "ENOTDIR" });
+    if (handle && (identity?.dev !== folder.dev || identity.ino !== folder.ino)) {
+      handle.close(); handle = undefined;
+    }
     if (!handle) {
-      handle = io.watch(options.folder, hint);
-      handle.on("error", (error) => { if (current()) fail(error); });
+      const opened = io.watch(options.folder, hint);
+      handle = opened; identity = { dev: folder.dev, ino: folder.ino };
+      opened.on("error", (error) => { if (current() && handle === opened) fail(error); });
     }
     const names = await io.readdir(options.folder);
     if (!current()) return;
-    const present = new Set(names);
+    if (!names.length && seen.size && !emptyScan) {
+      // A mount can briefly report an empty directory. Confirm on the next scan.
+      emptyScan = true; options.onError(undefined); armFallback(); return;
+    }
+    emptyScan = !names.length;
+    const eligibleNames = names.filter(eligible);
+    const present = new Set(eligibleNames);
     const nextSeen = new Set([...seen].filter((name) => present.has(name)));
     const nextObservations = new Map<string, Observation>();
     const ready: ReadyFile[] = [];
     let needsScan = false;
-    for (const name of names) {
-      if (!validSeenName(name)) continue;
+    for (const name of eligibleNames) {
       const path = join(options.folder, name);
       if (path.length > MAX_WATCH_PATH) continue;
       let stat;
@@ -98,7 +117,6 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
       if (!current()) return;
       if (!stat.isFile()) { nextSeen.delete(name); continue; } // lstat excludes symlinks and directories.
       if (baseline) { nextSeen.add(name); nextObservations.set(name, { size: stat.size, mtimeMs: stat.mtimeMs, since: now(), consumed: true }); continue; }
-      if (ignoredFileName(name) || !matches(name)) continue;
       const previous = observations.get(name);
       const consumed = nextSeen.has(name) || previous?.consumed === true;
       const same = previous?.size === stat.size && previous.mtimeMs === stat.mtimeMs;
@@ -111,9 +129,9 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
       } else needsScan = true;
     }
     if (!current()) return;
-    ready.sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
+    ready.sort(compareReadyFiles);
     for (const file of ready) nextSeen.add(file.name);
-    // Persist insertion order, dropping the oldest names beyond the bound.
+    // Absent names were removed first. Evict the oldest remaining names only if still over the cap.
     const bounded = [...nextSeen].slice(-MAX_SEEN_FILES);
     if (baseline || ready.length || bounded.length !== seen.size || bounded.some((name) => !seen.has(name))) {
       await options.onScan(bounded, ready);

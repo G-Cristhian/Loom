@@ -116,3 +116,21 @@ it("reconciles the watcher after each successful schedule mutation", async () =>
   await f.invoke("schedules:delete", "daily-review");
   expect(scheduler.scheduleChanged.mock.calls).toEqual(Array.from({ length: 4 }, () => ["daily-review"]));
 });
+
+it("returns successful create, update, enable and delete results when watcher sync rejects", async () => {
+  const error = new Error("scheduler state unavailable");
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const scheduler = { runNow: async () => ({ ok: true } as const), skipNext: async () => ({ ok: false, reason: "noUpcomingSlot" } as const),
+    status: async () => ({ running: false }), scheduleChanged: vi.fn(async () => { throw error; }) };
+  const f = ipcFixture({ schedules: store, scheduler });
+  const input = scheduleInput({ enabled: false, trigger: { kind: "watch", folder: root } });
+  expect(await f.invoke("schedules:create", input)).toMatchObject({ ok: true, value: { id: "daily-review" } });
+  expect(await store.list()).toHaveLength(1);
+  expect(await f.invoke("schedules:update", "daily-review", { ...input, name: "Renamed" })).toMatchObject({ ok: true, value: { name: "Renamed" } });
+  expect((await store.get("daily-review"))?.name).toBe("Renamed");
+  expect(await f.invoke("schedules:setEnabled", "daily-review", true)).toMatchObject({ ok: true, value: { enabled: true } });
+  expect((await store.get("daily-review"))?.enabled).toBe(true);
+  expect(await f.invoke("schedules:delete", "daily-review")).toEqual({ ok: true, value: undefined });
+  expect(await store.list()).toEqual([]);
+  expect(log).toHaveBeenCalledTimes(4); expect(log).toHaveBeenLastCalledWith("Could not sync saved schedule", error);
+});

@@ -358,8 +358,8 @@ it.each(["before-quit", "SIGINT", "SIGTERM"] as const)("exits immediately on %s 
   expect(scheduler.stop).toHaveBeenCalledOnce();
 });
 
-function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status" | "scheduleChanged"> {
-  return { scheduleChanged: vi.fn(async () => {}), runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
+function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status" | "scheduleChanged" | "idle"> {
+  return { idle: vi.fn(async () => {}), scheduleChanged: vi.fn(async () => {}), runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
 }
 
 it.each([false, true])("notification clicks restore the window and route to history, deleted: %s", async (deleted) => {

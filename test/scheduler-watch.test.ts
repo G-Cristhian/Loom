@@ -44,14 +44,14 @@ async function fixture() {
     runner: { send }, agents: { get: async () => savedAgent() }, projects: { get: async () => undefined },
     appendOutput: vi.fn(async () => {}), notify: vi.fn(), fetch: vi.fn(async () => new Response(null, { status: 204 })),
     watchFs: {
-      readdir: (path) => fs.readdir(path), lstat: (path) => fs.lstat(path),
+      readdir: (path) => fs.readdir(path), stat: (path) => fs.stat(path), lstat: (path) => fs.lstat(path),
       watch: (path, listener) => { hints.set(path, listener); const handle = Object.assign(new EventEmitter(), { close: vi.fn() }); handles.push(handle); return handle; },
     },
   };
   let engine = createScheduler(options); engines.push(engine);
   async function advance(ms = 0) {
     await vi.advanceTimersByTimeAsync(ms);
-    await engine.scheduleChanged(saved.id);
+    await engine.idle();
     await vi.advanceTimersByTimeAsync(0);
   }
   async function add(name: string, time = Date.now()) {
@@ -67,6 +67,7 @@ async function fixture() {
   async function edit(change: Partial<SavedSchedule>) {
     Object.assign(saved, change, { updatedAt: new Date(Date.now() + 1).toISOString() });
     await engine.scheduleChanged(saved.id);
+    await engine.idle();
   }
   return { engine, options, folder, state, saved, items, logs, send, handles, hints, callbacks, advance, add, detect, done, restart, edit, onStatusChanged, onRunsChanged };
 }
@@ -104,8 +105,6 @@ it("preserves the two-run global limit while other watch queues wait", async () 
   const f = await fixture();
   f.items.set("second", { ...f.saved, id: "second" }); f.items.set("third", { ...f.saved, id: "third" });
   await f.engine.start(); await f.add("new.pdf"); await f.advance(30_000); await f.advance(1000);
-  // Await each watcher through the same public mutation boundary.
-  await f.engine.scheduleChanged("second"); await f.engine.scheduleChanged("third"); await f.advance();
   expect(f.send).toHaveBeenCalledTimes(2); await f.done(0); expect(f.send).toHaveBeenCalledTimes(3);
   await f.done(1); await f.done(2); expect(f.logs).toHaveLength(3);
 });
@@ -124,7 +123,7 @@ it("baselines edits to the folder or pattern, while ordinary edits preserve seen
   const f = await fixture(); await f.add("old.pdf"); await f.engine.start(); await f.add("pending.txt");
   await f.edit({ name: "Renamed" }); expect((await f.state.get()).watches?.review.seen).toEqual(["old.pdf"]);
   await f.edit({ trigger: { kind: "watch", folder: f.folder, pattern: "*.txt" } });
-  expect((await f.state.get()).watches?.review.seen).toEqual(["old.pdf", "pending.txt"]);
+  expect((await f.state.get()).watches?.review.seen).toEqual(["pending.txt"]);
   await f.advance(31_000); expect(f.send).not.toHaveBeenCalled();
   const folder = join(root, "other"); await fs.mkdir(folder); await fs.writeFile(join(folder, "already.txt"), "old");
   await f.edit({ trigger: { kind: "watch", folder, pattern: "*.txt" } });
@@ -163,7 +162,11 @@ it("quit closes handles immediately and never starts queued files", async () => 
   const f = await fixture(); await f.engine.start(); await f.add("a.pdf"); await f.add("b.pdf"); await f.detect();
   const stopping = f.engine.stop(); expect(f.handles[0].close).toHaveBeenCalledOnce();
   f.callbacks[0]({ type: "error", code: "failed", sessionId: "session-1" }); await stopping;
-  expect(f.send).toHaveBeenCalledOnce(); expect(f.logs[0].run).toMatchObject({ status: "failed", error: S.schedules.reasons.closedDuringRun });
+  expect(f.send).toHaveBeenCalledOnce(); expect(f.logs.map(({ run }) => run)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ status: "skipped", reason: S.schedules.watch.quitDiscarded(1) }),
+    expect.objectContaining({ status: "failed", error: S.schedules.reasons.closedDuringRun }),
+  ]));
+  expect(f.logs).toHaveLength(2);
 });
 it("rejects an oversized expanded prompt and preserves the file and template in history", async () => {
   const f = await fixture(); f.saved.prompt = "{{file}}".repeat(2500); await f.engine.start(); await f.add("large.pdf"); await f.detect();
@@ -198,4 +201,53 @@ it("does not apply closed-window missed-slot behavior to file triggers", async (
   await f.engine.stop(); f.options.isWindowOpen = () => false;
   const engine = await f.restart(); await f.add("new.pdf"); await f.detect();
   expect(f.send).toHaveBeenCalledOnce(); await f.done(0); expect(f.logs[0].run.status).toBe("ran"); await engine.stop();
+});
+
+it("scheduleChanged resolves while the first readdir remains pending", async () => {
+  const f = await fixture(); f.saved.enabled = false; await f.engine.start();
+  let release!: (names: string[]) => void;
+  vi.spyOn(f.options.watchFs!, "stat").mockResolvedValue(await fs.stat(f.folder));
+  const read = vi.spyOn(f.options.watchFs!, "readdir").mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  vi.spyOn(f.state, "set").mockResolvedValue();
+  f.saved.enabled = true;
+  let resolved = false;
+  const changing = f.engine.scheduleChanged(f.saved.id).then(() => { resolved = true; });
+  await vi.advanceTimersByTimeAsync(0);
+  try { expect(read).toHaveBeenCalledOnce(); expect(resolved).toBe(true); }
+  finally { release([]); await changing; await f.engine.idle(); }
+});
+it("runs queued files with the renamed schedule and updated prompt", async () => {
+  const f = await fixture(); await f.engine.start(); await f.add("a.pdf"); await f.add("b.pdf"); await f.detect();
+  await f.edit({ name: "Renamed", prompt: "New prompt: {{file}}" });
+  await f.done(0);
+  expect(f.send.mock.calls[1][1]).toMatchObject({ text: `New prompt: ${join(f.folder, "b.pdf")}` });
+  expect(f.send.mock.calls[1][3]?.title).toContain("Renamed");
+  await f.done(1); expect(f.logs.filter(({ run }) => run.status === "skipped")).toEqual([]);
+});
+it("uses current watch settings when an ordinary edit lands during resource checks", async () => {
+  const f = await fixture(); await f.engine.start();
+  const get = vi.spyOn(f.options.agents, "get").mockImplementationOnce(async () => {
+    Object.assign(f.saved, { name: "Renamed during check", prompt: "Current {{file}}", updatedAt: new Date(Date.now() + 1).toISOString() });
+    return savedAgent();
+  });
+  await f.add("a.pdf"); await f.add("b.pdf"); await f.detect();
+  expect(f.send.mock.calls[0][1]).toMatchObject({ text: `Current ${join(f.folder, "a.pdf")}` });
+  expect(f.send.mock.calls[0][3]?.title).toContain("Renamed during check");
+  expect(get).toHaveBeenCalledTimes(2);
+  await f.done(0); await f.done(1); expect(f.logs).toHaveLength(2);
+});
+it.each(["disable", "pattern", "folder"])("writes one skipped batch when a %s edit discards queued files", async (change) => {
+  const f = await fixture(); await f.engine.start();
+  for (const name of ["a.pdf", "b.pdf", "c.pdf"]) await f.add(name);
+  await f.detect();
+  const trigger: ScheduleTrigger = { kind: "watch", folder: change === "folder" ? join(root, "other") : f.folder, pattern: "*.txt" };
+  await f.edit(change === "disable" ? { enabled: false } : { trigger });
+  expect(f.logs.map(({ run }) => run)).toEqual([expect.objectContaining({ status: "skipped", reason: S.schedules.watch.discarded(2) })]);
+  await f.done(0); await f.advance(31_000);
+  expect(f.send).toHaveBeenCalledOnce(); expect(f.logs.filter(({ run }) => run.status === "skipped")).toHaveLength(1);
+});
+it("discards deleted schedules' queued files without writing skipped history", async () => {
+  const f = await fixture(); await f.engine.start(); await f.add("a.pdf"); await f.add("b.pdf"); await f.detect();
+  f.items.delete(f.saved.id); await f.engine.scheduleChanged(f.saved.id);
+  expect(f.logs).toEqual([]); await f.done(0); expect(f.send).toHaveBeenCalledOnce();
 });

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createFolderWatcher, type FolderWatcherOptions, type ReadyFile } from "../src/folder-watcher.js";
+import { MAX_SEEN_FILES } from "../src/schedules/watch-pattern.js";
 import { S } from "../src/strings.js";
 
 let root: string;
@@ -19,7 +20,7 @@ function fixture(overrides: Partial<FolderWatcherOptions> = {}) {
   const handles: (EventEmitter & { close: ReturnType<typeof vi.fn> })[] = [];
   let hint = () => {};
   const io = {
-    readdir: vi.fn((path: string) => fs.readdir(path)), lstat: vi.fn((path: string) => fs.lstat(path)),
+    readdir: vi.fn((path: string) => fs.readdir(path)), stat: vi.fn((path: string) => fs.stat(path)), lstat: vi.fn((path: string) => fs.lstat(path)),
     watch: vi.fn((_path: string, listener: () => void) => {
       hint = listener;
       const handle = Object.assign(new EventEmitter(), { close: vi.fn() }); handles.push(handle); return handle;
@@ -36,10 +37,10 @@ function fixture(overrides: Partial<FolderWatcherOptions> = {}) {
 async function file(name: string, content = "file", mtime = Date.now()) {
   const path = join(root, name); await fs.writeFile(path, content); await fs.utimes(path, mtime / 1000, mtime / 1000); return path;
 }
-it("baselines existing files without running, including files outside the pattern", async () => {
+it("baselines only eligible existing files without running", async () => {
   await file("old.pdf"); await file("old.txt");
   const f = fixture({ pattern: "*.pdf" }); await f.watcher.start();
-  expect(f.seen()).toEqual(["old.pdf", "old.txt"]); expect(f.batches).toEqual([]);
+  expect(f.seen()).toEqual(["old.pdf"]); expect(f.batches).toEqual([]);
   await f.advance(30_000); expect(f.batches).toEqual([]);
 });
 it("debounces hints, requires a second scan and fires each file only once", async () => {
@@ -62,7 +63,7 @@ it("waits for both size and mtime to stabilize", async () => {
 });
 it("drops removed names and fires again after a file is added back", async () => {
   const f = fixture({ seen: [] }); await f.watcher.start(); await file("again.pdf"); await f.watcher.rescan(); await f.advance(1000);
-  await fs.unlink(join(root, "again.pdf")); await f.watcher.rescan(); expect(f.seen()).toEqual([]);
+  await fs.unlink(join(root, "again.pdf")); await f.watcher.rescan(); await f.watcher.rescan(); expect(f.seen()).toEqual([]);
   await file("again.pdf"); await f.watcher.rescan(); await f.advance(1000);
   expect(f.batches.flat().map((file) => file.name)).toEqual(["again.pdf", "again.pdf"]);
 });
@@ -153,7 +154,7 @@ it("stops immediately during an in-flight scan without publishing its results", 
 });
 it("uses and closes a real fs.watch handle without leaving timers", async () => {
   const handles: ReturnType<typeof watch>[] = [];
-  const f = fixture({ fs: { readdir: (path) => fs.readdir(path), lstat: (path) => fs.lstat(path), watch: (path, callback) => {
+  const f = fixture({ fs: { readdir: (path) => fs.readdir(path), stat: (path) => fs.stat(path), lstat: (path) => fs.lstat(path), watch: (path, callback) => {
     const handle = watch(path, callback); handles.push(handle); return handle;
   } } });
   await f.watcher.start(); const close = vi.spyOn(handles[0], "close"); f.watcher.stop(); expect(close).toHaveBeenCalledOnce();
@@ -179,4 +180,78 @@ it.each(["directory", "symlink"])("forgets a seen file replaced by a %s before i
   await f.watcher.rescan(); expect(f.seen()).toEqual([]);
   await fs.rm(path, { recursive: true }); await file("again.pdf"); await f.watcher.rescan(); await f.advance(1000);
   expect(f.batches.flat().map((file) => file.name)).toEqual(["again.pdf"]);
+});
+
+it("persists only matching names across restart when mixed entries exceed the cap", async () => {
+  const matching = Array.from({ length: MAX_SEEN_FILES }, (_, i) => `${i}.pdf`);
+  const names = [...matching, ...Array.from({ length: 40 }, (_, i) => `${i}.txt`), ".hidden.pdf", "~$draft.pdf"];
+  const regular = await fs.lstat(await file("fixture"));
+  const first = fixture({ pattern: "*.pdf" });
+  first.io.readdir.mockResolvedValue(names); first.io.lstat.mockResolvedValue(regular);
+  await first.watcher.start(); first.watcher.stop();
+  expect(first.seen()).toEqual(matching);
+  const next = fixture({ pattern: "*.pdf", seen: first.seen() });
+  next.io.readdir.mockResolvedValue(names); next.io.lstat.mockResolvedValue(regular);
+  await next.watcher.start(); await next.advance(31_000);
+  expect(next.batches).toEqual([]);
+});
+it("evicts absent names before older names still present at the cap", async () => {
+  const names = Array.from({ length: MAX_SEEN_FILES }, (_, i) => `${i}.pdf`);
+  const regular = await fs.lstat(await file("fixture"));
+  const f = fixture({ seen: names });
+  f.io.readdir.mockResolvedValue([...names.slice(0, -1), "new.pdf"]); f.io.lstat.mockResolvedValue(regular);
+  await f.watcher.start(); await f.advance(1000);
+  expect(f.seen()).toEqual([...names.slice(0, -1), "new.pdf"]);
+  expect(f.batches.flat().map((file) => file.name)).toEqual(["new.pdf"]);
+});
+it("follows a symlinked watch folder with stat while using lstat for entries", async () => {
+  const f = fixture({ folder: join(root, "linked-folder"), seen: [] });
+  f.io.stat.mockResolvedValue(await fs.stat(root));
+  f.io.readdir.mockResolvedValue(["new.pdf"]);
+  const regular = await fs.lstat(await file("fixture"));
+  const link = Object.assign(await fs.lstat(root), { isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true });
+  f.io.lstat.mockImplementation(async (path) => path === join(root, "linked-folder") ? link : regular);
+  await f.watcher.start(); await f.advance(1000);
+  expect(f.io.stat).toHaveBeenCalledWith(join(root, "linked-folder"));
+  expect(f.io.lstat).not.toHaveBeenCalledWith(join(root, "linked-folder"));
+  expect(f.batches.flat().map((file) => file.name)).toEqual(["new.pdf"]);
+  expect(f.onError).toHaveBeenLastCalledWith(undefined);
+});
+it.each(["dev", "ino"] as const)("reopens the watch handle when the folder's %s changes", async (field) => {
+  const f = fixture(); await f.watcher.start();
+  const folder = await fs.stat(root);
+  f.io.stat.mockResolvedValue(Object.assign(folder, { [field]: folder[field] + 1 }));
+  await f.watcher.rescan();
+  expect(f.handles[0].close).toHaveBeenCalledOnce(); expect(f.handles).toHaveLength(2);
+  f.handles[0].emit("error", new Error("stale"));
+  await f.watcher.rescan(); expect(f.handles).toHaveLength(2); expect(f.handles[1].close).not.toHaveBeenCalled();
+});
+it("scans within five seconds of the first hint despite continuous changes", async () => {
+  const f = fixture(); await f.watcher.start();
+  f.hint();
+  for (let i = 0; i < 9; i++) { await f.advance(500); f.hint(); }
+  expect(f.io.readdir).toHaveBeenCalledTimes(1);
+  await f.advance(500); expect(f.io.readdir).toHaveBeenCalledTimes(2);
+  f.hint(); await f.advance(1000); expect(f.io.readdir).toHaveBeenCalledTimes(3);
+});
+it("filters invalid, ignored and nonmatching names before lstat after the baseline", async () => {
+  const f = fixture({ pattern: "*.pdf" }); await f.watcher.start();
+  await file("good.pdf"); f.io.lstat.mockClear();
+  f.io.readdir.mockResolvedValue(["../invalid.pdf", "bad\x01.pdf", ".hidden.pdf", "~$draft.pdf", "a.tmp", "ignore.txt", "good.pdf"]);
+  await f.watcher.rescan(); await f.advance(1000);
+  expect(f.io.lstat.mock.calls).toEqual([[join(root, "good.pdf")], [join(root, "good.pdf")]]);
+  expect(f.seen()).toEqual(["good.pdf"]);
+});
+it("preserves seen names through one empty mount read followed by a full read", async () => {
+  await file("old.pdf"); const f = fixture(); await f.watcher.start();
+  f.io.readdir.mockResolvedValueOnce([]); await f.watcher.rescan();
+  expect(f.seen()).toEqual(["old.pdf"]);
+  await f.advance(30_000); await f.advance(1000);
+  expect(f.seen()).toEqual(["old.pdf"]); expect(f.batches).toEqual([]);
+});
+it("drops seen names only after a second consecutive empty scan", async () => {
+  await file("old.pdf"); const f = fixture(); await f.watcher.start();
+  f.io.readdir.mockResolvedValue([]); await f.watcher.rescan();
+  expect(f.seen()).toEqual(["old.pdf"]);
+  f.hint(); await f.advance(1000); expect(f.seen()).toEqual([]);
 });

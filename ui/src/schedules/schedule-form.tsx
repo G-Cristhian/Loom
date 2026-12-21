@@ -3,7 +3,7 @@ import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
 import type { SavedTemplate } from "../../../src/templates/template.js";
 import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type ScheduleView, type ScheduleSaveInput, type ScheduleTrigger } from "../../../src/schedules/schedule.js";
-import { watchFolder, watchPattern } from "../../../src/schedules/watch-pattern.js";
+import { MAX_WATCH_PATH, MAX_WATCH_PATTERN, watchFolder, watchPattern } from "../../../src/schedules/watch-pattern.js";
 import { triggerSummary } from "../../../src/schedules/trigger-summary.js";
 import { MAX_CRON_LENGTH } from "../../../src/schedules/cron.js";
 import { normalizeSchedule } from "../../../src/schedules/schedule-validation.js";
@@ -63,6 +63,9 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const [expression, setExpression] = useState(initial?.trigger.kind === "cron" ? initial.trigger.expression : "0 9 * * *");
   const [folder, setFolder] = useState(initial?.trigger.kind === "watch" ? initial.trigger.folder : "");
   const [pattern, setPattern] = useState(initial?.trigger.kind === "watch" ? initial.trigger.pattern ?? "" : "");
+  const [folderTouched, setFolderTouched] = useState(false);
+  const [patternTouched, setPatternTouched] = useState(false);
+  const [saveAttempted, setSaveAttempted] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [chooseError, setChooseError] = useState(false);
   async function chooseFolder() {
@@ -156,7 +159,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const disabled = saving || deleting || toggling;
   return <>
     <form className="form schedule-form" onChange={() => setSaved(false)} onSubmit={(event) => {
-      event.preventDefault(); if (valid && input && !disabled) void submit(input);
+      event.preventDefault(); setSaveAttempted(true); if (valid && input && !disabled) void submit(input);
     }}>
       <fieldset className="form" disabled={disabled}>
         <Field label={text.form.name}><Input required maxLength={MAX_SCHEDULE_NAME} value={name} onChange={(event) => setName(event.target.value)} /></Field>
@@ -205,14 +208,14 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
               <Input className="font-mono" maxLength={MAX_CRON_LENGTH} value={expression} onChange={(event) => setExpression(event.target.value)} />
             </Field>{preview && <Hint aria-live="polite">{preview}</Hint>}</TabsContent>
             <TabsContent value="watch" className="form">
-              <Field label={text.watch.folder} error={folderError}>
-                <Input value={folder} onChange={(event) => setFolder(event.target.value)} />
+              <Field label={text.watch.folder} error={folderTouched || saveAttempted ? folderError : undefined}>
+                <Input value={folder} maxLength={MAX_WATCH_PATH} onBlur={() => setFolderTouched(true)} onChange={(event) => setFolder(event.target.value)} />
               </Field>
               <Button type="button" variant="outline" className="self-start" disabled={disabled || choosing}
                 onClick={() => { void chooseFolder(); }}>{text.watch.choose}</Button>
               {chooseError && <Hint error>{text.watch.chooseError}</Hint>}
-              <Field label={text.watch.pattern} hint={text.watch.patternHint} error={patternError}>
-                <Input value={pattern} placeholder={text.watch.placeholder} onChange={(event) => setPattern(event.target.value)} />
+              <Field label={text.watch.pattern} hint={text.watch.patternHint} error={patternTouched || saveAttempted ? patternError : undefined}>
+                <Input value={pattern} maxLength={MAX_WATCH_PATTERN} onBlur={() => setPatternTouched(true)} placeholder={text.watch.placeholder} onChange={(event) => setPattern(event.target.value)} />
               </Field>
               <Hint>{text.watch.hint}</Hint>
               {!folderError && !patternError && <Hint aria-live="polite">{triggerSummary({ kind: "watch", folder: folder.trim(), pattern: pattern.trim() || undefined }, cronPreview)}</Hint>}
