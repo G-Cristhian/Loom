@@ -473,3 +473,41 @@ it("persists branching through the real store, keeps a paused snapshot at restar
     await restarted.initialize(); expect((await restarted.listRuns(saved.id))[0]).toEqual(done);
   } finally { await first.stop(); await second?.stop(); }
 });
+
+it("recovers every running parallel member and cancels pending steps in the same run file", async () => {
+  const saved = await store.create(workflowInput()); const run = workflowRun();
+  run.steps[0].parallel = true; run.steps[1].parallel = true;
+  for (const [index, step] of run.steps.entries()) { step.status = "running"; step.sessionId = `session-${index}`; }
+  run.steps.push({ stepId: "four", agentId: "ada", prompt: "Next", status: "pending" });
+  await store.writeRun(saved.id, run, saved.createdAt); await store.initialize();
+  const recovered = await store.latestRun(saved.id);
+  expect(recovered).toMatchObject({ status: "failed", finishedAt: expect.any(String) });
+  expect(recovered?.steps.slice(0, 3)).toEqual(run.steps.slice(0, 3).map((step) => ({ ...step, status: "failed", error: S.workflows.runErrors.closedDuringRun })));
+  expect(recovered?.steps[3].status).toBe("cancelled");
+  expect(await fs.readdir(join(folder(saved.id), "runs"))).toEqual([filename(run)]);
+  await store.initialize(); expect(await store.latestRun(saved.id)).toEqual(recovered);
+});
+it("saves parallel sessions through the real stores and cancels only group peers on failure", async () => {
+  const agent = savedAgent({ backend: { id: "claude", model: "fixture-model" } });
+  const agents = { get: async () => agent, list: async () => [agent], readMemory: async () => ({ text: "", overLimit: false }), appendMemory: async () => "added" as const };
+  const projects = { get: async () => undefined, list: async () => [] };
+  const sessions = new SessionFileStore(root); await sessions.initialize();
+  const claude = claudeFixture(); const codex = codexFixture(); const gemini = geminiFixture(); const children = sessionSpawnFixture();
+  vi.spyOn(claude.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
+  const kill = vi.fn<typeof process.kill>(() => true);
+  const runner = createSessionRunner({ agents, projects, sessions, claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli,
+    workspace: await sessions.ensureWorkspace(), spawn: children.start, kill });
+  const engine = createWorkflowRunner({ workflows: store, agents, projects, runner });
+  const saved = await store.create(workflowInput({ steps: [workflowStep({ parallel: true }), workflowStep({ id: "two" }), workflowStep({ id: "three" })] }));
+  try {
+    await engine.run(saved.id); await vi.waitFor(() => expect(children.start).toHaveBeenCalledTimes(2));
+    children.line({ type: "result", subtype: "error" }, 1);
+    await vi.waitFor(() => expect(engine.isRunning(saved.id)).toBe(false));
+    const run = (await store.latestRun(saved.id))!;
+    expect(run.steps.map((step) => step.status)).toEqual(["cancelled", "failed", "cancelled"]);
+    expect(run.steps[0].error).toBe("Cancelled because step 2 failed.");
+    expect(await sessions.list()).toHaveLength(2); expect(run.steps[0].sessionId).not.toBe(run.steps[1].sessionId);
+    expect(kill).toHaveBeenCalledWith(-children.children[0].pid!, "SIGKILL");
+    for (const [index, step] of run.steps.slice(0, 2).entries()) expect((await sessions.get(step.sessionId!)).title).toContain(`step ${index + 1} of 3`);
+  } finally { runner.stopAll(); await engine.stop(); }
+});

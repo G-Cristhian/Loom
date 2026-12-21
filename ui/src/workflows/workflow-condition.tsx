@@ -19,11 +19,12 @@ export function ConditionLabel({ condition, index, stepIds }: { condition: Workf
   return <Hint>{text.label(condition.pattern, condition.mode === "regex", target(condition.onMatch), target(condition.onNoMatch))}</Hint>;
 }
 
-export function ConditionEditor({ condition, index, stepIds, error, onChange, onRemove }: {
-  condition: WorkflowCondition; index: number; stepIds: string[]; error?: StorageError;
+export function ConditionEditor({ condition, index, stepIds, routeStarts = stepIds, error, onChange, onRemove }: {
+  condition: WorkflowCondition; index: number; stepIds: string[]; routeStarts?: string[]; error?: StorageError;
   onChange: (condition: WorkflowCondition) => void; onRemove: () => void;
 }) {
   const field = `steps.${index}.condition`;
+  const startsParallelGroup = index + 1 < stepIds.length && !routeStarts.includes(stepIds[index + 1]);
   function routeSelect(key: "onMatch" | "onNoMatch") {
     const value = condition[key] ?? "";
     const targetIndex = stepIds.indexOf(value);
@@ -35,11 +36,11 @@ export function ConditionEditor({ condition, index, stepIds, error, onChange, on
         onChange(next);
       }}>
         {key === "onNoMatch" && <option value="">{text.continue}</option>}
-        {value && value !== "end" && targetIndex < index && <option value={value} disabled>
+        {value && value !== "end" && (targetIndex < index || !routeStarts.includes(value)) && <option value={value} disabled>
           {targetIndex < 0 ? text.errors.target : S.workflows.step(targetIndex + 1)}
         </option>}
-        {value !== "end" && value === stepIds[index] && <option value={value}>{text.thisStep}</option>}
-        {stepIds.slice(index + 1).filter((id) => id !== "end").map((id) => <option key={id} value={id}>{S.workflows.step(stepIds.indexOf(id) + 1)}</option>)}
+        {(value === stepIds[index] || startsParallelGroup) && stepIds[index] !== "end" && routeStarts.includes(stepIds[index]) && <option value={stepIds[index]}>{text.thisStep}</option>}
+        {stepIds.slice(index + 1).filter((id) => id !== "end" && routeStarts.includes(id)).map((id) => <option key={id} value={id}>{S.workflows.step(stepIds.indexOf(id) + 1)}</option>)}
         <option value="end">{text.end}</option>
       </NativeSelect>
     </Field>;
@@ -47,6 +48,7 @@ export function ConditionEditor({ condition, index, stepIds, error, onChange, on
   return <fieldset className="form">
     <legend className="mb-3 font-semibold">{text.title}</legend>
     <Hint>{text.hint}</Hint>
+    {routeStarts.length < stepIds.length && <Hint>{S.workflows.parallel.targetHint}</Hint>}
     <Field label={text.mode(index + 1)} error={error?.field === field ? error.message : undefined}>
       <NativeSelect value={condition.mode} onChange={(event) => onChange({ ...condition, mode: event.target.value as WorkflowCondition["mode"] })}>
         <option value="text">{text.text}</option><option value="regex">{text.regex}</option>

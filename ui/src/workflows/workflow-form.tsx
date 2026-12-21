@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
 import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type SavedWorkflow, type WorkflowInput, type WorkflowStep } from "../../../src/workflows/workflow.js";
-import { normalizeWorkflow, normalizeWorkflowCondition, workflowName, workflowPrompt } from "../../../src/workflows/workflow-validation.js";
+import { normalizeWorkflow, normalizeWorkflowCondition, workflowParallelErrors, workflowName, workflowPrompt } from "../../../src/workflows/workflow-validation.js";
 import { StorageError } from "../../../src/storage-result.js";
 import { S } from "../../../src/strings.js";
 import { Button } from "../components/ui/button";
@@ -11,6 +11,8 @@ import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { CheckRow, Field, Hint, NativeSelect, RetryHint } from "../shared";
 import { useFormSubmit } from "../lib/use-form-submit";
+import { parallelGroups } from "../../../src/workflows/parallel-groups.js";
+import { WorkflowGroup } from "./workflow-group";
 import { ConditionEditor, ConditionLabel } from "./workflow-condition";
 
 const text = S.workflows;
@@ -29,6 +31,7 @@ function draftSnapshot(input: WorkflowInput): string {
     id: step.id, agentId: step.agentId,
     ...(step.projectId === undefined ? {} : { projectId: step.projectId }),
     prompt: step.prompt, pauseForReview: step.pauseForReview,
+    ...(step.parallel ? { parallel: true } : {}),
     ...(step.condition === undefined ? {} : { condition: {
       mode: step.condition.mode, pattern: step.condition.pattern.trim(), ignoreCase: step.condition.ignoreCase,
       onMatch: step.condition.onMatch, ...(step.condition.onNoMatch === undefined ? {} : { onNoMatch: step.condition.onNoMatch }),
@@ -54,18 +57,21 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
   const keptProjects = new Set(initial?.steps.flatMap((step) => step.projectId ? [step.projectId] : []));
   const nameInvalid = invalid(draft.name, workflowName);
   const stepIds = draft.steps.map((step) => step.id);
+  const groups = parallelGroups(draft.steps);
+  const parallelErrors = workflowParallelErrors(draft.steps, stepIds);
+  const routeStarts = groups.map(({ start }) => stepIds[start]);
   const conditionErrors = draft.steps.map((step, index) => {
     if (!step.condition) return undefined;
     try { normalizeWorkflowCondition(step.condition, index, stepIds); }
     catch (error) { if (error instanceof StorageError) return error; }
-    return undefined;
+    return parallelErrors.find((error) => error.field?.startsWith(`steps.${index}.condition`));
   });
   const stepErrors = draft.steps.map((step) => ({
     agent: !agents.some((agent) => agent.id === step.agentId) && !keptAgents.has(step.agentId),
     project: !!step.projectId && !projects.some((project) => project.id === step.projectId) && !keptProjects.has(step.projectId),
     prompt: invalid(step.prompt, workflowPrompt),
   }));
-  const valid = !nameInvalid && !stepErrors.some((error) => error.agent || error.project || error.prompt) && !conditionErrors.some(Boolean);
+  const valid = !nameInvalid && !stepErrors.some((error) => error.agent || error.project || error.prompt) && !conditionErrors.some(Boolean) && !parallelErrors.length;
   const dirty = draftSnapshot(draft) !== baseline;
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
@@ -117,62 +123,81 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
         <Input required maxLength={MAX_WORKFLOW_NAME} value={draft.name} onChange={(event) => change({ ...draft, name: event.target.value })} />
       </Field>
       <Hint>{text.pauseHint}</Hint>
-      {draft.steps.map((step, index) => {
-        const agentMissing = !!step.agentId && !agentsLoading && !agentsError && !agents.some((agent) => agent.id === step.agentId);
-        const projectMissing = !!step.projectId && !projectsLoading && !projectsError && !projects.some((project) => project.id === step.projectId);
-        return <Card key={step.id} className="panel">
-          <fieldset className="form" tabIndex={-1} ref={(node) => {
-            if (node) stepElements.current.set(step.id, node); else stepElements.current.delete(step.id);
-          }}>
-            <legend className="mb-3 text-lg font-semibold">{text.step(index + 1)}</legend>
-            {step.condition && <ConditionLabel condition={step.condition} index={index} stepIds={stepIds} />}
-            <div className="button-row">
-              <Button type="button" variant="outline" aria-label={text.moveStepUp(index + 1)} data-move-direction={-1} disabled={index === 0} onClick={() => move(index, -1)}>{text.moveUp}</Button>
-              <Button type="button" variant="outline" aria-label={text.moveStepDown(index + 1)} data-move-direction={1} disabled={index === draft.steps.length - 1} onClick={() => move(index, 1)}>{text.moveDown}</Button>
-              <Button type="button" variant="ghost" aria-label={text.removeStepLabel(index + 1)} disabled={draft.steps.length === 1} onClick={() => {
-                focusStep.current = { id: draft.steps[index + 1]?.id ?? draft.steps[index - 1]?.id };
-                change({ ...draft, steps: draft.steps.filter((item) => item.id !== step.id) });
-              }}>{text.removeStep}</Button>
-            </div>
-            <Field label={text.form.agent(index + 1)} error={attempt && stepErrors[index].agent ? text.chooseAgent : undefined}
-              hint={agentMissing ? text.agentDeleted : undefined}>
-              <NativeSelect required value={step.agentId} disabled={agentsLoading || agentsError} onChange={(event) => updateStep(step.id, { agentId: event.target.value })}>
-                <option value="">{text.chooseAgent}</option>
-                {step.agentId && !agents.some((agent) => agent.id === step.agentId) && <option value={step.agentId} disabled>{agentMissing ? text.missingAgent(step.agentId) : text.chooseAgent}</option>}
-                {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.identity.name}</option>)}
-              </NativeSelect>
-            </Field>
-            <Field label={text.form.project(index + 1)} hint={projectMissing ? text.projectDeleted : undefined}
-              error={attempt && stepErrors[index].project ? text.projectError : undefined}>
-              <NativeSelect value={step.projectId ?? ""} disabled={projectsLoading || projectsError} onChange={(event) => {
-                const { projectId: _previous, ...withoutProject } = step;
-                const next = event.target.value ? { ...withoutProject, projectId: event.target.value } : withoutProject;
-                change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? next : item) });
-              }}>
-                <option value="">{text.noProject}</option>
-                {step.projectId && !projects.some((project) => project.id === step.projectId) && <option value={step.projectId} disabled>{projectMissing ? text.missingProject(step.projectId) : text.chooseProject}</option>}
-                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </NativeSelect>
-            </Field>
-            <Field label={text.form.prompt(index + 1)} hint={index === 0 ? text.firstOutputHint : text.outputHint}
-              error={attempt && stepErrors[index].prompt ? text.promptError(MAX_WORKFLOW_PROMPT) : undefined}>
-              <Textarea required rows={5} maxLength={MAX_WORKFLOW_PROMPT} value={step.prompt} onChange={(event) => updateStep(step.id, { prompt: event.target.value })} />
-            </Field>
-            <CheckRow label={text.form.pause(index + 1)} checked={step.pauseForReview} onCheckedChange={(pauseForReview) => updateStep(step.id, { pauseForReview })} />
-            {step.condition ? <ConditionEditor condition={step.condition} index={index} stepIds={stepIds} error={attempt ? conditionErrors[index] : undefined}
-              onChange={(condition) => updateStep(step.id, { condition })} onRemove={() => {
-                focusStep.current = { id: step.id, condition: "add" };
-                const { condition: _condition, ...withoutCondition } = step;
-                change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? withoutCondition : item) });
-              }} /> : index > 0 && <Button type="button" variant="outline" className="self-start" data-condition-add onClick={() => {
-                focusStep.current = { id: step.id, condition: "pattern" };
-                updateStep(step.id, {
-                  condition: { mode: "text", pattern: "", ignoreCase: true, onMatch: draft.steps[index + 1]?.id ?? "end" },
-                });
-              }}>{text.condition.add}</Button>}
-          </fieldset>
-        </Card>;
-      })}
+      {groups.map(({ start, end }) => <WorkflowGroup key={draft.steps[start].id} start={start} end={end}>
+        {draft.steps.slice(start, end + 1).map((step, offset) => {
+          const index = start + offset;
+          const parallelError = parallelErrors.find((error) => error.field === `steps.${index}.parallel`);
+          const pauseError = parallelErrors.find((error) => error.field === `steps.${index}.pauseForReview`);
+          const joinErrors = step.parallel || index === draft.steps.length - 1 ? [] : workflowParallelErrors(
+            draft.steps.map((item, position) => position === index ? { ...item, parallel: true } : item), stepIds
+          ).filter((error) => !parallelErrors.some((existing) => existing.field === error.field && existing.message === error.message));
+          const agentMissing = !!step.agentId && !agentsLoading && !agentsError && !agents.some((agent) => agent.id === step.agentId);
+          const projectMissing = !!step.projectId && !projectsLoading && !projectsError && !projects.some((project) => project.id === step.projectId);
+          return <Card key={step.id} className="panel">
+            <fieldset className="form" tabIndex={-1} aria-invalid={parallelError || pauseError ? true : undefined} ref={(node) => {
+              if (node) stepElements.current.set(step.id, node); else stepElements.current.delete(step.id);
+            }}>
+              <legend className="mb-3 text-lg font-semibold">{text.step(index + 1)}</legend>
+              {step.condition && <ConditionLabel condition={step.condition} index={index} stepIds={stepIds} />}
+              <div className="button-row">
+                <Button type="button" variant="outline" aria-label={text.moveStepUp(index + 1)} data-move-direction={-1} disabled={index === 0} onClick={() => move(index, -1)}>{text.moveUp}</Button>
+                <Button type="button" variant="outline" aria-label={text.moveStepDown(index + 1)} data-move-direction={1} disabled={index === draft.steps.length - 1} onClick={() => move(index, 1)}>{text.moveDown}</Button>
+                <Button type="button" variant="ghost" aria-label={text.removeStepLabel(index + 1)} disabled={draft.steps.length === 1} onClick={() => {
+                  focusStep.current = { id: draft.steps[index + 1]?.id ?? draft.steps[index - 1]?.id };
+                  change({ ...draft, steps: draft.steps.filter((item) => item.id !== step.id) });
+                }}>{text.removeStep}</Button>
+              </div>
+              <Field label={text.form.agent(index + 1)} error={attempt && stepErrors[index].agent ? text.chooseAgent : undefined}
+                hint={agentMissing ? text.agentDeleted : undefined}>
+                <NativeSelect required value={step.agentId} disabled={agentsLoading || agentsError} onChange={(event) => updateStep(step.id, { agentId: event.target.value })}>
+                  <option value="">{text.chooseAgent}</option>
+                  {step.agentId && !agents.some((agent) => agent.id === step.agentId) && <option value={step.agentId} disabled>{agentMissing ? text.missingAgent(step.agentId) : text.chooseAgent}</option>}
+                  {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.identity.name}</option>)}
+                </NativeSelect>
+              </Field>
+              <Field label={text.form.project(index + 1)} hint={projectMissing ? text.projectDeleted : undefined}
+                error={attempt && stepErrors[index].project ? text.projectError : undefined}>
+                <NativeSelect value={step.projectId ?? ""} disabled={projectsLoading || projectsError} onChange={(event) => {
+                  const { projectId: _previous, ...withoutProject } = step;
+                  const next = event.target.value ? { ...withoutProject, projectId: event.target.value } : withoutProject;
+                  change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? next : item) });
+                }}>
+                  <option value="">{text.noProject}</option>
+                  {step.projectId && !projects.some((project) => project.id === step.projectId) && <option value={step.projectId} disabled>{projectMissing ? text.missingProject(step.projectId) : text.chooseProject}</option>}
+                  {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                </NativeSelect>
+              </Field>
+              <Field label={text.form.prompt(index + 1)} hint={start === 0 ? (end > start ? text.parallel.firstOutputHint : text.firstOutputHint) : text.outputHint}
+                error={attempt && stepErrors[index].prompt ? text.promptError(MAX_WORKFLOW_PROMPT) : undefined}>
+                <Textarea required rows={5} maxLength={MAX_WORKFLOW_PROMPT} value={step.prompt} onChange={(event) => updateStep(step.id, { prompt: event.target.value })} />
+              </Field>
+              {(index < draft.steps.length - 1 || step.parallel) && <>
+                <CheckRow label={text.parallel.toggle} checked={!!step.parallel} disabled={!step.parallel && !!joinErrors.length} onCheckedChange={(parallel) => {
+                  const { parallel: _parallel, ...withoutParallel } = step;
+                  change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? { ...withoutParallel, ...(parallel ? { parallel: true } : {}) } : item) });
+                }} />
+                {joinErrors[0] && <Hint>{joinErrors[0].message}</Hint>}
+                {parallelError && <Hint error>{parallelError.message}</Hint>}
+              </>}
+              <CheckRow label={text.form.pause(index + 1)} checked={step.pauseForReview} disabled={index < end && !step.pauseForReview} onCheckedChange={(pauseForReview) => updateStep(step.id, { pauseForReview })} />
+              {index < end && <Hint>{text.parallel.pauseHint}</Hint>}
+              {pauseError && <Hint error>{pauseError.message}</Hint>}
+              {start < end && index > 0 && <Hint>{text.parallel.conditionHint}</Hint>}
+              {step.condition ? <ConditionEditor condition={step.condition} index={index} stepIds={stepIds} routeStarts={routeStarts} error={attempt || index > start ? conditionErrors[index] : undefined}
+                onChange={(condition) => updateStep(step.id, { condition })} onRemove={() => {
+                  focusStep.current = { id: step.id, condition: "add" };
+                  const { condition: _condition, ...withoutCondition } = step;
+                  change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? withoutCondition : item) });
+                }} /> : index > 0 && index === start && <Button type="button" variant="outline" className="self-start" data-condition-add onClick={() => {
+                  focusStep.current = { id: step.id, condition: "pattern" };
+                  updateStep(step.id, {
+                    condition: { mode: "text", pattern: "", ignoreCase: true, onMatch: draft.steps[end + 1]?.id ?? "end" },
+                  });
+                }}>{text.condition.add}</Button>}
+            </fieldset>
+          </Card>;
+        })}
+      </WorkflowGroup>)}
       <Button type="button" variant="outline" className="self-start" disabled={draft.steps.length >= MAX_WORKFLOW_STEPS} onClick={() => {
         const step = blankStep(); focusStep.current = { id: step.id };
         change({ ...draft, steps: [...draft.steps, step] });

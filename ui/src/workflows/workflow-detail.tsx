@@ -9,6 +9,8 @@ import { mergeById } from "../lib/use-saved-list";
 import { sessionPath } from "../lib/hash-router";
 import { RunHistoryRow } from "../schedules/run-history";
 import { WorkflowForm, type WorkflowResources } from "./workflow-form";
+import { parallelGroups, parallelOutput } from "../../../src/workflows/parallel-groups.js";
+import { WorkflowGroup } from "./workflow-group";
 import { ConditionLabel } from "./workflow-condition";
 
 const text = S.workflows;
@@ -22,21 +24,25 @@ const pausedStep = (run: WorkflowRun) => run.steps.map((step) => step.status).la
 function RunSteps({ run, resources, reviewControls }: { run: WorkflowRun; resources: WorkflowResources; reviewControls?: ReactNode }) {
   const reviewStep = run.status === "paused" && reviewControls ? pausedStep(run) : -1;
   return <ol className="form">
-    {run.steps.map((step, index) => <li key={step.stepId} className="form">
-      <div className="button-row"><strong>{text.step(index + 1)}</strong>
-        <span>{resources.agents.find((agent) => agent.id === step.agentId)?.identity.name
-          ?? (resources.agentsLoading ? S.schedules.agentLoading : resources.agentsError ? S.schedules.agentUnknown : text.missingAgent(step.agentId))}</span>
-        <Badge className={step.status === "failed" ? "text-destructive" : undefined}>{text.status[step.status]}</Badge>
-      </div>
-      {step.condition && <ConditionLabel condition={step.condition} index={index} stepIds={run.steps.map((item) => item.stepId)} />}
-      {step.route && <Hint>{step.route === "match" ? text.condition.matched : text.condition.notMatched}</Hint>}
-      {step.error && <p className="error">{step.error}</p>}
-      {step.sessionId && <a href={sessionPath(step.sessionId)}>{history.openSession}</a>}
-      {index === reviewStep && <>
-        <div className="whitespace-pre-wrap break-words">{step.response}</div>
-        {reviewControls}
-      </>}
-    </li>)}
+    {parallelGroups(run.steps).map(({ start, end }) => <WorkflowGroup key={run.steps[start].stepId} start={start} end={end} list>
+      {run.steps.slice(start, end + 1).map((step, offset) => {
+        const index = start + offset;
+        return <li key={step.stepId} className="form">
+        <div className="button-row"><strong>{text.step(index + 1)}</strong>
+          <span>{resources.agents.find((agent) => agent.id === step.agentId)?.identity.name
+            ?? (resources.agentsLoading ? S.schedules.agentLoading : resources.agentsError ? S.schedules.agentUnknown : text.missingAgent(step.agentId))}</span>
+          <Badge className={step.status === "failed" ? "text-destructive" : undefined}>{text.status[step.status]}</Badge>
+        </div>
+        {step.condition && <ConditionLabel condition={step.condition} index={index} stepIds={run.steps.map((item) => item.stepId)} />}
+        {step.route && <Hint>{step.route === "match" ? text.condition.matched : text.condition.notMatched}</Hint>}
+        {step.error && <p className="error">{step.error}</p>}
+        {step.sessionId && <a href={sessionPath(step.sessionId)}>{history.openSession}</a>}
+        {index === reviewStep && <>
+          <div className="whitespace-pre-wrap break-words">{parallelOutput(run.steps.slice(start, end + 1).map((member) => member.response!), start)}</div>
+          {reviewControls}
+        </>}
+      </li>; })}
+    </WorkflowGroup>)}
   </ol>;
 }
 

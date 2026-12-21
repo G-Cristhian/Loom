@@ -110,9 +110,12 @@ export function createSessionRunner(options: {
     turn.pending = undefined;
   }
   function end(turn: Turn, code?: SessionErrorCode, message?: SessionMessage) {
-    active.delete(turn.id);
+    release(turn);
     if (code) emit(turn, { sessionId: turn.id, type: "error", code });
     else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
+  }
+  function release(turn: Turn) {
+    if (active.get(turn.id) === turn) active.delete(turn.id);
   }
   async function runTools(turn: Turn, calls: ToolCall[]) {
     const chain = turn.chain!;
@@ -317,16 +320,23 @@ export function createSessionRunner(options: {
       } catch (error) { throw error instanceof StorageError ? error : new StorageError("storage"); }
       finally { active.delete(safeId); }
     },
-    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean } = {}): Promise<SessionSendResult> {
+    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; signal?: AbortSignal } = {}): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
       if (stopped) throw new StorageError("storage");
+      if (call.signal?.aborted) throw new StorageError("failed");
       if (existingId && active.has(existingId)) {
         callback({ sessionId: existingId, type: "error", code: "busy" });
         return { sessionId: existingId };
       }
-      const turn: Turn = { id: existingId ?? randomUUID(), emit: callback, text: "", ended: false };
+      const cleanup = () => call.signal?.removeEventListener("abort", abort);
+      const turn: Turn = { id: existingId ?? randomUUID(), emit: (event) => {
+        if (event.type === "done" || event.type === "error") cleanup();
+        callback(event);
+      }, text: "", ended: false };
+      const abort = () => stopTurn(active.get(turn.id) ?? turn);
       active.set(turn.id, turn);
+      call.signal?.addEventListener("abort", abort, { once: true });
       try {
         let session: Session | undefined;
         if (existingId) {
@@ -336,7 +346,7 @@ export function createSessionRunner(options: {
         const agent = (await options.agents.list()).find((item) => item.id === request.agentId);
         if (!agent) throw new StorageError("invalid");
         const backend = session?.agentBackend ?? agent.backend.id;
-        if (!isSessionBackend(backend)) { active.delete(turn.id); return { error: "unsupported" }; }
+        if (!isSessionBackend(backend)) { cleanup(); release(turn); return { error: "unsupported" }; }
         const project = request.projectId ? (await options.projects.list()).find((item) => item.id === request.projectId) : undefined;
         const contextFiles = session?.cliSessionId ? { prefix: "", notices: [] }
           : await readContextFiles([...(project?.contextFiles ?? []), ...agent.contextFiles]);
@@ -344,16 +354,17 @@ export function createSessionRunner(options: {
           session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices);
         } else {
           session = await options.sessions.create({ ...request, title: call.title, agentName: agent.identity.name, agentBackend: backend }, contextFiles.notices);
-          active.delete(turn.id); turn.id = session.id; active.set(turn.id, turn);
+          release(turn); turn.id = session.id; active.set(turn.id, turn);
         }
-        if (stopped || turn.ended) { active.delete(turn.id); return { sessionId: session.id }; }
+        if (stopped || turn.ended) { cleanup(); release(turn); return { sessionId: session.id }; }
         if (call.tools && agent.tools.custom.length) turn.chain = { session, agent, project, count: 0, lastFollowup: false, stopped: false,
           timeoutMs: call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000 };
         emit(turn, { sessionId: turn.id, type: "started" });
+        if (turn.ended) return { sessionId: session.id };
         turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000);
         void run(turn, session, agent, contextFiles.prefix + request.text, project);
         return { sessionId: session.id };
-      } catch (error) { active.delete(turn.id); throw error instanceof StorageError ? error : new StorageError("storage"); }
+      } catch (error) { cleanup(); release(turn); throw error instanceof StorageError ? error : new StorageError("storage"); }
     },
     stopAll() {
       stopped = true;

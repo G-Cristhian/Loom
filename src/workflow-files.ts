@@ -37,8 +37,9 @@ export class WorkflowFileStore extends SafeDirectory {
           for (const { name, run } of await this.readRuns(directory, 5)) {
             if (run.status !== "running") continue;
             try {
-              const current = run.steps.find((step) => step.status === "pending" || step.status === "running")!;
-              current.status = "failed"; current.error = S.workflows.runErrors.closedDuringRun;
+              const running = run.steps.filter((step) => step.status === "running");
+              const interrupted = running.length ? running : [run.steps.find((step) => step.status === "pending")!];
+              for (const step of interrupted) { step.status = "failed"; step.error = S.workflows.runErrors.closedDuringRun; }
               for (const step of run.steps) if (step.status === "pending") step.status = "cancelled";
               run.status = "failed"; run.finishedAt = new Date().toISOString();
               await this.replaceFiles(this.directory, directory, { [name]: json(run) });

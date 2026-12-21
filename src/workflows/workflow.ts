@@ -17,6 +17,7 @@ export interface WorkflowStep {
   projectId?: string;
   prompt: string;
   pauseForReview: boolean;
+  parallel?: true;
   condition?: WorkflowCondition;
 }
 export interface WorkflowInput { name: string; steps: WorkflowStep[] }
@@ -28,6 +29,7 @@ export interface WorkflowRunStep {
   projectId?: string;
   prompt: string;
   pauseForReview?: true;
+  parallel?: true;
   status: "pending" | "running" | "done" | "failed" | "cancelled" | "skipped";
   route?: "match" | "noMatch";
   condition?: WorkflowCondition;

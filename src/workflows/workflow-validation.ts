@@ -2,6 +2,7 @@ import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, onlyKeys, slugId } from "../text-validation.js";
 import { sessionText } from "../sessions/session.js";
 import { S } from "../strings.js";
+import { parallelGroups } from "./parallel-groups.js";
 import { MAX_CONDITION_PATTERN, MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type SavedWorkflow, type WorkflowCondition, type WorkflowInput } from "./workflow.js";
 
 export const workflowId = slugId;
@@ -45,7 +46,8 @@ export function normalizeWorkflow(input: unknown): WorkflowInput {
   const stepIds = Array.from(raw.steps, (input) => workflowId(object(input).id));
   const steps = Array.from(raw.steps, (input, index) => {
     const step = object(input);
-    onlyKeys(step, ["id", "agentId", "projectId", "prompt", "pauseForReview", "condition"]);
+    onlyKeys(step, ["id", "agentId", "projectId", "prompt", "pauseForReview", "condition", "parallel"]);
+    if (step.parallel !== undefined && step.parallel !== true) throw new StorageError("invalid", `steps.${index}.parallel`, S.workflows.parallel.errors.flag);
     const id = workflowId(step.id);
     if (seen.has(id) || typeof step.pauseForReview !== "boolean") throw new StorageError("invalid");
     seen.add(id);
@@ -53,10 +55,37 @@ export function normalizeWorkflow(input: unknown): WorkflowInput {
       id, agentId: workflowId(step.agentId),
       ...(step.projectId === undefined ? {} : { projectId: workflowId(step.projectId) }),
       prompt: workflowPrompt(step.prompt), pauseForReview: step.pauseForReview,
+      ...(step.parallel === true ? { parallel: true as const } : {}),
       ...(step.condition === undefined ? {} : { condition: normalizeWorkflowCondition(step.condition, index, stepIds) }),
     };
   });
+  const [parallelError] = workflowParallelErrors(steps, stepIds);
+  if (parallelError) throw parallelError;
   return { name: workflowName(raw.name), steps };
+}
+
+/** Shared save rules also used on incomplete editor drafts and saved run snapshots. */
+export function workflowParallelErrors(steps: readonly { parallel?: true; pauseForReview?: boolean; condition?: WorkflowCondition }[], stepIds: readonly string[]): StorageError[] {
+  const errors: StorageError[] = [];
+  const text = S.workflows.parallel.errors;
+  const groups = parallelGroups(steps);
+  if (steps.at(-1)?.parallel) errors.push(new StorageError("invalid", `steps.${steps.length - 1}.parallel`, text.last));
+  for (const { start, end } of groups) {
+    if (end - start + 1 > 4) errors.push(new StorageError("invalid", `steps.${start}.parallel`, text.size));
+    for (let index = start; index <= end; index++) {
+      const step = steps[index];
+      if (index > start && step.condition) errors.push(new StorageError("invalid", `steps.${index}.condition`, text.condition));
+      if (index < end && step.pauseForReview) errors.push(new StorageError("invalid", `steps.${index}.pauseForReview`, text.pause));
+      for (const key of ["onMatch", "onNoMatch"] as const) {
+        const target = step.condition?.[key];
+        if (target === undefined || target === "end") continue;
+        const to = stepIds.indexOf(target);
+        const group = groups.find(({ start, end }) => to > start && to <= end);
+        if (group) errors.push(new StorageError("invalid", `steps.${index}.condition.${key}`, text.target(to + 1, group.start + 1)));
+      }
+    }
+  }
+  return errors;
 }
 export function normalizeSavedWorkflow(input: unknown): Omit<SavedWorkflow, "id"> {
   // The containing folder supplies the id, even for hand-edited files.
