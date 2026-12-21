@@ -88,3 +88,21 @@ it("refuses backward targets in run snapshots", () => {
   const run = branchedRun(); run.steps[1].condition!.onNoMatch = "one";
   expect(() => normalizeWorkflowRun(run)).toThrowError(S.workflows.condition.errors.loop(2, 1));
 });
+
+it.each(["condition", "route", "condition-and-route", "skipped"] as const)("refuses %s on run step 0", (kind) => {
+  const run = workflowRun();
+  if (kind === "condition" || kind === "condition-and-route") run.steps[0].condition = workflowCondition();
+  if (kind === "route" || kind === "condition-and-route") run.steps[0].route = "match";
+  if (kind === "skipped") run.steps[0].status = "skipped";
+  expect(() => normalizeWorkflowRun(run)).toThrow(StorageError);
+});
+it("refuses a route on a pending step with a condition", () => {
+  const run = branchedRun(); run.steps[2].route = "noMatch";
+  expect(() => normalizeWorkflowRun(run)).toThrow(StorageError);
+});
+it("refuses skipped steps after a failed step", () => {
+  const run = workflowRun({ status: "failed", finishedAt: workflowDate });
+  run.steps[0] = { ...run.steps[0], status: "failed", error: "Failed" };
+  run.steps[1].status = "skipped"; run.steps[2].status = "cancelled";
+  expect(() => normalizeWorkflowRun(run)).toThrow(StorageError);
+});

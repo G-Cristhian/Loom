@@ -13,11 +13,13 @@ import { workflowCondition, workflowDate, workflowInput, workflowStep } from "./
 import { normalizeWorkflowRun } from "../src/workflows/workflow-run-validation.js";
 
 let root: string;
+const producedRuns: WorkflowRun[][] = [];
 const engines: ReturnType<typeof createWorkflowRunner>[] = [];
 beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-workflow-runner-")); vi.useFakeTimers(); vi.setSystemTime(workflowDate); });
 afterEach(async () => {
   await Promise.all(engines.splice(0).map((engine) => engine.stop()));
   vi.useRealTimers(); vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true });
+  for (const runs of producedRuns.splice(0)) for (const run of runs) expect(normalizeWorkflowRun(run)).toEqual(run);
 });
 function fixture() {
   const saved: SavedWorkflow = { ...workflowInput({ steps: [
@@ -26,7 +28,7 @@ function fixture() {
     workflowStep({ id: "three", prompt: "Finish {{output}}" }),
   ] }), id: "review", createdAt: workflowDate, updatedAt: workflowDate };
   const items = new Map([[saved.id, saved]]);
-  const writes: WorkflowRun[] = [];
+  const writes: WorkflowRun[] = []; producedRuns.push(writes);
   const runs = new Map<string, WorkflowRun>();
   const workflows = {
     latestRun: vi.fn(async (id: unknown) => runs.has(id as string) ? structuredClone(runs.get(id as string)!) : undefined),
@@ -458,7 +460,7 @@ it("times out a catastrophic regex and cancels pending steps within three second
 }, 3000);
 it("reports a short condition error when the regex check throws", async () => {
   const f = fixture(); f.saved.steps[1].condition = workflowCondition({ mode: "regex" });
-  vi.spyOn(vm.Script.prototype, "runInNewContext").mockImplementationOnce(() => { throw new Error("private detail"); });
+  vi.spyOn(vm.Script.prototype, "runInContext").mockImplementationOnce(() => { throw new Error("private detail"); });
   await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0); await f.waitEnd();
   expect(f.latest().steps[1]).toMatchObject({ status: "failed", error: S.workflows.runErrors.conditionFailed(2) });
 });
@@ -475,8 +477,8 @@ it.each(["stop", "quit", "failure"] as const)("preserves skipped steps during %s
   expect(f.latest().steps[3].status).toBe("cancelled");
   expect(normalizeWorkflowRun(f.latest())).toEqual(f.latest());
 });
-it("records storage failure if a routing transition cannot be persisted", async () => {
-  const f = fixture(); f.saved.steps[1].condition = workflowCondition();
+it.each(["end", "three"])("restores the route and skipped steps when a jump to %s cannot be persisted", async (onMatch) => {
+  const f = fixture(); f.saved.steps[1].condition = workflowCondition({ onMatch });
   const write = f.workflows.writeRun.getMockImplementation()!; let rejected = false;
   f.workflows.writeRun.mockImplementation(async (...args) => {
     if (!rejected && args[1].steps[1].status === "skipped") { rejected = true; throw new Error("disk"); }
@@ -485,6 +487,7 @@ it("records storage failure if a routing transition cannot be persisted", async 
   await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0, "Approved"); await f.waitEnd();
   expect(f.latest()).toMatchObject({ status: "failed", steps: [{ status: "done" },
     { status: "failed", error: S.workflows.runErrors.storage }, { status: "cancelled" }] });
+  expect(f.latest().steps[1]).not.toHaveProperty("route");
   expect(normalizeWorkflowRun(f.latest())).toEqual(f.latest());
 });
 
@@ -498,4 +501,19 @@ it.each(["match", "noMatch", "default"] as const)("treats end as the terminal ta
   }
   await f.waitEnd(); expect(f.latest().status).toBe("done");
   expect(f.latest().steps.map((step) => step.status)).toEqual(route === "default" ? ["done", "done", "done"] : ["done", "skipped", "skipped"]);
+});
+
+it.each([false, true])("checks the full live reply or capped saved reply after pause: %s", async (pauseForReview) => {
+  const f = fixture(); f.saved.steps[0].pauseForReview = pauseForReview;
+  f.saved.steps[1].condition = workflowCondition({ pattern: "tail", onMatch: "end", onNoMatch: "end" });
+  await f.engine.run(f.saved.id); await f.waitSend(1);
+  f.done(0, "x".repeat(MAX_REPLY_TEXT) + "tail"); await f.waitEnd();
+  expect(f.latest().steps[0].response).toBe("x".repeat(MAX_REPLY_TEXT));
+  if (pauseForReview) {
+    expect(f.latest().status).toBe("paused");
+    await f.engine.continue(f.saved.id, f.latest().id); await f.waitEnd();
+  }
+  expect(f.latest()).toMatchObject({ status: "done", steps: [{ status: "done" },
+    { status: "skipped", route: pauseForReview ? "noMatch" : "match" }, { status: "skipped" }] });
+  expect(f.send).toHaveBeenCalledOnce();
 });

@@ -18,11 +18,11 @@ export function normalizeWorkflowCondition(input: unknown, index: number, stepId
   const errors = S.workflows.condition.errors;
   if (index === 0) throw new StorageError("invalid", field, errors.firstStep);
   if ((raw.mode !== "text" && raw.mode !== "regex") || typeof raw.ignoreCase !== "boolean") throw new StorageError("invalid", field);
+  const pattern = typeof raw.pattern === "string" ? raw.pattern.trim() : "";
   if (typeof raw.pattern !== "string" || /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/u.test(raw.pattern)
-    || !raw.pattern.trim() || raw.pattern.trim().length > MAX_CONDITION_PATTERN) {
+    || !pattern || pattern.length > MAX_CONDITION_PATTERN) {
     throw new StorageError("invalid", `${field}.pattern`, errors.pattern(MAX_CONDITION_PATTERN));
   }
-  const pattern = raw.pattern.trim();
   if (raw.mode === "regex") {
     try { new RegExp(pattern, raw.ignoreCase ? "i" : ""); }
     catch { throw new StorageError("invalid", `${field}.pattern`, errors.regex); }

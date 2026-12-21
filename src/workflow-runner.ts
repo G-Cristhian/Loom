@@ -11,6 +11,7 @@ import { S, scheduleDateTime } from "./strings.js";
 
 const errors = S.workflows.runErrors;
 const conditionTest = new vm.Script('new RegExp(pattern, ignoreCase ? "i" : "").test(previous)');
+const conditionContext = vm.createContext({ pattern: "", ignoreCase: false, previous: "" });
 type Outcome = { response: string } | { error: string };
 
 export function createWorkflowRunner(options: {
@@ -91,6 +92,7 @@ export function createWorkflowRunner(options: {
     try {
       let previous = "";
       for (const [index, step] of run.steps.entries()) {
+        // On resume, conditions see the saved reply, capped at MAX_REPLY_TEXT.
         if (step.status === "done") { previous = step.response!; continue; }
         if (step.status !== "pending") continue;
         current = step;
@@ -99,9 +101,10 @@ export function createWorkflowRunner(options: {
           const { mode, pattern, ignoreCase, onMatch, onNoMatch } = step.condition;
           let matched: boolean;
           try {
+            Object.assign(conditionContext, { pattern, ignoreCase, previous });
             matched = mode === "text"
               ? (ignoreCase ? previous.toLocaleLowerCase().includes(pattern.toLocaleLowerCase()) : previous.includes(pattern))
-              : conditionTest.runInNewContext({ pattern, ignoreCase, previous }, { timeout: 1000 });
+              : conditionTest.runInContext(conditionContext, { timeout: 1000 });
           } catch (error) {
             const timeout = error && typeof error === "object" && "code" in error && error.code === "ERR_SCRIPT_EXECUTION_TIMEOUT";
             await fail(timeout ? errors.conditionTimeout(index + 1) : errors.conditionFailed(index + 1));
@@ -118,6 +121,7 @@ export function createWorkflowRunner(options: {
             catch (error) {
               // A failed transition was not saved. Restore it before recording failure.
               for (const item of skipped) item.status = "pending";
+              delete step.route;
               run.status = "running"; delete run.finishedAt;
               throw error;
             }

@@ -47,7 +47,7 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
   const [announcement, setAnnouncement] = useState({ message: "", sequence: 0 });
   const form = useRef<HTMLFormElement>(null);
   const stepElements = useRef(new Map<string, HTMLFieldSetElement>());
-  const focusStep = useRef<{ id: string; direction?: -1 | 1 } | null>(null);
+  const focusStep = useRef<{ id: string; direction?: -1 | 1; condition?: "pattern" | "add" } | null>(null);
   const { agents, projects, agentsLoading, projectsLoading, agentsError, projectsError } = resources;
   const resourcesUnavailable = agentsLoading || projectsLoading || agentsError || projectsError;
   const keptAgents = new Set(initial?.steps.map((step) => step.agentId));
@@ -71,10 +71,11 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useLayoutEffect(() => {
     if (focusStep.current) {
-      const { id, direction } = focusStep.current;
+      const { id, direction, condition } = focusStep.current;
       const fieldset = stepElements.current.get(id);
       const button = direction === undefined ? null : fieldset?.querySelector<HTMLButtonElement>(`[data-move-direction="${direction}"]`);
-      (button && !button.disabled ? button : fieldset)?.focus();
+      const conditionTarget = condition && fieldset?.querySelector<HTMLElement>(`[data-condition-${condition}]`);
+      (conditionTarget || (button && !button.disabled ? button : fieldset))?.focus();
       focusStep.current = null;
     }
   }, [draft.steps]);
@@ -158,13 +159,17 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
               <Textarea required rows={5} maxLength={MAX_WORKFLOW_PROMPT} value={step.prompt} onChange={(event) => updateStep(step.id, { prompt: event.target.value })} />
             </Field>
             <CheckRow label={text.form.pause(index + 1)} checked={step.pauseForReview} onCheckedChange={(pauseForReview) => updateStep(step.id, { pauseForReview })} />
-            {step.condition ? <ConditionEditor condition={step.condition} index={index} stepIds={stepIds} error={conditionErrors[index]}
+            {step.condition ? <ConditionEditor condition={step.condition} index={index} stepIds={stepIds} error={attempt ? conditionErrors[index] : undefined}
               onChange={(condition) => updateStep(step.id, { condition })} onRemove={() => {
+                focusStep.current = { id: step.id, condition: "add" };
                 const { condition: _condition, ...withoutCondition } = step;
                 change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? withoutCondition : item) });
-              }} /> : index > 0 && <Button type="button" variant="outline" className="self-start" onClick={() => updateStep(step.id, {
-                condition: { mode: "text", pattern: "", ignoreCase: true, onMatch: draft.steps[index + 1]?.id ?? "end" },
-              })}>{text.condition.add}</Button>}
+              }} /> : index > 0 && <Button type="button" variant="outline" className="self-start" data-condition-add onClick={() => {
+                focusStep.current = { id: step.id, condition: "pattern" };
+                updateStep(step.id, {
+                  condition: { mode: "text", pattern: "", ignoreCase: true, onMatch: draft.steps[index + 1]?.id ?? "end" },
+                });
+              }}>{text.condition.add}</Button>}
           </fieldset>
         </Card>;
       })}

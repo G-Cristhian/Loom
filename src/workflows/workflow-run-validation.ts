@@ -15,7 +15,8 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
     onlyKeys(step, ["stepId", "agentId", "projectId", "prompt", "pauseForReview", "status", "sessionId", "response", "error", "condition", "route"]);
     if (Object.hasOwn(step, "pauseForReview") && step.pauseForReview !== true) throw new StorageError("invalid");
     if (step.status !== "pending" && step.status !== "running" && step.status !== "done" && step.status !== "failed" && step.status !== "cancelled" && step.status !== "skipped") throw new StorageError("invalid");
-    if (step.route !== undefined && ((step.route !== "match" && step.route !== "noMatch") || step.condition === undefined)) throw new StorageError("invalid");
+    if (index === 0 && (step.condition !== undefined || step.route !== undefined || step.status === "skipped")) throw new StorageError("invalid");
+    if (step.route !== undefined && ((step.route !== "match" && step.route !== "noMatch") || step.condition === undefined || step.status === "pending")) throw new StorageError("invalid");
     if (typeof step.prompt !== "string" || step.prompt.length > MAX_MESSAGE_TEXT || (step.status !== "failed" && !step.prompt.trim())) throw new StorageError("invalid");
     if (step.response !== undefined && (typeof step.response !== "string" || step.response.length > MAX_REPLY_TEXT)) throw new StorageError("invalid");
     if (step.status === "done" && (step.response === undefined || step.sessionId === undefined)) throw new StorageError("invalid");
@@ -39,10 +40,10 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
   const current = steps[first];
   const remaining = steps.slice(first + 1);
   const validOrder = raw.status === "done" ? first === -1
-    : raw.status === "failed" ? current?.status === "failed" && remaining.every((step) => step.status === "cancelled" || step.status === "skipped")
+    : raw.status === "failed" ? current?.status === "failed" && remaining.every((step) => step.status === "cancelled")
     : raw.status === "paused" ? first > 0 && steps.slice(0, first).filter((step) => step.status === "done").at(-1)?.pauseForReview === true
       && steps.slice(first).every((step) => step.status === "pending")
-    : raw.status === "stopped" ? first > 0 && steps.slice(0, first).some((step) => step.status === "done")
+    : raw.status === "stopped" ? first > 0
       && steps.slice(first).every((step) => step.status === "cancelled" || step.status === "skipped")
     : (current?.status === "pending" || current?.status === "running") && remaining.every((step) => step.status === "pending");
   if (!validOrder) throw new StorageError("invalid");

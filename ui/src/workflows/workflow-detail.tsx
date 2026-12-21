@@ -70,7 +70,6 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       update(mergeById(current.current, [change.run], compare));
       if (change.run.status !== previous?.status) {
         if (change.run.status === "paused") { setAnnouncement(text.pausedAnnouncement(pausedStep(change.run) + 1)); return; }
-        if (change.run.status === "stopped") { setAnnouncement(text.stoppedAnnouncement); return; }
         if (previous?.status === "paused" && change.run.status === "running") { setAnnouncement(text.continuedAnnouncement); return; }
       }
       const messages = change.run.steps.flatMap((step, index) => step.status !== "pending" && step.status !== "cancelled" && step.status !== "skipped"
@@ -79,6 +78,9 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       if (cancelledSteps) messages.push(text.cancelledSteps(cancelledSteps));
       const skippedSteps = change.run.steps.filter((step, index) => step.status === "skipped" && previous?.steps[index]?.status !== "skipped").length;
       if (skippedSteps) messages.push(text.skippedSteps(skippedSteps));
+      if (change.run.status !== previous?.status && ["done", "failed", "stopped"].includes(change.run.status)) {
+        messages.push(text.runAnnouncement(text.status[change.run.status]));
+      }
       if (messages.length) setAnnouncement(messages.join(" "));
       else if (!previous) setAnnouncement(text.runAnnouncement(text.status[change.run.status]));
     });

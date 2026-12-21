@@ -83,8 +83,13 @@ export const S = {
     skippedSteps: (count: number) => `${count} ${count === 1 ? "step" : "steps"} skipped.`,
     condition: {
       title: "Condition", add: "Add condition", remove: "Remove condition",
-      mode: "Mode", text: "Contains text", regex: "Matches regex", pattern: "Pattern", ignoreCase: "Ignore case",
-      onMatch: "If it matches, go to", onNoMatch: "Otherwise, go to",
+      hint: "Checked against the output of the last step that ran. Only the first 200,000 characters of a reply are checked after a pause.",
+      mode: (step: number) => `Step ${step} condition mode`,
+      text: "Contains text", regex: "Matches regex",
+      pattern: (step: number) => `Step ${step} pattern`,
+      ignoreCase: (step: number) => `Step ${step} ignore case`,
+      onMatch: (step: number) => `Step ${step}: if it matches, go to`,
+      onNoMatch: (step: number) => `Step ${step}: otherwise, go to`,
       continue: "Continue to this step (default)", thisStep: "Continue to this step", end: "End the workflow",
       matched: "Condition matched", notMatched: "Condition not matched",
       errors: {
@@ -95,9 +100,9 @@ export const S = {
         loop: (from: number, to: number) => `Step ${from} can't route back to step ${to}. That would make a loop.`,
       },
       routeStep: (step: number) => `go to step ${step}`,
-      routeThis: "run this step", routeEnd: "end the workflow", routeMissing: "choose another step",
-      label: (previous: number, pattern: string, regex: boolean, match: string, noMatch: string) =>
-        `If step ${previous}'s output ${regex ? `matches /${pattern}/` : `contains "${pattern}"`}: ${match}. Otherwise: ${noMatch}.`,
+      routeThis: "run this step", routeEnd: "end the workflow",
+      label: (pattern: string, regex: boolean, match: string, noMatch: string) =>
+        `If the previous step's output ${regex ? `matches /${pattern}/` : `contains "${pattern}"`}: ${match}. Otherwise: ${noMatch}.`,
     },
     runAnnouncement: (status: string) => `Workflow: ${status}.`,
     history: { empty: "No runs yet. Run this workflow to see its history.", paused: "Paused" },
