@@ -98,10 +98,11 @@ const Message = memo(function Message({ message, name, source }: { message: Sess
   </details>;
   return message.role === "user" ? <p className="session-user profile-text">{message.text}</p> : <Reply message={message} name={name} source={source} />;
 });
-export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload }: {
+export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare }: {
   session: Session; agent?: SavedAgent; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
   onSend: (text: string) => Promise<boolean>; error: boolean;
   onReload?: (session: Session) => void;
+  onCompare?: (button: HTMLButtonElement) => void;
 }) {
   const feed = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -157,6 +158,8 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
           {source ? S.sessions.viewFormatted : S.sessions.viewSource}
         </Button>
         <SessionExportControl session={session} disabled={sending || !!turn?.running} />
+        <Button size="sm" variant="ghost" disabled={sending || !!turn?.running || !session.messages.some((message) => message.role === "agent")}
+          onClick={(event) => onCompare?.(event.currentTarget)}>{S.sessions.compare.button}</Button>
         {agent?.memory.enabled && session.cliSessionId && <Button size="sm" variant="ghost" aria-busy={updatingMemory}
           disabled={!agentsReady || !!turn?.running || sending || updatingMemory || sessionAtLimit(session, 1)} onClick={() => void update()}>
           {updatingMemory ? S.memory.updating : S.memory.update}

@@ -18,6 +18,8 @@ import { SessionLauncher } from "./session-launcher";
 import { SessionEditorLayout } from "./session-editor-layout";
 import type { SessionTurn } from "./use-session-events";
 import { useSessionSearch } from "./use-session-search";
+import { SessionComparePicker } from "./session-compare-picker";
+import { sessionComparePath } from "../lib/hash-router";
 
 function withReplies(session: Session, messages: SessionMessage[] = []): Session {
   const ids = new Set(session.messages.map((item) => item.id));
@@ -44,6 +46,8 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState(false);
   const [retryList, setRetryList] = useState(0);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const compareTrigger = useRef<HTMLButtonElement>(null);
   const [session, setSession] = useState<Session>();
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -145,6 +149,7 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
     <Button variant="outline" onClick={() => setRetrySession((value) => value + 1)}>{S.common.retry}</Button></EmptyState>;
   else if (session?.id === id) pane = <SessionChat key={id} session={session} agent={agents.find((agent) => agent.id === session.agentId)}
     agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError}
+    onCompare={(button) => { compareTrigger.current = button; setCompareOpen(true); }}
     onReload={(saved) => { if (route.current === saved.id) setSession(saved); patchRow(saved); }}
     onSend={(text) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text })} />;
   else if (loadingSession) pane = <EmptyState><Hint>{S.sessions.loading}</Hint></EmptyState>;
@@ -153,6 +158,9 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
     pane = <SessionEditorLayout key={`${project.id}:${project.localPath}`} project={project}>{pane}</SessionEditorLayout>;
   }
   return <div className="sessions-layout">
+    {compareOpen && <SessionComparePicker currentId={id} sessions={items} loading={loading} error={listError}
+      onRetry={() => setRetryList((value) => value + 1)} onClose={() => setCompareOpen(false)} returnFocus={() => compareTrigger.current?.focus()}
+      onSelect={(rightId) => { setCompareOpen(false); navigate(sessionComparePath(id, rightId)); }} />}
     <aside className="sessions-list" aria-label={S.sessions.list}>
       <div className="sessions-list-header"><h2>{S.sessions.title}</h2>{newButton}
         <div className="session-search-field">

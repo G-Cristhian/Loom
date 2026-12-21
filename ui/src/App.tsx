@@ -21,6 +21,8 @@ import { TopbarAvatar } from "./topbar-avatar";
 import { WorkflowsScreen } from "./workflows/workflows-screen";
 import { SchedulesScreen } from "./schedules/schedules-screen";
 import { SessionsScreen } from "./sessions/sessions-screen";
+import { SessionCompare } from "./sessions/session-compare";
+import { parseSessionCompareRoute } from "./lib/hash-router";
 import { UsageScreen } from "./usage/usage-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
@@ -89,6 +91,7 @@ export function App() {
   }, []);
   const sessionTurns = useSessionEvents();
   const sessionRoute = parseSessionRoute(router.route);
+  const sessionCompareRoute = parseSessionCompareRoute(router.route);
   const workflowRoute = parseWorkflowRoute(router.route);
   const scheduleRoute = parseScheduleRoute(router.route);
   const [agents, setAgents] = useState<SavedAgent[]>([]);
@@ -244,6 +247,8 @@ export function App() {
       projectsLoading: projectLoading, projectsError: projectLoadError,
       templatesLoading: templateLoading, templatesError: templateLoadError,
     }} />;
+  } else if (sessionCompareRoute) {
+    content = <SessionCompare {...sessionCompareRoute} projects={projects} navigate={router.leave} />;
   } else if (sessionRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
@@ -356,7 +361,7 @@ export function App() {
           <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
         </section>}
       </aside>
-      <main className={`page-content${sessionRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
+      <main className={`page-content${sessionRoute || sessionCompareRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}
