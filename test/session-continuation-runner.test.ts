@@ -71,7 +71,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", platfo
   return { ...child, agent, agents, project, sessions, original, runner, events, send, spawned, finish, input, base, argument, prompt };
 }
 
-it.each(["claude", "codex", "gemini"] as const)("snapshots in the first write and sends the same background on later %s turns after edit and deletion", async (backend) => {
+it.each(["claude", "codex", "gemini"] as const)("snapshots in the first write and preserves %s continuation instructions after edit and deletion", async (backend) => {
   const f = await fixture(backend);
   const write = vi.spyOn(fs, "writeFile");
   const id = await f.send(null, { continueFrom: f.original.id });
@@ -87,7 +87,7 @@ it.each(["claude", "codex", "gemini"] as const)("snapshots in the first write an
     if (index) await f.send(id, { text: `Follow-up ${index}` });
     await f.spawned(index + 1);
     if (backend === "gemini") {
-      expect(f.input(index)).toBe(`<agent_instructions>\n${index ? block : expected}\n</agent_instructions>\n\n${index ? `Follow-up ${index}` : "New prompt"}`);
+      expect(f.input(index)).toBe(index ? `Follow-up ${index}` : `<agent_instructions>\n${expected}\n</agent_instructions>\n\nNew prompt`);
     } else expect(f.prompt(index)).toBe(f.argument(expected));
     await f.finish();
     expect((await f.sessions.get(id)).continuedFrom).toEqual(previous);
@@ -155,7 +155,7 @@ it.each(["linux", "win32"] as const)("refuses to dispatch without continuation b
   f.agent.harness.does = "h".repeat(platform === "win32" ? 24_000 : 100_000);
   const id = await f.send(null, { continueFrom: f.original.id });
   await vi.waitFor(() => expect(f.runner.busy()).toBe(false));
-  expect(f.events.at(-1)).toEqual({ sessionId: id, type: "error", code: "failed" });
+  expect(f.events.at(-1)).toEqual({ sessionId: id, type: "error", code: "continuationTooLarge" });
   expect(f.start).not.toHaveBeenCalled();
   expect((await f.sessions.get(id)).continuedFrom?.context).toBe(continuationContext(f.original));
 });

@@ -8,11 +8,8 @@ export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): Sessi
     resolve: () => cli.resolve(),
     args: ({ model, cliSessionId }) => ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", model,
       ...(cliSessionId ? ["--resume", cliSessionId] : [])],
-    // Gemini retains first-turn instructions. Repeat only continuation background on resume.
-    input: (text, { prompt, cliSessionId, continuationPrompt }) => {
-      const instructions = cliSessionId ? continuationPrompt : prompt;
-      return !cliSessionId || instructions ? `<agent_instructions>\n${instructions}\n</agent_instructions>\n\n${text}` : text;
-    },
+    // Gemini retains first-turn instructions, including continuation background.
+    input: (text, { prompt, cliSessionId }) => cliSessionId ? text : `<agent_instructions>\n${prompt}\n</agent_instructions>\n\n${text}`,
     parse(line) {
       const value = JSON.parse(line);
       if (!value || typeof value !== "object") return [];

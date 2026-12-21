@@ -1,7 +1,9 @@
-import { MEMORY_PROMPT_BYTES, MEMORY_PROMPT_WINDOWS_CHARS, promptSize } from "../agents/agent-memory.js";
+import { promptLimit, promptSize } from "../agents/agent-memory.js";
 import { escapeHarnessBody } from "../agents/harness-config.js";
 import { S } from "../strings.js";
 import { MAX_CONTINUATION_CONTEXT, type Session } from "./session.js";
+
+export const CONTINUATION_LEFT_OUT = S.sessions.continue.leftOut + "\n";
 
 // Moving a cut past a low surrogate preserves the newest complete code points.
 function suffix(text: string, start: number): string {
@@ -22,15 +24,14 @@ export function continuationContext(session: Session): string {
   }
   const full = turns.join("\n\n");
   if (full.length <= MAX_CONTINUATION_CONTEXT) return full;
-  const prefix = S.sessions.continue.leftOut + "\n";
-  const budget = MAX_CONTINUATION_CONTEXT - prefix.length;
+  const budget = MAX_CONTINUATION_CONTEXT - CONTINUATION_LEFT_OUT.length;
   let kept = turns.at(-1)!;
-  if (kept.length > budget) return prefix + suffix(kept, kept.length - budget);
+  if (kept.length > budget) return CONTINUATION_LEFT_OUT + suffix(kept, kept.length - budget);
   for (let index = turns.length - 2; index >= 0; index--) {
     if (turns[index].length + 2 + kept.length > budget) break;
     kept = turns[index] + "\n\n" + kept;
   }
-  return prefix + kept;
+  return CONTINUATION_LEFT_OUT + kept;
 }
 
 export function continuationBlock(context: string, title: string): string {
@@ -42,14 +43,13 @@ export function continuationBlock(context: string, title: string): string {
 export function fitContinuationBlock(context: string, title: string, base: string, platform: string,
   argument = (prompt: string) => prompt): string {
   const share = platform === "win32" ? 8_000 : 40_000;
-  const limit = platform === "win32" ? MEMORY_PROMPT_WINDOWS_CHARS : MEMORY_PROMPT_BYTES;
+  const limit = promptLimit(platform);
   const fits = (block: string) => promptSize(block, platform, argument) <= share
     && promptSize(block + base, platform, argument) <= limit;
   const full = continuationBlock(context, title);
   if (fits(full)) return full;
-  const prefix = S.sessions.continue.leftOut + "\n";
-  const text = context.startsWith(prefix) ? context.slice(prefix.length) : context;
-  const candidate = (start: number) => continuationBlock(prefix + suffix(text, start), title);
+  const text = context.startsWith(CONTINUATION_LEFT_OUT) ? context.slice(CONTINUATION_LEFT_OUT.length) : context;
+  const candidate = (start: number) => continuationBlock(CONTINUATION_LEFT_OUT + suffix(text, start), title);
   // An oversized harness already exhausts the budget, as with memory fitting.
   if (!fits(candidate(text.length))) return "";
   let low = 0; let high = text.length;

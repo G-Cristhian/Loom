@@ -220,6 +220,7 @@ export const S = {
       agentUnavailable: "Agent folder not usable", projectUnavailable: "Project folder not usable",
       projectUnreachable: "Project folder not reachable", closedDuringRun: "Loom was closed during the run",
       notConnected: "Provider not connected", notInstalled: "CLI not installed", unsupported: "Backend not supported",
+      continuationTooLarge: "Earlier session exceeds the prompt limit",
       failed: "Run failed", timeout: "Timed out after 15 minutes",
       windowClosed: "window closed", asleep: "computer asleep", delayed: "tick delayed",
       missed: (count: number, capped: boolean, cause: string, from: string, to: string) =>
@@ -341,7 +342,7 @@ export const S = {
       tool: (name: string, status: string) => `Tool ${name}: ${status}`,
     },
     continue: {
-      button: "Continue", continuing: "Continuing", continuedFrom: "Continued from", deleted: "(deleted)",
+      button: "Continue", continuing: "Continuing", continuedFrom: "Continued from", unavailable: "(no longer available)",
       startFresh: "Start fresh instead", deletedAgent: "The original agent was deleted. Pick an agent.",
       loadError: "The earlier session could not be loaded.",
       leftOut: "Earlier turns were left out.", user: "User:", failed: "(failed)",
@@ -392,6 +393,7 @@ export const S = {
       failed: "The reply could not be completed. Try sending your message again.",
       timeout: "The reply took too long and was stopped. Try sending your message again.",
       busy: "This session already has a reply in progress.",
+      continuationTooLarge: "This agent's instructions leave no room for the earlier session. Shorten the agent's instructions or start a fresh session.",
     },
   },
   app: {

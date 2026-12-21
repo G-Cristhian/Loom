@@ -105,7 +105,7 @@ export function App() {
     if (previousTemplateRoute.current === router.route) return;
     const wasSchedules = !!parseScheduleRoute(previousTemplateRoute.current);
     previousTemplateRoute.current = router.route;
-    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE || (!wasSchedules && parseScheduleRoute(router.route))) reloadTemplates();
+    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE || parseSessionContinueRoute(router.route) || (!wasSchedules && parseScheduleRoute(router.route))) reloadTemplates();
   }, [router.route, reloadTemplates]);
   const projectAgentSaves = useRef(new Map<string, Promise<SavedProject | undefined>>());
   const { items: teams, add: addTeams, remove: removeTeam,

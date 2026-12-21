@@ -367,7 +367,7 @@ it("keeps the sandbox preload error codes, stored IDs and reply caps in sync", a
     const { validSessionEvent, sessionErrorCodes } = runInNewContext(compiled + "\n({ validSessionEvent, sessionErrorCodes });", {
       exports: {}, require: () => ({ contextBridge: { exposeInMainWorld() {} }, ipcRenderer: {} }),
     }) as { validSessionEvent: (event: unknown) => boolean; sessionErrorCodes: string[] };
-    const codes = { unsupported: true, notInstalled: true, notConnected: true, failed: true, timeout: true, busy: true } satisfies Record<SessionErrorCode, true>;
+    const codes = { unsupported: true, notInstalled: true, notConnected: true, failed: true, timeout: true, busy: true, continuationTooLarge: true } satisfies Record<SessionErrorCode, true>;
     expect(sessionErrorCodes).toEqual(Object.keys(codes));
     for (const code of Object.keys(codes)) expect(validSessionEvent({ sessionId: "session", type: "error", code })).toBe(true);
     const sessions = new SessionFileStore(root); await sessions.initialize();

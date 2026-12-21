@@ -18,6 +18,9 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
   sending: boolean; error?: string; onSend: (input: SessionInput) => Promise<boolean>;
   continuation?: Session;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const continuationId = continuation?.id;
+  useEffect(() => { if (continuationId) heading.current?.focus(); }, [continuationId]);
   const [agentId, setAgentId] = useState("");
   const [projectId, setProjectId] = useState("");
   const agent = sessionAgent(agents, agentId);
@@ -80,11 +83,11 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
       onSend={(text) => onSend({ agentId, ...(projectId && projects.some((project) => project.id === projectId) ? { projectId } : {}), text,
         ...(continuation ? { continueFrom: continuation.id } : {}) })} />
   </>;
-  return <div className="session-center"><Card className="panel session-launcher"><h1>{S.sessions.launcher}</h1>
+  return <div className="session-center"><Card className="panel session-launcher"><h1 ref={heading} tabIndex={-1}>{S.sessions.launcher}</h1>
     {continuation && <div className="text-sm text-muted-foreground">
       <p>{S.sessions.continue.continuing} <a className="underline" href={sessionPath(continuation.id)}>{continuation.title}</a></p>
       <a className="underline" href={NEW_SESSION_ROUTE}>{S.sessions.continue.startFresh}</a>
-      {!loading && !resourcesError && !agents.some((agent) => agent.id === continuation.agentId) && <Hint>{S.sessions.continue.deletedAgent}</Hint>}
+      {!loading && !resourcesError && !agentId && !agents.some((agent) => agent.id === continuation.agentId) && <Hint>{S.sessions.continue.deletedAgent}</Hint>}
     </div>}
     {content}{error && <Hint error>{error}</Hint>}
     <ConfirmDialog open={pendingTemplate !== null} title={S.templates.replaceTitle} description={S.templates.replaceDescription}

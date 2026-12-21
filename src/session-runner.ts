@@ -260,11 +260,11 @@ export function createSessionRunner(options: {
     const previous = hidden ? undefined : session.continuedFrom;
     const continuationPrompt = previous ? fitContinuationBlock(previous.context, previous.title, base, platform, argument) : "";
     // Never dispatch a continuation after silently dropping all of its background.
-    if (previous && !continuationPrompt) throw new StorageError("failed");
+    if (previous && !continuationPrompt) throw new StorageError("continuationTooLarge");
     const { prompt } = fitMemoryPrompt(memory, continuationPrompt + base, platform, argument);
     const cwd = project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()
       ? project.localPath : options.workspace;
-    return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId, continuationPrompt };
+    return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId };
   }
   async function run(turn: Turn, session: Session, agent: SavedAgent, text: string, project?: SavedProject) {
     try {
@@ -287,7 +287,7 @@ export function createSessionRunner(options: {
       attach(turn, child);
       if (!child.stdin || !child.stdout) { await finish(turn, "failed"); return; }
       child.stdin.end(adapter.input(text, config));
-    } catch { await finish(turn, "failed"); }
+    } catch (error) { await finish(turn, error instanceof StorageError && error.code === "continuationTooLarge" ? error.code : "failed"); }
   }
   return {
     busy: () => active.size > 0,
