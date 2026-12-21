@@ -1,6 +1,5 @@
 import { validTokenCount } from "./session-usage.js";
 import type { SessionImageInput } from "./session-images.js";
-import type { KnowledgeMatch } from "../knowledge-search.js";
 
 export type RunnerEvent =
   | { type: "cliId"; id: unknown }
@@ -16,7 +15,7 @@ export function usageEvents(tokensIn: unknown, tokensOut: unknown, model?: strin
 export interface TurnConfig {
   prompt: string; model: string; cwd: string; cliSessionId?: string;
   images?: SessionImageInput[]; imageDirectory?: string; imagePaths?: string[];
-  knowledge?: KnowledgeMatch[];
+  knowledgeCount?: number;
 }
 export type CliResolution = { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
 export interface SessionAdapter {

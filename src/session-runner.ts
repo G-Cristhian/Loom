@@ -17,6 +17,7 @@ import type { ClaudeCli } from "./claude-cli.js";
 import type { CodexCli } from "./codex-cli.js";
 import type { GeminiCli } from "./gemini-cli.js";
 import { harnessToConfig } from "./agents/harness-config.js";
+import { fitKnowledgeBlock } from "./agents/knowledge-prompt.js";
 import { fitMemoryPrompt, memoryEntry, memoryRequest, nothingNew, type MemoryUpdateResult } from "./agents/agent-memory.js";
 import { S } from "./strings.js";
 import { projectContext } from "./projects/context.js";
@@ -268,12 +269,15 @@ export function createSessionRunner(options: {
     child.stdin?.on("error", failed);
     child.stdout?.on("error", failed);
   }
-  async function context(session: Session, agent: SavedAgent, project?: SavedProject, enabled = false, hidden = false): Promise<TurnConfig> {
-    let memory = "";
-    if (agent.memory.enabled) {
-      try { memory = (await options.agents.readMemory(agent.id)).text; }
-      catch { /* Unreadable memory must not prevent a turn. */ }
-    }
+  async function context(session: Session, agent: SavedAgent, matches: Promise<KnowledgeMatch[]>, project?: SavedProject, enabled = false, hidden = false): Promise<TurnConfig> {
+    const readMemory = async () => {
+      if (agent.memory.enabled) {
+        try { return (await options.agents.readMemory(agent.id)).text; }
+        catch { /* Unreadable memory must not prevent a turn. */ }
+      }
+      return "";
+    };
+    const [memory, knowledge] = await Promise.all([readMemory(), matches]);
     const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled);
     const platform = options.platform ?? process.platform;
     const argument = agent.backend.id === "codex" ? (value: string) => `developer_instructions=${tomlString(value)}` : undefined;
@@ -281,10 +285,11 @@ export function createSessionRunner(options: {
     const continuationPrompt = previous ? fitContinuationBlock(previous.context, previous.title, base, platform, argument) : "";
     // Never dispatch a continuation after silently dropping all of its background.
     if (previous && !continuationPrompt) throw new StorageError("continuationTooLarge");
-    const { prompt } = fitMemoryPrompt(memory, continuationPrompt + base, platform, argument);
+    const { block, count } = fitKnowledgeBlock(knowledge, continuationPrompt + base, platform, argument);
+    const { prompt } = fitMemoryPrompt(memory, block + continuationPrompt + base, platform, argument);
     const cwd = project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()
       ? project.localPath : options.workspace;
-    return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId };
+    return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId, ...(count ? { knowledgeCount: count } : {}) };
   }
   async function run(turn: Turn, session: Session, agent: SavedAgent, text: string, project?: SavedProject, userText = text) {
     try {
@@ -304,8 +309,7 @@ export function createSessionRunner(options: {
           return await withKnowledgeSearchBudget((signal) => options.knowledge!.search(agent.id, userText, signal), turn.search.signal, options.knowledgeBudgetMs);
         } finally { turn.search = undefined; }
       };
-      const [status, config, knowledge] = await Promise.all([adapter.status(), context(session, agent, project, !!turn.chain, !!turn.hidden), retrieve()]);
-      if (knowledge.length) config.knowledge = knowledge;
+      const [status, config] = await Promise.all([adapter.status(), context(session, agent, retrieve(), project, !!turn.chain, !!turn.hidden)]);
       turn.model = config.model;
       if (turn.ended) return;
       if (!status.installed) { await finish(turn, "notInstalled"); return; }
@@ -323,7 +327,18 @@ export function createSessionRunner(options: {
           config.imageDirectory = files.directory; config.imagePaths = files.paths;
         }
       }
-      const child = start(resolved.command, adapter.args(config), { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", "ignore"] });
+      const args = adapter.args(config);
+      // A retry without a provider session ID still needs a slot for its reply.
+      if (config.knowledgeCount && session.messages.length < MAX_SESSION_MESSAGES - 1) {
+        const message: SessionMessage = { id: randomUUID(), role: "notice", text: S.knowledgePrompt.retrieved(config.knowledgeCount), createdAt: new Date().toISOString() };
+        try {
+          const saved = await options.sessions.appendMessage(turn.id, message);
+          if (turn.chain) turn.chain.session = saved;
+          if (!turn.ended && !stopped) emit(turn, { sessionId: turn.id, type: "message", message });
+        } catch { /* A missing notice must not prevent the turn. */ }
+        if (turn.ended || stopped) return;
+      }
+      const child = start(resolved.command, args, { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", "ignore"] });
       turn.child = child;
       children.add(child);
       attach(turn, child);
