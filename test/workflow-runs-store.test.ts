@@ -212,7 +212,8 @@ it("runs through the real store with fake sessions and protects deletion through
 it.each([false, true])("uses the normal session runner and files with fake CLI processes, timeout: %s", async (timeout) => {
   vi.useFakeTimers(); vi.setSystemTime(workflowDate);
   const agent = savedAgent({ backend: { id: "claude", model: "fixture-model" } });
-  const agents = { get: async () => agent, list: async () => [agent] };
+  const agents = { get: async () => agent, list: async () => [agent],
+    readMemory: async () => ({ text: "", overLimit: false }), appendMemory: async () => "added" as const };
   const projects = { get: async () => undefined, list: async () => [] };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const claude = claudeFixture(); const codex = codexFixture(); const gemini = geminiFixture(); const children = sessionSpawnFixture();

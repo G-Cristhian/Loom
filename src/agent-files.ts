@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { constants } from "node:fs";
 import { join, sep } from "node:path";
 import { homedir } from "node:os";
 import type { Agent, SavedAgent } from "./agents/agent.js";
@@ -11,7 +12,10 @@ import { SafeDirectory, TEMP_PREFIX, json, missing } from "./safe-directory.js";
 import { KeychainError, type Keychain } from "./keychain.js";
 import { object } from "./text-validation.js";
 import { normalizeContextFiles, validateContextFiles } from "./context-files.js";
+import { readBounded } from "./bounded-file-reader.js";
+import { appendMemoryText, MAX_AGENT_MEMORY, type AgentMemory } from "./agents/agent-memory.js";
 
+// memory.md is independent of configuration and must never be replaced by an agent edit.
 const AGENT_FILES = ["identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json", "agent.json"];
 interface AgentFile { content: string; mtimeMs: number }
 function newestMtime(files: (Pick<AgentFile, "mtimeMs"> | undefined)[], fallback: string): string {
@@ -114,6 +118,61 @@ export class AgentFileStore extends SafeDirectory {
     try {
       return (await this.readAgent(id)) !== null;
     } catch { return false; }
+  }
+
+  private async memorySnapshot(id: string): Promise<AgentMemory> {
+    if (!(await this.stat(this.folder(id)))?.isDirectory()) throw new StorageError("invalid");
+    const path = join(this.folder(id), "memory.md");
+    const info = await this.stat(path);
+    let text: string;
+    if (info) {
+      if (!info.isFile()) throw new StorageError("storage");
+      const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const opened = await file.stat();
+        if (!opened.isFile()) throw new StorageError("storage");
+        // UTF-8 uses at most three bytes per JS code unit. One extra character
+        // distinguishes a full file from an oversized one without unbounded reads.
+        text = (await readBounded(file, (MAX_AGENT_MEMORY + 1) * 3, opened.size)).toString("utf8");
+      } finally { await file.close(); }
+    } else {
+      const agent = await this.readAgent(id);
+      if (!agent) throw new StorageError("invalid");
+      text = agent.memory.seed;
+    }
+    let end = MAX_AGENT_MEMORY;
+    if (text.length > end && /[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end--;
+    return { text: text.slice(0, end), overLimit: text.length > MAX_AGENT_MEMORY };
+  }
+
+  readMemory(id: unknown): Promise<AgentMemory> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(() => this.memorySnapshot(id));
+  }
+
+  private async writeMemory(id: string, text: string): Promise<void> {
+    // Supplying current avoids an unbounded read of a file edited outside Loom.
+    await this.replaceFiles(this.agentsDirectory, this.folder(id), { "memory.md": text }, { "memory.md": undefined });
+  }
+
+  saveMemory(id: unknown, text: unknown): Promise<void> {
+    if (!validSlugId(id) || typeof text !== "string" || text.length > MAX_AGENT_MEMORY) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.stat(this.folder(id)))?.isDirectory()) throw new StorageError("invalid");
+      await this.writeMemory(id, text);
+    });
+  }
+
+  appendMemory(id: unknown, entry: unknown): Promise<"added" | "full"> {
+    if (!validSlugId(id) || typeof entry !== "string") throw new StorageError("invalid");
+    return this.queued(async () => {
+      const current = await this.memorySnapshot(id);
+      if (current.overLimit) return "full";
+      const text = appendMemoryText(current.text, entry);
+      if (text.length > MAX_AGENT_MEMORY) return "full";
+      await this.writeMemory(id, text);
+      return "added";
+    });
   }
 
   private files(agent: Agent & Pick<SavedAgent, "contextFiles">): Record<string, string> {

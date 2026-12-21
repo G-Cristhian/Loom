@@ -233,7 +233,7 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   expect(textbox(S.memory.seed).value).toBe("We are studying compilers.");
   await user.click(button(S.builder.save));
   const saved = (await listAgents())[0];
-  expect(saved.memory).toEqual({ categories: { decisions: true, corrections: false, preferences: true, domain: true, history: true }, seed: "We are studying compilers." });
+  expect(saved.memory).toEqual({ enabled: false, categories: { decisions: true, corrections: false, preferences: true, domain: true, history: true }, seed: "We are studying compilers." });
   expect(saved.tools).toEqual({
     github: { enabled: true, permission: "write" }, canvas: { enabled: true },
     files: { enabled: true, directory: "/home/student/project" }, web: { enabled: true },

@@ -119,7 +119,10 @@ export function ipcFixture({ store, projects, templates, teams, workflows, workf
 }
 
 export function fakeSessionRunner(sessions?: Pick<SessionFileStore, "create">) {
-  return { busy: vi.fn(() => false), send: vi.fn<Parameters<typeof registerSessionHandlers>[3]["send"]>(async (_id, input, emit) => {
+  return { busy: vi.fn(() => false), updateMemory: vi.fn<Parameters<typeof registerSessionHandlers>[3]["updateMemory"]>(async (id) => {
+    sessionInput({ agentId: id, text: "Memory" });
+    return { outcome: "nothing" };
+  }), send: vi.fn<Parameters<typeof registerSessionHandlers>[3]["send"]>(async (_id, input, emit) => {
     const session = sessions ? await sessions.create({ ...sessionInput(input), agentName: "Ada", agentBackend: "claude" }) : { id: "session" };
     emit({ sessionId: session.id, type: "started" });
     return { sessionId: session.id };

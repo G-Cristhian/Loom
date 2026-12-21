@@ -48,6 +48,8 @@ const bridge: LoomBridge = {
     list: () => ipcRenderer.invoke("agents:list"),
     save: (agent, apiKey) => ipcRenderer.invoke("agents:save", agent, apiKey),
     delete: (id) => ipcRenderer.invoke("agents:delete", id),
+    readMemory: (id) => ipcRenderer.invoke("agents:readMemory", id),
+    saveMemory: (id, text) => ipcRenderer.invoke("agents:saveMemory", id, text),
     addContextFiles: (id) => ipcRenderer.invoke("agents:addContextFiles", id),
     removeContextFile: (id, path) => ipcRenderer.invoke("agents:removeContextFile", id, path),
   },
@@ -132,6 +134,7 @@ const bridge: LoomBridge = {
     list: () => ipcRenderer.invoke("sessions:list"),
     search: (query) => ipcRenderer.invoke("sessions:search", query),
     get: (id) => ipcRenderer.invoke("sessions:get", id),
+    updateMemory: (id) => ipcRenderer.invoke("sessions:updateMemory", id),
     send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),
     onEvent: (callback) => {
       const listener = (_event: unknown, value: unknown) => { if (validSessionEvent(value)) callback(value); };

@@ -9,7 +9,7 @@ export interface Agent {
   backend: { id: BackendId; model: string; authMethod?: "cli" };
   harness: Harness;
   skills: SkillId[];
-  memory: { categories: Record<MemoryCategory, boolean>; seed: string };
+  memory: { enabled: boolean; categories: Record<MemoryCategory, boolean>; seed: string };
   tools: {
     github: { enabled: boolean; permission: "read" | "write" };
     canvas: { enabled: boolean };
@@ -43,7 +43,7 @@ export function createAgentDraft(): AgentDraft {
     backend: backendFor("claude", BACKENDS.claude.models[0].id),
     harness: { ...S.harness.templateText.blank },
     skills: [],
-    memory: { categories: { decisions: false, corrections: false, preferences: false, domain: false, history: false }, seed: "" },
+    memory: { enabled: false, categories: { decisions: false, corrections: false, preferences: false, domain: false, history: false }, seed: "" },
     tools: {
       github: { enabled: false, permission: "read" },
       canvas: { enabled: false },

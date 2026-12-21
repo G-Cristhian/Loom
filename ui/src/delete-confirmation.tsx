@@ -5,15 +5,16 @@ import { Hint } from "./shared";
 interface ConfirmDialogProps {
   open: boolean; title: string; description: string; name?: string; confirmLabel: string; cancelLabel: string;
   busy?: boolean; confirmDisabled?: boolean; error?: string | null; onClose: () => void; onConfirm: () => void;
+  onCloseAutoFocus?: () => void;
 }
 
 export function DeleteConfirmation({ deleting, ...props }: Omit<ConfirmDialogProps, "busy"> & { deleting: boolean }) {
   return <ConfirmDialog {...props} busy={deleting} />;
 }
 
-export function ConfirmDialog({ open, title, description, name, confirmLabel, cancelLabel, busy = false, confirmDisabled = false, error, onClose, onConfirm }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, description, name, confirmLabel, cancelLabel, busy = false, confirmDisabled = false, error, onClose, onConfirm, onCloseAutoFocus }: ConfirmDialogProps) {
   return <Dialog open={open} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="confirm-dialog">
+    <DialogContent className="confirm-dialog" onCloseAutoFocus={onCloseAutoFocus ? (event) => { event.preventDefault(); onCloseAutoFocus(); } : undefined}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>

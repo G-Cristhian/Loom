@@ -32,7 +32,8 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   vi.spyOn(claude.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
   vi.spyOn(codex.cli, "status").mockResolvedValue({ installed: true, signedIn: true, method: "chatgpt" });
   const agent = savedAgent({ backend: { id: backend, model: "model-id" } });
-  const agents = { list: vi.fn(async () => [agent]) };
+  const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "", overLimit: false })),
+    appendMemory: vi.fn(async () => "added" as const) };
   const projects = { list: vi.fn(async (): Promise<SavedProject[]> => []) };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const child = sessionSpawnFixture();

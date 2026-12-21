@@ -1,4 +1,6 @@
-export type StorageErrorCode = "storage" | "keychain" | "invalid" | "busy";
+import type { SessionErrorCode } from "./sessions/session.js";
+
+export type StorageErrorCode = "storage" | "keychain" | "invalid" | SessionErrorCode;
 
 export class StorageError extends Error {
   constructor(public readonly code: StorageErrorCode, public readonly field?: "output.file") {

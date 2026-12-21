@@ -291,7 +291,7 @@ export function App() {
       onSave={(draft, apiKey) => persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey)} />;
   } else if (activeAgent) {
     showsProjectLoadError = true;
-    content = <AgentProfile key={activeAgent.id} agent={activeAgent} projects={projects}
+    content = <AgentProfile onDirtyChange={onDirtyChange} key={activeAgent.id} agent={activeAgent} projects={projects}
       projectsLoading={projectLoading} projectsLoadError={projectLoadError} onSaved={upsertAgent}
       onDelete={() => openDelete({
         name: activeAgent.identity.name, title: S.library.deleteTitle, description: S.library.deleteDescription,

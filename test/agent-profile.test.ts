@@ -34,7 +34,7 @@ beforeEach(async () => {
     backend: { id: "gpt", model: "gpt-4.1-mini" },
     harness: { does: "Build interfaces.\nCheck accessibility.", always: "Test each change.", never: "Expose secrets.", communicates: "Use plain language." },
     skills: ["testing", "debug", "review"],
-    memory: { categories: { decisions: true, corrections: false, preferences: true, domain: false, history: true }, seed: "A course project.\nKeep the UI small." },
+    memory: { enabled: false, categories: { decisions: true, corrections: false, preferences: true, domain: false, history: true }, seed: "A course project.\nKeep the UI small." },
     tools: {
       github: { enabled: true, permission: "write" }, canvas: { enabled: true },
       files: { enabled: true, directory: "/workspace/project" }, web: { enabled: false },
@@ -237,7 +237,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(await readJson(bridge.root, agent.id, "backend.json")).toEqual({ id: "codex", model: "gpt-6.3-astra", authMethod: "cli", apiKey: "keychain" });
   expect(await fs.readFile(filePath("harness.md"), "utf8")).toBe(harnessToConfig(harness));
   expect(await readJson(bridge.root, agent.id, "skills.json")).toEqual(["debug", "testing", "review"]);
-  expect(await readJson(bridge.root, agent.id, "memory/config.json")).toEqual({ categories: { ...agent.memory.categories, corrections: true }, seed: "Updated context." });
+  expect(await readJson(bridge.root, agent.id, "memory/config.json")).toEqual({ enabled: false, categories: { ...agent.memory.categories, corrections: true }, seed: "Updated context." });
   expect(await readJson(bridge.root, agent.id, "tools.json")).toEqual({
     github: { enabled: true, permission: "read" }, canvas: { enabled: false },
     files: { enabled: true, directory }, web: { enabled: true },
