@@ -171,9 +171,9 @@ it("renders headers, plain prompts and responses, aligned highlights, and a poli
   expect(screen.getByText("**old**").classList.contains("session-compare-removed")).toBe(true);
   expect(screen.getByText("**new**").classList.contains("session-compare-added")).toBe(true);
   expect(view.container.querySelector(".session-compare-line strong")).toBeNull();
-  expect(screen.getByRole("status").textContent).toBe(text.differences(1));
-  expect(screen.getByRole("status").hasAttribute("aria-live")).toBe(false);
-  expect(screen.getByRole("status").hasAttribute("aria-atomic")).toBe(false);
+  expect(screen.getByRole("status", { name: "" }).textContent).toBe(text.differences(1));
+  expect(screen.getByRole("status", { name: "" }).hasAttribute("aria-live")).toBe(false);
+  expect(screen.getByRole("status", { name: "" }).hasAttribute("aria-atomic")).toBe(false);
   expect(f.sessions.send).not.toHaveBeenCalled();
 });
 
