@@ -57,7 +57,7 @@ it("chooses and changes the folder, refreshes the list, and politely announces e
 
 it("shows relative paths, readable sizes and types, skipped counts and the 500-file note", async () => {
   const f = await fixture(true);
-  const files = Array.from({ length: 500 }, (_, i) => ({ path: `nested/file-${i}.docx`, size: 1536, type: "docx" as const }));
+  const files = Array.from({ length: 500 }, (_, i) => ({ path: `nested/file-${i}.docx`, size: 1536, mtimeMs: 0, type: "docx" as const }));
   files[1].size = 1024 * 1024;
   f.knowledgeBaseFiles.mockResolvedValueOnce({ ok: true, value: { status: "ok", files, skipped: 7, truncated: true } });
   await f.open(); await card().findByText(text.truncated);

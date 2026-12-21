@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { KnowledgeBaseStatus } from "../../src/agents/knowledge-index.js";
 import type { SavedAgent } from "../../src/agents/agent.js";
 import { MAX_KNOWLEDGE_BASE_FILES, type KnowledgeBaseListing } from "../../src/agents/knowledge-base.js";
 import { S } from "../../src/strings";
@@ -17,6 +18,9 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState("");
+  const [indexStatus, setIndexStatus] = useState<KnowledgeBaseStatus>({ state: "notIndexed" });
+  const statusRevision = useRef(0);
+  const lastIndexState = useRef<KnowledgeBaseStatus["state"]>("notIndexed");
   const [confirm, setConfirm] = useState(false);
   const pending = useRef(false);
   const active = useRef(true);
@@ -36,6 +40,45 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
   function retryListing() {
     statusElement.current?.focus();
     setRetry((value) => value + 1);
+  }
+
+  function applyStatus(value: KnowledgeBaseStatus) {
+    if (lastIndexState.current !== value.state) {
+      if (value.state === "indexing") setStatus(text.indexingStarted);
+      if (value.state === "chunked") setStatus(text.indexingFinished);
+      if (value.state === "failed") setStatus(text.indexError);
+    }
+    lastIndexState.current = value.state;
+    setIndexStatus(value);
+  }
+
+  useEffect(() => {
+    let cancelled = false, received = false;
+    statusRevision.current++;
+    lastIndexState.current = "notIndexed";
+    setIndexStatus({ state: folder ? "notIndexed" : "none" });
+    if (!folder) return;
+    const off = window.loom.agents.onKnowledgeBaseChanged((event) => {
+      if (cancelled || event.agentId !== agent.id) return;
+      received = true; statusRevision.current++;
+      applyStatus(event);
+      if (event.state === "chunked") setRetry((value) => value + 1);
+    });
+    void request(() => window.loom.agents.checkKnowledgeBase(agent.id)).then((value) => {
+      if (!cancelled && !received) applyStatus(value);
+    }).catch(() => { if (!cancelled && !received) applyStatus({ state: "failed" }); });
+    return () => { cancelled = true; off(); };
+  }, [agent.id, folder]);
+
+  async function reindex() {
+    if (pending.current) return;
+    pending.current = true; setBusy(true);
+    const revision = statusRevision.current;
+    try {
+      const value = await request(() => window.loom.agents.reindexKnowledgeBase(agent.id));
+      if (active.current && revision === statusRevision.current) applyStatus(value);
+    } catch { if (active.current && revision === statusRevision.current) applyStatus({ state: "failed" }); }
+    finally { pending.current = false; if (active.current) setBusy(false); }
   }
 
   async function change(remove = false) {
@@ -61,19 +104,32 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
     <Hint>{text.hint}</Hint>
     {folder && <>
       <p className="mono break-all">{folder}</p>
-      <Badge className="self-start">{text.notIndexed}</Badge>
+      <Badge className="self-start">{indexStatus.state === "indexing" ? text.indexing
+        : indexStatus.state === "chunked" ? text.chunked : indexStatus.state === "failed" ? text.failed : text.notIndexed}</Badge>
+      {indexStatus.state === "indexing" && <p className="hint">{text.reading(indexStatus.done, indexStatus.total)}</p>}
+      {indexStatus.state === "chunked" && <>
+        <Hint>{text.chunkSummary(indexStatus.chunks, indexStatus.files)}</Hint>
+        {indexStatus.noText > 0 && <Hint>{text.noText(indexStatus.noText)}</Hint>}
+        {indexStatus.tooLarge > 0 && <Hint>{text.tooLarge(indexStatus.tooLarge)}</Hint>}
+        {indexStatus.error > 0 && <Hint>{text.readErrors(indexStatus.error)}</Hint>}
+        {indexStatus.truncated && <Hint>{text.chunkLimit}</Hint>}
+      </>}
+      {indexStatus.state === "failed" && <Hint error>{text.indexError}</Hint>}
     </>}
     <div className="flex flex-wrap gap-2">
       <Button ref={chooseButton} type="button" variant="outline" size="sm" disabled={busy}
         onClick={() => void change()}>{folder ? text.change : text.choose}</Button>
       {folder && <Button ref={removeButton} type="button" variant="outline" size="sm" disabled={busy}
         onClick={() => { setError(undefined); setConfirm(true); }}>{text.remove}</Button>}
+      {folder && indexStatus.state !== "indexing" && <Button type="button" variant="outline" size="sm" disabled={busy}
+        onClick={() => void reindex()}>{indexStatus.state === "failed" ? S.common.retry : text.reindex}</Button>}
     </div>
     {folder && (loadError ? <RetryHint size="sm" onRetry={retryListing}>{text.loadError}</RetryHint>
       : !listing ? null : listing.status === "missing" ? <RetryHint size="sm" onRetry={retryListing}>{text.missing}</RetryHint> : <>
       {listing.files.length ? <ul className="min-w-0">{listing.files.map((file) => <li key={file.path} className="flex min-w-0 flex-wrap items-center gap-2 py-1">
         <span className="mono min-w-0 flex-1 break-all">{file.path}</span>
         <span className="hint">{text.types[file.type]}</span><span className="hint">{text.size(file.size)}</span>
+        {file.status && file.status !== "ok" && <span className="hint">{text.fileProblems[file.status]}</span>}
       </li>)}</ul> : !listing.truncated && <Hint>{text.empty}</Hint>}
       {listing.skipped > 0 && <Hint>{text.skipped(listing.skipped)}</Hint>}
       {listing.truncated && <Hint>{listing.files.length >= MAX_KNOWLEDGE_BASE_FILES ? text.truncated : text.visitLimit}</Hint>}

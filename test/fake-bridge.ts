@@ -1,3 +1,4 @@
+import type { KnowledgeBaseEvent, KnowledgeBaseStatus } from "../src/agents/knowledge-index.js";
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import type { AgentMemory, MemoryUpdateResult } from "../src/agents/agent-memory.js";
 import type { KnowledgeBaseListing } from "../src/agents/knowledge-base.js";
@@ -99,6 +100,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     transfer: { agents: store, schedules: scheduleStore, workflows: workflowStore, root },
     sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli, gemini: geminiFake.cli } });
+  const knowledgeListeners = new Set<(event: KnowledgeBaseEvent) => void>();
+  const emitKnowledgeBaseChanged = (event: KnowledgeBaseEvent) => knowledgeListeners.forEach((callback) => callback(event));
   const listeners = new Set<(event: SessionEvent) => void>();
   const emitSession = (event: SessionEvent) => listeners.forEach((callback) => callback(event));
   const statusListeners = new Set<(id: string) => void>();
@@ -181,6 +184,13 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     openInstallGuide: vi.fn(() => invoke<void>("claude:openInstallGuide")),
   } satisfies ClaudeBridge;
   const bridge = {
+    knowledgeBaseStatus: vi.fn((id: string) => invoke<KnowledgeBaseStatus>("agents:knowledgeBaseStatus", id)),
+    checkKnowledgeBase: vi.fn((id: string) => invoke<KnowledgeBaseStatus>("agents:checkKnowledgeBase", id)),
+    reindexKnowledgeBase: vi.fn((id: string) => invoke<KnowledgeBaseStatus>("agents:reindexKnowledgeBase", id)),
+    onKnowledgeBaseChanged: vi.fn((callback: (event: KnowledgeBaseEvent) => void) => {
+      knowledgeListeners.add(callback);
+      return () => { knowledgeListeners.delete(callback); };
+    }),
     export: vi.fn((id: string | null) => invoke<AgentExportResult>("agents:export", id)),
     pickImport: vi.fn(() => invoke<PickImportResult>("agents:pickImport")),
     previewImport: vi.fn((text: string) => invoke<ImportPreview>("agents:previewImport", text)),
@@ -258,7 +268,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const links = { open: vi.fn((url: string) => invoke<void>("links:open", url)) };
   window.loom = { share, links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
   await loadTheme();
-  return { ...bridge, share, emitShareChanged, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, emitKnowledgeBaseChanged, share, emitShareChanged, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

@@ -69,7 +69,7 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture({ store, transfer, projects, templates, teams, workflows, workflowRunner, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile, links }: {
+export function ipcFixture({ knowledge, store, transfer, projects, templates, teams, workflows, workflowRunner, schedules, scheduler, claude, codex, gemini, sessions, sessionRunner, settings, profile, links }: {
   transfer?: Omit<Parameters<typeof registerAgentTransferHandlers>[2], "window" | "dialog">;
   links?: boolean;
   profile?: Omit<Parameters<typeof registerProfileHandlers>[2], "window" | "dialog">;
@@ -77,6 +77,7 @@ export function ipcFixture({ store, transfer, projects, templates, teams, workfl
   sessions?: Parameters<typeof registerSessionHandlers>[2];
   sessionRunner?: Parameters<typeof registerSessionHandlers>[3];
   store?: Parameters<typeof registerAgentHandlers>[2];
+  knowledge?: Parameters<typeof registerAgentHandlers>[4];
   projects?: Parameters<typeof registerProjectHandlers>[2];
   templates?: Parameters<typeof registerTemplateHandlers>[2];
   workflowRunner?: Parameters<typeof registerWorkflowHandlers>[3];
@@ -96,7 +97,7 @@ export function ipcFixture({ store, transfer, projects, templates, teams, workfl
   const ipcMain = { handle: vi.fn((channel, handler) => { handlers.set(channel, handler); }) };
   const window = Object.assign(new EventEmitter(), { webContents: contents }) as unknown as BrowserWindow;
   const dialog = { showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })), showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
-  if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog });
+  if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog }, knowledge);
   if (transfer) registerAgentTransferHandlers(ipcMain, contents as unknown as WebContents, { ...transfer, window, dialog });
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects, { window, dialog });
   if (projects) registerEditorHandlers(ipcMain, contents as unknown as WebContents, new ProjectEditorStore(projects));

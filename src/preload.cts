@@ -22,6 +22,17 @@ function validSessionEvent(input: unknown): input is import("./sessions/session.
     && typeof m.createdAt === "string" && Number.isFinite(Date.parse(m.createdAt))
     && (m.failed === undefined || m.failed === true);
 }
+function validKnowledgeEvent(value: unknown): value is import("./agents/knowledge-index.js").KnowledgeBaseEvent {
+  if (!value || typeof value !== "object") return false;
+  const e = value as Record<string, unknown>;
+  if (!validId(e.agentId)) return false;
+  const count = (n: unknown, max = 20_000) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
+  if (["none", "notIndexed", "failed"].includes(e.state as string)) return true;
+  if (e.state === "indexing") return count(e.done, 500) && count(e.total, 500) && (e.done as number) <= (e.total as number);
+  return e.state === "chunked" && count(e.files, 500) && count(e.chunks) && count(e.noText, 500)
+    && count(e.tooLarge, 500) && count(e.error, 500) && (e.noText as number) + (e.tooLarge as number) + (e.error as number) <= (e.files as number)
+    && typeof e.updatedAt === "string" && Number.isFinite(Date.parse(e.updatedAt)) && typeof e.truncated === "boolean";
+}
 const bridge: LoomBridge = {
   links: { open: (url) => ipcRenderer.invoke("links:open", url) },
   editor: {
@@ -62,6 +73,14 @@ const bridge: LoomBridge = {
     chooseKnowledgeBase: (id) => ipcRenderer.invoke("agents:chooseKnowledgeBase", id),
     removeKnowledgeBase: (id) => ipcRenderer.invoke("agents:removeKnowledgeBase", id),
     knowledgeBaseFiles: (id) => ipcRenderer.invoke("agents:knowledgeBaseFiles", id),
+    knowledgeBaseStatus: (id) => ipcRenderer.invoke("agents:knowledgeBaseStatus", id),
+    checkKnowledgeBase: (id) => ipcRenderer.invoke("agents:checkKnowledgeBase", id),
+    reindexKnowledgeBase: (id) => ipcRenderer.invoke("agents:reindexKnowledgeBase", id),
+    onKnowledgeBaseChanged: (callback) => {
+      const listener = (_event: unknown, value: unknown) => { if (validKnowledgeEvent(value)) callback(value); };
+      ipcRenderer.on("agents:knowledgeBaseChanged", listener);
+      return () => { ipcRenderer.removeListener("agents:knowledgeBaseChanged", listener); };
+    },
   },
   projects: {
     list: () => ipcRenderer.invoke("projects:list"),

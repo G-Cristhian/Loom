@@ -1,6 +1,6 @@
 export interface KnowledgeBase { folder: string }
 export type KnowledgeBaseFileType = "txt" | "md" | "pdf" | "docx";
-export interface KnowledgeBaseFile { path: string; size: number; type: KnowledgeBaseFileType }
+export interface KnowledgeBaseFile { path: string; size: number; mtimeMs: number; type: KnowledgeBaseFileType; status?: import("./knowledge-index.js").KnowledgeFileStatus }
 export type KnowledgeBaseListing = { status: "missing" }
   | { status: "ok"; files: KnowledgeBaseFile[]; skipped: number; truncated: boolean };
 

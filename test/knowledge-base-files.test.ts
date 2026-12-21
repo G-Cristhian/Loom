@@ -38,8 +38,8 @@ it("lists nested supported files with sizes and types, skips hidden entries and 
     await fs.symlink(join(root, "missing"), join(root, "broken.md"));
     const read = vi.spyOn(fs, "readFile"), open = vi.spyOn(fs, "open"), stat = vi.spyOn(fs, "lstat");
     expect(await listKnowledgeBaseFiles(root)).toEqual({ status: "ok", files: [
-      { path: "c.DoCx", size: 2, type: "docx" }, { path: "nested/a.MD", size: 2, type: "md" },
-      { path: "nested/deep/b.PDF", size: 2, type: "pdf" }, { path: "z.TXT", size: 2, type: "txt" },
+      { path: "c.DoCx", size: 2, mtimeMs: expect.any(Number), type: "docx" }, { path: "nested/a.MD", size: 2, mtimeMs: expect.any(Number), type: "md" },
+      { path: "nested/deep/b.PDF", size: 2, mtimeMs: expect.any(Number), type: "pdf" }, { path: "z.TXT", size: 2, mtimeMs: expect.any(Number), type: "txt" },
     ], skipped: 2, truncated: false });
     expect(read).not.toHaveBeenCalled(); expect(open).not.toHaveBeenCalled();
     expect(stat.mock.calls.every(([path]) => String(path) === root || String(path).startsWith(root + "/"))).toBe(true);
@@ -68,7 +68,7 @@ it("skips unreadable subfolders and entries but reports root listing failures fo
     ? Promise.reject(Object.assign(new Error(), { code: "EACCES" })) : originalOpen(...args));
   vi.spyOn(fs, "lstat").mockImplementation((...args) => args[0] === inaccessible
     ? Promise.reject(Object.assign(new Error(), { code: "EACCES" })) : originalStat(...args));
-  expect(await listKnowledgeBaseFiles(root)).toEqual({ status: "ok", files: [{ path: "readable.txt", size: 3, type: "txt" }], skipped: 0, truncated: false });
+  expect(await listKnowledgeBaseFiles(root)).toEqual({ status: "ok", files: [{ path: "readable.txt", size: 3, mtimeMs: expect.any(Number), type: "txt" }], skipped: 0, truncated: false });
   vi.mocked(fs.opendir).mockRejectedValueOnce(Object.assign(new Error(), { code: "EACCES" }));
   await expect(listKnowledgeBaseFiles(root)).rejects.toMatchObject({ code: "EACCES" });
 });

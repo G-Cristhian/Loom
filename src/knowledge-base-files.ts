@@ -58,7 +58,7 @@ export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeB
           if (info?.isDirectory()) subfolders.push(path);
           else if (info?.isFile()) {
             const type = knowledgeBaseFileType(path);
-            if (type) result.files.push({ path, size: info.size, type });
+            if (type) result.files.push({ path, size: info.size, mtimeMs: info.mtimeMs, type });
             else result.skipped++;
           }
         }

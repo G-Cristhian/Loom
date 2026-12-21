@@ -1,3 +1,4 @@
+import { parseKnowledgeIndex, type KnowledgeIndex } from "./agents/knowledge-index.js";
 import { S } from "./strings.js";
 import { AgentVersionFiles } from "./agent-version-files.js";
 import { versionEqual, versionState, stateFromVersion, type VersionDetail, type VersionList } from "./agents/agent-versions.js";
@@ -48,6 +49,7 @@ function agentMetadata(agent: AgentMetadata): string {
 export class AgentFileStore extends SafeDirectory {
   private readonly agentsDirectory: string;
   private readonly history: AgentVersionFiles;
+  private readonly knowledgeListeners = new Set<(id: string, folder?: string) => void>();
 
   constructor(root: string, private readonly keychain: Keychain, private readonly home = homedir()) {
     super(root);
@@ -60,10 +62,41 @@ export class AgentFileStore extends SafeDirectory {
     try {
       const agents = await fs.readdir(this.agentsDirectory, { withFileTypes: true });
       await Promise.allSettled(agents.filter((entry) => entry.isDirectory() && validSlugId(entry.name)).map(async (entry) => {
-        const versions = join(this.folder(entry.name), "versions");
-        if ((await this.stat(versions))?.isDirectory()) await this.sweepTemp(versions);
+        for (const name of ["versions", "knowledge"]) {
+          const directory = join(this.folder(entry.name), name);
+          if ((await this.stat(directory))?.isDirectory()) await this.sweepTemp(directory);
+        }
       }));
     } catch { /* Retry interrupted history cleanup on the next startup. */ }
+  }
+
+  onKnowledgeBaseChanged(listener: (id: string, folder?: string) => void): () => void {
+    this.knowledgeListeners.add(listener);
+    return () => { this.knowledgeListeners.delete(listener); };
+  }
+
+  private async resetKnowledge(id: string, folder?: string): Promise<void> {
+    for (const listener of this.knowledgeListeners) listener(id, folder);
+    await this.remove(join(this.folder(id), "knowledge"));
+  }
+
+  readKnowledgeIndex(id: string): Promise<KnowledgeIndex | undefined> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      try { return await this.readJson(join(this.folder(id), "knowledge", "chunks.json"), parseKnowledgeIndex); }
+      catch { return undefined; }
+    });
+  }
+
+  writeKnowledgeIndex(id: string, index: KnowledgeIndex, current: () => boolean): Promise<boolean> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!current() || (await this.readAgent(id))?.knowledgeBase?.folder !== index.folder) return false;
+      const directory = join(this.folder(id), "knowledge");
+      await this.ensureDirectory(directory);
+      await this.replaceFiles(directory, directory, { "chunks.json": json(index) }, { "chunks.json": undefined });
+      return true;
+    });
   }
 
   private folder(id: string): string {
@@ -297,6 +330,9 @@ export class AgentFileStore extends SafeDirectory {
     } finally {
       if (temporary) await this.remove(temporary);
     }
+    if (restore && previous?.knowledgeBase?.folder !== agent.knowledgeBase?.folder) {
+      await this.resetKnowledge(id, agent.knowledgeBase?.folder);
+    }
     // A failed review-marker write leaves the saved settings gated. The key
     // already belongs to the committed settings and must not be rolled back.
     if (reviewing) written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
@@ -366,6 +402,7 @@ export class AgentFileStore extends SafeDirectory {
       const { knowledgeBase: _previous, ...rest } = saved;
       const next = { ...rest, ...(folder === null ? {} : { knowledgeBase: { folder } }) };
       const written = await this.replaceFiles(this.agentsDirectory, this.folder(id), { "agent.json": agentMetadata(next) });
+      await this.resetKnowledge(id, next.knowledgeBase?.folder);
       try {
         await this.history.recordSave(id, versionState(saved), versionState(next), "save");
       } catch { console.warn(S.agents.versions.recordError); }
@@ -379,6 +416,7 @@ export class AgentFileStore extends SafeDirectory {
       const folder = this.folder(id);
       const hadKey = keyReference(parseJson((await this.readFile(join(folder, "backend.json")))?.content));
       await this.removeFolder(this.agentsDirectory, id, async () => {
+        for (const listener of this.knowledgeListeners) listener(id);
         if (hadKey) {
           try { await this.keychain.delete(id); } catch { /* The agent is already hidden. */ }
         }
