@@ -7,10 +7,13 @@ import type { FilePicker } from "./file-picker.js";
 export function registerAgentHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   contents: WebContents,
-  store: Pick<AgentFileStore, "list" | "save" | "delete" | "updateContextFiles" | "readMemory" | "saveMemory">,
+  store: Pick<AgentFileStore, "list" | "save" | "delete" | "updateContextFiles" | "readMemory" | "saveMemory" | "versions" | "version" | "restore">,
   picker: FilePicker,
 ): void {
   const handle = storageHandler(ipcMain, contents);
+  handle("agents:versions", 1, (id) => store.versions(id));
+  handle("agents:version", 2, (id, file) => store.version(id, file));
+  handle("agents:restore", 2, (id, file) => store.restore(id, file));
   handle("agents:list", 0, () => store.list());
   handle("agents:save", [1, 2], (agent, apiKey) => store.save(agent, apiKey));
   handle("agents:delete", 1, (id) => store.delete(id));

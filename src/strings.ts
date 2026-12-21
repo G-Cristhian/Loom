@@ -30,6 +30,30 @@ function scheduleSlotTime(slot: string, now = Date.now()): string {
 
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  agents: {
+    versions: {
+      title: "Version history", count: (count: number) => `Version history (${count})`,
+      loading: "Loading version history...", loadError: "Version history could not be loaded.", retry: "Retry",
+      empty: "No saved versions yet.", skipped: (count: number) => `${count} ${count === 1 ? "version" : "versions"} could not be read.`,
+      changesTitle: "Changes in this version", detailLoading: "Loading changes...", detailError: "This version could not be loaded.",
+      restore: "Restore this version", restoreTitle: "Restore this version?",
+      restoreDescription: "Your current settings are saved as a version first.", restoring: "Restoring...",
+      restored: "Restored.", restoreError: "This version could not be restored.", close: "Close", cancel: "Cancel",
+      reasons: { save: "Saved", restore: "Restored", import: "Imported", before: "Before history" },
+      first: "First saved version.", beforeHistory: "Settings before version history started.",
+      restoredFrom: (date: string) => `Restored the version from ${date}.`, unchanged: "No settings changed.",
+      noPrevious: "There is no earlier saved version to compare.",
+      change: { changed: (label: string) => `Changed ${label}`, added: (label: string) => `Added ${label}`, removed: (label: string) => `Removed ${label}` },
+      more: (count: number) => ` and ${count} more.`,
+      items: { skills: (count: number) => `${count} ${count === 1 ? "skill" : "skills"}`, pinnedFiles: (count: number) => `${count} pinned ${count === 1 ? "file" : "files"}` },
+      fields: { name: "name", role: "role", color: "color", backend: "backend", model: "model", skills: "skills", pinnedFiles: "pinned files",
+        memory: "memory", seed: "memory seed", enabled: "enabled", permission: "permission", directory: "directory", commands: "allowed terminal commands" },
+      memoryCategory: (category: string) => `Memory: ${category}`, toolSetting: (tool: string, setting: string) => `${tool}: ${setting}`,
+      customTool: (name: string) => `custom tool ${name}`, enabled: "Enabled", disabled: "Disabled",
+      removed: "Removed:", added: "Added:", previous: "Previous", saved: "Saved",
+      tooLarge: "These texts are too large for a line diff. Both texts are shown below.",
+    },
+  },
   transfer: {
     exportAgent: "Export agent", exportAll: "Export agents and workflows", exportConfirm: "Choose export file",
     exportTitle: "Export agents", exporting: "Exporting...", exportError: "The agents could not be exported. Try again.",

@@ -8,7 +8,7 @@ function fixture() {
   const store = { list: vi.fn(async () => [project]), create: vi.fn(async () => project),
     update: vi.fn(async () => project), setAgents: vi.fn(async () => project), delete: vi.fn(async () => {}),
     updateContextFiles: vi.fn(async () => project) };
-  const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}),
+  const agents = { versions: vi.fn(), version: vi.fn(), restore: vi.fn(), list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}),
     updateContextFiles: vi.fn(async () => savedAgent()),
     readMemory: vi.fn(async () => ({ text: "", overLimit: false })), saveMemory: vi.fn(async () => {}) };
   return { ...ipcFixture({ store: agents, projects: store }), project, store };

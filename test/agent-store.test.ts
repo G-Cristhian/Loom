@@ -107,18 +107,12 @@ it("returns the saved agent and retains the replacement key when metadata readin
   const agent = await store.save(draft(), "old-key");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-11T12:00:00.000Z"));
-  const readFile = fs.readFile;
-  let contentRead = false;
-  vi.spyOn(fs, "readFile").mockImplementation(async (...args) => {
-    const content = await readFile(...args);
-    // Memory is the last uncached configuration read before a no-op file commit.
-    if (String(args[0]) === path(agent.id, "memory/config.json")) contentRead = true;
-    return content;
-  });
+  let identityStats = 0;
   const lstat = fs.lstat;
   let metadataFailed = false;
   vi.spyOn(fs, "lstat").mockImplementation(async (...args) => {
-    if (contentRead && String(args[0]) === path(agent.id, "identity.json")) {
+    // Read snapshot, stage settings, then collect display metadata.
+    if (String(args[0]) === path(agent.id, "identity.json") && ++identityStats === 3) {
       metadataFailed = true;
       throw new Error("Metadata unavailable");
     }
@@ -271,8 +265,9 @@ it("updates only changed files via temp-file renames and keeps the folder and cr
   const updated = { ...agentInput(agent), identity: { ...agent.identity, name: "New name" }, createdAt: "2020-01-01" };
   const result = await store.save(updated);
   expect(result).toEqual({ ...updated, contextFiles: agent.contextFiles, createdAt: agent.createdAt, updatedAt: expect.any(String), folder: path(agent.id) });
-  expect(write).toHaveBeenCalledTimes(1);
-  expect(rename).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(".tmp-"), path(agent.id, "identity.json"));
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(rename).toHaveBeenNthCalledWith(1, expect.stringContaining(".tmp-"), path(agent.id, "identity.json"));
+  expect(rename.mock.calls[1][1]).toContain(path(agent.id, "versions/"));
   expect(await fs.readdir(join(root, "agents"))).toEqual([agent.id]);
   for (const [index, file] of files.entries()) {
     if (file !== "identity.json") expect((await fs.stat(path(agent.id, file))).mtimeMs).toBe(timestamps[index]);
@@ -431,8 +426,10 @@ it.each([
   const write = vi.spyOn(fs, "writeFile");
   const result = await store.save(agentInput(saved));
   expect(result).toEqual({ ...saved, updatedAt: expect.any(String) });
-  expect(rename).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(".tmp-"), path(saved.id, file));
-  expect(write).toHaveBeenCalledTimes(1);
+  expect(rename).toHaveBeenCalledTimes(2);
+  expect(rename).toHaveBeenNthCalledWith(1, expect.stringContaining(".tmp-"), path(saved.id, file));
+  expect(rename.mock.calls[1][1]).toContain(path(saved.id, "versions/"));
+  expect(write).toHaveBeenCalledTimes(2);
   expect(await store.list()).toMatchObject([agentInput(result)]);
 });
 
@@ -559,10 +556,12 @@ it("stages every changed file before publishing any of them and publishes backen
   const write = vi.spyOn(fs, "writeFile");
   const rename = vi.spyOn(fs, "rename");
   const updated = await store.save(changed, "secret");
-  expect(write).toHaveBeenCalledTimes(3);
-  expect(rename).toHaveBeenCalledTimes(3);
-  expect(Math.max(...write.mock.invocationCallOrder)).toBeLessThan(Math.min(...rename.mock.invocationCallOrder));
-  expect(rename.mock.calls.at(-1)?.[1]).toBe(path(saved.id, "backend.json"));
+  expect(write).toHaveBeenCalledTimes(4);
+  expect(rename).toHaveBeenCalledTimes(4);
+  expect(Math.max(...write.mock.invocationCallOrder.slice(0, 3))).toBeLessThan(Math.min(...rename.mock.invocationCallOrder.slice(0, 3)));
+  expect(rename.mock.calls[2][1]).toBe(path(saved.id, "backend.json"));
+  expect(write.mock.invocationCallOrder[3]).toBeGreaterThan(rename.mock.invocationCallOrder[2]);
+  expect(rename.mock.calls[3][1]).toContain(path(saved.id, "versions/"));
   expect(await store.list()).toMatchObject([agentInput(updated)]);
 });
 

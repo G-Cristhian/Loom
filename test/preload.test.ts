@@ -249,7 +249,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.delete(project.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     expect(await fs.readdir(join(root, "projects"))).toEqual([]);
-    expect(Object.keys(bridge.agents)).toEqual(["export", "pickImport", "previewImport", "import", "list", "save", "delete", "readMemory", "saveMemory", "addContextFiles", "removeContextFile"]);
+    expect(Object.keys(bridge.agents)).toEqual(["versions", "version", "restore", "export", "pickImport", "previewImport", "import", "list", "save", "delete", "readMemory", "saveMemory", "addContextFiles", "removeContextFile"]);
     expect(await bridge.agents.export(null)).toMatchObject({ ok: true, value: { canceled: true } });
     expect(await bridge.agents.pickImport()).toEqual({ ok: true, value: { canceled: true } });
     expect(await bridge.agents.previewImport("{")).toMatchObject({ ok: true, value: { ok: false, errors: [S.transfer.invalidJson] } });
@@ -264,6 +264,12 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.agents.saveMemory("missing", "text")).toEqual({ ok: false, code: "invalid" });
     expect(saved.ok).toBe(true);
     if (!saved.ok) throw new Error("Save failed");
+    const history = await bridge.agents.versions(saved.value.id);
+    expect(history).toMatchObject({ ok: true, value: { skipped: 0, versions: [{ reason: "save" }] } });
+    if (!history.ok) throw new Error("History failed");
+    const firstVersion = history.value.versions[0].file;
+    expect(await bridge.agents.version(saved.value.id, firstVersion)).toMatchObject({ ok: true, value: { changes: [] } });
+    expect(await bridge.agents.restore(saved.value.id, firstVersion)).toMatchObject({ ok: true, value: { id: saved.value.id, hasApiKey: true } });
     expect(saved.value.id).toBe("ada");
     expect(saved.value.hasApiKey).toBe(true);
     dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [executable] });
