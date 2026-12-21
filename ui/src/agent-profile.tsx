@@ -95,7 +95,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
       <ProfileCard title={S.contextFiles.title}><ContextFileList scope="agent" id={agent.id} paths={agent.contextFiles}
         onAdd={async () => onSaved(await addContextFiles(agent.id))}
         onRemove={async (path) => onSaved(await removeContextFile(agent.id, path))} /></ProfileCard>
-      <ProfileCard title={S.knowledgeBase.title}><KnowledgeBase key={agent.id} agent={agent} onSaved={onSaved} /></ProfileCard>
+      <ProfileCard title={S.knowledgeBase.title}><KnowledgeBase agent={agent} onSaved={onSaved} /></ProfileCard>
       <ProfileCard title={S.builder.sections.skills}>
         {agent.skills.length ? <ul className="profile-tags">{agent.skills.map((skill) => <li key={skill}><Badge>{S.skills.names[skill]}</Badge></li>)}</ul>
           : <Hint>{S.skills.empty}</Hint>}

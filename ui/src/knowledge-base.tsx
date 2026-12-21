@@ -6,7 +6,7 @@ import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { ConfirmDialog } from "./delete-confirmation";
 import { request } from "./lib/bridge-request";
-import { Hint } from "./shared";
+import { Hint, RetryHint } from "./shared";
 
 const text = S.knowledgeBase;
 export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: (saved: SavedAgent) => void }) {
@@ -22,6 +22,7 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
   const active = useRef(true);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
+  const statusElement = useRef<HTMLParagraphElement>(null);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => {
     let cancelled = false;
@@ -30,7 +31,12 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
       if (!cancelled) setListing(value);
     }).catch(() => { if (!cancelled) setLoadError(true); });
     return () => { cancelled = true; };
-  }, [agent.id, folder, retry]);
+  }, [folder, retry]);
+
+  function retryListing() {
+    statusElement.current?.focus();
+    setRetry((value) => value + 1);
+  }
 
   async function change(remove = false) {
     if (pending.current) return;
@@ -63,10 +69,8 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
       {folder && <Button ref={removeButton} type="button" variant="outline" size="sm" disabled={busy}
         onClick={() => { setError(undefined); setConfirm(true); }}>{text.remove}</Button>}
     </div>
-    {folder && (loadError ? <div>
-      <Hint error>{text.loadError}</Hint>
-      <Button type="button" variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>{text.retry}</Button>
-    </div> : !listing ? <Hint>{text.loading}</Hint> : listing.status === "missing" ? <Hint>{text.missing}</Hint> : <>
+    {folder && (loadError ? <RetryHint size="sm" onRetry={retryListing}>{text.loadError}</RetryHint>
+      : !listing ? null : listing.status === "missing" ? <RetryHint size="sm" onRetry={retryListing}>{text.missing}</RetryHint> : <>
       {listing.files.length ? <ul className="min-w-0">{listing.files.map((file) => <li key={file.path} className="flex min-w-0 flex-wrap items-center gap-2 py-1">
         <span className="mono min-w-0 flex-1 break-all">{file.path}</span>
         <span className="hint">{text.types[file.type]}</span><span className="hint">{text.size(file.size)}</span>
@@ -75,7 +79,9 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
       {listing.truncated && <Hint>{listing.files.length >= MAX_KNOWLEDGE_BASE_FILES ? text.truncated : text.visitLimit}</Hint>}
     </>)}
     {error && !confirm && <Hint error>{error}</Hint>}
-    <p role="status" aria-live="polite" className="hint">{status}</p>
+    <p ref={statusElement} tabIndex={-1} role="status" aria-live="polite" className="hint">
+      {folder && !listing && !loadError ? text.loading : status}
+    </p>
     <ConfirmDialog open={confirm} title={text.removeTitle} description={text.removeDescription}
       confirmLabel={text.remove} cancelLabel={text.cancel} busy={busy} error={error}
       onClose={() => { setConfirm(false); setError(undefined); }} onConfirm={() => void change(true)}

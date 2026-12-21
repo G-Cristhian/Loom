@@ -16,7 +16,7 @@ export function normalizeKnowledgeBase(value: unknown): KnowledgeBase | undefine
   return validKnowledgeBaseFolder(folder) ? { folder } : undefined;
 }
 
-/** Enumerates metadata only. Directory streams bound memory even in a huge folder. */
+/** Enumerates metadata only. The entry cap bounds buffered names and file metadata. */
 export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeBaseListing> {
   if (!validKnowledgeBaseFolder(folder)) throw new StorageError("invalid");
   // A trailing separator must not make lstat follow a symlink at the root.
@@ -30,6 +30,8 @@ export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeB
   const result: Extract<KnowledgeBaseListing, { status: "ok" }> = { status: "ok", files: [], skipped: 0, truncated: false };
   const pending = [""];
   let visited = 0;
+  // Buffer each directory before sorting, but never consume more than the cap
+  // plus one entry to establish whether there is actually more to visit.
   while (pending.length && !result.truncated) {
     const relative = pending.pop()!;
     const directory = join(folder, relative);
@@ -39,24 +41,30 @@ export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeB
         if (!relative) return { status: "missing" };
         continue;
       }
-      const entries = await fs.opendir(directory);
-      for await (const entry of entries) {
+      const names: string[] = [];
+      for await (const entry of await fs.opendir(directory)) {
+        if (visited === MAX_KNOWLEDGE_BASE_ENTRIES) {
+          result.truncated = true;
+          break;
+        }
         visited++;
-        if (!entry.name.startsWith(".")) {
-          const path = relative ? `${relative}/${entry.name}` : entry.name;
+        names.push(entry.name);
+      }
+      const subfolders: string[] = [];
+      for (const name of names.sort()) {
+        if (!name.startsWith(".")) {
+          const path = relative ? `${relative}/${name}` : name;
           const info = await fs.lstat(join(folder, path)).catch(() => undefined);
-          if (info?.isDirectory()) pending.push(path);
+          if (info?.isDirectory()) subfolders.push(path);
           else if (info?.isFile()) {
             const type = knowledgeBaseFileType(path);
             if (type) result.files.push({ path, size: info.size, type });
             else result.skipped++;
           }
         }
-        if (result.files.length >= MAX_KNOWLEDGE_BASE_FILES || visited >= MAX_KNOWLEDGE_BASE_ENTRIES) {
-          result.truncated = true;
-          break;
-        }
       }
+      // Files in this directory are listed first, then subfolders in name order.
+      pending.push(...subfolders.reverse());
     } catch (error) {
       // A failure at the root is shown with Retry. Unreadable subfolders are skipped.
       if (!relative) {
@@ -66,5 +74,11 @@ export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeB
     }
   }
   result.files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  // A root file can sort after a nested file, so select only after sorting all
+  // candidates within the entry budget. Exactly the file limit is not truncated.
+  if (result.files.length > MAX_KNOWLEDGE_BASE_FILES) {
+    result.files.length = MAX_KNOWLEDGE_BASE_FILES;
+    result.truncated = true;
+  }
   return result;
 }

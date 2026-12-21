@@ -1,4 +1,5 @@
 import { SESSION_SEARCH_LIMIT } from "./sessions/session-search.js";
+import { MAX_KNOWLEDGE_BASE_FILES } from "./agents/knowledge-base.js";
 
 // Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
 export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
@@ -50,7 +51,7 @@ export const S = {
       change: { changed: (label: string) => `Changed ${label}`, added: (label: string) => `Added ${label}`, removed: (label: string) => `Removed ${label}` },
       more: (count: number) => ` and ${count} more.`,
       items: { skills: (count: number) => `${count} ${count === 1 ? "skill" : "skills"}`, pinnedFiles: (count: number) => `${count} pinned ${count === 1 ? "file" : "files"}` },
-      fields: { name: "name", role: "role", color: "color", backend: "backend", model: "model", skills: "skills", pinnedFiles: "pinned files",
+      fields: { name: "name", role: "role", color: "color", backend: "backend", model: "model", skills: "skills", pinnedFiles: "pinned files", knowledgeBase: "knowledge base folder",
         memory: "memory", seed: "memory seed", enabled: "enabled", permission: "permission", directory: "directory", commands: "allowed terminal commands" },
       memoryCategory: (category: string) => `Memory: ${category}`, toolSetting: (tool: string, setting: string) => `${tool}: ${setting}`,
       customTool: (name: string) => `custom tool ${name}`, enabled: "Enabled", disabled: "Disabled",
@@ -365,14 +366,14 @@ export const S = {
     replaceDescription: "The template will replace what you've typed.", replace: "Replace", keep: "Keep my message",
   },
   knowledgeBase: {
-    title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel", retry: "Retry",
+    title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel",
     hint: "These files will be searchable by the agent once indexing is added. Supported types are TXT, Markdown, PDF and Word (.docx).",
-    dialogTitle: "Choose a knowledge base folder", versionLabel: "Knowledge base folder",
+    dialogTitle: "Choose a knowledge base folder",
     notIndexed: "Not indexed", loading: "The files in this folder are being listed.",
     empty: "No supported files in this folder.",
     missing: "This folder can't be found. It may have been moved or deleted.",
     skipped: (count: number) => `${count} other ${count === 1 ? "file was" : "files were"} skipped.`,
-    truncated: "Showing the first 500 files.", visitLimit: "This folder is too large to list completely.",
+    truncated: `Showing the first ${MAX_KNOWLEDGE_BASE_FILES} files.`, visitLimit: "This folder is too large to list completely.",
     loadError: "The files in this folder could not be listed.",
     chooseError: "The folder could not be saved. Try again.", removeError: "The folder could not be removed. Try again.",
     removeTitle: "Remove the knowledge base folder?",

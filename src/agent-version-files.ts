@@ -9,7 +9,7 @@ import { record, recoverAgent } from "./agents/agent-validation.js";
 import { agentDraft } from "./agents/agent.js";
 import { validateContextFiles } from "./context-files.js";
 import { normalizeKnowledgeBase } from "./knowledge-base-files.js";
-import { versionChanges, versionEqual, versionState, versionSummary, type AgentVersion, type VersionDetail, type VersionList, type VersionReason, type VersionState } from "./agents/agent-versions.js";
+import { versionChanges, versionEqual, stateFromVersion, versionSummary, type AgentVersion, type VersionDetail, type VersionList, type VersionReason, type VersionState } from "./agents/agent-versions.js";
 
 export const VERSION_LIMIT = 50;
 export function validVersionFile(file: unknown): file is string {
@@ -111,7 +111,7 @@ export class AgentVersionFiles extends SafeDirectory {
   async preserveCurrent(id: string, current: VersionState): Promise<void> {
     const { versions } = await this.read(id, true);
     const latest = versions.at(-1)?.version;
-    if (!latest || !versionEqual(versionState({ ...latest.agent, contextFiles: latest.contextFiles, knowledgeBase: latest.knowledgeBase }), current)) {
+    if (!latest || !versionEqual(stateFromVersion(latest), current)) {
       await this.append(id, current, latest ? "save" : "before");
     }
   }

@@ -12,7 +12,6 @@ afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: tru
 
 it.each([
   ["notes.txt", "txt"], ["nested/NOTES.Md", "md"], ["a.PDF", "pdf"], ["b.DoCx", "docx"],
-  [".hidden.md", undefined], [".hidden/notes.txt", undefined], ["a/.hidden/file.pdf", undefined],
   ["notes.doc", undefined], ["a.png", undefined], ["txt", undefined], ["notes.md.exe", undefined],
 ])("classifies the relative path %s without filesystem access", (path, type) => {
   expect(knowledgeBaseFileType(path!)).toBe(type);
@@ -74,29 +73,63 @@ it("skips unreadable subfolders and entries but reports root listing failures fo
   await expect(listKnowledgeBaseFiles(root)).rejects.toMatchObject({ code: "EACCES" });
 });
 
-it("stops at 500 files and closes the directory stream", async () => {
-  await Promise.all(Array.from({ length: MAX_KNOWLEDGE_BASE_FILES + 5 }, (_, i) => fs.writeFile(join(root, `${i}.txt`), "")));
+it.each([MAX_KNOWLEDGE_BASE_FILES, MAX_KNOWLEDGE_BASE_FILES + 1])("lists %i supported files with truncation only for an extra file and closes streams", async (count) => {
+  const paths = Array.from({ length: count }, (_, i) => `${i}.txt`);
+  await Promise.all(paths.map((path) => fs.writeFile(join(root, path), "")));
+  await fs.writeFile(join(root, "unsupported.png"), "");
+  await fs.writeFile(join(root, ".hidden.md"), "");
+  await fs.mkdir(join(root, "empty"));
   const original = fs.opendir.bind(fs);
   const directories: Dir[] = [];
   vi.spyOn(fs, "opendir").mockImplementation(async (...args) => { const dir = await original(...args); directories.push(dir); return dir; });
   const result = await listKnowledgeBaseFiles(root);
   expect(result.status).toBe("ok");
   if (result.status !== "ok") throw new Error("Listing failed");
-  expect(result.files).toHaveLength(500); expect(result.truncated).toBe(true);
-  expect(result.files.map((file) => file.path)).toEqual(result.files.map((file) => file.path).sort());
-  await expect(directories[0].read()).rejects.toMatchObject({ code: "ERR_DIR_CLOSED" });
+  expect(result.files).toHaveLength(MAX_KNOWLEDGE_BASE_FILES); expect(result.truncated).toBe(count > MAX_KNOWLEDGE_BASE_FILES);
+  expect(result.files.map((file) => file.path)).toEqual(paths.sort().slice(0, MAX_KNOWLEDGE_BASE_FILES));
+  expect(result.skipped).toBe(1);
+  for (const directory of directories) await expect(directory.read()).rejects.toMatchObject({ code: "ERR_DIR_CLOSED" });
 });
 
-it("bounds every visited entry, including hidden names, and stops consuming the stream", async () => {
+it("visits sorted sibling subfolders and keeps the first 500 paths when the later folder is large", async () => {
+  // Create the later directory first so neither creation nor stack order decides the subset.
+  await fs.mkdir(join(root, "z"));
+  await fs.mkdir(join(root, "Upper", "deep"), { recursive: true });
+  await fs.mkdir(join(root, "alpha"));
+  const paths = ["zz.txt", "Upper/first.md", "Upper/deep/note.md", "alpha/note.md",
+    ...Array.from({ length: MAX_KNOWLEDGE_BASE_FILES + 1 }, (_, i) => `z/${i}.txt`)];
+  await Promise.all(paths.map((path) => fs.writeFile(join(root, path), "")));
+  const open = vi.spyOn(fs, "opendir");
+  const result = await listKnowledgeBaseFiles(root);
+  expect(result.status).toBe("ok");
+  if (result.status !== "ok") throw new Error("Listing failed");
+  expect(result.files.map((file) => file.path)).toEqual(paths.sort().slice(0, MAX_KNOWLEDGE_BASE_FILES));
+  expect(result.truncated).toBe(true);
+  expect(open.mock.calls.map(([path]) => path)).toEqual([root, join(root, "Upper"), join(root, "Upper", "deep"), join(root, "alpha"), join(root, "z")]);
+});
+
+it.each([MAX_KNOWLEDGE_BASE_ENTRIES, MAX_KNOWLEDGE_BASE_ENTRIES + 1, MAX_KNOWLEDGE_BASE_ENTRIES + 10])(
+  "bounds %i entries, including hidden names, and looks ahead only once for truncation", async (count) => {
   let visited = 0, closed = false;
   const stream = { async *[Symbol.asyncIterator]() {
     try {
-      for (let i = 0; i < MAX_KNOWLEDGE_BASE_ENTRIES + 1; i++) { visited++; yield { name: `.hidden-${i}` }; }
+      for (let i = 0; i < count; i++) { visited++; yield { name: `.hidden-${i}` }; }
     } finally { closed = true; }
   } } as unknown as Dir;
   vi.spyOn(fs, "opendir").mockResolvedValueOnce(stream);
-  expect(await listKnowledgeBaseFiles(root)).toEqual({ status: "ok", files: [], skipped: 0, truncated: true });
-  expect(visited).toBe(MAX_KNOWLEDGE_BASE_ENTRIES); expect(closed).toBe(true);
+  expect(await listKnowledgeBaseFiles(root)).toEqual({ status: "ok", files: [], skipped: 0, truncated: count > MAX_KNOWLEDGE_BASE_ENTRIES });
+  expect(visited).toBe(Math.min(count, MAX_KNOWLEDGE_BASE_ENTRIES + 1)); expect(closed).toBe(true);
+});
+
+it.each([false, true])("checks pending subfolders for an extra entry at the visit cap: %s", async (extra) => {
+  await fs.mkdir(join(root, "nested"));
+  if (extra) await fs.writeFile(join(root, "nested", "note.md"), "");
+  const stream = { async *[Symbol.asyncIterator]() {
+    yield { name: "nested" };
+    for (let i = 1; i < MAX_KNOWLEDGE_BASE_ENTRIES; i++) yield { name: `.hidden-${i}` };
+  } } as unknown as Dir;
+  vi.spyOn(fs, "opendir").mockResolvedValueOnce(stream);
+  expect(await listKnowledgeBaseFiles(root)).toEqual({ status: "ok", files: [], skipped: 0, truncated: extra });
 });
 
 it("rejects an arbitrary relative or network path before touching the filesystem", async () => {

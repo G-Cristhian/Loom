@@ -75,11 +75,17 @@ it("reports a visit limit without claiming an empty folder or 500 displayed file
   expect(card().queryByText(text.empty)).toBeNull(); expect(card().queryByText(text.truncated)).toBeNull();
 });
 
-it("shows the missing-folder message with Change folder and Remove", async () => {
+it("shows the missing-folder message and retries after the folder is restored, keeping focus", async () => {
   const f = await fixture(true); await fs.rmdir(f.folder); await f.open();
   expect(await card().findByText(text.missing)).toBeTruthy(); expect(card().getByText(f.folder)).toBeTruthy();
   expect(card().getByRole("button", { name: text.change })).toBeTruthy(); expect(card().getByRole("button", { name: text.remove })).toBeTruthy();
   expect(card().getByText(text.notIndexed)).toBeTruthy(); expect(card().queryByText(text.empty)).toBeNull();
+  await fs.mkdir(f.folder);
+  await f.user.click(card().getByRole("button", { name: S.common.retry }));
+  expect(await card().findByText(text.empty)).toBeTruthy();
+  expect(document.activeElement).toBe(card().getByRole("status"));
+  expect(card().queryByRole("button", { name: S.common.retry })).toBeNull();
+  expect(f.knowledgeBaseFiles).toHaveBeenCalledTimes(2);
 });
 
 it("shows loading, then a safe listing error and a working Retry", async () => {
@@ -89,8 +95,16 @@ it("shows loading, then a safe listing error and a working Retry", async () => {
   await f.open(); expect(card().getByText(text.loading)).toBeTruthy(); expect(card().queryByText(text.empty)).toBeNull();
   await act(async () => pending.resolve({ ok: false, code: "storage" }));
   expect(card().getByRole("alert").textContent).toBe(text.loadError); expect(card().queryByText(text.loading)).toBeNull();
-  await f.user.click(card().getByRole("button", { name: text.retry }));
+  const retried = deferred<StorageResult<KnowledgeBaseListing>>();
+  f.knowledgeBaseFiles.mockReturnValueOnce(retried.promise);
+  card().getByRole("button", { name: S.common.retry }).focus();
+  await f.user.keyboard("{Enter}");
+  expect(card().getByRole("status").textContent).toBe(text.loading);
+  expect(document.activeElement).toBe(card().getByRole("status"));
+  expect(card().queryByRole("button", { name: S.common.retry })).toBeNull();
+  await act(async () => retried.resolve({ ok: true, value: { status: "ok", files: [], skipped: 0, truncated: false } }));
   expect(await card().findByText(text.empty)).toBeTruthy(); expect(card().queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(card().getByRole("status"));
   expect(f.knowledgeBaseFiles).toHaveBeenCalledTimes(2);
 });
 

@@ -28,6 +28,10 @@ export function versionState(agent: AgentDraft & Pick<SavedAgent, "contextFiles"
   return { agent: agentDraft(agent), contextFiles: agent.contextFiles, ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}) };
 }
 
+export function stateFromVersion(version: VersionState): VersionState {
+  return versionState({ ...version.agent, contextFiles: version.contextFiles, knowledgeBase: version.knowledgeBase });
+}
+
 // Object property order is not a settings change. Array order is retained.
 export function versionEqual(left: unknown, right: unknown): boolean {
   if (left === right) return true;
@@ -85,7 +89,10 @@ export function versionChanges(older: VersionState, newer: VersionState, include
       before: left, after: right, ...(includeDiff ? { diff: lineDiff(left, right) } : {}) });
   }
   collection("pinnedFiles", older.contextFiles, newer.contextFiles);
-  field("knowledgeBase", S.knowledgeBase.versionLabel, older.knowledgeBase?.folder ?? "", newer.knowledgeBase?.folder ?? "");
+  const before = older.knowledgeBase?.folder ?? "", after = newer.knowledgeBase?.folder ?? "";
+  if (before && after) field("knowledgeBase", text.fields.knowledgeBase, before, after);
+  else if (before !== after) changes.push({ field: "knowledgeBase", label: text.fields.knowledgeBase,
+    kind: after ? "added" : "removed", before, after });
   return changes;
 }
 

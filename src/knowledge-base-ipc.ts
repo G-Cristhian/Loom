@@ -1,6 +1,7 @@
+import fs from "node:fs/promises";
 import type { AgentFileStore } from "./agent-files.js";
 import type { FilePicker } from "./file-picker.js";
-import { listKnowledgeBaseFiles } from "./knowledge-base-files.js";
+import { listKnowledgeBaseFiles, validKnowledgeBaseFolder } from "./knowledge-base-files.js";
 import type { storageHandler } from "./storage-ipc.js";
 import { StorageError } from "./storage-result.js";
 import { S } from "./strings.js";
@@ -19,11 +20,12 @@ export function registerKnowledgeBaseActions(handle: ReturnType<typeof storageHa
     const result = await picker.dialog.showOpenDialog(picker.window, {
       title: S.knowledgeBase.dialogTitle, properties: ["openDirectory"],
     });
-    if (result.canceled) return saved;
-    return store.setKnowledgeBase(id, result.filePaths[0]);
+    if (result.canceled || !result.filePaths.length) return saved;
+    const folder = result.filePaths[0];
+    if (!validKnowledgeBaseFolder(folder)) throw new StorageError("invalid");
+    return store.setKnowledgeBase(id, await fs.realpath(folder));
   });
   handle("agents:removeKnowledgeBase", 1, async (id) => {
-    await agent(id);
     return store.setKnowledgeBase(id, null);
   });
   handle("agents:knowledgeBaseFiles", 1, async (id) => {

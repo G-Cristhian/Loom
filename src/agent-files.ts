@@ -1,6 +1,6 @@
 import { S } from "./strings.js";
 import { AgentVersionFiles } from "./agent-version-files.js";
-import { versionEqual, versionState, type VersionDetail, type VersionList } from "./agents/agent-versions.js";
+import { versionEqual, versionState, stateFromVersion, type VersionDetail, type VersionList } from "./agents/agent-versions.js";
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { join, sep } from "node:path";
@@ -36,12 +36,8 @@ function createdAt(identity: unknown): string {
   const value = record(identity).createdAt;
   return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : new Date(0).toISOString();
 }
-function needsReview(raw: string | undefined): boolean {
-  const metadata = parseJson(raw);
+function needsReview(metadata: unknown): boolean {
   return metadata === null || typeof metadata !== "object" || Array.isArray(metadata) || record(metadata).imported === true;
-}
-function contextPaths(raw: string | undefined): string[] {
-  return normalizeContextFiles(record(parseJson(raw)).contextFiles);
 }
 type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported">;
 function agentMetadata(agent: AgentMetadata): string {
@@ -99,9 +95,10 @@ export class AgentFileStore extends SafeDirectory {
   }
 
   private agentFromFiles(id: string, files: (AgentFile | undefined)[]): SavedAgent | null {
-    const [identityRaw, backendRaw, config, skills, tools, memory, metadata] = files.map((file) => file?.content);
-    const contextFiles = contextPaths(metadata);
-    const knowledgeBase = normalizeKnowledgeBase(record(parseJson(metadata)).knowledgeBase);
+    const [identityRaw, backendRaw, config, skills, tools, memory, metadataRaw] = files.map((file) => file?.content);
+    const metadata = parseJson(metadataRaw);
+    const contextFiles = normalizeContextFiles(record(metadata).contextFiles);
+    const knowledgeBase = normalizeKnowledgeBase(record(metadata).knowledgeBase);
     const identity = parseJson(identityRaw);
     const backend = parseJson(backendRaw);
     const harness = config === undefined ? undefined : configToHarness(config);
@@ -253,13 +250,14 @@ export class AgentFileStore extends SafeDirectory {
       for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
     }
     const hadKey = keyReference(parseJson(current["backend.json"]));
-    const reviewing = !transfer && !restore && updating && needsReview(current["agent.json"]);
+    const metadata = parseJson(current["agent.json"]);
+    const reviewing = !transfer && !restore && updating && needsReview(metadata);
     const knowledgeBase = restore ? restore.knowledgeBase : previous?.knowledgeBase;
     const agent: Agent & AgentMetadata = {
       ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
       backend: backendFor(input.backend.id, input.backend.model),
       hasApiKey: !!apiKey || hadKey,
-      contextFiles: restore?.contextFiles ?? transfer?.contextFiles ?? contextPaths(current["agent.json"]),
+      contextFiles: restore?.contextFiles ?? transfer?.contextFiles ?? normalizeContextFiles(record(metadata).contextFiles),
       ...(knowledgeBase ? { knowledgeBase } : {}),
       ...(transfer || (restore && previous?.imported) ? { imported: true as const } : {}),
     };
@@ -335,7 +333,7 @@ export class AgentFileStore extends SafeDirectory {
       // Strict update validation needs createdAt and hasApiKey from the current agent, not the snapshot.
       const input = { ...agentDraft(version.agent), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey };
       if (!validAgentInput(input)) throw new StorageError("invalid");
-      if (versionEqual(versionState(current), versionState({ ...version.agent, contextFiles: version.contextFiles, knowledgeBase: version.knowledgeBase }))) return current;
+      if (versionEqual(versionState(current), stateFromVersion(version))) return current;
       await this.history.preserveCurrent(current.id, versionState(current));
       return this.saveQueued(input,
         undefined, undefined, { restoredFrom: version.savedAt, contextFiles: version.contextFiles, knowledgeBase: version.knowledgeBase });

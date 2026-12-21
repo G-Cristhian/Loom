@@ -17,10 +17,12 @@ const channels = ["chooseKnowledgeBase", "removeKnowledgeBase", "knowledgeBaseFi
 it.each(channels)("validates the id and argument count for %s before opening a dialog or listing files", async (channel) => {
   const f = ipcFixture({ store });
   const list = vi.spyOn(fs, "opendir"), change = vi.spyOn(store, "setKnowledgeBase");
+  const write = vi.spyOn(fs, "writeFile");
   for (const args of [[], [null], ["../bad"], [["ada"]], ["missing"], ["ada", root]]) {
     expect(await f.invoke(`agents:${channel}`, ...args)).toEqual({ ok: false, code: "invalid" });
   }
-  expect(f.dialog.showOpenDialog).not.toHaveBeenCalled(); expect(list).not.toHaveBeenCalled(); expect(change).not.toHaveBeenCalled();
+  expect(f.dialog.showOpenDialog).not.toHaveBeenCalled(); expect(list).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
+  if (channel !== "removeKnowledgeBase") expect(change).not.toHaveBeenCalled();
 });
 
 it.each(["sender", "frame", "destroyed"])("rejects requests from an untrusted %s", async (kind) => {
@@ -50,21 +52,40 @@ it("opens a directory dialog, saves the selected path, lists metadata and remove
   expect(await fs.readFile(join(folder, "note.md"), "utf8")).toBe("abc");
 });
 
-it.each([false, true])("cancel returns the unchanged agent with an existing folder: %s", async (hasFolder) => {
+it.each([
+  { hasFolder: false, canceled: true }, { hasFolder: true, canceled: true },
+  { hasFolder: false, canceled: false }, { hasFolder: true, canceled: false },
+])("cancel or empty selection returns the unchanged agent: %j", async ({ hasFolder, canceled }) => {
   if (hasFolder) await store.setKnowledgeBase("ada", join(root, "docs"));
   const f = ipcFixture({ store });
   const before = await store.get("ada"), history = await store.versions("ada");
   const write = vi.spyOn(fs, "writeFile");
-  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [root] });
+  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled, filePaths: canceled ? [root] : [] });
   expect(await f.invoke("agents:chooseKnowledgeBase", "ada")).toEqual({ ok: true, value: before });
   expect(write).not.toHaveBeenCalled(); expect(await store.versions("ada")).toEqual(history);
 });
 
-it.each([[], ["relative"], ["//host/share"], ["/bad\0path"]])("validates picked paths %# in main", async (...filePaths) => {
+it.each([["relative"], ["//host/share"], ["/bad\0path"]])("validates picked paths %# in main", async (...filePaths) => {
   const f = ipcFixture({ store });
+  const realpath = vi.spyOn(fs, "realpath");
   f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths });
   expect(await f.invoke("agents:chooseKnowledgeBase", "ada")).toEqual({ ok: false, code: "invalid" });
   expect(await store.get("ada")).not.toHaveProperty("knowledgeBase");
+  expect(realpath).not.toHaveBeenCalled();
+});
+
+it("resolves a picked symlink before saving and listing the folder", async () => {
+  const folder = join(root, "docs"), link = join(root, "link");
+  await fs.mkdir(folder); await fs.writeFile(join(folder, "note.md"), "abc");
+  await fs.symlink(folder, link);
+  const realFolder = await fs.realpath(folder);
+  const f = ipcFixture({ store });
+  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [link] });
+  expect(await f.invoke("agents:chooseKnowledgeBase", "ada")).toMatchObject({ ok: true, value: { knowledgeBase: { folder: realFolder } } });
+  expect((await store.get("ada"))?.knowledgeBase).toEqual({ folder: realFolder });
+  expect(await f.invoke("agents:knowledgeBaseFiles", "ada")).toEqual({ ok: true, value: {
+    status: "ok", files: [{ path: "note.md", size: 3, type: "md" }], skipped: 0, truncated: false,
+  } });
 });
 
 it("reports missing folders and maps listing errors to a safe storage error", async () => {

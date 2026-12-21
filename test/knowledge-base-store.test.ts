@@ -30,7 +30,7 @@ it("sets, changes and clears only the optional folder and records each change as
     expect((await metadata()).knowledgeBase).toEqual(expected);
     expect(Object.keys(await metadata())).toEqual(folder ? ["contextFiles", "knowledgeBase"] : ["contextFiles"]);
     const entries = await versions(); expect(entries).toHaveLength(count + 1);
-    expect(entries[0].reason).toBe("save"); expect(entries[0].summary).toContain(S.knowledgeBase.versionLabel);
+    expect(entries[0].reason).toBe("save"); expect(entries[0].summary).toContain(S.agents.versions.fields.knowledgeBase);
     expect((await store.version("ada", entries[0].file)).version.knowledgeBase).toEqual(expected);
   }
 });
@@ -107,11 +107,15 @@ it("uses a readable version label and summary for setting, changing and clearing
   const empty = versionState((await store.get("ada"))!);
   const first = { ...empty, knowledgeBase: { folder: join(root, "docs") } };
   const second = { ...empty, knowledgeBase: { folder: join(root, "books") } };
-  for (const [older, newer] of [[empty, first], [first, second], [second, empty]]) {
+  for (const [older, newer, kind, summary] of [
+    [empty, first, "added", "Added knowledge base folder."],
+    [first, second, "changed", "Changed knowledge base folder."],
+    [second, empty, "removed", "Removed knowledge base folder."],
+  ] as const) {
     const changes = versionChanges(older, newer);
-    expect(changes).toMatchObject([{ field: "knowledgeBase", label: "Knowledge base folder", kind: "changed",
+    expect(changes).toEqual([{ field: "knowledgeBase", label: "knowledge base folder", kind,
       before: older.knowledgeBase?.folder ?? "", after: newer.knowledgeBase?.folder ?? "" }]);
-    expect(versionSummary(changes)).toBe("Changed Knowledge base folder.");
+    expect(versionSummary(changes)).toBe(summary);
   }
 });
 
