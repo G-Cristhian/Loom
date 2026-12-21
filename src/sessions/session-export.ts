@@ -39,6 +39,17 @@ export function sessionExportParts(session: Session, now: Date) {
   };
 }
 
+export const SESSION_SHARE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+
+export function sessionShareParts(session: Session) {
+  const parts = sessionExportParts(session, new Date(session.createdAt));
+  return {
+    agentName: session.agentName,
+    date: localDate(new Date(session.createdAt)),
+    messages: parts.messages.filter((message) => message.role === "user" || message.role === "agent"),
+  };
+}
+
 export function sessionMarkdown(session: Session, now: Date): string {
   const parts = sessionExportParts(session, now);
   return [

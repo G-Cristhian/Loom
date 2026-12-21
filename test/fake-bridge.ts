@@ -18,7 +18,8 @@ import { loadTheme } from "../ui/src/lib/theme";
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import type { Session, SessionSummary, SessionEvent, SessionInput, SessionSendResult } from "../src/sessions/session.js";
-import type { SessionBridge } from "../src/sessions/bridge.js";
+import type { SessionShareStatus } from "../src/sessions/session-share.js";
+import type { SessionBridge, SessionShareBridge } from "../src/sessions/bridge.js";
 import type { SessionSearchResponse } from "../src/sessions/session-search.js";
 import { sessionSpawnFixture } from "./cli-fixtures.js";
 import { createElement } from "react";
@@ -124,6 +125,23 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     openDataFolder: vi.fn(() => invoke<void>("settings:openDataFolder")),
     openReleases: vi.fn(() => invoke<void>("settings:openReleases")),
   } satisfies SettingsBridge;
+  let shared: SessionShareStatus | null = null;
+  const shareListeners = new Set<(status: SessionShareStatus | null) => void>();
+  const emitShareChanged = (status: SessionShareStatus | null) => {
+    shared = status; shareListeners.forEach((listener) => listener(status));
+  };
+  const share = {
+    start: vi.fn<SessionShareBridge["start"]>(async (input) => {
+      const session = await sessionStore.get(input.sessionId);
+      const status = { sessionId: session.id, title: session.title, port: input.port,
+        url: `http://127.0.0.1:${input.port}/s/${"a".repeat(43)}` };
+      emitShareChanged(status);
+      return { ok: true, value: status };
+    }),
+    stop: vi.fn<SessionShareBridge["stop"]>(async () => { emitShareChanged(null); return { ok: true, value: undefined }; }),
+    status: vi.fn<SessionShareBridge["status"]>(async () => ({ ok: true, value: shared })),
+    onChanged: vi.fn<SessionShareBridge["onChanged"]>((listener) => { shareListeners.add(listener); return () => { shareListeners.delete(listener); }; }),
+  } satisfies SessionShareBridge;
   const sessions = {
     clear: vi.fn(() => invoke<void>("sessions:clear")),
     list: vi.fn(() => invoke<SessionSummary[]>("sessions:list")),
@@ -222,9 +240,9 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     write: vi.fn((id: string, path: string, content: string, version: string, force = false) => invoke<EditorWrite>("editor:write", id, path, content, version, force)),
   } satisfies EditorBridge;
   const links = { open: vi.fn((url: string) => invoke<void>("links:open", url)) };
-  window.loom = { links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
+  window.loom = { share, links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
   await loadTheme();
-  return { ...bridge, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, share, emitShareChanged, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

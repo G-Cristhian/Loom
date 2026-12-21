@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { sessionExportParts } from "../../../src/sessions/session-export";
+import type { ReactNode } from "react";
+import { sessionExportParts, sessionShareParts, SESSION_SHARE_CSP } from "../../../src/sessions/session-export";
 import type { Session } from "../../../src/sessions/session";
 import { MarkdownReply } from "./markdown-reply";
 
@@ -28,13 +29,17 @@ const styles = `
   @media print { body { margin: 0; padding: 0; max-width: none; font-size: 11pt; } }
 `;
 
-export function sessionHtml(session: Session, now: Date): string {
-  const parts = sessionExportParts(session, now);
+function documentHtml(title: string, body: ReactNode, csp = "default-src 'none'; style-src 'unsafe-inline'"): string {
   return "<!doctype html>" + renderToStaticMarkup(<html lang="en"><head>
     <meta charSet="utf-8" />
-    <meta httpEquiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
-    <title>{parts.title}</title><style>{styles}</style>
-  </head><body><h1>{parts.title}</h1>
+    <meta httpEquiv="Content-Security-Policy" content={csp} />
+    <title>{title}</title><style>{styles}</style>
+  </head><body>{body}</body></html>);
+}
+
+export function sessionHtml(session: Session, now: Date): string {
+  const parts = sessionExportParts(session, now);
+  return documentHtml(parts.title, <><h1>{parts.title}</h1>
     <div className="metadata">{parts.metadata.map(({ label, value }) => <p key={label}><strong>{label}:</strong> {value}</p>)}</div>
     <hr />
     {parts.messages.map((message, index) => message.role === "notice" ? <p className="plain" key={index}><em>{message.text}</em></p>
@@ -42,5 +47,15 @@ export function sessionHtml(session: Session, now: Date): string {
       : <section key={index}><h2>{message.heading}</h2>
         {message.role === "agent" ? <MarkdownReply text={message.text} /> : <p className="plain">{message.text}</p>}
       </section>)}
-  </body></html>);
+  </>);
+}
+
+export function sharedSessionHtml(session: Session): string {
+  const parts = sessionShareParts(session);
+  return documentHtml(`${parts.agentName} - ${parts.date}`, <>
+    <h1>{parts.agentName}</h1><p>{parts.date}</p><hr />
+    {parts.messages.map((message, index) => <section key={index}><h2>{message.heading}</h2>
+      {message.role === "agent" ? <MarkdownReply text={message.text} /> : <p className="plain">{message.text}</p>}
+    </section>)}
+  </>, SESSION_SHARE_CSP);
 }

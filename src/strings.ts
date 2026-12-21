@@ -333,7 +333,24 @@ export const S = {
     infoError: "CLI paths could not be refreshed.",
     readError: "Loom couldn't read its settings file. Check the file in the data folder, then restart Loom.",
   },
+  share: {
+    region: "Session sharing", sharing: (title: string) => `Sharing "${title}" at`,
+    copy: "Copy link", copied: "Link copied.", copyError: "The link could not be copied.",
+    open: "Open", openError: "The link could not be opened.", stop: "Stop sharing",
+    stopError: "Sharing could not be stopped. Try again.", statusError: "Sharing status could not be loaded.",
+  },
   sessions: {
+    share: {
+      label: "Share", title: "Share this session", file: "Save as HTML file", save: "Save HTML file", saved: "Saved.",
+      link: "Share with a link", port: "Port", start: "Start sharing", replace: "Share this session instead", cancel: "Cancel",
+      hint: "The link works only on this computer while Loom is open. Anyone using this computer can open it.",
+      current: (title: string) => `Currently sharing "${title}".`,
+      invalidPort: "Enter a whole number from 1024 to 65535.",
+      portInUse: (port: number) => `Port ${port} is in use. Pick another port.`,
+      startFailed: (port: number) => `Sharing could not start on port ${port}.`,
+      tooLarge: "This session is too large to share.",
+      notFound: "Not found.", methodNotAllowed: "Method not allowed.", wrongHost: "Misdirected request.",
+    },
     export: {
       label: "Export", format: "Export format", formats: { md: "Markdown (.md)", html: "HTML (.html)", pdf: "PDF (.pdf)" },
       success: "Exported.", error: "The session could not be exported. Try again.",

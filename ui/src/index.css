@@ -682,3 +682,6 @@ input:focus-visible {
 .profile-table th, .profile-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .profile-table th { font-weight: 600; }
 .profile-table kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; font-family: inherit; font-size: 12px; }
+
+.page-content.sessions-page:has(> .session-share-banner) { gap: 0; }
+.page-content.sessions-page > .sessions-layout { flex: 1; }

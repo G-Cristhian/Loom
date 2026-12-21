@@ -14,6 +14,7 @@ import type { SessionTurn } from "./use-session-events";
 import { useGeminiConnection } from "./use-gemini-connection";
 import { getSession, updateMemory } from "../lib/session-store";
 import { StorageError } from "../../../src/storage-result";
+import { SessionShareControl } from "./session-share-control";
 import { SessionExportControl } from "./session-export-control";
 import { SessionOrigin } from "./session-origin";
 
@@ -159,6 +160,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
         <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource((value) => !value)}>
           {source ? S.sessions.viewFormatted : S.sessions.viewSource}
         </Button>
+        <SessionShareControl session={session} disabled={sending || !!turn?.running} />
         <SessionExportControl session={session} disabled={sending || !!turn?.running} />
         <Button size="sm" variant="ghost" disabled={sending || !!turn?.running || !session.messages.some((message) => message.role === "agent")}
           onClick={(event) => onCompare?.(event.currentTarget)}>{S.sessions.compare.button}</Button>

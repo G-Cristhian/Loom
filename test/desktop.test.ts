@@ -1,6 +1,7 @@
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import * as workflowRunnerModule from "../src/workflow-runner.js";
 import { pausedWorkflowRun, workflowInput, workflowRun } from "./workflow-fixtures.js";
+import * as shareModule from "../src/session-share-server.js";
 import * as schedulerModule from "../src/scheduler.js";
 import { createCliRunner } from "../src/cli-runner.js";
 import * as sessionModule from "../src/session-runner.js";
@@ -150,6 +151,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
     "sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:updateMemory", "sessions:send", "sessions:export",
+    "share:start", "share:stop", "share:status",
     "links:open",
     "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
   ]);
@@ -194,7 +196,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(schedulerOptions.isWindowOpen()).toBe(false);
   schedulerOptions.onRunsChanged?.("daily-review");
   schedulerOptions.onStatusChanged?.("daily-review");
-  expect(window.webContents.send).toHaveBeenCalledTimes(3);
+  expect(window.webContents.send).toHaveBeenCalledTimes(4);
   f.app.emit("second-instance");
   expect(window.focus).toHaveBeenCalledOnce();
   f.app.emit("window-all-closed");
@@ -452,4 +454,18 @@ it("refuses deleting a paused workflow after restart through desktop IPC and all
   expect(f.Notification.instances).toEqual([]);
   expect(await invoke("workflows:delete", saved.id)).toEqual({ ok: true, value: undefined });
   expect(await workflows.get(saved.id)).toBeUndefined();
+});
+
+it.each(["quit", "window"])("stops sharing on %s and waits for shutdown before quitting", async (kind) => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  const share = { start: vi.fn(), stop: vi.fn(() => pending), status: vi.fn(() => null) };
+  vi.spyOn(shareModule, "createSessionShareServer").mockReturnValueOnce(share);
+  const f = fixture(); await runDesktop(f.electron);
+  if (kind === "quit") f.app.emit("before-quit", { preventDefault: vi.fn() });
+  else f.Window.instances[0].emit("closed");
+  expect(share.stop).toHaveBeenCalledOnce();
+  expect(f.app.quit).not.toHaveBeenCalled();
+  finish();
+  if (kind === "quit") await vi.waitFor(() => expect(f.app.quit).toHaveBeenCalledOnce());
 });

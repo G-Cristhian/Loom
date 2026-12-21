@@ -13,6 +13,8 @@ import { registerSettingsHandlers } from "./settings-ipc.js";
 import { SessionFileStore } from "./session-files.js";
 import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
+import { createSessionShareServer } from "./session-share-server.js";
+import { registerSessionShareHandlers } from "./session-share-ipc.js";
 import { registerSessionExportHandler } from "./session-export-ipc.js";
 import { registerLinksHandlers } from "./links-ipc.js";
 import type * as Electron from "electron";
@@ -89,6 +91,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
     };
+    const share = createSessionShareServer({ onChanged: (status) => send("share:changed", status) });
     const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
       appendOutput: createScheduleOutput(root, projects),
       notify: ({ scheduleId, title, body }) => {
@@ -122,7 +125,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       event.preventDefault();
       if (closing) { app.exit(0); return; }
       closing = true;
-      const stopped = Promise.allSettled([scheduler.stop(), workflowRunner.stop()]);
+      const stopped = Promise.allSettled([scheduler.stop(), workflowRunner.stop(), share.stop()]);
       sessionRunner.stopAll();
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
       // Give cancelled turns up to five seconds to save their run logs.
@@ -163,6 +166,9 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);
     registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner);
     registerSessionExportHandler(ipcMain, window.webContents, { sessions, window, dialog, BrowserWindow });
+    registerSessionShareHandlers(ipcMain, window.webContents, { sessions, share,
+      isClosing: () => closing || !window || window.isDestroyed() });
+    window.once("closed", () => { void share.stop(); });
     registerLinksHandlers(ipcMain, window.webContents, shell);
     registerSettingsHandlers(ipcMain, window.webContents, { settings, window, dialog, root,
       version: app.getVersion(), platform: process.platform, claude, codex, gemini, shell });
