@@ -11,6 +11,7 @@ import { cn } from "./lib/utils";
 import { agentPath, projectPath } from "./lib/hash-router";
 import { addContextFiles, removeContextFile } from "./lib/agent-store";
 import { ContextFileList } from "./context-file-list";
+import { KnowledgeBase } from "./knowledge-base";
 import { AgentMemoryEditor } from "./agent-memory-editor";
 import { ExportAgents } from "./transfer/export-agents";
 import { AgentVersionHistory } from "./agent-version-history";
@@ -94,6 +95,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
       <ProfileCard title={S.contextFiles.title}><ContextFileList scope="agent" id={agent.id} paths={agent.contextFiles}
         onAdd={async () => onSaved(await addContextFiles(agent.id))}
         onRemove={async (path) => onSaved(await removeContextFile(agent.id, path))} /></ProfileCard>
+      <ProfileCard title={S.knowledgeBase.title}><KnowledgeBase agent={agent} onSaved={onSaved} /></ProfileCard>
       <ProfileCard title={S.builder.sections.skills}>
         {agent.skills.length ? <ul className="profile-tags">{agent.skills.map((skill) => <li key={skill}><Badge>{S.skills.names[skill]}</Badge></li>)}</ul>
           : <Hint>{S.skills.empty}</Hint>}

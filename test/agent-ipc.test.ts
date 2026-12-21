@@ -9,6 +9,7 @@ function fixture() {
     versions: vi.fn(async () => ({ versions: [], skipped: 0 })), version: vi.fn(), restore: vi.fn(async () => agent),
     list: vi.fn(async () => [agent]), save: vi.fn(async () => agent), delete: vi.fn(async () => {}),
     updateContextFiles: vi.fn(async () => agent),
+    get: vi.fn(async () => agent), readKnowledgeIndex: vi.fn(async () => undefined), setKnowledgeBase: vi.fn(async () => agent),
     readMemory: vi.fn(async () => ({ text: "Notes", overLimit: false })), saveMemory: vi.fn(async () => {}),
   };
   return { ...ipcFixture({ store }), agent, store };

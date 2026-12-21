@@ -1,3 +1,4 @@
+import { KnowledgeJobs } from "./knowledge-jobs.js";
 import { createWorkflowRunner } from "./workflow-runner.js";
 import { WorkflowFileStore } from "./workflow-files.js";
 import { registerWorkflowHandlers } from "./workflow-ipc.js";
@@ -95,6 +96,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
     };
+    const knowledge = new KnowledgeJobs(store, (event) => send("agents:knowledgeBaseChanged", event));
     const share = createSessionShareServer({ onChanged: (status) => send("share:changed", status) });
     const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
       appendOutput: createScheduleOutput(root, projects),
@@ -129,7 +131,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       event.preventDefault();
       if (closing) { app.exit(0); return; }
       closing = true;
-      const servicesStopped = [scheduler.stop(), workflowRunner.stop(), share.stop()];
+      const servicesStopped = [scheduler.stop(), workflowRunner.stop(), share.stop(), knowledge.close()];
       sessionRunner.stopAll();
       let idleTimer: ReturnType<typeof setInterval> | undefined;
       const sessionsStopped = new Promise<void>((resolve) => {
@@ -162,7 +164,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       },
     });
     const page = new URL("./ui/index.html", import.meta.url);
-    registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog });
+    registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog }, knowledge);
     registerAgentTransferHandlers(ipcMain, window.webContents, { agents: store, schedules, workflows, root, window, dialog });
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
     registerEditorHandlers(ipcMain, window.webContents, new ProjectEditorStore(projects));

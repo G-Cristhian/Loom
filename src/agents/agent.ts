@@ -1,5 +1,6 @@
 import { S } from "../strings.js";
 import type { CustomTool } from "../tools/custom-tool.js";
+import type { KnowledgeBase } from "./knowledge-base.js";
 export type { CustomTool } from "../tools/custom-tool.js";
 import { BACKENDS, backendFor, type AgentColor, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data.js";
 
@@ -32,6 +33,7 @@ export type AgentInput = AgentDraft | Agent;
 /** Saved context paths and file metadata for display. */
 export interface SavedAgent extends Agent {
   contextFiles: string[];
+  knowledgeBase?: KnowledgeBase;
   readonly updatedAt: string;
   readonly folder: string;
 }

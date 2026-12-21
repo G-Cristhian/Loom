@@ -8,7 +8,8 @@ import { validSlugId } from "./text-validation.js";
 import { record, recoverAgent } from "./agents/agent-validation.js";
 import { agentDraft } from "./agents/agent.js";
 import { validateContextFiles } from "./context-files.js";
-import { versionChanges, versionEqual, versionSummary, type AgentVersion, type VersionDetail, type VersionList, type VersionReason, type VersionState } from "./agents/agent-versions.js";
+import { normalizeKnowledgeBase } from "./knowledge-base-files.js";
+import { versionChanges, versionEqual, stateFromVersion, versionSummary, type AgentVersion, type VersionDetail, type VersionList, type VersionReason, type VersionState } from "./agents/agent-versions.js";
 
 export const VERSION_LIMIT = 50;
 export function validVersionFile(file: unknown): file is string {
@@ -19,7 +20,7 @@ function validDate(value: unknown): value is string {
 }
 function parseVersion(raw: unknown, file: string): AgentVersion {
   const value = record(raw);
-  const keys = ["version", "savedAt", "reason", "agent", "contextFiles", ...(value.reason === "restore" ? ["restoredFrom"] : [])];
+  const keys = ["version", "savedAt", "reason", "agent", "contextFiles", ...(Object.hasOwn(value, "knowledgeBase") ? ["knowledgeBase"] : []), ...(value.reason === "restore" ? ["restoredFrom"] : [])];
   if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))
     || value.version !== 1 || !validDate(value.savedAt) || !["save", "restore", "import", "before"].includes(value.reason as string)
     || (value.reason === "restore" && !validDate(value.restoredFrom))
@@ -28,7 +29,9 @@ function parseVersion(raw: unknown, file: string): AgentVersion {
   validateContextFiles(value.contextFiles);
   const recovered = recoverAgent({ ...record(value.agent), id: "agent" });
   if (!recovered) throw new StorageError("invalid");
-  return { ...value, agent: agentDraft(recovered) } as unknown as AgentVersion;
+  const { knowledgeBase: rawKnowledgeBase, ...rest } = value;
+  const knowledgeBase = normalizeKnowledgeBase(rawKnowledgeBase);
+  return { ...rest, agent: agentDraft(recovered), ...(knowledgeBase ? { knowledgeBase } : {}) } as unknown as AgentVersion;
 }
 
 type StoredVersion = { file: string; version: AgentVersion };
@@ -108,7 +111,7 @@ export class AgentVersionFiles extends SafeDirectory {
   async preserveCurrent(id: string, current: VersionState): Promise<void> {
     const { versions } = await this.read(id, true);
     const latest = versions.at(-1)?.version;
-    if (!latest || !versionEqual({ agent: latest.agent, contextFiles: latest.contextFiles }, current)) {
+    if (!latest || !versionEqual(stateFromVersion(latest), current)) {
       await this.append(id, current, latest ? "save" : "before");
     }
   }

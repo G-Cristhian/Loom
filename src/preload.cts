@@ -1,10 +1,11 @@
+import { KnowledgeLimits } from "./agents/knowledge-limits.js";
 import { contextBridge, ipcRenderer } from "electron";
 import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
 
 const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired"] satisfies readonly SessionErrorCode[];
 
-// Sandboxed preloads can require Electron only. All other imports must be types.
+// Sandboxed preloads can require Electron only. Other imports must be types or inlined const enums.
 function validId(value: unknown): value is string {
   return typeof value === "string" && !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
     && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
@@ -21,6 +22,17 @@ function validSessionEvent(input: unknown): input is import("./sessions/session.
   return validId(m.id) && m.role === "agent" && typeof m.text === "string" && !!m.text.trim() && m.text.length <= 200_000
     && typeof m.createdAt === "string" && Number.isFinite(Date.parse(m.createdAt))
     && (m.failed === undefined || m.failed === true);
+}
+function validKnowledgeEvent(value: unknown): value is import("./agents/knowledge-index.js").KnowledgeBaseEvent {
+  if (!value || typeof value !== "object") return false;
+  const e = value as Record<string, unknown>;
+  if (!validId(e.agentId)) return false;
+  const count = (n: unknown, max = KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
+  if (["none", "notIndexed", "failed"].includes(e.state as string)) return true;
+  if (e.state === "indexing") return count(e.done, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.total, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && (e.done as number) <= (e.total as number);
+  return e.state === "chunked" && count(e.files, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.chunks) && count(e.noText, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES)
+    && count(e.tooLarge, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.error, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && (e.noText as number) + (e.tooLarge as number) + (e.error as number) <= (e.files as number)
+    && typeof e.updatedAt === "string" && Number.isFinite(Date.parse(e.updatedAt)) && typeof e.truncated === "boolean";
 }
 const bridge: LoomBridge = {
   links: { open: (url) => ipcRenderer.invoke("links:open", url) },
@@ -59,6 +71,17 @@ const bridge: LoomBridge = {
     saveMemory: (id, text) => ipcRenderer.invoke("agents:saveMemory", id, text),
     addContextFiles: (id) => ipcRenderer.invoke("agents:addContextFiles", id),
     removeContextFile: (id, path) => ipcRenderer.invoke("agents:removeContextFile", id, path),
+    chooseKnowledgeBase: (id) => ipcRenderer.invoke("agents:chooseKnowledgeBase", id),
+    removeKnowledgeBase: (id) => ipcRenderer.invoke("agents:removeKnowledgeBase", id),
+    knowledgeBaseFiles: (id) => ipcRenderer.invoke("agents:knowledgeBaseFiles", id),
+    knowledgeBaseStatus: (id) => ipcRenderer.invoke("agents:knowledgeBaseStatus", id),
+    checkKnowledgeBase: (id) => ipcRenderer.invoke("agents:checkKnowledgeBase", id),
+    reindexKnowledgeBase: (id) => ipcRenderer.invoke("agents:reindexKnowledgeBase", id),
+    onKnowledgeBaseChanged: (callback) => {
+      const listener = (_event: unknown, value: unknown) => { if (validKnowledgeEvent(value)) callback(value); };
+      ipcRenderer.on("agents:knowledgeBaseChanged", listener);
+      return () => { ipcRenderer.removeListener("agents:knowledgeBaseChanged", listener); };
+    },
   },
   projects: {
     list: () => ipcRenderer.invoke("projects:list"),

@@ -1,4 +1,6 @@
+import { MAX_KNOWLEDGE_FILE_BYTES, MAX_KNOWLEDGE_CHUNKS } from "./agents/knowledge-limits.js";
 import { SESSION_SEARCH_LIMIT } from "./sessions/session-search.js";
+import { MAX_KNOWLEDGE_BASE_FILES } from "./agents/knowledge-base.js";
 
 // Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
 export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
@@ -50,7 +52,7 @@ export const S = {
       change: { changed: (label: string) => `Changed ${label}`, added: (label: string) => `Added ${label}`, removed: (label: string) => `Removed ${label}` },
       more: (count: number) => ` and ${count} more.`,
       items: { skills: (count: number) => `${count} ${count === 1 ? "skill" : "skills"}`, pinnedFiles: (count: number) => `${count} pinned ${count === 1 ? "file" : "files"}` },
-      fields: { name: "name", role: "role", color: "color", backend: "backend", model: "model", skills: "skills", pinnedFiles: "pinned files",
+      fields: { name: "name", role: "role", color: "color", backend: "backend", model: "model", skills: "skills", pinnedFiles: "pinned files", knowledgeBase: "knowledge base folder",
         memory: "memory", seed: "memory seed", enabled: "enabled", permission: "permission", directory: "directory", commands: "allowed terminal commands" },
       memoryCategory: (category: string) => `Memory: ${category}`, toolSetting: (tool: string, setting: string) => `${tool}: ${setting}`,
       customTool: (name: string) => `custom tool ${name}`, enabled: "Enabled", disabled: "Disabled",
@@ -363,6 +365,36 @@ export const S = {
     deleteTitle: "Remove template?", deleteDescription: "This deletes the template file. Sessions you already started are not affected.",
     deleteError: "The template could not be removed. Try again.", replaceTitle: "Replace your message?",
     replaceDescription: "The template will replace what you've typed.", replace: "Replace", keep: "Keep my message",
+  },
+  knowledgeBase: {
+    title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel",
+    hint: "These files are split into text chunks for the knowledge base. Search will be added later. Supported types are TXT, Markdown, PDF and Word (.docx).",
+    dialogTitle: "Choose a knowledge base folder",
+    indexing: "Indexing", chunked: "Chunked", failed: "Failed", reindex: "Reindex",
+    reading: (done: number, total: number) => `Reading ${done} of ${total} files.`,
+    chunkSummary: (chunks: number, files: number) => `${chunks} chunks from ${files} files.`,
+    noText: (count: number) => `${count} ${count === 1 ? "file has" : "files have"} no readable text.`,
+    tooLarge: (count: number) => `${count} ${count === 1 ? "file is" : "files are"} larger than ${MAX_KNOWLEDGE_FILE_BYTES / (1024 * 1024)} MB and ${count === 1 ? "was" : "were"} skipped.`,
+    readErrors: (count: number) => `${count} ${count === 1 ? "file" : "files"} could not be read.`,
+    chunkLimit: `Only the first ${MAX_KNOWLEDGE_CHUNKS.toLocaleString("en-US")} chunks were kept.`,
+    indexError: "The knowledge base could not be indexed.",
+    indexingStarted: "The knowledge base is being indexed.", indexingFinished: "The knowledge base has been chunked.",
+    fileProblems: { noText: "This file has no readable text.", tooLarge: `This file is larger than ${MAX_KNOWLEDGE_FILE_BYTES / (1024 * 1024)} MB and was skipped.`,
+      error: "This file could not be read." },
+    notIndexed: "Not indexed", loading: "The files in this folder are being listed.",
+    empty: "No supported files in this folder.",
+    missing: "This folder can't be found. It may have been moved or deleted.",
+    skipped: (count: number) => `${count} other ${count === 1 ? "file was" : "files were"} skipped.`,
+    truncated: `Showing the first ${MAX_KNOWLEDGE_BASE_FILES} files.`, visitLimit: "This folder is too large to list completely.",
+    loadError: "The files in this folder could not be listed.",
+    chooseError: "The folder could not be saved. Try again.", removeError: "The folder could not be removed. Try again.",
+    removeTitle: "Remove the knowledge base folder?",
+    removeDescription: "The agent will no longer use this folder. The files in the folder will stay on your computer.",
+    saved: "The knowledge base folder was saved.", removed: "The knowledge base folder was removed.",
+    types: { txt: "TXT", md: "Markdown", pdf: "PDF", docx: "Word (.docx)" },
+    size: (bytes: number) => bytes < 1024 ? `${bytes} B`
+      : bytes < 1024 * 1024 ? `${(bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KB`
+        : `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`,
   },
   contextFiles: {
     title: "Context files", add: "Add file", remove: "Remove file",

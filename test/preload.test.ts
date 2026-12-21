@@ -249,7 +249,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.delete(project.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     expect(await fs.readdir(join(root, "projects"))).toEqual([]);
-    expect(Object.keys(bridge.agents)).toEqual(["versions", "version", "restore", "export", "pickImport", "previewImport", "import", "list", "save", "delete", "readMemory", "saveMemory", "addContextFiles", "removeContextFile"]);
+    expect(Object.keys(bridge.agents)).toEqual(["versions", "version", "restore", "export", "pickImport", "previewImport", "import", "list", "save", "delete", "readMemory", "saveMemory", "addContextFiles", "removeContextFile", "chooseKnowledgeBase", "removeKnowledgeBase", "knowledgeBaseFiles", "knowledgeBaseStatus", "checkKnowledgeBase", "reindexKnowledgeBase", "onKnowledgeBaseChanged"]);
     expect(await bridge.agents.export(null)).toMatchObject({ ok: true, value: { canceled: true } });
     expect(await bridge.agents.pickImport()).toEqual({ ok: true, value: { canceled: true } });
     expect(await bridge.agents.previewImport("{")).toMatchObject({ ok: true, value: { ok: false, errors: [S.transfer.invalidJson] } });
@@ -275,6 +275,33 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [executable] });
     expect(await bridge.agents.addContextFiles(saved.value.id)).toMatchObject({ ok: true, value: { contextFiles: [executable] } });
     expect(await bridge.agents.removeContextFile(saved.value.id, executable)).toMatchObject({ ok: true, value: { contextFiles: [] } });
+    expect(await bridge.agents.chooseKnowledgeBase(saved.value.id)).toMatchObject({ ok: true, value: { id: saved.value.id } });
+    const knowledgeFolder = join(root, "knowledge"); await fs.mkdir(knowledgeFolder);
+    await fs.writeFile(join(knowledgeFolder, "notes.txt"), "notes");
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [knowledgeFolder] });
+    expect(await bridge.agents.chooseKnowledgeBase(saved.value.id)).toMatchObject({ ok: true, value: { knowledgeBase: { folder: knowledgeFolder } } });
+    expect(await bridge.agents.knowledgeBaseFiles(saved.value.id)).toEqual({ ok: true, value: {
+      status: "ok", files: [{ path: "notes.txt", size: 5, mtimeMs: expect.any(Number), type: "txt" }], skipped: 0, truncated: false,
+    } });
+    expect(await bridge.agents.removeKnowledgeBase(saved.value.id)).toMatchObject({ ok: true, value: { id: saved.value.id } });
+    expect(await bridge.agents.knowledgeBaseFiles(saved.value.id)).toEqual({ ok: true, value: { status: "missing" } });
+    for (const action of ["knowledgeBaseStatus", "checkKnowledgeBase", "reindexKnowledgeBase"] as const) {
+      expect(await bridge.agents[action](saved.value.id)).toEqual({ ok: true, value: { state: "none" } });
+    }
+    const knowledgeChanged = vi.fn(), offKnowledge = bridge.agents.onKnowledgeBaseChanged(knowledgeChanged);
+    const finished = { agentId: "ada", state: "chunked", files: 4, chunks: 10, updatedAt: "2026-12-21T00:00:00.000Z",
+      truncated: false, noText: 1, tooLarge: 1, error: 1 };
+    for (const value of [null, {}, { agentId: "../bad", state: "none" }, { agentId: "ada", state: "invented" },
+      { agentId: "ada", state: "indexing", done: -1, total: 1 }, { agentId: "ada", state: "indexing", done: 2, total: 1 },
+      { ...finished, chunks: 20_001 }, { ...finished, noText: 5 }, { ...finished, updatedAt: "invalid" }]) {
+      renderer.emit("agents:knowledgeBaseChanged", {}, value);
+    }
+    expect(knowledgeChanged).not.toHaveBeenCalled();
+    const events = [{ agentId: "ada", state: "none" }, { agentId: "ada", state: "notIndexed" },
+      { agentId: "ada", state: "indexing", done: 1, total: 4 }, finished, { agentId: "ada", state: "failed" }];
+    for (const event of events) renderer.emit("agents:knowledgeBaseChanged", {}, event);
+    expect(knowledgeChanged.mock.calls).toEqual(events.map((event) => [event]));
+    offKnowledge(); renderer.emit("agents:knowledgeBaseChanged", {}, finished); expect(knowledgeChanged).toHaveBeenCalledTimes(events.length);
     const assignedProject = await bridge.projects.create({ type: "other", name: "Assigned" });
     if (!assignedProject.ok) throw new Error("Create failed");
     const assigned = await bridge.projects.setAgents(assignedProject.value.id, ["ada"]);

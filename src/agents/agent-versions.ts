@@ -1,9 +1,9 @@
-import { agentDraft, type AgentDraft } from "./agent.js";
+import { agentDraft, type AgentDraft, type SavedAgent } from "./agent.js";
 import { HARNESS_BLOCKS, MEMORY_CATEGORIES, modelLabel } from "./agent-data.js";
 import { lineDiff, type LineDiff } from "../sessions/line-diff.js";
 import { S } from "../strings.js";
 
-export interface VersionState { agent: AgentDraft; contextFiles: string[] }
+export interface VersionState extends Pick<SavedAgent, "contextFiles" | "knowledgeBase"> { agent: AgentDraft }
 export type VersionReason = "save" | "restore" | "import" | "before";
 export interface AgentVersion extends VersionState {
   version: 1;
@@ -24,8 +24,12 @@ export interface VersionEntry { file: string; savedAt: string; reason: VersionRe
 export interface VersionList { versions: VersionEntry[]; skipped: number }
 export interface VersionDetail { file: string; version: AgentVersion; changes: VersionChange[]; comparison: "first" | "unavailable" | "previous" }
 
-export function versionState(agent: AgentDraft & { contextFiles: string[] }): VersionState {
-  return { agent: agentDraft(agent), contextFiles: agent.contextFiles };
+export function versionState(agent: AgentDraft & Pick<SavedAgent, "contextFiles" | "knowledgeBase">): VersionState {
+  return { agent: agentDraft(agent), contextFiles: agent.contextFiles, ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}) };
+}
+
+export function stateFromVersion(version: VersionState): VersionState {
+  return versionState({ ...version.agent, contextFiles: version.contextFiles, knowledgeBase: version.knowledgeBase });
 }
 
 // Object property order is not a settings change. Array order is retained.
@@ -85,6 +89,10 @@ export function versionChanges(older: VersionState, newer: VersionState, include
       before: left, after: right, ...(includeDiff ? { diff: lineDiff(left, right) } : {}) });
   }
   collection("pinnedFiles", older.contextFiles, newer.contextFiles);
+  const before = older.knowledgeBase?.folder ?? "", after = newer.knowledgeBase?.folder ?? "";
+  if (before && after) field("knowledgeBase", text.fields.knowledgeBase, before, after);
+  else if (before !== after) changes.push({ field: "knowledgeBase", label: text.fields.knowledgeBase,
+    kind: after ? "added" : "removed", before, after });
   return changes;
 }
 
