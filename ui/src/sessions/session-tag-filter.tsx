@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type Ref } from "react";
 import type { SessionSummary } from "../../../src/sessions/session";
+import { tagKey } from "../../../src/sessions/session-tags";
 import { S } from "../../../src/strings";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -17,36 +18,39 @@ export function useSessionTagFilter(items: SessionSummary[]) {
   const tags = useMemo(() => {
     const names = new Map<string, string>();
     for (const item of items) for (const tag of item.tags ?? []) {
-      const key = tag.toLowerCase();
+      const key = tagKey(tag);
       if (!names.has(key)) names.set(key, tag);
     }
     return [...names].sort(([a], [b]) => a.localeCompare(b));
   }, [items]);
+  const used = useMemo(() => new Set(tags.map(([key]) => key)), [tags]);
+  const active = selected.filter((key) => used.has(key));
   useEffect(() => {
-    const used = new Set(tags.map(([key]) => key));
     setSelected((current) => current.every((key) => used.has(key)) ? current : current.filter((key) => used.has(key)));
-  }, [tags]);
+  }, [used]);
   return {
-    tags, selected, changed,
-    matches: (item?: SessionSummary) => selected.every((key) => item?.tags?.some((tag) => tag.toLowerCase() === key)),
+    tags, selected: active, changed,
+    matches: (item?: SessionSummary) => active.every((key) => item?.tags?.some((tag) => tagKey(tag) === key)),
     toggle: (key: string) => { setChanged(true); setSelected((current) => current.includes(key) ? current.filter((tag) => tag !== key) : [...current, key]); },
     clear: () => { setChanged(true); setSelected([]); },
   };
 }
 
-export function SessionTagFilter({ filter }: { filter: ReturnType<typeof useSessionTagFilter> }) {
+export function SessionTagFilter({ filter, firstToggle, onClear }: {
+  filter: ReturnType<typeof useSessionTagFilter>; firstToggle: Ref<HTMLButtonElement>; onClear: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   if (!filter.tags.length) return null;
   return <div role="group" aria-labelledby={id} className="flex flex-col gap-2">
     <span id={id} className="text-sm">{S.sessions.tags.filter}</span>
     <div className="flex flex-wrap gap-1">
-      {(expanded ? filter.tags : filter.tags.slice(0, 15)).map(([key, name]) => <Button key={key} size="sm"
+      {(expanded ? filter.tags : filter.tags.slice(0, 15)).map(([key, name], index) => <Button key={key} size="sm" ref={index === 0 ? firstToggle : undefined}
         variant={filter.selected.includes(key) ? "default" : "outline"} className="h-auto whitespace-normal break-all"
         aria-pressed={filter.selected.includes(key)} onClick={() => filter.toggle(key)}>{name}</Button>)}
     </div>
     {filter.tags.length > 15 && <Button size="sm" variant="ghost" aria-expanded={expanded}
       onClick={() => setExpanded((value) => !value)}>{expanded ? S.sessions.tags.showLess : S.sessions.tags.showAll}</Button>}
-    {!!filter.selected.length && <Button size="sm" variant="ghost" onClick={filter.clear}>{S.sessions.tags.clear}</Button>}
+    {!!filter.selected.length && <Button size="sm" variant="ghost" onClick={onClear}>{S.sessions.tags.clear}</Button>}
   </div>;
 }

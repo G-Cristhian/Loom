@@ -364,11 +364,12 @@ export const S = {
     tags: {
       add: "Add tag", placeholder: "Add a tag", remove: (name: string) => `Remove tag ${name}`,
       removeSymbol: "×", saveError: "Tags could not be saved. Try again.",
+      added: "Tag added.", removed: "Tag removed.",
       empty: "Enter a tag.", tooLong: "Tags must be 32 characters or fewer.",
-      characters: "Tags cannot contain commas or control characters.", limit: "A session can have at most 20 tags.",
+      characters: "Tags cannot contain commas, control characters or format characters.", limit: "A session can have at most 20 tags.",
       duplicate: "This tag is already added.", filter: "Filter by tag", clear: "Clear tags",
       showAll: "Show all tags", showLess: "Show fewer tags", more: (count: number) => `+${count}`,
-      matches: (count: number) => `${count} sessions match`, noMatches: "No sessions have all of these tags.",
+      matches: (count: number) => `${count} ${count === 1 ? "session matches" : "sessions match"}`, noMatches: "No sessions have all of these tags.",
     },
     continue: {
       button: "Continue", continuing: "Continuing", continuedFrom: "Continued from", unavailable: "(no longer available)",

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { cacheSessionSummary, normalizeSession, readSessionSummary, sessionSummary, type Session } from "../src/sessions/session.js";
-import { normalizeSessionTags } from "../src/sessions/session-tags.js";
+import { normalizeSessionTag, normalizeSessionTags } from "../src/sessions/session-tags.js";
 
 const old: Session = { id: "session", agentId: "ada", agentName: "Ada", agentBackend: "claude", title: "Hello",
   createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", messages: [] };
@@ -85,4 +85,14 @@ it("rejects unknown sessions and invalid edits without writing", async () => {
   for (const tags of invalid) expect(() => store.setTags(saved.id, tags)).toThrow("invalid");
   expect(() => store.setTags("../bad", [])).toThrow("invalid");
   expect(await store.get(saved.id)).toEqual(saved);
+});
+
+it.each(["\u200b", "bug\u200b", "\u202ebug"])("rejects format characters in %j, including invisible duplicate variants", (tag) => {
+  expect(() => normalizeSessionTags(["bug", tag])).toThrow("invalid");
+});
+it("bounds raw input before normalization and character checks", () => {
+  expect(normalizeSessionTag(" ".repeat(253) + "bug")).toBe("bug");
+  for (const input of [" ".repeat(254) + "bug", "\n" + "x".repeat(256)]) {
+    expect(() => normalizeSessionTag(input)).toThrow(expect.objectContaining({ reason: "tooLong" }));
+  }
 });

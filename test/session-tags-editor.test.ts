@@ -30,6 +30,7 @@ it.each(["Enter", ","])("adds with %s, normalizes text, saves immediately and ke
   expect(f.sessions.setTags).toHaveBeenCalledExactlyOnceWith(f.saved.id, ["Client X"]);
   expect(removed("Client X")).toBeTruthy();
   expect(input().value).toBe(""); expect(document.activeElement).toBe(input());
+  expect(screen.getByRole("status").textContent).toBe("Tag added.");
   expect(input().placeholder).toBe(S.sessions.tags.placeholder);
 });
 it("removes a badge and moves focus into the input without deleting on empty Backspace", async () => {
@@ -37,6 +38,7 @@ it("removes a badge and moves focus into the input without deleting on empty Bac
   await userEvent.setup().click(removed("draft")!);
   await waitFor(() => expect(f.onSaved).toHaveBeenCalledOnce());
   expect(document.activeElement).toBe(input());
+  expect(screen.getByRole("status").textContent).toBe("Tag removed.");
   expect(removed("draft")).toBeNull(); expect(removed("bug")).toBeTruthy();
   fireEvent.keyDown(input(), { key: "Backspace" });
   expect(f.sessions.setTags).toHaveBeenCalledExactlyOnceWith(f.saved.id, ["bug"]);
@@ -107,4 +109,25 @@ it("does not submit an IME composition", async () => {
   fireEvent.change(input(), { target: { value: "draft" } });
   fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
   expect(f.sessions.setTags).not.toHaveBeenCalled(); expect(input().value).toBe("draft");
+});
+
+it("announces a repeated duplicate refusal again without clearing the input", async () => {
+  const f = await fixture(["bug"]);
+  enter("BUG");
+  const status = screen.getByRole("status");
+  const firstMessage = status.firstChild;
+  expect(status.textContent).toBe(S.sessions.tags.duplicate);
+  fireEvent.keyDown(input(), { key: "Enter" });
+  expect(status.textContent).toBe(S.sessions.tags.duplicate);
+  expect(status.firstChild).not.toBe(firstMessage);
+  expect(status.getAttribute("aria-live")).toBe("polite");
+  expect(input().value).toBe("BUG");
+  expect(f.sessions.setTags).not.toHaveBeenCalled();
+});
+it.each(["\u200b", "bug\u200b"])("refuses invisible format characters in %j before saving", async (text) => {
+  const f = await fixture(["bug"]);
+  enter(text);
+  expect(screen.getByRole("status").textContent).toBe(S.sessions.tags.characters);
+  expect(input().value).toBe(text);
+  expect(f.sessions.setTags).not.toHaveBeenCalled();
 });

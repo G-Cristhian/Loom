@@ -20,7 +20,7 @@ async function fixture() {
   const saved = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", title: "Research notes", text: "Initial prompt" });
   const open = async (path = "#/sessions") => {
     history.replaceState(null, "", path); render(createElement(App));
-    await screen.findByRole("link", { name: "Ada Research notes" });
+    await screen.findByRole("link", { name: "Ada Initial prompt" });
   };
   return { ...f, saved, open };
 }
@@ -41,11 +41,11 @@ it("waits for 150 ms of quiet input, ignores short trimmed queries, and announce
   vi.useFakeTimers();
   change(" a "); await tick(200);
   expect(f.sessions.search).not.toHaveBeenCalled();
-  expect(sidebar().getByRole("link", { name: "Ada Research notes" })).toBeTruthy();
+  expect(sidebar().getByRole("link", { name: "Ada Initial prompt" })).toBeTruthy();
   change("in"); await tick(100); change(" initial "); await tick(149);
   expect(f.sessions.search).not.toHaveBeenCalled();
   expect(announcement().textContent).toBe("");
-  expect(sidebar().queryByRole("link", { name: "Ada Research notes" })).toBeNull();
+  expect(sidebar().queryByRole("link", { name: "Ada Initial prompt" })).toBeNull();
   await tick(1);
   expect(f.sessions.search).toHaveBeenCalledExactlyOnceWith("initial");
   expect(announcement().textContent).toBe("");
@@ -82,7 +82,7 @@ it("drops a stale response during the next query's debounce and after clearing",
   expect(announcement().textContent).toBe("");
   await tick(); change("");
   await act(async () => latest.resolve({ ok: true, value: found("Latest result") }));
-  expect(sidebar().getByRole("link", { name: "Ada Research notes" })).toBeTruthy();
+  expect(sidebar().getByRole("link", { name: "Ada Initial prompt" })).toBeTruthy();
   expect(sidebar().queryByText("Latest result", { selector: "strong" })).toBeNull();
   expect(announcement().textContent).toBe("");
 });
@@ -94,7 +94,7 @@ it.each(["button", "escape", "input"])("clears with %s and restores the normal l
   else change("");
   expect(input().value).toBe("");
   if (method !== "input") expect(document.activeElement).toBe(input());
-  expect(sidebar().getByRole("link", { name: "Ada Research notes" })).toBeTruthy();
+  expect(sidebar().getByRole("link", { name: "Ada Initial prompt" })).toBeTruthy();
   expect(announcement().textContent).toBe("");
   expect(f.sessions.search).toHaveBeenCalledOnce();
 });

@@ -205,8 +205,9 @@ export class SessionFileStore extends SafeDirectory {
     const safeId = sessionId(id);
     const tags = normalizeSessionTags(input);
     return this.queued(async () => {
-      const { tags: previousTags, ...saved } = await this.read(safeId);
-      const session = { ...saved, ...(tags.length ? { tags } : {}) };
+      const session = await this.read(safeId);
+      if (tags.length) session.tags = tags;
+      else delete session.tags;
       await this.write(session);
       return session;
     });
