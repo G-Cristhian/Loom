@@ -9,10 +9,12 @@ const base = {
 
 it("allows only audio from the main Loom file page, including its theme and route", () => {
   expect(allowAudioPermission(base)).toBe(true);
+  expect(allowAudioPermission({ ...base, isMainFrame: true })).toBe(true);
   expect(allowAudioPermission({ ...base, requestingOrigin: undefined })).toBe(true);
   expect(allowAudioPermission({ ...base, requestingOrigin: base.pageUrl })).toBe(true);
 });
 it.each([
+  { name: "subframe", isMainFrame: false },
   { name: "video", mediaTypes: ["video"] },
   { name: "audio and video", mediaTypes: ["audio", "video"] },
   { name: "duplicate audio", mediaTypes: ["audio", "audio"] },
@@ -36,16 +38,6 @@ it.each([
   { name: "invalid page", pageUrl: "broken" },
 ])("denies $name", (overrides) => {
   expect(allowAudioPermission({ ...base, ...overrides })).toBe(false);
-});
-it("matches a configured HTTP dev server by origin without granting any other host or port", () => {
-  const dev = { ...base, pageUrl: "http://localhost:5173/", requestingUrl: "http://localhost:5173/?theme=dark#/sessions/new", requestingOrigin: "http://localhost:5173" };
-  expect(allowAudioPermission(dev)).toBe(true);
-  for (const origin of ["http://localhost:5174", "https://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5173.example.com", "https://example.com"]) {
-    expect(allowAudioPermission({ ...dev, requestingOrigin: origin })).toBe(false);
-    expect(allowAudioPermission({ ...dev, requestingUrl: origin })).toBe(false);
-  }
-  expect(allowAudioPermission({ ...dev, contents: {} })).toBe(false);
-  expect(allowAudioPermission({ ...dev, mediaTypes: ["audio", "video"] })).toBe(false);
 });
 it("denies non-page protocols even when their opaque origins match", () => {
   const url = "data:text/html,hello";

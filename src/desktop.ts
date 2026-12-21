@@ -191,12 +191,19 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       mainContents, contents, permission, pageUrl: page.href, requestingUrl: details?.requestingUrl,
       requestingOrigin: details && "securityOrigin" in details ? details.securityOrigin : undefined,
       mediaTypes: details && "mediaTypes" in details ? details.mediaTypes : undefined,
+      isMainFrame: details?.isMainFrame,
     })));
-    mainContents.session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => allowAudioPermission({
-      mainContents, contents, permission, pageUrl: page.href, requestingOrigin, requestingUrl: details?.requestingUrl,
-      // Electron checks one media type at a time, unlike permission requests.
-      mediaTypes: details?.mediaType ? [details.mediaType] : undefined,
-    }));
+    mainContents.session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
+      // Installed Electron typings do not specify the default for checks. Preserve
+      // non-media checks for the main window only; requests still use the audio rule.
+      if (permission !== "media") return contents === mainContents;
+      return allowAudioPermission({
+        mainContents, contents, permission, pageUrl: page.href, requestingOrigin, requestingUrl: details?.requestingUrl,
+        // Electron checks one media type at a time, unlike permission requests.
+        mediaTypes: details?.mediaType ? [details.mediaType] : undefined,
+        isMainFrame: details?.isMainFrame,
+      });
+    });
     await window.loadFile(fileURLToPath(page), { query: { theme: settings.current.theme ?? "light" } });
     if (!window.isDestroyed()) {
       window.show();

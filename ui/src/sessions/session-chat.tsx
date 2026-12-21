@@ -79,6 +79,7 @@ export function Composer({ disabled, canSend = true, onSend, value, onChange, im
   async function send() {
     if (disabled || pending.current || reading || blocked || !canSend || !text.trim()) return;
     dictation.stop(true);
+    dictation.clearMessage();
     pending.current = true; setSending(true);
     try {
       if (await (images.length ? onSend(text, images) : onSend(text))) { setText(""); setImages([]); }
@@ -92,7 +93,7 @@ export function Composer({ disabled, canSend = true, onSend, value, onChange, im
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
       }} />
     <ImageAttachments images={images} onChange={setImages} supported={imagesSupported} disabled={disabled || sending} hintId={hintId} reading={reading} onReading={setReading} messageField={messageField}>
-      <DictationButton dictation={dictation} disabled={disabled || sending} />
+      <DictationButton dictation={dictation} />
     </ImageAttachments>
     <Button type="submit" disabled={disabled || sending || reading || blocked || !canSend || !text.trim()}
       aria-describedby={blocked ? hintId : undefined}>{S.sessions.send}</Button>

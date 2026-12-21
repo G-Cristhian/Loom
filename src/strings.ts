@@ -372,8 +372,9 @@ export const S = {
       matches: (count: number) => `${count} ${count === 1 ? "session matches" : "sessions match"}`, noMatches: "No sessions have all of these tags.",
     },
     voice: {
-      start: "Start voice input", stop: "Stop voice input", listening: "Listening...", stopped: "Voice input stopped.",
+      label: "Voice input", listening: "Listening...", stopped: "Voice input stopped.",
       unavailable: "Voice input isn't available on this computer.",
+      error: "Voice input stopped because of an error. Try again.",
       noSpeech: "No speech heard. Try again.", truncated: "Some dictated text didn't fit.",
     },
     images: {

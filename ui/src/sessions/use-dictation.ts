@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { S } from "../../../src/strings";
 
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
@@ -24,17 +24,26 @@ const isUnavailable = () => unavailable;
 export function useDictation({ textarea, text, onChange, maxLength, disabled }: {
   textarea: RefObject<HTMLTextAreaElement | null>; text: string; onChange: (text: string) => void; maxLength: number; disabled: boolean;
 }) {
-  const blocked = useSyncExternalStore(subscribe, isUnavailable);
+  const subscribeToAvailability = useCallback((listener: () => void) => subscribe(() => {
+    const element = textarea.current;
+    if (unavailable && element?.form?.contains(document.activeElement)) element.focus();
+    listener();
+  }), [textarea]);
+  const blocked = useSyncExternalStore(subscribeToAvailability, isUnavailable);
   const speechWindow = window as SpeechWindow;
   const Constructor = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
   const available = !!Constructor && !blocked;
   const [listening, setListening] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [interim, setInterim] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [message, setMessage] = useState("");
   const [caret, setCaret] = useState<{ position: number }>();
   const current = useRef({ text, onChange, disabled, maxLength });
-  useLayoutEffect(() => { current.current = { text, onChange, disabled, maxLength }; });
+  useLayoutEffect(() => {
+    if (text !== current.current.text) setMessage("");
+    current.current = { text, onChange, disabled, maxLength };
+  });
   const active = useRef<ListeningSession | null>(null);
   const selection = useRef({ start: 0, end: 0 });
 
@@ -44,7 +53,6 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
   }
   useLayoutEffect(() => {
     if (!caret || current.current.disabled) return;
-    textarea.current?.focus();
     textarea.current?.setSelectionRange(caret.position, caret.position);
     selection.current = { start: caret.position, end: caret.position };
   }, [caret, textarea]);
@@ -52,7 +60,7 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
   function finish(session: ListeningSession) {
     if (active.current !== session) return;
     active.current = null;
-    setListening(false); setInterim("");
+    setListening(false); setStopping(false); setInterim("");
     if (!session.failed) setAnnouncement(S.sessions.voice.stopped);
   }
   function stop(discardResults = false) {
@@ -61,6 +69,7 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
     if (discardResults) session.acceptResults = false;
     if (session.stopping) return;
     session.stopping = true;
+    setStopping(true);
     try { session.recognizer.stop(); }
     catch { finish(session); }
   }
@@ -75,7 +84,7 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
     }
     function routeChanged() {
       if (abort()) {
-        setListening(false); setInterim(""); setAnnouncement(S.sessions.voice.stopped);
+        setListening(false); setStopping(false); setInterim(""); setAnnouncement(S.sessions.voice.stopped);
       }
     }
     window.addEventListener("hashchange", routeChanged);
@@ -97,9 +106,11 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
       if (session) { session.failed = true; session.acceptResults = false; }
       setListening(false); setInterim(""); setAnnouncement("");
       if (error !== "aborted") {
-        const fatal = ["not-allowed", "service-not-allowed", "network", "audio-capture"].includes(error);
-        setMessage(error === "no-speech" ? S.sessions.voice.noSpeech : S.sessions.voice.unavailable);
-        if (fatal) { unavailable = true; subscribers.forEach((listener) => listener()); }
+        const fatal = ["not-allowed", "service-not-allowed", "network", "audio-capture", "language-not-supported"].includes(error);
+        setMessage(fatal ? S.sessions.voice.unavailable : error === "no-speech" ? S.sessions.voice.noSpeech : S.sessions.voice.error);
+        if (fatal) {
+          unavailable = true; subscribers.forEach((listener) => listener());
+        }
       }
       stop(true);
     }
@@ -119,7 +130,7 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
         for (let index = 0; index < event.results.length; index++) {
           const result = event.results[index];
           if (!result.isFinal) pending.push(result[0].transcript);
-          else if (index >= event.resultIndex && index > session.lastFinal) {
+          else if (index > session.lastFinal) {
             finals.push(result[0].transcript.trim()); session.lastFinal = index;
           }
         }
@@ -134,7 +145,8 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
         const insert = (before && !/\s$/.test(before) ? " " : "") + spoken;
         const room = Math.max(0, limit - before.length - after.length);
         const fitted = insert.slice(0, room).replace(/[\uD800-\uDBFF]$/, "");
-        if (fitted.length < insert.length) setMessage(S.sessions.voice.truncated);
+        setMessage(fitted.length < insert.length ? S.sessions.voice.truncated : "");
+        if (!fitted.trim()) return;
         const next = before + fitted + after;
         const position = start + fitted.length;
         selection.current = { start: position, end: position };
@@ -146,5 +158,5 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
       recognizer.start();
     } catch { fail("not-allowed"); }
   }
-  return { available, listening, interim, announcement, message, start, stop, saveSelection };
+  return { available, listening, disabled: disabled || stopping, interim, announcement, message, start, stop, saveSelection, clearMessage: () => setMessage("") };
 }

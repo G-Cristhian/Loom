@@ -221,7 +221,7 @@ it("quits before readiness or window creation when the single-instance lock fail
   expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
 });
 
-it("applies the same audio-only main-page rule to permission requests and checks", async () => {
+it("restricts media checks and requests to main-page audio while preserving other main-window checks", async () => {
   const f = fixture();
   await runDesktop(f.electron);
   const contents = f.Window.instances[0].webContents;
@@ -229,9 +229,10 @@ it("applies the same audio-only main-page rule to permission requests and checks
   const check = contents.session.setPermissionCheckHandler.mock.calls[0][0];
   expect(contents.session.setPermissionCheckHandler.mock.invocationCallOrder[0]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   const page = pathToFileURL(f.loadFile.mock.calls[0][0]).href;
-  const base = { contents, permission: "media", requestingUrl: `${page}?theme=dark#/sessions/new`, origin: "file://", mediaTypes: ["audio"], mediaType: "audio", allowed: true };
+  const base = { contents, permission: "media", requestingUrl: `${page}?theme=dark#/sessions/new`, origin: "file://", mediaTypes: ["audio"], mediaType: "audio", isMainFrame: true, allowed: true };
   const cases = [
     base,
+    { ...base, isMainFrame: false, allowed: false },
     { ...base, mediaTypes: ["video"], mediaType: "video", allowed: false },
     { ...base, mediaTypes: ["audio", "video"], mediaType: "unknown", allowed: false },
     { ...base, mediaTypes: [], mediaType: undefined, allowed: false },
@@ -242,13 +243,21 @@ it("applies the same audio-only main-page rule to permission requests and checks
     { ...base, origin: "https://example.com", allowed: false },
     { ...base, contents: null, allowed: false },
     { ...base, contents: new f.Window({}).webContents, allowed: false },
-    ...["geolocation", "notifications", "display-capture", "camera"].map((permission) => ({ ...base, permission, allowed: false })),
   ];
   for (const row of cases) {
     const callback = vi.fn();
-    request(row.contents, row.permission, callback, { isMainFrame: true, requestingUrl: row.requestingUrl, securityOrigin: row.origin, mediaTypes: row.mediaTypes });
+    request(row.contents, row.permission, callback, { isMainFrame: row.isMainFrame, requestingUrl: row.requestingUrl, securityOrigin: row.origin, mediaTypes: row.mediaTypes });
     expect(callback).toHaveBeenCalledExactlyOnceWith(row.allowed);
-    expect(check(row.contents, row.permission, row.origin, { isMainFrame: true, requestingUrl: row.requestingUrl, mediaType: row.mediaType })).toBe(row.allowed);
+    expect(check(row.contents, row.permission, row.origin, { isMainFrame: row.isMainFrame, requestingUrl: row.requestingUrl, mediaType: row.mediaType })).toBe(row.allowed);
+  }
+  for (const permission of ["clipboard-sanitized-write", "geolocation", "notifications", "display-capture", "camera"]) {
+    for (const sender of [contents, new f.Window({}).webContents, null]) {
+      const callback = vi.fn();
+      const details = { isMainFrame: true, requestingUrl: base.requestingUrl, mediaTypes: ["audio"] };
+      request(sender, permission, callback, details);
+      expect(callback).toHaveBeenCalledExactlyOnceWith(false);
+      expect(check(sender, permission, base.origin, details)).toBe(sender === contents);
+    }
   }
 });
 

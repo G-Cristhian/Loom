@@ -3,12 +3,12 @@ import { S } from "../../../src/strings";
 import { Button } from "../components/ui/button";
 import type { useDictation } from "./use-dictation";
 
-export function DictationButton({ dictation, disabled }: { dictation: ReturnType<typeof useDictation>; disabled: boolean }) {
-  const { available, listening, interim, announcement, message, start, stop } = dictation;
+export function DictationButton({ dictation }: { dictation: ReturnType<typeof useDictation> }) {
+  const { available, listening, disabled, interim, announcement, message, start, stop } = dictation;
   if (!available && !message) return null;
   return <>
     {available && <Button type="button" variant="outline" disabled={disabled} aria-pressed={listening}
-      aria-label={listening ? S.sessions.voice.stop : S.sessions.voice.start} onClick={() => listening ? stop() : start()}>
+      aria-label={S.sessions.voice.label} onClick={() => listening ? stop() : start()}>
       <Mic aria-hidden="true" />
     </Button>}
     {listening && <div className="flex w-full items-center gap-2 text-sm text-muted-foreground">
