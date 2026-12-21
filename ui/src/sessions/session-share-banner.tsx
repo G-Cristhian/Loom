@@ -1,12 +1,19 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { S } from "../../../src/strings";
 import type { SessionShareStatus } from "../../../src/sessions/session-share";
 import { Button } from "../components/ui/button";
 import { request } from "../lib/bridge-request";
 import { useShareStatus } from "./use-share-status";
 
-function ShareBanner({ status }: { status: SessionShareStatus }) {
-  const [message, setMessage] = useState("");
+function focusShareTarget() {
+  const trigger = document.querySelector<HTMLButtonElement>("[data-session-share-trigger]");
+  trigger?.focus();
+  if (trigger && document.activeElement === trigger) return;
+  const main = document.querySelector<HTMLElement>("main");
+  if (main) { main.tabIndex = -1; main.focus(); }
+}
+
+function ShareBanner({ status, setMessage }: { status: SessionShareStatus; setMessage: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   async function action(kind: "copy" | "open" | "stop") {
@@ -15,7 +22,7 @@ function ShareBanner({ status }: { status: SessionShareStatus }) {
     try {
       if (kind === "copy") { await navigator.clipboard.writeText(status.url); setMessage(S.share.copied); }
       else if (kind === "open") await request(() => window.loom.links.open(status.url));
-      else await request(() => window.loom.share.stop());
+      else { await request(() => window.loom.share.stop()); focusShareTarget(); }
     } catch { setMessage(S.share[`${kind}Error`]); }
     finally { pending.current = false; setBusy(false); }
   }
@@ -24,12 +31,19 @@ function ShareBanner({ status }: { status: SessionShareStatus }) {
     <Button size="sm" variant="outline" disabled={busy} onClick={() => void action("copy")}>{S.share.copy}</Button>
     <Button size="sm" variant="outline" disabled={busy} onClick={() => void action("open")}>{S.share.open}</Button>
     <Button size="sm" variant="outline" disabled={busy} onClick={() => void action("stop")}>{S.share.stop}</Button>
-    <span role="status" aria-live="polite">{message}</span>
   </div>;
 }
 
 export function SessionShareBanner() {
   const { status, failed } = useShareStatus();
-  if (status) return <ShareBanner key={status.url} status={status} />;
-  return failed ? <p role="status">{S.share.statusError}</p> : null;
+  const [message, setMessage] = useState("");
+  const previousUrl = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (previousUrl.current !== status?.url) setMessage(status ? S.share.started : S.share.stopped);
+    previousUrl.current = status?.url;
+  }, [status]);
+  return <>
+    {status && <ShareBanner key={status.url} status={status} setMessage={setMessage} />}
+    <p role="status" aria-label={S.share.region} aria-live="polite" className="px-3 text-sm">{failed ? S.share.statusError : message}</p>
+  </>;
 }

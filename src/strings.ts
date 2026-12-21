@@ -334,6 +334,9 @@ export const S = {
     readError: "Loom couldn't read its settings file. Check the file in the data folder, then restart Loom.",
   },
   share: {
+    started: "Sharing started.", stopped: "Sharing stopped.",
+    alreadyShared: "This session is already shared. Starting again makes a new link, and the old one stops working.",
+    restart: "Restart sharing (new link)",
     region: "Session sharing", sharing: (title: string) => `Sharing "${title}" at`,
     copy: "Copy link", copied: "Link copied.", copyError: "The link could not be copied.",
     open: "Open", openError: "The link could not be opened.", stop: "Stop sharing",

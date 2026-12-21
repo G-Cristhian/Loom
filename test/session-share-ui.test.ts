@@ -105,6 +105,7 @@ it("starts with the selected port and snapshot, closes the dialog and shows the 
   expect(share.start).toHaveBeenCalledExactlyOnceWith({ sessionId: session().id, port: 12345, content: sharedSessionHtml(session()) });
   expect(screen.getByRole("region", { name: S.share.region }).textContent).toContain(`Sharing "A conversation" at ${shareStatus().url}`);
   expect(document.activeElement).toBe(button(text.label));
+  expect(screen.getByRole("status").textContent).toBe(S.share.started);
 });
 it.each(["portInUse", "startFailed", "storage", "rejection"])("shows %s under the port and focuses the field", async (kind) => {
   if (kind === "portInUse" || kind === "startFailed") share.start.mockResolvedValueOnce({ ok: true, value: { error: kind } });
@@ -121,8 +122,11 @@ it("names another shared session and offers replacement", async () => {
   expect(await screen.findByText(text.current("Earlier conversation"))).toBeTruthy();
   await user.click(button(text.replace)); expect(share.start).toHaveBeenCalledOnce();
 });
-it("does not offer replacement when the current session is shared", async () => {
-  current = shareStatus(); await dialog(); expect(button(text.start)).toBeTruthy(); expect(screen.queryByText(text.replace)).toBeNull();
+it("warns that restarting the current share makes a new link", async () => {
+  current = shareStatus(); const user = await dialog();
+  expect(await screen.findByText(S.share.alreadyShared)).toBeTruthy();
+  expect(screen.queryByText(text.start)).toBeNull(); expect(screen.queryByText(text.replace)).toBeNull();
+  await user.click(button(S.share.restart)); expect(share.start).toHaveBeenCalledOnce();
 });
 it("resets the port on reopening and blocks duplicate starts", async () => {
   const user = await dialog(); fireEvent.change(port(), { target: { value: "12345" } });
@@ -140,7 +144,8 @@ it.each(["save", "start"] as const)("rejects oversized HTML before %s IPC", asyn
 });
 it("loads the banner from status, copies, opens through links IPC, and stops", async () => {
   current = shareStatus(); const user = userEvent.setup(); const copy = vi.spyOn(navigator.clipboard, "writeText");
-  render(createElement(SessionShareBanner));
+  render(createElement(Fragment, null, createElement(SessionShareControl, { session: session(), disabled: false }), createElement(SessionShareBanner)));
+  const announcement = screen.getByRole("status");
   const banner = await screen.findByRole("region", { name: S.share.region }); expect(share.status).toHaveBeenCalledOnce();
   await user.click(within(banner).getByRole("button", { name: S.share.copy }));
   expect(copy).toHaveBeenCalledExactlyOnceWith(current!.url);
@@ -148,6 +153,19 @@ it("loads the banner from status, copies, opens through links IPC, and stops", a
   await user.click(button(S.share.open)); expect(openLink).toHaveBeenCalledExactlyOnceWith(shareStatus().url);
   await user.click(button(S.share.stop)); expect(share.stop).toHaveBeenCalledOnce();
   expect(screen.queryByRole("region", { name: S.share.region })).toBeNull();
+  expect(document.activeElement).toBe(button(text.label));
+  expect(document.activeElement).not.toBe(document.body);
+  expect(screen.getByRole("status")).toBe(announcement);
+  expect(announcement.textContent).toBe(S.share.stopped);
+});
+it("focuses the main content after Stop when Share is disabled", async () => {
+  current = shareStatus(); const user = userEvent.setup();
+  render(createElement("main", null, createElement(SessionShareControl, { session: session(), disabled: true }), createElement(SessionShareBanner)));
+  await screen.findByRole("region", { name: S.share.region });
+  await user.click(button(S.share.stop));
+  expect(document.activeElement).toBe(screen.getByRole("main"));
+  expect(screen.getByRole("main").tabIndex).toBe(-1);
+  expect(screen.getByRole("status").textContent).toBe(S.share.stopped);
 });
 it.each(["copy", "open", "stop"] as const)("announces %s failures and retains the banner", async (kind) => {
   current = shareStatus(); const user = userEvent.setup();
@@ -161,9 +179,12 @@ it.each(["copy", "open", "stop"] as const)("announces %s failures and retains th
 it("ignores stale initial status after a changed event and unsubscribes", async () => {
   const initial = deferred<Awaited<ReturnType<SessionShareBridge["status"]>>>(); share.status.mockReturnValueOnce(initial.promise);
   const view = render(createElement(SessionShareBanner));
+  const announcement = screen.getByRole("status"); expect(announcement.textContent).toBe("");
   act(() => emit(shareStatus())); await act(async () => initial.resolve({ ok: true, value: null }));
   expect(screen.getByRole("region", { name: S.share.region })).toBeTruthy();
+  expect(screen.getByRole("status")).toBe(announcement); expect(announcement.textContent).toBe(S.share.started);
   act(() => emit(null)); expect(screen.queryByRole("region")).toBeNull();
+  expect(screen.getByRole("status")).toBe(announcement); expect(announcement.textContent).toBe(S.share.stopped);
   view.unmount(); expect(listeners.size).toBe(0);
 });
 it("shows a safe status load error", async () => {
@@ -178,5 +199,8 @@ it("keeps the app-wide banner visible across routes until a stop event", async (
   await screen.findByText(S.sessions.empty); expect(screen.getByRole("region", { name: S.share.region })).toBeTruthy();
   await user.click(screen.getByRole("link", { name: S.nav.settings }));
   expect(screen.getByRole("region", { name: S.share.region })).toBeTruthy();
-  act(() => f.emitShareChanged(null)); expect(screen.queryByRole("region", { name: S.share.region })).toBeNull();
+  await user.click(button(S.share.stop)); expect(screen.queryByRole("region", { name: S.share.region })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("main"));
+  expect(document.activeElement).not.toBe(document.body);
+  expect(screen.getByRole("status", { name: S.share.region }).textContent).toBe(S.share.stopped);
 });

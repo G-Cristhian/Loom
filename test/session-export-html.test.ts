@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { sessionHtml } from "../ui/src/sessions/session-export-html";
 import { exportNow, exportSession, privateExportValues } from "./session-export-fixtures.js";
 
 const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
+
+it("preserves the exact HTML bytes for a fixed session and export time", () => {
+  expect(createHash("sha256").update(sessionHtml(exportSession(), exportNow)).digest("hex"))
+    .toBe("424830d709331c3be9a18c2041d0e453409d4ce29b6ffd3cc5721fd15835e3ed");
+});
 
 it("creates a complete self-contained document with inline print styles and CSP", () => {
   const html = sessionHtml(exportSession(), exportNow);

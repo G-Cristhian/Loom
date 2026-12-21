@@ -1,8 +1,7 @@
 import type { IpcMain, WebContents } from "electron";
 import type { SessionFileStore } from "./session-files.js";
 import { SessionShareError, type SessionShareServer } from "./session-share-server.js";
-import { MAX_EXPORT_BYTES } from "./sessions/session-export.js";
-import { validSharePort } from "./sessions/session-share.js";
+import { validateSharePayload } from "./sessions/session-share.js";
 import { sessionId } from "./sessions/session.js";
 import { storageHandler } from "./storage-ipc.js";
 import { StorageError } from "./storage-result.js";
@@ -19,10 +18,9 @@ export function registerSessionShareHandlers(ipcMain: Pick<IpcMain, "handle">, c
     return result;
   }
   handle("share:start", 1, async (input) => {
-    const { sessionId: id, content, port } = object(input);
-    const validatedId = sessionId(id);
-    if (!validSharePort(port) || typeof content !== "string" || Buffer.byteLength(content, "utf8") > MAX_EXPORT_BYTES)
-      throw new StorageError("invalid");
+    const payload = object(input);
+    const validatedId = sessionId(payload.sessionId);
+    const { content, port } = validateSharePayload({ content: payload.content, port: payload.port });
     return enqueue(async () => {
       if (options.isClosing?.()) throw new StorageError("invalid");
       const session = await options.sessions.get(validatedId);

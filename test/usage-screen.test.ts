@@ -142,12 +142,12 @@ it("shows loading until sessions and current resource names finish loading", asy
   f.list.mockReturnValueOnce(pending.promise);
   history.replaceState(null, "", "#/usage");
   render(createElement(App));
-  expect(screen.getByRole("status").textContent).toBe(S.usage.loading);
+  expect(screen.getByRole("status", { name: "" }).textContent).toBe(S.usage.loading);
   expect(screen.queryByText(S.usage.empty)).toBeNull();
   expect(screen.queryByRole("table")).toBeNull();
   await act(async () => { pending.resolve({ ok: true, value: [savedAgent()] }); });
   expect(await screen.findByRole("rowheader", { name: "Ada" })).toBeTruthy();
-  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("status", { name: "" })).toBeNull();
 });
 
 it.each(["sessions", "agents", "projects"] as const)("recovers from a %s load error with Retry without showing initial loading again", async (resource) => {
@@ -165,7 +165,7 @@ it.each(["sessions", "agents", "projects"] as const)("recovers from a %s load er
   await user.click(retry);
   if (resource === "sessions") expect((retry as HTMLButtonElement).disabled).toBe(true);
   else expect(screen.queryByRole("button", { name: S.common.retry })).toBeNull();
-  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("status", { name: "" })).toBeNull();
   await act(async () => { pending.resolve({ ok: true, value: [] }); });
   expect(await screen.findByText(S.usage.empty)).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();

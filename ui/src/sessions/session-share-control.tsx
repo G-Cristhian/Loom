@@ -46,6 +46,7 @@ function ShareOptions({ session, disabled, onShared }: { session: Session; disab
     } finally { pending.current = false; setBusy(false); }
   }
   const replacing = status && status.sessionId !== session.id;
+  const restarting = status?.sessionId === session.id;
   return <>
     <section className="grid gap-2">
       <h3 className="font-semibold">{text.file}</h3>
@@ -62,8 +63,9 @@ function ShareOptions({ session, disabled, onShared }: { session: Session; disab
         onChange={(event) => setPort(event.target.value)} />
       <p id={errorId} role="status" aria-live="polite" className="text-sm text-destructive">{error}</p>
       {replacing && <p className="text-sm">{text.current(status.title)}</p>}
+      {restarting && <p className="text-sm">{S.share.alreadyShared}</p>}
       {failed && <p role="status">{S.share.statusError}</p>}
-      <Button type="submit" disabled={disabled || busy}>{replacing ? text.replace : text.start}</Button>
+      <Button type="submit" disabled={disabled || busy}>{restarting ? S.share.restart : replacing ? text.replace : text.start}</Button>
     </form>
     <DialogFooter><DialogClose asChild><Button type="button" variant="outline">{text.cancel}</Button></DialogClose></DialogFooter>
   </>;
@@ -74,7 +76,7 @@ export function SessionShareControl({ session, disabled }: { session: Session; d
   const trigger = useRef<HTMLButtonElement>(null);
   const unavailable = disabled || !session.messages.some((message) => message.role === "agent");
   return <Dialog open={open} onOpenChange={setOpen}>
-    <Button ref={trigger} size="sm" variant="outline" disabled={unavailable} onClick={() => setOpen(true)}>{text.label}</Button>
+    <Button ref={trigger} data-session-share-trigger size="sm" variant="outline" disabled={unavailable} onClick={() => setOpen(true)}>{text.label}</Button>
     <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus(); }}>
       <DialogHeader><DialogTitle>{text.title}</DialogTitle></DialogHeader>
       {open && <ShareOptions session={session} disabled={unavailable} onShared={() => setOpen(false)} />}

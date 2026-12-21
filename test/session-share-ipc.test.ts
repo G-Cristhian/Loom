@@ -65,7 +65,7 @@ it("refuses an unknown session using a real temporary store", async () => {
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 it.each(["portInUse", "startFailed"] as const)("preserves the safe %s listen error", async (code) => {
-  const f = fixture(); vi.spyOn(f.share, "start").mockRejectedValue(new SessionShareError(code, 8765));
+  const f = fixture(); vi.spyOn(f.share, "start").mockRejectedValue(new SessionShareError(code));
   expect(await f.start()).toEqual({ ok: true, value: { error: code } });
 });
 it("sanitizes unexpected storage failures", async () => {

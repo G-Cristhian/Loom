@@ -1,5 +1,5 @@
 import { connect } from "node:net";
-import { createServer, type Server } from "node:http";
+import { createServer, request, type Server } from "node:http";
 import { once } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
 import { createSessionShareServer } from "../src/session-share-server.js";
@@ -25,6 +25,10 @@ it("binds only to IPv4 loopback, generates 32 random bytes, and sets bounded tim
   expect(f.randomBytes).toHaveBeenCalledExactlyOnceWith(32);
   expect(status.url).toBe(`http://127.0.0.1:${status.port}/s/${Buffer.alloc(32, 1).toString("base64url")}`);
   expect(server.headersTimeout).toBe(10_000); expect(server.requestTimeout).toBe(10_000);
+  expect(f.factory).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
+    connectionsCheckingInterval: 1000, headersTimeout: 10_000, requestTimeout: 10_000,
+  });
+  expect(server.maxConnections).toBe(32);
   expect(server.maxHeadersCount).toBe(100); expect(server.keepAliveTimeout).toBeLessThanOrEqual(1000);
   expect(f.share.status()).toEqual(status);
   status.title = "Changed by caller"; expect(f.share.status()?.title).toBe(shareInput.title);
@@ -47,7 +51,16 @@ it.each(["wrong", "short", "root", "query", "suffix", "encoded"])("rejects %s pa
 });
 it.each(["POST", "PUT", "OPTIONS", "DELETE"])("rejects %s and ignores the body", async (method) => {
   const { share } = fixture(); const { url } = await share.start(shareInput);
-  const result = await getShare(url, { method, body: "ignored body" });
+  // Frame bodies explicitly, including methods Node does not automatically frame.
+  const body = "ignored body";
+  const result = await new Promise<Awaited<ReturnType<typeof getShare>>>((resolve, reject) => {
+    const req = request(url, { method, agent: false, headers: { "Content-Length": Buffer.byteLength(body) } }, (response) => {
+      let received = ""; response.setEncoding("utf8");
+      response.on("data", (chunk) => { received += chunk; });
+      response.on("end", () => resolve({ code: response.statusCode!, headers: response.headers, body: received }));
+    });
+    req.on("error", reject); req.end(body);
+  });
   expect(result.code).toBe(405); expect(result.body).toBe(S.sessions.share.methodNotAllowed);
   expect(result.headers).toMatchObject({ ...security, allow: "GET, HEAD", "content-type": "text/plain; charset=utf-8" });
 });
@@ -87,15 +100,15 @@ it("closes open keep-alive sockets immediately on stop", async () => {
 });
 it.each(["EADDRINUSE", "EACCES", "unexpected"])("maps %s listen failures and can retry", async (code) => {
   let fail = true;
-  const share = createSessionShareServer({ createServer: (listener) => {
-    const server = createServer(listener); const listen = server.listen.bind(server);
+  const share = createSessionShareServer({ createServer: (listener, options) => {
+    const server = createServer(options, listener); const listen = server.listen.bind(server);
     vi.spyOn(server, "listen").mockImplementation(((_port: number, host: string) => {
       if (fail) { fail = false; queueMicrotask(() => server.emit("error", Object.assign(new Error("private details"), { code }))); return server; }
       return listen(0, host);
     }) as Server["listen"]);
     return server;
   } }); shares.push(share);
-  await expect(share.start(shareInput)).rejects.toThrow(code === "EADDRINUSE" ? "Port 8765 is in use. Pick another port." : "Sharing could not start on port 8765.");
+  await expect(share.start(shareInput)).rejects.toMatchObject({ code: code === "EADDRINUSE" ? "portInUse" : "startFailed", message: "" });
   expect(share.status()).toBeNull();
   expect((await getShare((await share.start(shareInput)).url)).code).toBe(200);
 });
@@ -104,6 +117,32 @@ it("keeps the captured HTML after the source session is edited or removed", asyn
   const input = { ...shareInput, content }; const { url } = await f.share.start(input);
   session.title = "Edited"; session.messages.length = 0; input.content = "Removed";
   expect((await getShare(url)).body).toBe(content);
+});
+it.each([
+  ["HPE_INVALID_METHOD", "400 Bad Request"],
+  ["ERR_HTTP_REQUEST_TIMEOUT", "408 Request Timeout"],
+  ["HPE_HEADER_OVERFLOW", "431 Request Header Fields Too Large"],
+])("adds security headers to %s client errors and closes after writing", async (code, status) => {
+  const f = fixture(); await f.share.start(shareInput);
+  const socket = { writable: true, write: vi.fn(), destroy: vi.fn() };
+  f.servers[0].emit("clientError", Object.assign(new Error("private details"), { code }), socket);
+  expect(socket.write).toHaveBeenCalledOnce();
+  const [response, written] = socket.write.mock.calls[0] as [string, () => void];
+  const lines = response.split("\r\n");
+  expect(lines[0]).toBe(`HTTP/1.1 ${status}`);
+  const headers = Object.fromEntries(lines.slice(1, -2).map((line) => {
+    const colon = line.indexOf(": "); return [line.slice(0, colon).toLowerCase(), line.slice(colon + 2)];
+  }));
+  expect(headers).toEqual({ ...security, "content-length": "0", connection: "close" });
+  expect(response.endsWith("\r\n\r\n")).toBe(true);
+  expect(socket.destroy).not.toHaveBeenCalled();
+  written(); expect(socket.destroy).toHaveBeenCalledOnce();
+});
+it("destroys non-writable client sockets without writing", async () => {
+  const f = fixture(); await f.share.start(shareInput);
+  const socket = { writable: false, write: vi.fn(), destroy: vi.fn() };
+  f.servers[0].emit("clientError", new Error("closed"), socket);
+  expect(socket.write).not.toHaveBeenCalled(); expect(socket.destroy).toHaveBeenCalledOnce();
 });
 it.each([0, 1023, 65536, 1.5, NaN, Infinity, "8765", null])("rejects invalid port %j before listening", async (port) => {
   const f = fixture(); await expect(f.share.start({ ...shareInput, port: port as number })).rejects.toMatchObject({ code: "invalid" });
