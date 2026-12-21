@@ -13,7 +13,7 @@ import { relativeRunTime } from "../ui/src/schedules/run-history";
 import { button, installFakeBridge, select, textbox } from "./fake-bridge.js";
 import { deferred, savedAgent } from "./agent-fixtures.js";
 import { scheduleDate, scheduleInput, scheduleRun } from "./schedule-fixtures.js";
-import type { ScheduleInput } from "../src/schedules/schedule.js";
+import { scheduleView, type ScheduleInput } from "../src/schedules/schedule.js";
 
 const text = S.schedules;
 afterEach(() => { cleanup(); localStorage.clear(); history.replaceState(null, "", "#/"); vi.restoreAllMocks(); });
@@ -114,7 +114,7 @@ it("saves a list toggle immediately, disables it while pending and preserves uns
   expect(rowSwitch.checked).toBe(false); expect(rowSwitch.disabled).toBe(true); expect(button(text.form.save).disabled).toBe(true);
   expect(f.schedules.setEnabled).toHaveBeenCalledExactlyOnceWith(f.saved.id, false); expect(f.schedules.update).not.toHaveBeenCalled();
   const toggled = await f.scheduleStore.setEnabled(f.saved.id, false);
-  await act(async () => pending.resolve({ ok: true, value: toggled }));
+  await act(async () => pending.resolve({ ok: true, value: scheduleView(toggled) }));
   await waitFor(() => expect(rowSwitch.disabled).toBe(false));
   expect(textbox(text.form.name).value).toBe(f.saved.name + " draft"); expect(textbox(text.form.task).value).toBe(f.saved.prompt + " draft");
   expect(active().checked).toBe(false);
@@ -374,7 +374,7 @@ it("still guards unsaved edits after syncing a row toggle", async () => {
 it("creates from the new route even when a listed schedule has the reserved id", async () => {
   const f = await fixture();
   const saved = await f.scheduleStore.create(scheduleInput());
-  f.schedules.list.mockResolvedValueOnce({ ok: true, value: [{ ...saved, id: "new" }] });
+  f.schedules.list.mockResolvedValueOnce({ ok: true, value: [{ ...scheduleView(saved), id: "new" }] });
   f.open(NEW_SCHEDULE_ROUTE);
   await list().findByRole("link", { name: saved.name });
   await screen.findByRole("option", { name: "Ada" });
@@ -816,6 +816,100 @@ it("shows outputError both in the collapsed summary and expanded run", async () 
   expect(within(summary).getByText(outputError).classList.contains("hint")).toBe(true);
   await f.user.click(summary); expect(within(historyPanel()).getByRole("heading", { name: text.history.outputError })).toBeTruthy();
   expect(within(historyPanel()).getAllByText(outputError)).toHaveLength(2);
+});
+
+const webhookUrl = "https://hooks.example.test/private/path?token=fixture";
+const secretField = () => screen.getByLabelText(text.webhook.secret) as HTMLInputElement;
+async function webhookEditing(savedSecret = true) {
+  const f = await fixture();
+  const saved = await f.scheduleStore.create({ ...scheduleInput(), output: { webhook: { url: webhookUrl, ...(savedSecret ? { secret: "original-test-secret" } : {}) } } });
+  f.open(schedulePath(saved.id)); await screen.findByRole("textbox", { name: text.form.name });
+  await waitFor(() => expect(secretField().disabled).toBe(false));
+  return { ...f, saved, account: `schedule-webhook:${saved.id}` };
+}
+it("renders webhook fields, a saved-secret placeholder and only the webhook host in the output summary", async () => {
+  const f = await webhookEditing();
+  expect(textbox(text.webhook.url).value).toBe(webhookUrl); expect(secretField().type).toBe("password");
+  expect(secretField().value).toBe(""); expect(secretField().placeholder).toBe(text.webhook.savedSecret);
+  expect(screen.getByText(text.webhook.hint)).toBeTruthy(); expect(screen.getByText(text.webhook.secretHint)).toBeTruthy();
+  expect(button(text.webhook.removeSecret)).toBeTruthy(); expect(screen.getByText(text.webhook.sendsTo("hooks.example.test"))).toBeTruthy();
+  expect(screen.queryByText(webhookUrl)).toBeNull(); expect(screen.queryByText("original-test-secret")).toBeNull();
+  await f.user.type(textbox(text.form.task), " Changed"); await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(f.schedules.update).toHaveBeenLastCalledWith(f.saved.id, expect.objectContaining({ output: { webhook: { url: webhookUrl } } }));
+  expect(await f.keychain.get(f.account)).toBe("original-test-secret");
+});
+it("replaces a saved secret, clears the password after saving, and removes it explicitly", async () => {
+  const f = await webhookEditing();
+  await f.user.type(secretField(), "  replacement-test-secret  "); await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(await f.keychain.get(f.account)).toBe("replacement-test-secret"); expect(secretField().value).toBe("");
+  expect(secretField().placeholder).toBe(text.webhook.savedSecret);
+  await f.user.click(button(text.webhook.removeSecret));
+  expect(secretField().placeholder).toBe(""); expect(screen.queryByRole("button", { name: text.webhook.removeSecret })).toBeNull();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(f.schedules.update).toHaveBeenLastCalledWith(f.saved.id, expect.objectContaining({ output: { webhook: { url: webhookUrl, secret: null } } }));
+  expect(await f.keychain.get(f.account)).toBeUndefined(); expect(secretField().value).toBe("");
+  await f.user.type(secretField(), "new-test-secret"); await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(secretField().value).toBe(""); expect(secretField().placeholder).toBe(text.webhook.savedSecret);
+});
+it("clearing the URL removes its secret and the output summary", async () => {
+  const f = await webhookEditing(); await f.user.clear(textbox(text.webhook.url));
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect(await f.keychain.get(f.account)).toBeUndefined(); expect((await f.scheduleStore.get(f.saved.id))?.output).toBeUndefined();
+  expect(screen.queryByText(text.webhook.sendsTo("hooks.example.test"))).toBeNull(); expect(secretField().placeholder).toBe("");
+});
+it.each(["http://example.test", "https://user:pass@example.test", "https://example.test/space here", "x".repeat(2001)])(
+  "validates webhook URL inline before saving: %s", async (url) => {
+    const f = await webhookEditing(false); fireEvent.change(textbox(text.webhook.url), { target: { value: url } });
+    expect(screen.getByText(text.webhook.invalidUrl)).toBeTruthy(); expect(textbox(text.webhook.url).getAttribute("aria-invalid")).toBe("true");
+    expect(button(text.form.save).disabled).toBe(true); expect(f.schedules.update).not.toHaveBeenCalled();
+    fireEvent.change(textbox(text.webhook.url), { target: { value: "https://example.test/valid" } });
+    expect(screen.queryByText(text.webhook.invalidUrl)).toBeNull(); expect(button(text.form.save).disabled).toBe(false);
+  });
+it.each([" ", "s".repeat(513), "bad\x7fsecret", "bad\u0100secret"])("validates webhook secret inline: %j", async (secret) => {
+  const f = await webhookEditing(false); fireEvent.change(secretField(), { target: { value: secret } });
+  expect(screen.getByText(text.webhook.invalidSecret)).toBeTruthy(); expect(secretField().getAttribute("aria-invalid")).toBe("true");
+  expect(button(text.form.save).disabled).toBe(true); expect(f.schedules.update).not.toHaveBeenCalled();
+  fireEvent.change(secretField(), { target: { value: "valid-test-secret" } });
+  expect(screen.queryByText(text.webhook.invalidSecret)).toBeNull(); expect(button(text.form.save).disabled).toBe(false);
+});
+it("disables secrets with a hint when keychain is unavailable but saves a webhook URL", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  f.keychain.available.mockResolvedValue(false); f.open(schedulePath(saved.id));
+  await screen.findByText(text.webhook.unavailable); expect(secretField().disabled).toBe(true);
+  await f.user.type(textbox(text.webhook.url), "https://example.test/hook");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.scheduleStore.get(saved.id))?.output).toEqual({ webhook: { url: "https://example.test/hook" } });
+  expect(f.keychain.set).not.toHaveBeenCalled();
+});
+it("keeps the password draft and a safe inline error when keychain save fails, then retries", async () => {
+  const f = await webhookEditing(false); f.keychain.set.mockRejectedValueOnce(new Error("private tool output"));
+  await f.user.type(secretField(), "draft-secret"); await f.user.click(button(text.form.save));
+  await screen.findByText(text.webhook.keychainSaveError); expect(secretField().value).toBe("draft-secret");
+  expect(screen.queryByText("private tool output")).toBeNull();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved); expect(secretField().value).toBe("");
+});
+it("creates webhook output through the new schedule form", async () => {
+  const f = await fixture(); f.open(NEW_SCHEDULE_ROUTE); await screen.findByRole("option", { name: "Ada" });
+  await waitFor(() => expect(secretField().disabled).toBe(false));
+  await f.user.type(textbox(text.form.name), "Webhook schedule"); await f.user.selectOptions(select(text.form.agent), "ada");
+  await f.user.type(textbox(text.form.task), "Send a report."); await f.user.type(textbox(text.webhook.url), webhookUrl);
+  await f.user.type(secretField(), "new-schedule-secret"); await f.user.click(button(text.form.save));
+  await screen.findByText(text.webhook.sendsTo("hooks.example.test"));
+  expect(secretField().value).toBe(""); expect(secretField().placeholder).toBe(text.webhook.savedSecret);
+  expect(await f.keychain.get("schedule-webhook:webhook-schedule")).toBe("new-schedule-secret");
+});
+it("shows Webhook failed alongside an output error in collapsed and expanded run history", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  const outputError = text.output.writeError("notes/log.md");
+  await f.scheduleStore.writeRun(saved.id, scheduleRun({ outputError, webhookError: "HTTP 500" }), saved.createdAt);
+  f.open(schedulePath(saved.id)); await screen.findByText(text.history.webhookFailure("HTTP 500"));
+  const summary = historyPanel().querySelector("summary")!;
+  expect(within(summary).getByText(text.history.webhookFailure("HTTP 500")).classList.contains("hint")).toBe(true);
+  expect(within(summary).getByText(outputError)).toBeTruthy();
+  await f.user.click(summary);
+  expect(within(historyPanel()).getByRole("heading", { name: text.history.webhookError })).toBeTruthy();
+  expect(within(historyPanel()).getByRole("heading", { name: text.history.outputError })).toBeTruthy();
+  expect(within(historyPanel()).getByText("HTTP 500")).toBeTruthy(); expect(within(summary).getByText(text.history.status.ran)).toBeTruthy();
 });
 it("routes notification open events to the schedule with Run history and null to the list", async () => {
   const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput()); f.open("#/sessions");

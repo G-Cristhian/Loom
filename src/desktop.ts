@@ -80,7 +80,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const templates = new TemplateFileStore(root);
     const teams = new TeamFileStore(root, agentExists);
     const workflows = new WorkflowFileStore(root, agentExists, async (id) => !!await projects.get(id), (id) => workflowRunner.isRunning(id));
-    const schedules = new ScheduleFileStore(root, { projects });
+    const schedules = new ScheduleFileStore(root, { projects, keychain });
     const sessions = new SessionFileStore(root);
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
       workspace: await sessions.ensureWorkspace() });
@@ -88,7 +88,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
     };
-    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
+    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state, keychain,
       appendOutput: createScheduleOutput(root, projects),
       notify: ({ scheduleId, title, body }) => {
         if (!Notification.isSupported()) return;

@@ -71,8 +71,10 @@ export function RunHistory({ id }: { id: string }) {
           {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
           <span className="schedule-run-preview">{preview}</span>
           {run.outputError && <span className="hint w-full break-words">{run.outputError}</span>}
+          {run.webhookError && <span className="hint w-full break-words">{S.schedules.history.webhookFailure(run.webhookError)}</span>}
         </>}>
           {run.outputError && <div><h3>{text.outputError}</h3><Hint>{run.outputError}</Hint></div>}
+          {run.webhookError && <div><h3>{text.webhookError}</h3><Hint>{run.webhookError}</Hint></div>}
           {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
           <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
           <div><h3>{status.heading}</h3><pre>{run[status.field]}</pre></div>

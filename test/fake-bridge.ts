@@ -38,7 +38,7 @@ import type { ProjectInput, SavedProject } from "../src/projects/project.js";
 import type { ProjectBridge } from "../src/projects/bridge.js";
 import { ScheduleFileStore } from "../src/schedule-files.js";
 import type { ScheduleBridge } from "../src/schedules/bridge.js";
-import type { RunNowResult, SavedSchedule, ScheduleInput, ScheduleRun, ScheduleStatus, SkipNextResult } from "../src/schedules/schedule.js";
+import type { RunNowResult, ScheduleView, ScheduleSaveInput, ScheduleRun, ScheduleStatus, SkipNextResult } from "../src/schedules/schedule.js";
 import { TeamFileStore } from "../src/team-files.js";
 import type { TeamInput, SavedTeam } from "../src/teams/team.js";
 import type { TeamBridge } from "../src/teams/bridge.js";
@@ -68,7 +68,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   await templateStore.initialize();
   const workflowStore = new WorkflowFileStore(root, (id) => store.has(id), async (id) => !!await projectStore.get(id), () => false);
   await workflowStore.initialize();
-  const scheduleStore = new ScheduleFileStore(root, { projects: projectStore });
+  const scheduleStore = new ScheduleFileStore(root, { projects: projectStore, keychain });
   await scheduleStore.initialize();
   const teamStore = new TeamFileStore(root, (id) => store.has(id));
   await teamStore.initialize();
@@ -192,12 +192,13 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     }),
   } satisfies WorkflowBridge;
   const schedules = {
+    keychainAvailable: vi.fn(() => invoke<boolean>("schedules:keychainAvailable")),
     notificationsSupported: vi.fn(async (): Promise<StorageResult<boolean>> => ({ ok: true, value: true })),
     onOpen: vi.fn((callback: (id: string | null) => void) => { openListeners.add(callback); return () => { openListeners.delete(callback); }; }),
-    list: vi.fn(() => invoke<SavedSchedule[]>("schedules:list")),
-    create: vi.fn((input: ScheduleInput) => invoke<SavedSchedule>("schedules:create", input)),
-    update: vi.fn((id: string, input: ScheduleInput) => invoke<SavedSchedule>("schedules:update", id, input)),
-    setEnabled: vi.fn((id: string, enabled: boolean) => invoke<SavedSchedule>("schedules:setEnabled", id, enabled)),
+    list: vi.fn(() => invoke<ScheduleView[]>("schedules:list")),
+    create: vi.fn((input: ScheduleSaveInput) => invoke<ScheduleView>("schedules:create", input)),
+    update: vi.fn((id: string, input: ScheduleSaveInput) => invoke<ScheduleView>("schedules:update", id, input)),
+    setEnabled: vi.fn((id: string, enabled: boolean) => invoke<ScheduleView>("schedules:setEnabled", id, enabled)),
     delete: vi.fn((id: string) => invoke<void>("schedules:delete", id)),
     listRuns: vi.fn((id: string) => invoke<ScheduleRun[]>("schedules:listRuns", id)),
     runNow: vi.fn((id: string) => invoke<RunNowResult>("schedules:runNow", id)),

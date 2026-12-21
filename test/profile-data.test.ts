@@ -6,8 +6,10 @@ import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { exportFilename, exportProfileData, profileStorage } from "../src/profile-data.js";
 import { ProfileFileStore } from "../src/profile-files.js";
-import { ipcFixture } from "./agent-fixtures.js";
+import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 import { S } from "../src/strings.js";
+import { ScheduleFileStore } from "../src/schedule-files.js";
+import { scheduleInput, scheduleRun } from "./schedule-fixtures.js";
 import { TEMP_PREFIX } from "../src/safe-directory.js";
 
 let root: string;
@@ -280,4 +282,22 @@ it("excludes Gemini's home, settings and session history from profile exports", 
   const target = join(root, "export.zip");
   await exportProfileData(data, target);
   expect(unzip(await fs.readFile(target))).toEqual(entries);
+});
+
+
+it("exports schedule webhook markers and errors without accessing or including the secret", async () => {
+  const keychain = fakeKeychain();
+  const schedules = new ScheduleFileStore(data, { keychain }); await schedules.initialize();
+  const secret = "private-webhook-export-test";
+  const saved = await schedules.create({ ...scheduleInput(), output: { webhook: { url: "https://example.test/hook", secret } } });
+  await schedules.writeRun(saved.id, scheduleRun({ webhookError: "HTTP 500" }), saved.createdAt);
+  keychain.get.mockClear();
+  const target = join(root, "webhooks.zip"); await exportProfileData(data, target);
+  const entries = unzip(await fs.readFile(target));
+  expect(Object.keys(entries)).toHaveLength(2);
+  const schedule = JSON.parse(entries[`schedules/${saved.id}/schedule.json`].toString("utf8"));
+  expect(schedule.output.webhook).toEqual({ url: "https://example.test/hook", secret: "keychain" });
+  const contents = Object.values(entries).map((entry) => entry.toString("utf8")).join("\n");
+  expect(contents).not.toContain(secret); expect(contents).toContain('"webhookError": "HTTP 500"');
+  expect(keychain.get).not.toHaveBeenCalled();
 });

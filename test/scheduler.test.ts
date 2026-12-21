@@ -14,7 +14,7 @@ import { MAX_REPLY_TEXT, type SessionEvent, type SessionInput, type SessionError
 import type { ScheduleInput } from "../src/schedules/schedule.js";
 import { MINUTE } from "../src/schedules/slots.js";
 import { S } from "../src/strings.js";
-import { deferred, draft, fakeKeychain } from "./agent-fixtures.js";
+import { agentInput, deferred, draft, fakeKeychain } from "./agent-fixtures.js";
 import { claudeFixture, codexFixture, geminiFixture, sessionSpawnFixture } from "./cli-fixtures.js";
 import { scheduleDate, scheduleInput } from "./schedule-fixtures.js";
 
@@ -36,7 +36,9 @@ async function fixture(input: Partial<ScheduleInput> = {}) {
   const agents = new AgentFileStore(root, fakeKeychain(), join(root, "home")); await agents.initialize();
   await agents.save(draft());
   const projects = new ProjectFileStore(root, (id) => agents.has(id)); await projects.initialize();
-  const schedules = new ScheduleFileStore(root, { projects }); await schedules.initialize();
+  const keychain = fakeKeychain();
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 204 }));
+  const schedules = new ScheduleFileStore(root, { projects, keychain }); await schedules.initialize();
   const saved = await schedules.create(scheduleInput({ trigger: { kind: "interval", every: 1, unit: "minutes" }, ...input }));
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const state = new SchedulerStateStore(root); await state.initialize();
@@ -51,7 +53,7 @@ async function fixture(input: Partial<ScheduleInput> = {}) {
   const runner = { send };
   const onSessionEvent = vi.fn(); const onRunsChanged = vi.fn(); const onStatusChanged = vi.fn(); const isWindowOpen = vi.fn(() => true);
   const appendOutput = vi.fn(createScheduleOutput(root, projects)); const notify = vi.fn();
-  const options = { appendOutput, notify, agents, projects, schedules, runner, state, onSessionEvent, onRunsChanged, onStatusChanged, isWindowOpen };
+  const options = { appendOutput, notify, keychain, fetch, agents, projects, schedules, runner, state, onSessionEvent, onRunsChanged, onStatusChanged, isWindowOpen };
   const engine = createScheduler(options); engines.push(engine);
   async function tick(minutes = 1) {
     vi.setSystemTime(Date.now() + (minutes - 1) * MINUTE);
@@ -511,7 +513,7 @@ async function outputFixture() {
   const writeRun = vi.spyOn(f.schedules, "writeRun");
   return { ...f, folder, project, saved, writeRun, target: join(folder, "notes/log.md") };
 }
-it.each([false, true])("writes successful replies and notifies after saving one run, manual: %s", async (manual) => {
+it.each([false, true])("writes successful replies and notifies before saving one run, manual: %s", async (manual) => {
   const f = await outputFixture(); await f.engine.start();
   if (manual) { expect(await f.engine.runNow(f.saved.id)).toEqual({ ok: true }); await vi.waitFor(() => expect(f.callbacks.size).toBe(1), { interval: 1 }); }
   else await f.tick();
@@ -523,7 +525,7 @@ it.each([false, true])("writes successful replies and notifies after saving one 
   expect(f.notify).toHaveBeenCalledExactlyOnceWith({ scheduleId: f.saved.id, title: f.saved.name, body: "First line" });
   expect(f.writeRun).toHaveBeenCalledOnce();
   expect(f.appendOutput.mock.invocationCallOrder[0]).toBeLessThan(f.writeRun.mock.invocationCallOrder[0]);
-  expect(f.writeRun.mock.invocationCallOrder[0]).toBeLessThan(f.notify.mock.invocationCallOrder[0]);
+  expect(f.notify.mock.invocationCallOrder[0]).toBeLessThan(f.writeRun.mock.invocationCallOrder[0]);
 });
 it("failed runs notify using the error without appending", async () => {
   const f = await outputFixture(); await f.engine.start(); await f.tick();
@@ -619,4 +621,84 @@ it("output edits discard pending skips without changing the interval beyond an o
   vi.setSystemTime(Date.now() + 1_000);
   await f.schedules.update(f.saved.id, scheduleInput({ trigger: f.saved.trigger, projectId: f.project.id, output: { notify: true } }));
   expect(await f.engine.status(f.saved.id)).toEqual({ running: false, nextRun: slot });
+});
+
+const webhookUrl = "https://example.test/schedule-result";
+it.each([false, true])("POSTs one successful run with the full stored response and completion timestamp, manual: %s", async (manual) => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  await f.schedules.update(f.saved.id, { ...scheduleInput({ trigger: f.saved.trigger }), output: { webhook: { url: webhookUrl, secret: "test-secret" } } });
+  await f.engine.start();
+  if (manual) { await f.engine.runNow(f.saved.id); await vi.waitFor(() => expect(f.callbacks.size).toBe(1), { interval: 1 }); }
+  else await f.tick();
+  const agent = (await f.agents.get("ada"))!;
+  await f.agents.save({ ...agentInput(agent), identity: { ...agent.identity, name: "Current name" } });
+  await f.done("  Full reply\n" + "x".repeat(MAX_REPLY_TEXT));
+  const [run] = await f.runs();
+  expect(run.status).toBe("ran"); expect(run.trigger).toBe(manual ? "manual" : undefined);
+  expect(run.response).toHaveLength(MAX_REPLY_TEXT); expect(run.webhookError).toBeUndefined();
+  expect(f.fetch).toHaveBeenCalledExactlyOnceWith(webhookUrl, expect.objectContaining({
+    body: JSON.stringify({ scheduleName: f.saved.name, agentName: "Current name", prompt: run.prompt, response: run.response, timestamp: run.finishedAt }),
+    headers: { "Content-Type": "application/json", "X-Loom-Secret": "test-secret" }, redirect: "manual",
+  }));
+  await f.done("Duplicate done"); expect(f.fetch).toHaveBeenCalledOnce(); expect(await f.runs()).toHaveLength(1);
+});
+it("stores outputError and webhookError separately after file output, notification and POST", async () => {
+  const f = await outputFixture();
+  await f.schedules.update(f.saved.id, { ...scheduleInput({ projectId: f.project.id, trigger: f.saved.trigger }),
+    output: { ...f.saved.output, webhook: { url: webhookUrl } } });
+  f.appendOutput.mockRejectedValue(new Error("private file error"));
+  f.fetch.mockResolvedValue(new Response(null, { status: 500 }));
+  await f.engine.start(); await f.tick(); await f.done();
+  expect(await f.runs()).toMatchObject([{ status: "ran", response: "Reply", outputError: S.schedules.output.writeError("notes/log.md"), webhookError: "HTTP 500" }]);
+  expect(f.writeRun).toHaveBeenCalledOnce();
+  expect(f.appendOutput.mock.invocationCallOrder[0]).toBeLessThan(f.notify.mock.invocationCallOrder[0]);
+  expect(f.notify.mock.invocationCallOrder[0]).toBeLessThan(f.fetch.mock.invocationCallOrder[0]);
+  expect(f.fetch.mock.invocationCallOrder[0]).toBeLessThan(f.writeRun.mock.invocationCallOrder[0]);
+});
+it.each(["deleted agent", "unreadable agent", "runner error", "overlap", "catch-up"])("never POSTs a skipped or failed run from %s", async (kind) => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  if (kind === "deleted agent") await f.agents.delete("ada");
+  if (kind === "unreadable agent") await fs.writeFile(join(root, "agents", "ada", "identity.json"), "broken");
+  if (kind === "catch-up") f.isWindowOpen.mockReturnValue(false);
+  await f.engine.start(); await f.tick();
+  if (kind === "runner error") {
+    const id = [...f.callbacks.keys()][0]; f.callbacks.get(id)!({ type: "error", sessionId: id, code: "failed" });
+    await vi.waitFor(() => expect(f.onRunsChanged).toHaveBeenCalledOnce(), { interval: 1 });
+  }
+  if (kind === "overlap") await f.tick();
+  expect((await f.runs()).every((run) => run.status === "failed" || run.status === "skipped")).toBe(true);
+  expect(await f.runs()).toHaveLength(1); expect(f.fetch).not.toHaveBeenCalled();
+});
+it.each([false, true])("quit aborts a pending POST and saves Stopped within the quit time limit, manual: %s", async (manual) => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  f.fetch.mockReturnValue(new Promise(() => {}));
+  await f.engine.start();
+  if (manual) { await f.engine.runNow(f.saved.id); await vi.waitFor(() => expect(f.callbacks.size).toBe(1), { interval: 1 }); }
+  else await f.tick();
+  const done = f.done();
+  await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledOnce(), { interval: 1 });
+  expect((await f.engine.status(f.saved.id)).running).toBe(true);
+  const before = Date.now(); await f.engine.stop(); await done;
+  expect(Date.now() - before).toBeLessThan(5_000);
+  expect(f.fetch.mock.calls[0][1]!.signal!.aborted).toBe(true);
+  expect(await f.runs()).toMatchObject([{ status: "ran", response: "Reply", webhookError: "Stopped" }]);
+  expect((await f.engine.status(f.saved.id)).running).toBe(false); expect(vi.getTimerCount()).toBe(0);
+});
+it("records a timed-out POST, releases the running status and preserves Ran", async () => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  f.fetch.mockReturnValue(new Promise(() => {}));
+  await f.engine.start(); await f.tick();
+  const id = [...f.callbacks.keys()][0];
+  f.callbacks.get(id)!({ type: "done", sessionId: id, message: { id: "reply", role: "agent", text: "Reply", createdAt: new Date().toISOString() } });
+  await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledOnce(), { interval: 1 });
+  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.waitFor(() => expect(f.onRunsChanged).toHaveBeenCalledOnce(), { interval: 1 });
+  expect(await f.runs()).toMatchObject([{ status: "ran", webhookError: S.schedules.webhook.timeout }]);
+  expect((await f.engine.status(f.saved.id)).running).toBe(false); expect(f.fetch).toHaveBeenCalledOnce();
+});
+it("saves a successful completion after stop with a Stopped webhook error and no POST", async () => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  await f.engine.start(); await f.tick(); const stopping = f.engine.stop();
+  await f.done(); await stopping;
+  expect(await f.runs()).toMatchObject([{ status: "ran", webhookError: "Stopped" }]); expect(f.fetch).not.toHaveBeenCalled();
 });
