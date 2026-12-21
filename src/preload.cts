@@ -45,6 +45,9 @@ const bridge: LoomBridge = {
     openReleases: () => ipcRenderer.invoke("settings:openReleases"),
   },
   agents: {
+    versions: (id) => ipcRenderer.invoke("agents:versions", id),
+    version: (id, file) => ipcRenderer.invoke("agents:version", id, file),
+    restore: (id, file) => ipcRenderer.invoke("agents:restore", id, file),
     export: (id) => ipcRenderer.invoke("agents:export", id),
     pickImport: () => ipcRenderer.invoke("agents:pickImport"),
     previewImport: (text) => ipcRenderer.invoke("agents:previewImport", text),

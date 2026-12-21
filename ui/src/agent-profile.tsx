@@ -13,6 +13,7 @@ import { addContextFiles, removeContextFile } from "./lib/agent-store";
 import { ContextFileList } from "./context-file-list";
 import { AgentMemoryEditor } from "./agent-memory-editor";
 import { ExportAgents } from "./transfer/export-agents";
+import { AgentVersionHistory } from "./agent-version-history";
 import { ImportedBanner } from "./transfer/imported-banner";
 
 function PromptPreview({ prompt }: { prompt: string }) {
@@ -76,6 +77,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
     </ProfileHeader>
     <ImportedBanner imported={agent.imported} contextFiles={agent.contextFiles} />
     <ExportAgents agentId={agent.id} />
+    <AgentVersionHistory key={agent.id} agent={agent} onSaved={onSaved} />
     <div className="profile-grid">
       <ProfileCard title={S.builder.sections.harness}><PromptPreview prompt={prompt} /></ProfileCard>
       <ProfileCard title={S.builder.sections.memory}>

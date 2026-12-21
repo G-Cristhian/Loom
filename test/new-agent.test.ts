@@ -106,8 +106,9 @@ it.each(AGENT_TEMPLATES)("$id fills the builder and saves through the existing p
   expect(agentDraft(saved)).toEqual(expected);
   expect(shape(saved)).toEqual(shape(blankSaved));
   const folder = join(bridge.root, "agents", saved.id);
-  expect((await fs.readdir(folder, { recursive: true })).sort())
-    .toEqual((await fs.readdir(join(bridge.root, "agents", blankSaved.id), { recursive: true })).sort());
+  const layout = async (directory: string) => (await fs.readdir(directory, { recursive: true }))
+    .map((file) => file.startsWith("versions/") ? "versions/snapshot.json" : file).sort();
+  expect(await layout(folder)).toEqual(await layout(join(bridge.root, "agents", blankSaved.id)));
   for (const file of files.filter((file) => file.endsWith(".json"))) {
     expect(shape(await readJson(bridge.root, saved.id, file))).toEqual(shape(await readJson(bridge.root, blankSaved.id, file)));
   }

@@ -33,6 +33,7 @@ import { join } from "node:path";
 import { afterEach, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { agentDraft, type Agent, type AgentInput, type SavedAgent } from "../src/agents/agent.js";
+import type { VersionDetail, VersionList } from "../src/agents/agent-versions.js";
 import type { AgentBridge } from "../src/agents/bridge.js";
 import type { AgentExportResult, AgentImportResult, ImportChoices, ImportPreview, PickImportResult } from "../src/agents/transfer-types.js";
 import { ProjectFileStore } from "../src/project-files.js";
@@ -183,6 +184,9 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     pickImport: vi.fn(() => invoke<PickImportResult>("agents:pickImport")),
     previewImport: vi.fn((text: string) => invoke<ImportPreview>("agents:previewImport", text)),
     import: vi.fn((text: string, choices: ImportChoices) => invoke<AgentImportResult>("agents:import", text, choices)),
+    versions: vi.fn((id: string) => invoke<VersionList>("agents:versions", id)),
+    version: vi.fn((id: string, file: string) => invoke<VersionDetail>("agents:version", id, file)),
+    restore: vi.fn((id: string, file: string) => invoke<SavedAgent>("agents:restore", id, file)),
     list: vi.fn(() => invoke<SavedAgent[]>("agents:list")),
     save: vi.fn((input: AgentInput, apiKey?: string) => invoke<SavedAgent>("agents:save", input, apiKey)),
     delete: vi.fn((id: string) => invoke<void>("agents:delete", id)),

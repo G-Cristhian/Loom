@@ -1,8 +1,11 @@
+import { S } from "./strings.js";
+import { AgentVersionFiles } from "./agent-version-files.js";
+import { versionEqual, versionState, type VersionDetail, type VersionList } from "./agents/agent-versions.js";
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { join, sep } from "node:path";
 import { homedir } from "node:os";
-import type { Agent, SavedAgent } from "./agents/agent.js";
+import { agentDraft, type Agent, type AgentInput, type SavedAgent } from "./agents/agent.js";
 import { backendFor } from "./agents/agent-data.js";
 import { agentSlug, record, recoverAgent, validAgentInput, validApiKey } from "./agents/agent-validation.js";
 import { validSlugId } from "./text-validation.js";
@@ -41,14 +44,23 @@ function contextPaths(raw: string | undefined): string[] {
 
 export class AgentFileStore extends SafeDirectory {
   private readonly agentsDirectory: string;
+  private readonly history: AgentVersionFiles;
 
   constructor(root: string, private readonly keychain: Keychain, private readonly home = homedir()) {
     super(root);
     this.agentsDirectory = join(this.root, "agents");
+    this.history = new AgentVersionFiles(this.root);
   }
 
   async initialize(): Promise<void> {
     await this.initializeDirectory(this.agentsDirectory);
+    try {
+      const agents = await fs.readdir(this.agentsDirectory, { withFileTypes: true });
+      await Promise.allSettled(agents.filter((entry) => entry.isDirectory() && validSlugId(entry.name)).map(async (entry) => {
+        const versions = join(this.folder(entry.name), "versions");
+        if ((await this.stat(versions))?.isDirectory()) await this.sweepTemp(versions);
+      }));
+    } catch { /* Retry interrupted history cleanup on the next startup. */ }
   }
 
   private folder(id: string): string {
@@ -76,6 +88,10 @@ export class AgentFileStore extends SafeDirectory {
     const files = await Promise.all(AGENT_FILES.map((name) => name === "agent.json"
       ? this.readFile(join(folder, name)).catch(() => undefined)
       : this.readFile(join(folder, name))));
+    return this.agentFromFiles(id, files);
+  }
+
+  private agentFromFiles(id: string, files: (AgentFile | undefined)[]): SavedAgent | null {
     const [identityRaw, backendRaw, config, skills, tools, memory, metadata] = files.map((file) => file?.content);
     const contextFiles = contextPaths(metadata);
     const identity = parseJson(identityRaw);
@@ -201,85 +217,118 @@ export class AgentFileStore extends SafeDirectory {
     const input: unknown = editable;
     if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid");
     const importedPaths = transfer ? validateContextFiles(transfer.contextFiles) : undefined;
+    return this.queued(() => this.saveQueued(input, apiKey, transfer ? { contextFiles: importedPaths!, imported: true } : undefined));
+  }
+
+  // Restore calls this within the same queue, avoiding nested queued() calls.
+  private async saveQueued(input: AgentInput, apiKey?: string, transfer?: { imported: true; contextFiles: string[] },
+    restore?: { restoredFrom: string; contextFiles: string[] }): Promise<SavedAgent> {
+    if (!(await this.stat(this.agentsDirectory))?.isDirectory()) throw new StorageError("storage");
+    const updating = "id" in input;
+    let id: string;
+    const current: Record<string, string | undefined> = {};
+    let previous: SavedAgent | null = null;
+    if (updating) {
+      id = input.id;
+      const folder = this.folder(id);
+      const info = await this.stat(folder);
+      if (!info) throw new StorageError("invalid");
+      if (!info.isDirectory()) throw new StorageError("storage");
+      const files = await Promise.all(AGENT_FILES.map((name) => this.readFile(join(folder, name))));
+      for (const [index, name] of AGENT_FILES.entries()) current[name] = files[index]?.content;
+      previous = this.agentFromFiles(id, files);
+      const name = record(parseJson(current["identity.json"])).name;
+      if (typeof name !== "string" || !name.trim()) throw new StorageError("invalid");
+    } else {
+      const slug = agentSlug(input.identity.name);
+      id = slug;
+      for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
+    }
+    const hadKey = keyReference(parseJson(current["backend.json"]));
+    const reviewing = !transfer && !restore && updating && needsReview(current["agent.json"]);
+    const agent: Agent & Pick<SavedAgent, "contextFiles"> = {
+      ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
+      backend: backendFor(input.backend.id, input.backend.model),
+      hasApiKey: !!apiKey || hadKey,
+      contextFiles: restore?.contextFiles ?? transfer?.contextFiles ?? contextPaths(current["agent.json"]),
+      ...(transfer || (restore && previous?.imported) ? { imported: true as const } : {}),
+    };
+    let previousKey: string | undefined;
+    let keyWritten = false;
+    let temporary: string | undefined;
+    let written = false;
+    try {
+      if (apiKey) {
+        if (hadKey) previousKey = await this.keychain.get(id);
+        await this.keychain.set(id, apiKey);
+        keyWritten = true;
+      }
+      const folder = this.folder(id);
+      if (!updating) temporary = await fs.mkdtemp(join(this.agentsDirectory, TEMP_PREFIX));
+      const destination = temporary ?? folder;
+      const memory = join(destination, "memory");
+      await this.ensureDirectory(memory);
+      // Keep the gate through the normal settings/keychain commit.
+      written = await this.replaceFiles(this.agentsDirectory, destination,
+        this.files(reviewing ? { ...agent, imported: true } : agent), current);
+      if (temporary) {
+        await this.stat(temporary);
+        await this.stat(folder);
+        await fs.rename(temporary, folder);
+        temporary = undefined;
+      }
+    } catch (error) {
+      if (keyWritten) {
+        try {
+          if (previousKey !== undefined) await this.keychain.set(id, previousKey);
+          else await this.keychain.delete(id);
+        } catch { /* Cleanup is best effort; never propagate keychain tool output. */ }
+      }
+      if (error instanceof KeychainError) throw new StorageError("keychain");
+      throw error;
+    } finally {
+      if (temporary) await this.remove(temporary);
+    }
+    // A failed review-marker write leaves the saved settings gated. The key
+    // already belongs to the committed settings and must not be rolled back.
+    if (reviewing) written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
+      "agent.json": json({ contextFiles: agent.contextFiles }),
+    }) || written;
+    // The commit succeeded. Display metadata must never roll back its key or fail the save.
+    let updatedAt: string;
+    try {
+      updatedAt = written ? new Date().toISOString() : newestMtime(
+        await Promise.all(AGENT_FILES.map((name) => this.stat(join(this.folder(id), name)))), agent.createdAt,
+      );
+    } catch { updatedAt = new Date().toISOString(); }
+    try {
+      await this.history.recordSave(id, previous ? versionState(previous) : undefined, versionState(agent),
+        restore ? "restore" : transfer ? "import" : "save", restore?.restoredFrom);
+    } catch { console.warn(S.agents.versions.recordError); }
+    return this.metadata(agent, updatedAt);
+  }
+
+  versions(id: unknown): Promise<VersionList> {
+    return this.queued(() => this.history.list(id));
+  }
+
+  version(id: unknown, file: unknown): Promise<VersionDetail> {
+    return this.queued(() => this.history.detail(id, file));
+  }
+
+  restore(id: unknown, file: unknown): Promise<SavedAgent> {
     return this.queued(async () => {
-      if (!(await this.stat(this.agentsDirectory))?.isDirectory()) throw new StorageError("storage");
-      const updating = "id" in input;
-      let id: string;
-      const current: Record<string, string | undefined> = {};
-      if (updating) {
-        id = input.id;
-        const folder = this.folder(id);
-        const info = await this.stat(folder);
-        if (!info) throw new StorageError("invalid");
-        if (!info.isDirectory()) throw new StorageError("storage");
-        [current["identity.json"], current["backend.json"], current["agent.json"]] = await Promise.all([
-          this.readFile(join(folder, "identity.json")), this.readFile(join(folder, "backend.json")), this.readFile(join(folder, "agent.json")),
-        ]).then((files) => files.map((file) => file?.content));
-        const name = record(parseJson(current["identity.json"])).name;
-        if (typeof name !== "string" || !name.trim()) throw new StorageError("invalid");
-      } else {
-        const slug = agentSlug(input.identity.name);
-        id = slug;
-        for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
-      }
-      const hadKey = keyReference(parseJson(current["backend.json"]));
-      const reviewing = !transfer && updating && needsReview(current["agent.json"]);
-      const agent: Agent & Pick<SavedAgent, "contextFiles"> = {
-        ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
-        backend: backendFor(input.backend.id, input.backend.model),
-        hasApiKey: !!apiKey || hadKey,
-        contextFiles: importedPaths ?? contextPaths(current["agent.json"]),
-        ...(transfer ? { imported: true as const } : {}),
-      };
-      let previousKey: string | undefined;
-      let keyWritten = false;
-      let temporary: string | undefined;
-      let written = false;
-      try {
-        if (apiKey) {
-          if (hadKey) previousKey = await this.keychain.get(id);
-          await this.keychain.set(id, apiKey);
-          keyWritten = true;
-        }
-        const folder = this.folder(id);
-        if (!updating) temporary = await fs.mkdtemp(join(this.agentsDirectory, TEMP_PREFIX));
-        const destination = temporary ?? folder;
-        const memory = join(destination, "memory");
-        await this.ensureDirectory(memory);
-        // Keep the gate through the normal settings/keychain commit.
-        written = await this.replaceFiles(this.agentsDirectory, destination,
-          this.files(reviewing ? { ...agent, imported: true } : agent), current);
-        if (temporary) {
-          await this.stat(temporary);
-          await this.stat(folder);
-          await fs.rename(temporary, folder);
-          temporary = undefined;
-        }
-      } catch (error) {
-        if (keyWritten) {
-          try {
-            if (previousKey !== undefined) await this.keychain.set(id, previousKey);
-            else await this.keychain.delete(id);
-          } catch { /* Cleanup is best effort; never propagate keychain tool output. */ }
-        }
-        if (error instanceof KeychainError) throw new StorageError("keychain");
-        throw error;
-      } finally {
-        if (temporary) await this.remove(temporary);
-      }
-      // A failed review-marker write leaves the saved settings gated. The key
-      // already belongs to the committed settings and must not be rolled back.
-      if (reviewing) written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
-        "agent.json": json({ contextFiles: agent.contextFiles }),
-      }) || written;
-      // The commit succeeded. Display metadata must never roll back its key or fail the save.
-      let updatedAt: string;
-      try {
-        updatedAt = written ? new Date().toISOString() : newestMtime(
-          await Promise.all(AGENT_FILES.map((name) => this.stat(join(this.folder(id), name)))), agent.createdAt,
-        );
-      } catch { updatedAt = new Date().toISOString(); }
-      return this.metadata(agent, updatedAt);
+      const { version } = await this.history.detail(id, file);
+      // detail validates both selectors before any settings or history writes.
+      const current = await this.readAgent(id as string);
+      if (!current) throw new StorageError("invalid");
+      // Strict update validation needs createdAt and hasApiKey from the current agent, not the snapshot.
+      const input = { ...agentDraft(version.agent), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey };
+      if (!validAgentInput(input)) throw new StorageError("invalid");
+      if (versionEqual(versionState(current), { agent: version.agent, contextFiles: version.contextFiles })) return current;
+      await this.history.preserveCurrent(current.id, versionState(current));
+      return this.saveQueued(input,
+        undefined, undefined, { restoredFrom: version.savedAt, contextFiles: version.contextFiles });
     });
   }
 
@@ -293,6 +342,9 @@ export class AgentFileStore extends SafeDirectory {
       const written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
         "agent.json": json({ contextFiles, ...(saved.imported ? { imported: true } : {}) }),
       });
+      try {
+        await this.history.recordSave(id, versionState(saved), versionState({ ...saved, contextFiles }), "save");
+      } catch { console.warn(S.agents.versions.recordError); }
       return { ...saved, contextFiles, updatedAt: written ? new Date().toISOString() : saved.updatedAt };
     });
   }

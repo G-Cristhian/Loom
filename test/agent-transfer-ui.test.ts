@@ -168,7 +168,7 @@ it("shows the imported banner in profile and editor and clears it and the badge 
   await f.user.click(main().getByRole("button", { name: S.edit.save }));
   await main().findByRole("heading", { name: "Ada", level: 1 });
   expect(main().queryByText(text.review)).toBeNull();
-  expect((await f.store.get("ada"))?.imported).toBeUndefined(); expect(screen.getAllByText(text.imported)).toHaveLength(1);
+  expect((await f.store.get("ada"))?.imported).toBeUndefined(); expect(within(screen.getByRole("complementary")).getAllByText(text.imported)).toHaveLength(1);
 });
 
 it.each(["agent", "workspace"])("exports the %s with a header warning and polite counts", async (kind) => {
@@ -188,7 +188,7 @@ it("handles export cancellation and errors without reporting success", async () 
   await f.user.click(await main().findByRole("button", { name: text.exportAgent }));
   await f.user.click(dialog().getByRole("button", { name: text.exportConfirm }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(main().getByRole("status", { name: "" }).textContent).toBe("");
+  expect(main().getAllByRole("status", { name: "" }).every((status) => status.textContent === "")).toBe(true);
   f.export.mockResolvedValueOnce({ ok: false, code: "storage" });
   await f.user.click(main().getByRole("button", { name: text.exportAgent }));
   await f.user.click(dialog().getByRole("button", { name: text.exportConfirm }));
