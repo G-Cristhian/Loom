@@ -4,6 +4,7 @@ import { MAX_REPLY_TEXT, sessionId, sessionText } from "../sessions/session.js";
 import { normalizeCron, validCron } from "./cron.js";
 import { MAX_OUTPUT_ERROR, MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type Schedule, type ScheduleSaveInput, type ScheduleRun, type ScheduleTrigger, type ScheduleOutput, type ScheduleOutputInput } from "./schedule.js";
 import { relativePath } from "../relative-path.js";
+import { watchFolder, watchPattern, validWatchPath } from "./watch-pattern.js";
 import { webhookSecret, webhookUrl } from "./webhook.js";
 
 const inputKeys = ["name", "agentId", "projectId", "prompt", "enabled", "trigger", "output"];
@@ -19,6 +20,12 @@ export function normalizeTrigger(input: unknown): ScheduleTrigger {
     if (typeof raw.every !== "number" || !Number.isInteger(raw.every) || raw.every < 1 || raw.every > 999
       || (raw.unit !== "minutes" && raw.unit !== "hours" && raw.unit !== "days")) throw new StorageError("invalid");
     return { kind: "interval", every: raw.every, unit: raw.unit };
+  }
+  if (raw.kind === "watch") {
+    onlyKeys(raw, ["kind", "folder", "pattern"]);
+    const folder = watchFolder(raw.folder);
+    const pattern = watchPattern(raw.pattern);
+    return { kind: "watch", folder, ...(pattern ? { pattern } : {}) };
   }
   onlyKeys(raw, ["kind", "expression"]);
   if (raw.kind !== "cron" || !validCron(raw.expression)) throw new StorageError("invalid");
@@ -79,7 +86,8 @@ export function normalizeSavedSchedule(input: unknown): Schedule {
 }
 export function normalizeScheduleRun(input: unknown): ScheduleRun {
   const raw = object(input);
-  onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason", "sessionId", "trigger", "outputError", "webhookError"]);
+  onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason", "sessionId", "trigger", "outputError", "webhookError", "file"]);
+  if (raw.file !== undefined && !validWatchPath(raw.file)) throw new StorageError("invalid");
   if (raw.trigger !== undefined && raw.trigger !== "manual") throw new StorageError("invalid");
   if (raw.status !== "ran" && raw.status !== "skipped" && raw.status !== "failed") throw new StorageError("invalid");
   const requiredKey = { ran: "response", failed: "error", skipped: "reason" }[raw.status];
@@ -96,6 +104,7 @@ export function normalizeScheduleRun(input: unknown): ScheduleRun {
     id: scheduleId(raw.id), startedAt: normalizeCreatedAt(raw.startedAt),
     ...(raw.finishedAt === undefined ? {} : { finishedAt: normalizeCreatedAt(raw.finishedAt) }),
     ...(raw.sessionId === undefined ? {} : { sessionId: sessionId(raw.sessionId) }),
+    ...(raw.file === undefined ? {} : { file: raw.file as string }),
     ...(raw.trigger === "manual" ? { trigger: raw.trigger } : {}),
     ...(raw.outputError === undefined ? {} : { outputError: fieldText(raw.outputError, { kind: "text", required: true, maxLength: MAX_OUTPUT_ERROR }) }),
     ...(raw.webhookError === undefined ? {} : { webhookError: fieldText(raw.webhookError, { kind: "text", required: true, maxLength: MAX_OUTPUT_ERROR }) }),

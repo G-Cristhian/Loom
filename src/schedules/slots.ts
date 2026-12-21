@@ -8,6 +8,7 @@ export interface Slots { count: number; capped: boolean; first?: number; last?: 
 
 /** Slots in (after, through], never before the current saved version of a schedule. */
 export function scheduleSlots(schedule: SavedSchedule, after: number, through: number): Slots {
+  if (schedule.trigger.kind === "watch") return { count: 0, capped: false };
   const anchor = minute(Date.parse(schedule.updatedAt));
   after = Math.max(after, anchor);
   const end = minute(through);

@@ -53,12 +53,15 @@ export function ScheduleControls({ schedule }: { schedule: ScheduleView }) {
     } catch { setError(text.skipError); }
     finally { setSkippingCall(false); }
   }
+  const watch = schedule.trigger.kind === "watch";
   const nextRun = status?.nextRun;
   return <div className="button-row flex-wrap">
-    <Button type="button" disabled={runningCall || status === undefined || status.running} onClick={() => { void runNow(); }}>
+    <Button type="button" disabled={watch || runningCall || status === undefined || status.running} onClick={() => { void runNow(); }}>
       {status?.running ? text.running : text.runNow}
     </Button>
-    {enabled && (status?.skippedRun ? <Hint>{text.skipped(status.skippedRun)}</Hint> : nextRun &&
+    {watch && <Hint>{text.watch}</Hint>}
+    {schedule.trigger.kind === "watch" && status?.watchError && <Hint error>{S.schedules.watch.detailError(status.watchError, schedule.trigger.folder)}</Hint>}
+    {!watch && enabled && (status?.skippedRun ? <Hint>{text.skipped(status.skippedRun)}</Hint> : nextRun &&
       <Button type="button" variant="outline" disabled={skippingCall} onClick={() => { void skip(nextRun); }}>{text.skip(nextRun)}</Button>)}
     {error && <Hint error>{error}</Hint>}
     {statusError && <RetryHint onRetry={() => reload.current()}>{text.statusError}</RetryHint>}

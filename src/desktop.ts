@@ -156,7 +156,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
     registerWorkflowHandlers(ipcMain, window.webContents, workflows, workflowRunner);
-    registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler, () => Notification.isSupported());
+    registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler, () => Notification.isSupported(), { window, dialog });
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);

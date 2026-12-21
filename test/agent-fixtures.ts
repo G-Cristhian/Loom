@@ -103,7 +103,7 @@ export function ipcFixture({ store, projects, templates, teams, workflows, workf
     runNow: async () => ({ ok: false, reason: "notRunning" }),
     skipNext: async () => ({ ok: false, reason: "noUpcomingSlot" }),
     status: async () => ({ running: false }),
-  });
+  }, undefined, { window, dialog });
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };

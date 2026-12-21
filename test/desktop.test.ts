@@ -145,7 +145,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "profile:get", "profile:save", "profile:storage", "profile:export",
     "teams:list", "teams:create", "teams:update", "teams:delete",
     "workflows:run", "workflows:continue", "workflows:stop", "workflows:listRuns", "workflows:list", "workflows:create", "workflows:update", "workflows:delete",
-    "schedules:notificationsSupported", "schedules:keychainAvailable", "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
+    "schedules:chooseFolder", "schedules:notificationsSupported", "schedules:keychainAvailable", "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
     "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
     "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
@@ -358,8 +358,8 @@ it.each(["before-quit", "SIGINT", "SIGTERM"] as const)("exits immediately on %s 
   expect(scheduler.stop).toHaveBeenCalledOnce();
 });
 
-function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status"> {
-  return { runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
+function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status" | "scheduleChanged"> {
+  return { scheduleChanged: vi.fn(async () => {}), runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
 }
 
 it.each([false, true])("notification clicks restore the window and route to history, deleted: %s", async (deleted) => {

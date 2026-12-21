@@ -192,6 +192,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     }),
   } satisfies WorkflowBridge;
   const schedules = {
+    chooseFolder: vi.fn(() => invoke<string | undefined>("schedules:chooseFolder")),
     keychainAvailable: vi.fn(() => invoke<boolean>("schedules:keychainAvailable")),
     notificationsSupported: vi.fn(async (): Promise<StorageResult<boolean>> => ({ ok: true, value: true })),
     onOpen: vi.fn((callback: (id: string | null) => void) => { openListeners.add(callback); return () => { openListeners.delete(callback); }; }),

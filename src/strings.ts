@@ -113,6 +113,19 @@ export const S = {
       pause: (position: number) => `Step ${position} pause for review`, save: "Save workflow", delete: "Delete workflow" },
   },
   schedules: {
+    watch: {
+      title: "Watch folder", folder: "Folder", choose: "Choose folder", pattern: "Pattern (optional)", placeholder: "*.pdf",
+      folderInvalid: "Use an absolute folder path with 1 to 4,096 characters and no control characters.",
+      patternInvalid: "Use at most 200 characters, with no /, backslash or control characters.",
+      hint: "{{file}} is replaced with the new file's full path. Files already in the folder when watching first starts are not run.",
+      patternHint: "Leave blank for every file. Use *, ?, [abc] or [a-z] to match file names.",
+      chooseError: "Couldn't choose a folder. Try again.",
+      summary: (folder: string, pattern?: string) => `When a new file appears in ${folder}${pattern ? ` matching ${pattern}` : ""}`,
+      missing: "Folder not found", notDirectory: "This path is not a folder", denied: "Permission denied", failed: "Couldn't watch this folder",
+      detailError: (error: string, folder: string) => `${error}: ${folder}`,
+      overflow: (count: number) => `${count} new ${count === 1 ? "file" : "files"} skipped (too many at once)`,
+      promptTooLong: "The prompt is too long after inserting the file path.",
+    },
     webhook: {
       urlRequired: "Enter a webhook URL before adding a secret.",
       url: "Webhook URL", secret: "Secret", savedSecret: "Secret saved", removeSecret: "Remove secret",
@@ -143,6 +156,7 @@ export const S = {
     sessionTitle: (name: string, date: string) => `${name} · ${date}`,
     manualSessionTitle: (name: string, date: string) => `${name} · Manual · ${date}`,
     controls: {
+      watch: "Runs when a new file appears",
       runNow: "Run now", running: "Running...",
       skip: (slot: string, now?: number) => `Skip the ${scheduleSlotTime(slot, now)} run`,
       skipped: (slot: string, now?: number) => `Next run skipped: ${scheduleSlotTime(slot, now)}`,

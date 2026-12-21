@@ -88,6 +88,7 @@ const bridge: LoomBridge = {
     },
   },
   schedules: {
+    chooseFolder: () => ipcRenderer.invoke("schedules:chooseFolder"),
     notificationsSupported: () => ipcRenderer.invoke("schedules:notificationsSupported"),
     keychainAvailable: () => ipcRenderer.invoke("schedules:keychainAvailable"),
     onOpen: (callback) => {
