@@ -16,10 +16,15 @@ export function absoluteToolPath(path: string, windows = navigator.platform.star
 function ToolForm({ initial, tools, onSave, onCancel }: {
   initial: CustomTool; tools: CustomTool[]; onSave: (tool: CustomTool) => void; onCancel: () => void;
 }) {
-  const [tool, setTool] = useState(initial);
+  const [draft, setTool] = useState(initial);
+  const [argumentsText, setArgumentsText] = useState(initial.type === "script" ? initial.args.join("\n") : "");
+  const args = argumentsText.split("\n");
+  while (args.at(-1) === "") args.pop();
+  const tool = draft.type === "script" ? { ...draft, args } : draft;
   const errors = customToolErrors(tool, tools.filter(({ id }) => id !== initial.id), absoluteToolPath);
   const error = (field: keyof typeof errors) => errors[field] ? s.errors[field] : undefined;
   function type(value: CustomTool["type"]) {
+    setArgumentsText("");
     const base = { id: tool.id, name: tool.name, description: tool.description };
     setTool(value === "http" ? { ...base, type: value, url: "", method: "GET", headers: [] }
       : value === "script" ? { ...base, type: value, path: "", args: [] } : { ...base, type: value, path: "" });
@@ -53,7 +58,7 @@ function ToolForm({ initial, tools, onSave, onCancel }: {
     </> : <>
       <Field label={s.path} error={error("path")}><Input value={tool.path} onChange={(event) => setTool({ ...tool, path: event.target.value })} /></Field>
       {tool.type === "script" && <Field label={s.args} hint={s.argsHint} error={error("args")}>
-        <Textarea value={tool.args.join("\n")} onChange={(event) => setTool({ ...tool, args: event.target.value ? event.target.value.split("\n") : [] })} />
+        <Textarea value={argumentsText} onChange={(event) => setArgumentsText(event.target.value)} />
       </Field>}
     </>}
     <div className="button-row">

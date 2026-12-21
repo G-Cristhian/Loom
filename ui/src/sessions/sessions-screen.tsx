@@ -12,6 +12,7 @@ import { EmptyState, Field, Hint, LibraryLink, mediumDateFormat } from "../share
 import { MAX_SESSION_SEARCH_QUERY } from "../../../src/sessions/session-search";
 import { NEW_SESSION_ROUTE, sessionPath } from "../lib/hash-router";
 import { getSession, listSessions, onSessionEvent, sendSession } from "../lib/session-store";
+import { SessionReplies } from "./session-replies";
 import { SessionChat } from "./session-chat";
 import { SessionLauncher } from "./session-launcher";
 import { SessionEditorLayout } from "./session-editor-layout";
@@ -53,7 +54,7 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   const [sendError, setSendError] = useState<string>();
   const pending = useRef(false);
   const route = useRef(id);
-  const replies = useRef(new Map<string, SessionMessage[]>());
+  const replies = useRef(new SessionReplies());
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
   route.current = id;
@@ -74,22 +75,23 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
     setSendError(undefined); setLoadError(false);
     if (!id || isNew) { setSession(undefined); setLoadingSession(false); return; }
     setLoadingSession(true);
+    replies.current.beginLoad(id);
     void getSession(id).then((saved) => {
       if (!cancelled) {
         const updated = withReplies(saved, replies.current.get(id));
-        setSession(updated); patchRow(updated);
+        setSession((current) => withReplies(updated, current?.id === updated.id ? current.messages : [])); patchRow(updated);
       }
-    }).catch(() => { if (!cancelled) setLoadError(true); }).finally(() => { if (!cancelled) setLoadingSession(false); });
+    }).catch(() => { if (!cancelled) setLoadError(true); }).finally(() => { replies.current.endLoad(id); if (!cancelled) setLoadingSession(false); });
     return () => { cancelled = true; };
   }, [id, isNew, retrySession]);
   useEffect(() => {
     let cancelled = false;
     const unsubscribe = onSessionEvent((event) => {
       if (event.type === "started") {
+        replies.current.start(event.sessionId);
         if (!itemsRef.current.some((item) => item.id === event.sessionId)) setRetryList((value) => value + 1);
       } else if (event.type === "done" || event.type === "message") {
-        const previous = replies.current.get(event.sessionId) ?? [];
-        if (!previous.some(({ id }) => id === event.message.id)) replies.current.set(event.sessionId, [...previous, event.message]);
+        replies.current.add(event.sessionId, event.message);
         setSession((current) => current?.id === event.sessionId ? withReplies(current, [event.message]) : current);
         setItems((current) => sortItems(current.map((item) => item.id === event.sessionId ? { ...item, updatedAt: event.message.createdAt } : item)));
       }
@@ -98,13 +100,17 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
       const needsCliId = event.type === "done" && route.current === event.sessionId && current?.id === event.sessionId
         && !current.cliSessionId && agentsRef.current.some((agent) => agent.id === current.agentId && agent.memory.enabled);
       if (event.type === "error" || needsCliId) {
+        replies.current.beginLoad(event.sessionId);
         void getSession(event.sessionId).then((saved) => {
           if (cancelled) return;
           const updated = withReplies(saved, replies.current.get(saved.id));
-          if (route.current === saved.id) { setSession(updated); setLoadError(false); }
+          if (route.current === saved.id) {
+            setSession((current) => withReplies(updated, current?.id === updated.id ? current.messages : [])); setLoadError(false);
+          }
           patchRow(updated);
-        }).catch(() => { if (!cancelled && event.type === "error" && route.current === event.sessionId) setLoadError(true); });
+        }).catch(() => { if (!cancelled && event.type === "error" && route.current === event.sessionId) setLoadError(true); }).finally(() => replies.current.endLoad(event.sessionId));
       }
+      if (event.type === "done" || event.type === "error") replies.current.finish(event.sessionId);
     });
     return () => { cancelled = true; unsubscribe(); };
   }, []);

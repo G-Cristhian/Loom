@@ -1,4 +1,5 @@
-import { validSlugId } from "../text-validation.js";
+import { S } from "../strings.js";
+import { object, validSlugId } from "../text-validation.js";
 
 export type CustomTool = { id: string; name: string; description: string } & (
   { type: "http"; url: string; method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers: { name: string; value: string }[] }
@@ -15,8 +16,16 @@ export type ToolStatus = "ok" | "failed" | "timeout" | "refused";
 export interface ToolResult { status: ToolStatus; detail?: string; output: string; durationMs: number }
 export type ToolErrors = Partial<Record<"id" | "name" | "description" | "type" | "url" | "method" | "headers" | "path" | "args" | "shape", true>>;
 
-const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value)
-  ? value as Record<string, unknown> : {};
+function record(value: unknown): Record<string, unknown> {
+  try { return object(value); } catch { return {}; }
+}
+
+/** Unknown and malformed calls retain the storage fallback type, but have no display type. */
+export function hasToolType(detail?: string): boolean {
+  const d = S.tools.custom.details;
+  return ![d.unknown, d.invalidJson, d.invalidTool, d.invalidInput, d.inputLimit].some((value) => value === detail);
+}
+
 const text = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
 export function httpUrl(value: unknown): value is string {
   if (!text(value, 2000) || !/^https?:\/\//i.test(value)) return false;
@@ -35,18 +44,20 @@ export function customToolErrors(value: unknown, existing: readonly CustomTool[]
     keys.push("url", "method", "headers");
     if (!httpUrl(tool.url)) errors.url = true;
     if (!HTTP_METHODS.includes(tool.method as typeof HTTP_METHODS[number])) errors.method = true;
-    if (!Array.isArray(tool.headers) || tool.headers.length > 20 || !Array.from(tool.headers).every((entry) => {
+    if (!Array.isArray(tool.headers) || tool.headers.length > 20 || Object.keys(tool.headers).length !== tool.headers.length || !tool.headers.every((entry) => {
       const header = record(entry);
-      return Object.keys(header).length === 2 && Object.hasOwn(header, "name") && Object.hasOwn(header, "value")
+      const valid = Object.keys(header).length === 2 && Object.hasOwn(header, "name") && Object.hasOwn(header, "value")
         && typeof header.name === "string" && /^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(header.name)
-        && !/[\r\n]/.test(header.name) && text(header.value, 2000) && !/[\r\n]/.test(header.value);
+        && !/[\r\n]/.test(header.name) && text(header.value, 2000) && !/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/u.test(header.value);
+      if (!valid) return false;
+      try { new Headers([[header.name as string, header.value as string]]); return true; } catch { return false; }
     })) errors.headers = true;
   } else if (tool.type === "script" || tool.type === "file") {
     keys.push("path");
     if (!text(tool.path, 1000) || tool.path.includes("\0") || !absolutePath(tool.path)) errors.path = true;
     if (tool.type === "script") {
       keys.push("args");
-      if (!Array.isArray(tool.args) || tool.args.length > 20 || !Array.from(tool.args).every((arg) => text(arg, 1000) && !arg.includes("\0"))) errors.args = true;
+      if (!Array.isArray(tool.args) || tool.args.length > 20 || Object.keys(tool.args).length !== tool.args.length || !tool.args.every((arg) => text(arg, 1000) && !arg.includes("\0"))) errors.args = true;
     }
   } else errors.type = true;
   if (Object.keys(tool).length !== keys.length || keys.some((key) => !Object.hasOwn(tool, key))) errors.shape = true;

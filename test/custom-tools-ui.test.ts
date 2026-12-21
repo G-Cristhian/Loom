@@ -156,3 +156,52 @@ it("does not show the profile warning for an agent without custom tools", async 
   const profile = await screen.findByRole("region", { name: S.builder.sections.tools });
   expect(within(profile).queryByRole("note")).toBeNull(); expect(createAgentDraft().tools.custom).toEqual([]);
 });
+
+it("rejects control characters in header values in the form while allowing tab", async () => {
+  editor([{ id: "http", name: "http", description: "Fixture", type: "http", url: "http://127.0.0.1", method: "GET", headers: [{ name: "X-Fixture", value: "valid" }] }]);
+  await userEvent.setup().click(button(S.common.edit));
+  for (const value of ["a\0b", "a\u0001b", "a\u000bb", "a\u001fb", "a\u007fb", "a\u0085b"]) {
+    change(s.headerValue, value);
+    expect(screen.getByText(s.errors.headers)).toBeTruthy(); expect(button(s.save).disabled).toBe(true);
+  }
+  change(s.headerValue, "a\tb"); expect(button(s.save).disabled).toBe(false);
+  expect(screen.getByText(s.headersHint).textContent).toContain("included if you export your profile");
+});
+it.each(["one\n\ntwo\n\n", "\n\n"])("drops trailing empty arguments while retaining middle ones for %j", async (text) => {
+  const changed = editor([{ ...file, type: "script", args: [] }]); const user = userEvent.setup();
+  await user.click(button(S.common.edit)); change(s.args, text);
+  expect(textbox(s.args).value).toBe(text);
+  await user.click(button(s.save));
+  expect(changed.mock.lastCall?.[0][0].args).toEqual(text.startsWith("one") ? ["one", "", "two"] : []);
+});
+it.each([s.details.unknown, s.details.invalidJson, s.details.invalidTool, s.details.invalidInput, s.details.inputLimit])(
+  "hides the stored fallback type for %s", async (detail) => {
+    const f = await bridge(); const session = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Question" });
+    await f.sessionStore.appendMessage(session.id, { id: "refusal", role: "tool", text: "", createdAt: session.createdAt,
+      tool: { name: "bad", type: "file", status: "refused", detail, durationMs: 0 } });
+    history.replaceState(null, "", `#/sessions/${session.id}`); render(createElement(App));
+    const row = await screen.findByLabelText(s.row("bad"));
+    expect(row.querySelector("summary")!.textContent).not.toContain(s.types.file);
+    expect(row.querySelector("summary")!.textContent).toContain(detail);
+  });
+it.each(["done", "error"] as const)("retains and deduplicates rows when %s arrives before an older fetch settles", async (type) => {
+  const f = await bridge(); const session = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Question" });
+  const pending = deferred<{ ok: true; value: Session }>(); f.sessions.get.mockReturnValueOnce(pending.promise);
+  history.replaceState(null, "", `#/sessions/${session.id}`); render(createElement(App));
+  await waitFor(() => expect(f.sessions.get).toHaveBeenCalledOnce());
+  const row: SessionMessage = { id: "live-tool", role: "tool", text: "Result", createdAt: session.createdAt,
+    tool: { name: "read", type: "file", status: "ok", durationMs: 1 } };
+  await f.sessionStore.appendMessage(session.id, row);
+  if (type === "error") await f.sessionStore.appendMessage(session.id, { id: "partial", role: "agent", failed: true,
+    text: "Stored partial answer", createdAt: session.createdAt });
+  await act(async () => {
+    f.emitSession({ sessionId: session.id, type: "message", message: row });
+    f.emitSession({ sessionId: session.id, type: "message", message: row });
+    f.emitSession(type === "done" ? { sessionId: session.id, type, message: row } : { sessionId: session.id, type, code: "failed" });
+  });
+  if (type === "error") expect(await screen.findByText("Stored partial answer")).toBeTruthy();
+  await act(async () => pending.resolve({ ok: true, value: session }));
+  await waitFor(() => expect(screen.getAllByLabelText(s.row("read"))).toHaveLength(1));
+  if (type === "error") expect(screen.getByText("Stored partial answer")).toBeTruthy();
+  expect(textbox(S.sessions.message).disabled).toBe(false);
+});

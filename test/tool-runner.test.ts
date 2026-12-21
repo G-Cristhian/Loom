@@ -104,7 +104,7 @@ it("omits a blank text part and allows calls from a follow-up", async () => {
 });
 it.each([true, false])("runs at most five calls and allows only one final follow-up, same reply=%s", async (together) => {
   const f = await fixture(); const id = await f.send(); await f.waitSpawn();
-  if (together) { f.finish(Array(7).fill(block()).join("\n")); await f.waitSpawn(2); }
+  if (together) { f.finish(Array(50).fill(block()).join("\n")); await f.waitSpawn(2); }
   else for (let i = 0; i < MAX_TOOL_CALLS; i++) { f.finish(block()); await f.waitSpawn(i + 2); }
   const finalIndex = together ? 1 : 5;
   expect(f.input(finalIndex)).toContain(S.tools.custom.results.limit);
@@ -112,10 +112,13 @@ it.each([true, false])("runs at most five calls and allows only one final follow
   f.finish("Answer without further execution\n" + block()); await f.done();
   expect(f.start).toHaveBeenCalledTimes(finalIndex + 1); expect(f.execute).toHaveBeenCalledTimes(5);
   const rows = (await f.sessions.get(id)).messages.filter((message) => message.role === "tool");
-  expect(rows).toHaveLength(together ? 7 : 5);
-  if (together) for (const row of rows.slice(5)) expect(row.tool).toMatchObject({ status: "refused", detail: "Tool limit reached" });
+  expect(rows).toHaveLength(together ? 6 : 5);
+  if (together) for (const row of rows.slice(5)) expect(row.tool).toMatchObject({ status: "refused", detail: S.tools.custom.details.skipped(45) });
   expect((await f.sessions.get(id)).messages.at(-1)?.text).toBe("Answer without further execution");
   expect(f.runner.busy()).toBe(false);
+  await f.send(id); await f.waitSpawn(finalIndex + 2);
+  f.finish("Still usable"); await f.done(2);
+  expect((await f.sessions.get(id)).messages.at(-1)?.text).toBe("Still usable");
 });
 it("ends the last follow-up even if it contains only more tool fences", async () => {
   const f = await fixture(); await f.send(); await f.waitSpawn(); f.finish(Array(5).fill(block()).join("\n")); await f.waitSpawn(2);
@@ -132,7 +135,7 @@ it("unknown names and invalid blocks become refused rows and cannot make an endl
   expect(f.input(2)).toContain(S.tools.custom.results.limit);
   f.finish(block()); await f.done(); expect(f.start).toHaveBeenCalledTimes(3);
 });
-it.each(["stop", "stopAll"] as const)("%s aborts the executing tool, persists Stopped, and ends without following up", async (method) => {
+it("stopAll aborts the executing tool, persists Stopped, and ends without following up", async () => {
   const f = await fixture(); const started = deferred<AbortSignal>();
   f.execute.mockImplementationOnce(async (_tool, _input, signal) => {
     started.resolve(signal);
@@ -146,7 +149,7 @@ it.each(["stop", "stopAll"] as const)("%s aborts the executing tool, persists St
   await f.runner.send(id, { agentId: f.agent.id, projectId: f.project.id, text: "Overlap" }, (event) => overlaps.push(event), { tools: true });
   expect(overlaps).toEqual([{ sessionId: id, type: "error", code: "busy" }]);
   await expect(f.runner.updateMemory(id)).rejects.toMatchObject({ code: "busy" });
-  if (method === "stop") f.runner.stop(id); else f.runner.stopAll();
+  f.runner.stopAll();
   expect(signal.aborted).toBe(true); await f.done();
   const row = (await f.sessions.get(id)).messages.at(-1);
   expect(row).toMatchObject({ role: "tool", text: "partial output", tool: { status: "failed", detail: "Stopped" } });
@@ -180,9 +183,9 @@ it("ignores duplicate result and close events from an earlier turn while followi
   expect(f.execute).toHaveBeenCalledOnce(); expect((await f.sessions.get(id)).usage).toMatchObject({ tokensIn: 24, tokensOut: 14 });
 });
 it("never executes fences on a failed visible turn", async () => {
-  const f = await fixture("codex"); const id = await f.send(); await f.waitSpawn(); f.finish(block(), true); await f.done();
+  const f = await fixture("codex"); const id = await f.send(); await f.waitSpawn(); f.finish("Partial\n" + block(), true); await f.done();
   expect(f.execute).not.toHaveBeenCalled();
-  expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "agent", failed: true, text: block() });
+  expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "agent", failed: true, text: "Partial" });
 });
 it.each(["scheduled", "workflow"])("%s calls use the default disabled tools option and leave fences untouched", async () => {
   const f = await fixture();
@@ -224,7 +227,7 @@ it("keeps the session active while saving tool rows and stops before the next ca
   });
   const id = await f.send(); await f.waitSpawn(); f.finish(block() + "\n" + block()); await reached.promise;
   expect(f.runner.busy()).toBe(true); await expect(f.runner.updateMemory(id)).rejects.toMatchObject({ code: "busy" });
-  f.runner.stop(id); expect(f.runner.busy()).toBe(true);
+  f.runner.stopAll(); expect(f.runner.busy()).toBe(true);
   save.resolve(); await f.done();
   expect(f.execute).toHaveBeenCalledOnce(); expect(f.start).toHaveBeenCalledOnce(); expect(f.runner.busy()).toBe(false);
 });
@@ -237,4 +240,49 @@ it("fails the chain if a tool row cannot be saved and does not run subsequent ca
   await f.send(); await f.waitSpawn(); f.finish(block() + "\n" + block()); await f.done();
   expect(f.execute).toHaveBeenCalledOnce(); expect(f.start).toHaveBeenCalledOnce();
   expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" }); expect(f.runner.busy()).toBe(false);
+});
+
+it.each([3, 4, 5])("reserves two message slots and ends without follow-up when only %i slots remain", async (remaining) => {
+  const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish("Initial"); await f.done();
+  const saved = await f.sessions.get(id);
+  saved.messages = Array.from({ length: MAX_SESSION_MESSAGES - remaining }, (_, i) => ({ id: `message-${i}`, role: "agent", text: "Old", createdAt: saved.createdAt }));
+  await fs.writeFile(join(root, "sessions", id, "session.json"), JSON.stringify(saved));
+  await f.send(id); await f.waitSpawn(2); f.finish(Array(50).fill(block()).join("\n")); await f.done(2);
+  expect(f.execute).toHaveBeenCalledTimes(remaining - 3);
+  expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES - 2);
+  expect(f.start).toHaveBeenCalledTimes(2);
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
+  expect(f.runner.busy()).toBe(false);
+  await f.send(id); await f.waitSpawn(3); f.finish("Next answer"); await f.done(3);
+});
+it("preserves a completed executor result when stopAll races its return", async () => {
+  const f = await fixture();
+  f.execute.mockImplementationOnce(async () => {
+    f.runner.stopAll();
+    return { status: "ok", detail: "File read", output: "Complete output", durationMs: 1 };
+  });
+  const id = await f.send(); await f.waitSpawn(); f.finish(block()); await f.done();
+  expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ text: "Complete output", tool: { status: "ok", detail: "File read" } });
+  expect(f.start).toHaveBeenCalledOnce(); expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
+});
+it("honors a synchronous stopAll in a follow-up started callback", async () => {
+  const f = await fixture(); let started = 0;
+  await f.runner.send(null, { agentId: f.agent.id, text: "Question" }, (event) => {
+    f.events.push(event);
+    if (event.type === "started" && ++started === 2) f.runner.stopAll();
+  }, { tools: true });
+  await f.waitSpawn(); f.finish(block()); await f.done();
+  expect(f.start).toHaveBeenCalledOnce(); expect(f.runner.busy()).toBe(false);
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
+});
+it.each(["failed", "stopped"])("strips tool blocks from a %s follow-up's stored partial reply", async (outcome) => {
+  const f = await fixture("codex"); const id = await f.send(); await f.waitSpawn(); f.finish(block()); await f.waitSpawn(2);
+  if (outcome === "failed") f.finish("Partial answer\n" + block(), true);
+  else {
+    f.line({ type: "item.completed", item: { type: "agent_message", text: "Partial answer\n" + block() } }, 1);
+    f.runner.stopAll();
+  }
+  await f.done();
+  expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "agent", text: "Partial answer", failed: true });
+  expect(f.execute).toHaveBeenCalledOnce(); expect(f.start).toHaveBeenCalledTimes(2);
 });

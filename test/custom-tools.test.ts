@@ -95,3 +95,17 @@ it("persists only custom in tools.json, keeps header values in plain text, and r
   await fs.writeFile(toolPath, JSON.stringify(old));
   expect((await store.get(saved.id))?.tools.custom).toEqual([]);
 });
+
+it("rejects every header control character except tab on save and recovery", () => {
+  for (const code of [...Array.from({ length: 32 }, (_, i) => i), ...Array.from({ length: 33 }, (_, i) => i + 127)]) {
+    const tool = { ...http, headers: [{ name: "X-Fixture", value: `a${String.fromCharCode(code)}b` }] };
+    expect(validAgentInput(withTools([tool])), `control ${code}`).toBe(code === 9);
+    expect(recoverCustomTools([tool], isAbsolute)).toEqual(code === 9 ? [tool] : []);
+  }
+});
+it("rejects header values that Node Headers cannot represent", () => {
+  const tool = { ...http, headers: [{ name: "X-Fixture", value: "世界" }] };
+  expect(() => new Headers(tool.headers.map(({ name, value }) => [name, value]))).toThrow();
+  expect(validAgentInput(withTools([tool]))).toBe(false);
+  expect(customToolErrors(tool, [], isAbsolute)).toHaveProperty("headers");
+});

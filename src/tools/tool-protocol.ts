@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { S } from "../strings.js";
 import { MAX_TOOL_INPUT, type CustomTool } from "./custom-tool.js";
 import type { SessionMessage } from "../sessions/session.js";
@@ -23,7 +24,7 @@ export function parseToolCalls(reply: string, enabled: boolean): { text: string;
   let kept = ""; let cursor = 0;
   for (const match of reply.matchAll(/[^\n]*(?:\n|$)/g)) {
     if (!match[0]) continue;
-    const line = match[0].replace(/\r?\n$/, "");
+    const line = match[0].replace(/\r?\n?$/, "");
     if (!fence) {
       const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
       if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
@@ -52,6 +53,7 @@ export function toolsPrompt(tools: readonly CustomTool[], enabled: boolean): str
 
 export function toolResults(messages: Extract<SessionMessage, { role: "tool" }>[], atLimit: boolean): string {
   const s = S.tools.custom.results;
-  return `${s.heading}\n\n` + messages.map(({ tool, text }) => s.entry(tool.name, tool.status, tool.detail ?? "", text)).join("\n\n")
+  const nonce = randomUUID();
+  return `${s.heading}\n${s.markers(nonce)}\n\n` + messages.map(({ tool, text }) => s.entry(tool.name, tool.status, tool.detail ?? "", text, nonce)).join("\n\n")
     + `\n\n${atLimit ? s.limit : s.continue}`;
 }

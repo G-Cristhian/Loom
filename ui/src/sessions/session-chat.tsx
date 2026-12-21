@@ -1,4 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
+import { hasToolType } from "../../../src/tools/custom-tool";
 import { S } from "../../../src/strings";
 import { MAX_MESSAGE_TEXT, sessionAtLimit, type Session, type SessionErrorCode, type SessionMessage } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
@@ -88,7 +89,7 @@ const Message = memo(function Message({ message, name, source }: { message: Sess
   if (message.role === "notice") return <p className="text-muted-foreground text-sm truncate" title={message.text}>{message.text}</p>;
   if (message.role === "tool") return <details className="rounded-md border p-3" aria-label={S.tools.custom.row(message.tool.name)}>
     <summary className="cursor-pointer break-words">
-      <strong>{message.tool.name}</strong>{" · "}{S.tools.custom.types[message.tool.type]}{" · "}
+      <strong>{message.tool.name}</strong>{hasToolType(message.tool.detail) && <> {"· "}{S.tools.custom.types[message.tool.type]}</>}{" · "}
       {S.tools.custom.statuses[message.tool.status]}{message.tool.detail ? ` · ${message.tool.detail}` : ""}{" · "}{S.tools.custom.duration(message.tool.durationMs)}
     </summary>
     {message.tool.input !== undefined && <div><h4>{S.tools.custom.input}</h4><pre className="whitespace-pre-wrap break-words font-mono text-sm">{message.tool.input}</pre></div>}

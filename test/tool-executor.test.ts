@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { ChildProcess, type execFile } from "node:child_process";
@@ -110,8 +111,9 @@ it("caps combined stdout and stderr with one truncation note", async () => {
   expect(result.output.split(S.tools.custom.truncated)).toHaveLength(2);
   expect(result.output).not.toContain("�"); expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(MAX_TOOL_OUTPUT);
 });
-it.each(["sudo", "doas", "pkexec", "su", "runas"])("refuses %s as an executable base name or argument", async (name) => {
+it.each(["sudo", "sudoedit", "doas", "pkexec", "su", "runas"])("refuses %s as an executable base name or argument", async (name) => {
   for (const path of [join(root, name), join(root, name.toUpperCase() + ".EXE")]) {
+    await fs.writeFile(path, "fixture");
     expect(await run({ ...base, type: "script", path, args: [] })).toMatchObject({ status: "refused", detail: S.tools.custom.details.elevation });
   }
   for (const arg of [name, name.toUpperCase()]) expect(await run({ ...base, type: "script", path: process.execPath, args: [arg] }))
@@ -201,10 +203,10 @@ it("keeps replacement text for invalid UTF-8 within the byte cap", () => {
   expect(output.endsWith(S.tools.custom.truncated)).toBe(true);
 });
 
-it("stops HTTP reading as soon as the cap is reached even when the server leaves the stream open", async () => {
+it("stops HTTP reading once bytes exceed the cap even when the server leaves the stream open", async () => {
   const closed = deferred();
   const url = await server((_request, response) => {
-    response.on("close", () => closed.resolve()); response.write("x".repeat(MAX_TOOL_OUTPUT));
+    response.on("close", () => closed.resolve()); response.write("x".repeat(MAX_TOOL_OUTPUT + 1));
   });
   expect(await run({ ...base, type: "http", url, method: "GET", headers: [] })).toMatchObject({ status: "ok", detail: "HTTP 200" });
   await closed.promise;
@@ -231,4 +233,53 @@ it("times out a stalled file stat and does not open the file if the stat complet
   expect(await result).toMatchObject({ status: "timeout", detail: S.tools.custom.details.timeout });
   pending.resolve(info); await Promise.resolve(); await Promise.resolve();
   expect(open).not.toHaveBeenCalled();
+});
+
+it("returns redirect location without forwarding custom headers to a second local server", async () => {
+  const received = vi.fn((_request: IncomingMessage, response: ServerResponse) => response.end("leaked"));
+  const destination = await server(received);
+  const url = await server((_request, response) => { response.writeHead(302, { Location: destination }); response.end("Redirect body"); });
+  expect(await run({ ...base, type: "http", url, method: "GET", headers: [{ name: "X-Private", value: "fixture-only" }] }))
+    .toMatchObject({ status: "ok", detail: "HTTP 302", output: S.tools.custom.location(destination) + "Redirect body" });
+  expect(received).not.toHaveBeenCalled();
+});
+it.each([MAX_TOOL_OUTPUT, MAX_TOOL_OUTPUT + 1])("tracks chunked HTTP bytes without Content-Length at %i bytes", async (length) => {
+  const url = await server((_request, response) => {
+    response.write("x".repeat(MAX_TOOL_OUTPUT)); response.end("x".repeat(length - MAX_TOOL_OUTPUT));
+  });
+  const result = await run({ ...base, type: "http", url, method: "GET", headers: [] });
+  expect(result.status).toBe("ok");
+  expect(result.output.endsWith(S.tools.custom.truncated)).toBe(length > MAX_TOOL_OUTPUT);
+  if (length === MAX_TOOL_OUTPUT) expect(result.output).toBe("x".repeat(length));
+});
+it.each([MAX_TOOL_OUTPUT, MAX_TOOL_OUTPUT + 1])("tracks script output at %i bytes without false truncation", async (length) => {
+  const result = await run(await script(`process.stdout.write("x".repeat(${length}));`));
+  expect(result.status).toBe("ok");
+  expect(result.output.endsWith(S.tools.custom.truncated)).toBe(length > MAX_TOOL_OUTPUT);
+  if (length === MAX_TOOL_OUTPUT) expect(result.output).toBe("x".repeat(length));
+});
+it.each(["sudo", "sudoedit"])("refuses a symlink resolving to %s without spawning it", async (name) => {
+  const target = join(root, name); const path = join(root, "innocent"); const marker = join(root, "spawned");
+  await fs.writeFile(target, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o700 }); await fs.symlink(target, path);
+  expect(await run({ ...base, type: "script", path, args: [] })).toMatchObject({ status: "refused", detail: S.tools.custom.details.elevation });
+  expect(await fs.stat(marker).catch(() => undefined)).toBeUndefined();
+});
+it.each([".bat", ".cmd", ".BAT", ".CMD"])("refuses Windows %s files before resolving or spawning", async (extension) => {
+  const realpath = vi.spyOn(fs, "realpath");
+  expect(await executeTool({ ...base, type: "script", path: join(root, "fixture" + extension), args: [] }, undefined, controller().signal, { platform: "win32" }))
+    .toMatchObject({ status: "refused", detail: S.tools.custom.details.batch });
+  expect(realpath).not.toHaveBeenCalled();
+});
+it("preserves an exactly 64 KiB decoded HTTP body with Content-Encoding", async () => {
+  const text = "x".repeat(MAX_TOOL_OUTPUT); const body = gzipSync(text);
+  const url = await server((_request, response) => {
+    response.writeHead(200, { "Content-Encoding": "gzip", "Content-Length": body.length }); response.end(body);
+  });
+  expect((await run({ ...base, type: "http", url, method: "GET", headers: [] })).output).toBe(text);
+});
+it("refuses a Windows script symlink resolving to a batch file", async () => {
+  const target = join(root, "fixture.cmd"); const path = join(root, "alias");
+  await fs.writeFile(target, "fixture"); await fs.symlink(target, path);
+  expect(await executeTool({ ...base, type: "script", path, args: [] }, undefined, controller().signal, { platform: "win32" }))
+    .toMatchObject({ status: "refused", detail: S.tools.custom.details.batch });
 });

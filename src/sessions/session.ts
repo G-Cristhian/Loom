@@ -54,7 +54,7 @@ export function normalizeMessage(input: unknown): SessionMessage {
   const raw = object(input);
   if (raw.role === "tool") {
     const tool = object(raw.tool);
-    if (raw.failed !== undefined || typeof raw.text !== "string" || raw.text.length > MAX_TOOL_OUTPUT || new TextEncoder().encode(raw.text).length > MAX_TOOL_OUTPUT
+    if (raw.failed !== undefined || typeof raw.text !== "string" || new TextEncoder().encode(raw.text).length > MAX_TOOL_OUTPUT
       || typeof tool.name !== "string" || tool.name.length > MAX_REPLY_TEXT
       || (tool.type !== "http" && tool.type !== "script" && tool.type !== "file")
       || (tool.status !== "ok" && tool.status !== "failed" && tool.status !== "timeout" && tool.status !== "refused")
@@ -91,7 +91,6 @@ export function cacheSessionSummary(session: Session): CachedSessionSummary {
   const runs: SessionRunSummary[] = [];
   let pending: SessionMessage | undefined;
   let answer: SessionMessage | undefined;
-  let tools = false;
   let waiting = false;
   let progress: string | undefined;
   let preview: string | undefined;
@@ -104,13 +103,13 @@ export function cacheSessionSummary(session: Session): CachedSessionSummary {
   for (const message of session.messages) {
     if (message.role === "notice") continue;
     if (message.role === "tool") {
-      if (pending) { tools = true; waiting = true; progress = message.createdAt; }
+      if (pending) { waiting = true; progress = message.createdAt; }
       continue;
     }
     if (message.role === "user") {
-      finishRun(); pending = message; answer = undefined; tools = false; waiting = false; progress = undefined;
+      finishRun(); pending = message; answer = undefined; waiting = false; progress = undefined;
       preview ??= message.text.slice(0, 120);
-    } else if (pending && (!answer || tools)) { answer = message; waiting = false; }
+    } else if (pending && (!answer || waiting)) { answer = message; waiting = false; }
   }
   if (answer && !waiting) { finishRun(); pending = undefined; }
   return { summary: { id, agentId, agentName, ...(projectId ? { projectId } : {}), title, createdAt, updatedAt,

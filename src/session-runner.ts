@@ -118,11 +118,13 @@ export function createSessionRunner(options: {
     const chain = turn.chain!;
     const rows: Extract<SessionMessage, { role: "tool" }>[] = [];
     try {
-      for (const call of calls) {
+      for (const [index, call] of calls.entries()) {
         if (chain.stopped) break;
-        if (chain.session.messages.length >= MAX_SESSION_MESSAGES) throw new StorageError("invalid");
+        // Reserve space for a follow-up reply and the next user message.
+        if (chain.session.messages.length + 1 > MAX_SESSION_MESSAGES - 2) { end(turn, "failed"); return; }
         const tool = chain.agent.tools.custom.find((tool) => tool.name === call.name);
-        const detail = chain.count >= MAX_TOOL_CALLS ? S.tools.custom.details.limit : call.invalid;
+        const skipped = chain.count >= MAX_TOOL_CALLS;
+        const detail = skipped ? S.tools.custom.details.skipped(calls.length - index) : call.invalid;
         // Every request consumes a slot, including malformed or unknown calls,
         // so a provider repeating refusals cannot keep the chain alive forever.
         if (chain.count < MAX_TOOL_CALLS) chain.count++;
@@ -135,14 +137,15 @@ export function createSessionRunner(options: {
           // Unknown and malformed requests have no configured type. File is the
           // inert display fallback; the refusal detail explains why nothing ran.
           tool: { name: call.name, type: tool?.type ?? "file", ...(call.input === undefined ? {} : { input: call.input }),
-            status: chain.stopped ? "failed" : result.status, detail: chain.stopped ? S.tools.custom.details.stopped : result.detail, durationMs: result.durationMs },
+            status: result.status, detail: result.detail, durationMs: result.durationMs },
         };
         chain.session = await options.sessions.appendMessage(turn.id, message);
         rows.push(message); chain.lastMessage = message;
         emit(turn, { sessionId: turn.id, type: "message", message });
+        if (skipped) break;
       }
       if (chain.stopped) { end(turn, "failed"); return; }
-      if (chain.session.messages.length >= MAX_SESSION_MESSAGES) { end(turn, "failed"); return; }
+      if (chain.session.messages.length > MAX_SESSION_MESSAGES - 2) { end(turn, "failed"); return; }
       // A follow-up must resume the same provider session, never start a new one.
       const cliId = turn.cliId ?? chain.session.cliSessionId;
       if (!cliId) { end(turn, "failed"); return; }
@@ -151,6 +154,7 @@ export function createSessionRunner(options: {
       const next: Turn = { id: turn.id, emit: turn.emit, text: "", ended: false, chain };
       active.set(turn.id, next);
       emit(next, { sessionId: turn.id, type: "started" });
+      // The synchronous started callback can call stopAll, which finishes next.
       if (next.ended || chain.stopped) return;
       next.timer = setTimeout(() => { void finish(next, "timeout"); }, chain.timeoutMs);
       void run(next, chain.session, chain.agent, toolResults(rows, chain.lastFollowup), chain.project);
@@ -180,7 +184,7 @@ export function createSessionRunner(options: {
     }
     let calls: ToolCall[] = [];
     try {
-      const parsed = parseToolCalls((code ? turn.text : finalText || turn.text).slice(0, MAX_REPLY_TEXT), !code && !!turn.chain);
+      const parsed = parseToolCalls((code ? turn.text : finalText || turn.text).slice(0, MAX_REPLY_TEXT), !!turn.chain);
       const text = parsed.text;
       calls = parsed.calls;
       const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
@@ -350,10 +354,6 @@ export function createSessionRunner(options: {
         void run(turn, session, agent, contextFiles.prefix + request.text, project);
         return { sessionId: session.id };
       } catch (error) { active.delete(turn.id); throw error instanceof StorageError ? error : new StorageError("storage"); }
-    },
-    stop(id: string) {
-      const turn = active.get(sessionId(id));
-      if (turn) stopTurn(turn);
     },
     stopAll() {
       stopped = true;
