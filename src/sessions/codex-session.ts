@@ -4,6 +4,8 @@ import { usageEvents, type SessionAdapter } from "./session-adapter.js";
 // JSON string escaping is also valid TOML basic-string escaping, except for DEL.
 export function tomlString(text: string): string { return JSON.stringify(text).replace(/\u007f/g, "\\u007f"); }
 
+export function developerInstructions(value: string): string { return `developer_instructions=${tomlString(value)}`; }
+
 export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): SessionAdapter {
   return {
     async status() {
@@ -13,9 +15,9 @@ export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): Session
     resolve: () => cli.resolve(),
     args: ({ prompt, model, cwd, cliSessionId }) => cliSessionId
       ? ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="read-only"', "-m", model,
-        "-c", `developer_instructions=${tomlString(prompt)}`, cliSessionId, "-"]
+        "-c", developerInstructions(prompt), cliSessionId, "-"]
       : ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "-C", cwd, "-m", model,
-        "-c", `developer_instructions=${tomlString(prompt)}`, "-"],
+        "-c", developerInstructions(prompt), "-"],
     input: (text) => text,
     parse(line) {
       const value = JSON.parse(line);

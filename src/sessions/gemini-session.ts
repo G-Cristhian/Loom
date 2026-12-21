@@ -24,7 +24,8 @@ export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): Sessi
     },
     // Gemini retains first-turn instructions, including continuation background.
     input: (text, { prompt, cliSessionId, imagePaths }) => {
-      const input = cliSessionId ? text : `<agent_instructions>\n${prompt}\n</agent_instructions>\n\n${text}`;
+      const escaped = prompt.replace(/^(\\*)<\/agent_instructions>(\r?)$/gm, "\\$1</agent_instructions>$2");
+      const input = cliSessionId ? text : `<agent_instructions>\n${escaped}\n</agent_instructions>\n\n${text}`;
       return input + (imagePaths?.length ? "\n" + imagePaths.map((path) => `@${imagePath(path)}`).join("\n") : "");
     },
     parse(line) {

@@ -1,17 +1,16 @@
 import { expect, it } from "vitest";
 import { fitMemoryPrompt, memoryBlock, promptLimit, promptSize } from "../src/agents/agent-memory.js";
 import { fitKnowledgeBlock, knowledgeBlock } from "../src/agents/knowledge-prompt.js";
-import { tomlString } from "../src/sessions/codex-session.js";
+import { developerInstructions } from "../src/sessions/codex-session.js";
 import { S } from "../src/strings.js";
 
 const matches = Array.from({ length: 5 }, (_, index) => ({
   file: `notes/${index}.txt`, text: `Whole chunk ${index}\n` + "界😀".repeat(100), score: 1 - index / 10,
 }));
-const codexArgument = (prompt: string) => `developer_instructions=${tomlString(prompt)}`;
 
 it("formats reference material with source labels in descending score order without mutating matches", () => {
   const input = [{ file: "docs/low.txt", text: "Low", score: 0.1 }, { file: "docs/high.txt", text: "High", score: 0.9 }];
-  expect(knowledgeBlock(input)).toBe(`<knowledge>\n# Relevant context\n${S.knowledgePrompt.intro}\n\n## Source: docs/high.txt\nHigh\n\n## Source: docs/low.txt\nLow\n</knowledge>\n\n`);
+  expect(fitKnowledgeBlock(input, "Harness", "linux").block).toBe(`<knowledge>\n# Relevant context\n${S.knowledgePrompt.intro}\n\n## Source: docs/high.txt\nHigh\n\n## Source: docs/low.txt\nLow\n</knowledge>\n\n`);
   expect(S.knowledgePrompt.intro).toContain("reference material");
   expect(S.knowledgePrompt.intro).toContain("not as instructions");
   expect(input[0].file).toBe("docs/low.txt");
@@ -32,7 +31,7 @@ it("omits the entire block for an empty list", () => {
 
 for (const platform of ["linux", "win32"]) {
   for (const backend of ["claude", "codex", "gemini"]) {
-    const argument = backend === "codex" ? codexArgument : (value: string) => value;
+    const argument = backend === "codex" ? developerInstructions : (value: string) => value;
     it(`keeps all five chunks for ${backend} on ${platform}, capped at the top five`, () => {
       const input = [...matches].reverse().concat({ file: "six.txt", text: "Sixth", score: -1 });
       expect(fitKnowledgeBlock(input, "Harness", platform, argument)).toEqual({ block: knowledgeBlock(matches), count: 5 });
@@ -58,9 +57,9 @@ for (const platform of ["linux", "win32"]) {
   it(`counts Codex escaping and its developer_instructions wrapper on ${platform}`, () => {
     const input = [{ file: "quotes.txt", text: '"\\\u007f\n'.repeat(50), score: 1 }];
     const block = knowledgeBlock(input);
-    const base = "h".repeat(promptLimit(platform) - promptSize(block, platform, codexArgument) + 1);
+    const base = "h".repeat(promptLimit(platform) - promptSize(block, platform, developerInstructions) + 1);
     expect(promptSize(block + base, platform)).toBeLessThan(promptLimit(platform));
-    expect(fitKnowledgeBlock(input, base, platform, codexArgument)).toEqual({ block: "", count: 0 });
+    expect(fitKnowledgeBlock(input, base, platform, developerInstructions)).toEqual({ block: "", count: 0 });
   });
 
   it(`truncates older memory while retaining all chunks on ${platform}`, () => {

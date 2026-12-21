@@ -12,6 +12,10 @@ export function escapeHarnessBody(text: string): string {
   return mapLines(text, (line) => headingKey(line.replace(/^\\+/, "")) ? `\\${line}` : line);
 }
 
+export function escapeBlockBody(text: string, tag: "memory" | "previous-session" | "knowledge"): string {
+  return escapeHarnessBody(text).replace(new RegExp(String.raw`^(\\*)</${tag}>(\r?)$`, "gm"), `\\$1</${tag}>$2`);
+}
+
 export function harnessToConfig(harness: Harness): string {
   return HARNESS_BLOCKS.map((key) => {
     const body = escapeHarnessBody(harness[key]);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
-import { tomlString } from "../src/sessions/codex-session.js";
+import { developerInstructions, tomlString } from "../src/sessions/codex-session.js";
 import * as sessionUsage from "../src/sessions/session-usage.js";
 import * as contextFiles from "../src/context-file-reader.js";
 import * as claudeSessions from "../src/sessions/claude-session.js";
@@ -996,7 +996,7 @@ for (const count of [1, 3, 5]) {
     expect(adapter.input).toHaveBeenCalledExactlyOnceWith("Pinned context\nUser question", config);
     const input = (f.children[0].stdin as PassThrough).read()?.toString();
     if (backend === "claude") expect(f.start.mock.calls[0][1]).toContain(config.prompt);
-    if (backend === "codex") expect(f.start.mock.calls[0][1]).toContain(`developer_instructions=${tomlString(config.prompt)}`);
+    if (backend === "codex") expect(f.start.mock.calls[0][1]).toContain(developerInstructions(config.prompt));
     expect(input).toBe(backend === "claude" ? JSON.stringify({ type: "user", message: { role: "user", content: "Pinned context\nUser question" } }) + "\n"
       : backend === "codex" ? "Pinned context\nUser question" : `<agent_instructions>\n${config.prompt}\n</agent_instructions>\n\nPinned context\nUser question`);
     knowledgeReply(f); await f.done();
@@ -1138,7 +1138,7 @@ for (const backend of ["claude", "codex", "gemini"] as const) {
       f.agents.readMemory.mockResolvedValue({ text: memory, overLimit: false });
       const original = await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: backend, text: "Earlier context\n".repeat(1200) });
       const snapshot = continuationContext(original);
-      const argument = backend === "codex" ? (value: string) => `developer_instructions=${tomlString(value)}` : (value: string) => value;
+      const argument = backend === "codex" ? developerInstructions : (value: string) => value;
       const kept = knowledgeBlock(matches.slice(0, count));
       const previous = fitContinuationBlock(snapshot, original.title, "", platform, argument);
       const space = promptLimit(platform) - promptSize(kept + previous + harnessToConfig(f.agent.harness), platform, argument) - (count ? 500 : 0);
@@ -1212,6 +1212,56 @@ it.each(["save pending", "notice callback"])("does not launch after stopping wit
     await vi.waitFor(() => expect(vi.mocked(f.sessions.appendMessage).mock.settledResults[0]?.type).toBe("fulfilled"));
   }
   await f.done(); expect(f.start).not.toHaveBeenCalled();
+});
+
+it.each(["stopAll", "signal"])("does not save a knowledge notice after %s during argument preparation", async (stop) => {
+  const adapters = observeAdapters(), f = await fixture();
+  f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
+  const append = vi.spyOn(f.sessions, "appendMessage"), controller = new AbortController();
+  const adapter = adapters[0], args = vi.mocked(adapter.args).getMockImplementation()!;
+  vi.mocked(adapter.args).mockImplementation((config) => {
+    if (stop === "stopAll") f.runner.stopAll(); else controller.abort();
+    return args(config);
+  });
+  const sent = await f.runner.send(null, { agentId: "ada", text: "Question" }, f.emit, { signal: controller.signal });
+  if (!("sessionId" in sent)) throw new Error("Unsupported fixture");
+  await f.done();
+  expect(append).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
+  expect((await f.sessions.get(sent.sessionId)).messages.map((message) => message.role)).toEqual(["user"]);
+});
+
+it("rejects oversized continuation before waiting for hanging retrieval or memory", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.agent.memory.enabled = true; f.agent.harness.does = "h".repeat(promptLimit("linux"));
+  f.knowledge.search.mockReturnValue(new Promise(() => {}));
+  f.agents.readMemory.mockReturnValue(new Promise(() => {}));
+  const original = await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Previous context" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const sent = await f.runner.send(null, { agentId: "ada", text: "Question", continueFrom: original.id }, f.emit);
+  if (!("sessionId" in sent)) throw new Error("Unsupported fixture");
+  // waitFor's 1 s deadline is shorter than the 3 s search budget.
+  await f.done();
+  expect(f.events.at(-1)).toEqual({ sessionId: sent.sessionId, type: "error", code: "continuationTooLarge" });
+  expect(f.knowledge.search).toHaveBeenCalledOnce();
+  expect(f.knowledge.search.mock.calls[0][2]?.aborted).toBe(true);
+  expect(f.agents.readMemory).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
+});
+
+it("starts the cwd check while memory and retrieval are still pending", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") }; f.agent.memory.enabled = true;
+  const memory = deferred<{ text: string; overLimit: boolean }>(), matches = deferred<KnowledgeMatch[]>();
+  f.agents.readMemory.mockReturnValue(memory.promise); f.knowledge.search.mockReturnValue(matches.promise);
+  f.projects.list.mockResolvedValue([{ id: "project", name: "Project", type: "code", localPath: root,
+    additionalContext: "", agents: [f.agent.id], contextFiles: [], createdAt: f.agent.createdAt }]);
+  const stat = vi.spyOn(fs, "stat");
+  await f.send(null, "Question", "project");
+  await vi.waitFor(() => expect(stat).toHaveBeenCalledWith(root));
+  expect(f.agents.readMemory).toHaveBeenCalledOnce(); expect(f.knowledge.search).toHaveBeenCalledOnce();
+  expect(f.start).not.toHaveBeenCalled();
+  memory.resolve({ text: "Memory", overLimit: false }); matches.resolve([]);
+  await f.spawned(); expect(f.start.mock.calls[0][2].cwd).toBe(root);
+  knowledgeReply(f); await f.done();
 });
 
 it.each([2, 3])("preserves the reply slot when a first-turn retry has %i message slots left", async (slots) => {

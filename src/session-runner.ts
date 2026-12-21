@@ -24,7 +24,7 @@ import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
 import { fieldText } from "./text-validation.js";
 import { claudeSession } from "./sessions/claude-session.js";
-import { codexSession, tomlString } from "./sessions/codex-session.js";
+import { codexSession, developerInstructions } from "./sessions/codex-session.js";
 import { GeminiImagePathError, geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter, TurnConfig } from "./sessions/session-adapter.js";
 import { continuationContext, fitContinuationBlock } from "./sessions/session-continuation.js";
@@ -42,6 +42,7 @@ type HiddenResult = { text: string } | { code: SessionErrorCode };
 interface ToolChain {
   session: Session; agent: SavedAgent; project?: SavedProject; count: number; lastFollowup: boolean;
   timeoutMs: number; stopped: boolean; controller?: AbortController; lastMessage?: SessionMessage;
+  knowledge?: KnowledgeMatch[];
 }
 interface Turn {
   id: string; emit: Emit; text: string; ended: boolean;
@@ -54,6 +55,10 @@ interface Turn {
   images?: SessionImageInput[];
   imageFiles?: Promise<{ directory: string; paths: string[] }>;
   search?: AbortController;
+}
+
+function notice(text: string): SessionMessage {
+  return { id: randomUUID(), role: "notice", text, createdAt: new Date().toISOString() };
 }
 
 /** Frame bytes before decoding so both the buffer and each JSON line are bounded. */
@@ -270,25 +275,24 @@ export function createSessionRunner(options: {
     child.stdout?.on("error", failed);
   }
   async function context(session: Session, agent: SavedAgent, matches: Promise<KnowledgeMatch[]>, project?: SavedProject, enabled = false, hidden = false): Promise<TurnConfig> {
-    const readMemory = async () => {
-      if (agent.memory.enabled) {
-        try { return (await options.agents.readMemory(agent.id)).text; }
-        catch { /* Unreadable memory must not prevent a turn. */ }
-      }
-      return "";
-    };
-    const [memory, knowledge] = await Promise.all([readMemory(), matches]);
     const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled);
     const platform = options.platform ?? process.platform;
-    const argument = agent.backend.id === "codex" ? (value: string) => `developer_instructions=${tomlString(value)}` : undefined;
+    const argument = agent.backend.id === "codex" ? developerInstructions : undefined;
     const previous = hidden ? undefined : session.continuedFrom;
     const continuationPrompt = previous ? fitContinuationBlock(previous.context, previous.title, base, platform, argument) : "";
     // Never dispatch a continuation after silently dropping all of its background.
     if (previous && !continuationPrompt) throw new StorageError("continuationTooLarge");
+    const readMemory = async () => {
+      try { return agent.memory.enabled ? (await options.agents.readMemory(agent.id)).text : ""; }
+      catch { return ""; } // Unreadable memory must not prevent a turn.
+    };
+    const localPath = project?.localPath && isAbsolute(project.localPath) ? project.localPath : undefined;
+    const [memory, knowledge, directory] = await Promise.all([
+      readMemory(), matches, localPath ? fs.stat(localPath).catch(() => undefined) : undefined,
+    ]);
     const { block, count } = fitKnowledgeBlock(knowledge, continuationPrompt + base, platform, argument);
     const { prompt } = fitMemoryPrompt(memory, block + continuationPrompt + base, platform, argument);
-    const cwd = project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()
-      ? project.localPath : options.workspace;
+    const cwd = localPath && directory?.isDirectory() ? localPath : options.workspace;
     return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId, ...(count ? { knowledgeCount: count } : {}) };
   }
   async function run(turn: Turn, session: Session, agent: SavedAgent, text: string, project?: SavedProject, userText = text) {
@@ -309,7 +313,12 @@ export function createSessionRunner(options: {
           return await withKnowledgeSearchBudget((signal) => options.knowledge!.search(agent.id, userText, signal), turn.search.signal, options.knowledgeBudgetMs);
         } finally { turn.search = undefined; }
       };
-      const [status, config] = await Promise.all([adapter.status(), context(session, agent, retrieve(), project, !!turn.chain, !!turn.hidden)]);
+      const retained = turn.chain?.knowledge;
+      const matches = retained ? Promise.resolve(retained) : retrieve().then((knowledge) => {
+        if (turn.chain) turn.chain.knowledge = knowledge;
+        return knowledge;
+      });
+      const [status, config] = await Promise.all([adapter.status(), context(session, agent, matches, project, !!turn.chain, !!turn.hidden)]);
       turn.model = config.model;
       if (turn.ended) return;
       if (!status.installed) { await finish(turn, "notInstalled"); return; }
@@ -328,10 +337,11 @@ export function createSessionRunner(options: {
         }
       }
       const args = adapter.args(config);
-      // A retry without a provider session ID still needs a slot for its reply.
-      if (config.knowledgeCount && session.messages.length < MAX_SESSION_MESSAGES - 1) {
-        const message: SessionMessage = { id: randomUUID(), role: "notice", text: S.knowledgePrompt.retrieved(config.knowledgeCount), createdAt: new Date().toISOString() };
+      // Preserve the chain's reservation, or one reply slot for a normal retry.
+      if (!retained && config.knowledgeCount && session.messages.length < MAX_SESSION_MESSAGES - (turn.chain ? 2 : 1)) {
+        const message = notice(S.knowledgePrompt.retrieved(config.knowledgeCount));
         try {
+          if (turn.ended || stopped) return;
           const saved = await options.sessions.appendMessage(turn.id, message);
           if (turn.chain) turn.chain.session = saved;
           if (!turn.ended && !stopped) emit(turn, { sessionId: turn.id, type: "message", message });
@@ -347,7 +357,7 @@ export function createSessionRunner(options: {
       turn.images = undefined;
     } catch (error) {
       if (error instanceof GeminiImagePathError && !turn.ended) {
-        const message: SessionMessage = { id: randomUUID(), role: "notice", text: error.message, createdAt: new Date().toISOString() };
+        const message = notice(error.message);
         try {
           await options.sessions.appendMessage(turn.id, message);
           emit(turn, { sessionId: turn.id, type: "message", message });
@@ -386,9 +396,7 @@ export function createSessionRunner(options: {
           outcome = appended === "added" ? "updated" : "full";
         }
         try {
-          await options.sessions.appendMessage(safeId, {
-            id: randomUUID(), role: "notice", text: S.memory.outcomes[outcome], createdAt: new Date().toISOString(),
-          });
+          await options.sessions.appendMessage(safeId, notice(S.memory.outcomes[outcome]));
         } catch { /* The outcome is already decided. Retrying could duplicate saved memory. */ }
         return { outcome };
       } catch (error) { throw error instanceof StorageError ? error : new StorageError("storage"); }

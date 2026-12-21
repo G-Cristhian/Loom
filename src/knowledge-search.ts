@@ -1,5 +1,5 @@
 import type { AgentFileStore } from "./agent-files.js";
-import { CHUNK_SIZE } from "./agents/knowledge-limits.js";
+import { CHUNK_SIZE, KNOWLEDGE_TOP_K } from "./agents/knowledge-limits.js";
 import { KNOWLEDGE_DIMENSIONS } from "./agents/knowledge-vectors.js";
 import type { Embedder } from "./knowledge-embed.js";
 
@@ -65,9 +65,9 @@ export class KnowledgeSearch {
         // Insert after equal scores to preserve chunk order, retaining at most five distinct passages.
         const before = best.findIndex((match) => score > match.score);
         const position = before < 0 ? best.length : before;
-        if (position >= 5) continue;
+        if (position >= KNOWLEDGE_TOP_K) continue;
         best.splice(position, 0, { file, text, score });
-        if (best.length > 5) best.pop();
+        if (best.length > KNOWLEDGE_TOP_K) best.pop();
       }
       return best;
     } catch { return []; }

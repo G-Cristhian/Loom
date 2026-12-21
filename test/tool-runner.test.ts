@@ -9,6 +9,12 @@ import { MAX_SESSION_MESSAGES, type SessionEvent } from "../src/sessions/session
 import { toolsPrompt } from "../src/tools/tool-protocol.js";
 import { MAX_TOOL_CALLS } from "../src/tools/custom-tool.js";
 import type { executeTool } from "../src/tools/tool-executor.js";
+import { knowledgeBlock } from "../src/agents/knowledge-prompt.js";
+import { promptLimit, promptSize } from "../src/agents/agent-memory.js";
+import { harnessToConfig } from "../src/agents/harness-config.js";
+import { projectContext } from "../src/projects/context.js";
+import { developerInstructions } from "../src/sessions/codex-session.js";
+import type { KnowledgeMatch } from "../src/knowledge-search.js";
 import { S } from "../src/strings.js";
 import { deferred, savedAgent } from "./agent-fixtures.js";
 import { sessionSpawnFixture } from "./cli-fixtures.js";
@@ -32,10 +38,11 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", timeou
   const resolve = async () => ({ command: "/fake/fixture-cli", env: {} });
   const execute = vi.fn<typeof executeTool>(async (tool) => ({ status: tool ? "ok" : "refused", detail: tool ? "File read" : "Unknown tool", output: tool ? "Fixture result" : "", durationMs: 12 }));
   const project = { id: "project", name: "Fixture project", type: "code" as const, localPath: root, additionalContext: "", agents: [agent.id], contextFiles: [], createdAt: agent.createdAt };
+  const knowledge = { search: vi.fn<() => Promise<KnowledgeMatch[]>>(async () => []), check: vi.fn() };
   const runner = createSessionRunner({ agents, projects: { list: async () => [project] }, sessions, workspace: root, spawn: spawned.start, kill: vi.fn<typeof process.kill>(() => true),
     claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve },
     codexCli: { status: async () => ({ installed: true, signedIn: true }), resolve },
-    geminiCli: { status: async () => ({ installed: true, ready: true }), resolve }, executeTool: execute, timeoutMs });
+    geminiCli: { status: async () => ({ installed: true, ready: true }), resolve }, executeTool: execute, timeoutMs, knowledge, platform: "linux" });
   runners.push(runner);
   const events: SessionEvent[] = [];
   const send = async (id: string | null = null, tools = true) => {
@@ -63,7 +70,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", timeou
     const text = (spawned.children[index].stdin as PassThrough).read()?.toString();
     return backend === "claude" ? JSON.parse(text).message.content : text;
   }
-  return { ...spawned, runner, agent, agents, project, sessions, execute, events, send, waitSpawn, done, finish, input };
+  return { ...spawned, runner, agent, agents, project, sessions, execute, knowledge, events, send, waitSpawn, done, finish, input };
 }
 
 it.each(["claude", "codex", "gemini"] as const)("%s stores ordered messages live, resumes with results and records each turn's usage", async (backend) => {
@@ -96,6 +103,55 @@ it.each(["claude", "codex", "gemini"] as const)("%s stores ordered messages live
   expect((await f.sessions.list())[0].runs).toHaveLength(1);
   expect(f.runner.busy()).toBe(false);
 });
+for (const backend of ["claude", "codex"] as const) {
+  it.each([false, true])(`${backend} retains chain knowledge with one search and notice, re-fit=%s`, async (refit) => {
+    const f = await fixture(backend);
+    f.agent.knowledgeBase = { folder: join(root, "docs") };
+    const matches = [{ file: "high.txt", text: "Highest scoring chunk", score: 1 },
+      { file: "low.txt", text: "Lower scoring chunk", score: 0.5 }];
+    f.knowledge.search.mockResolvedValue(matches);
+    const argument = backend === "codex" ? developerInstructions : (value: string) => value;
+    const id = await f.send(); await f.waitSpawn();
+    expect(f.start.mock.calls[0][1].join(" ")).toContain("Highest scoring chunk");
+    if (refit) {
+      const base = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
+      f.agent.harness.does += "h".repeat(promptLimit("linux") - promptSize(knowledgeBlock(matches.slice(0, 1)) + base, "linux", argument));
+    }
+    f.finish(block()); await f.waitSpawn(2);
+    const args = f.start.mock.calls[1][1];
+    const prompt = backend === "claude" ? args[args.indexOf("--system-prompt") + 1]
+      : JSON.parse(args.find((arg) => arg.startsWith("developer_instructions="))!.slice("developer_instructions=".length));
+    expect(prompt).toContain(knowledgeBlock(refit ? matches.slice(0, 1) : matches));
+    if (refit) expect(prompt).not.toContain("Lower scoring chunk");
+    expect(promptSize(prompt, "linux", argument)).toBeLessThanOrEqual(promptLimit("linux"));
+    expect(args).toContain("same-thread");
+    expect(f.knowledge.search).toHaveBeenCalledOnce(); expect(f.knowledge.check).toHaveBeenCalledOnce();
+    f.finish("Final answer"); await f.done();
+    expect((await f.sessions.get(id)).messages.filter((message) => message.role === "notice").map((message) => message.text))
+      .toEqual([S.knowledgePrompt.retrieved(2)]);
+    expect(f.events.filter((event) => event.type === "message" && event.message.role === "notice")).toHaveLength(1);
+    await f.send(id); await f.waitSpawn(3);
+    expect(f.start.mock.calls[2][1].join(" ")).not.toContain("<knowledge>");
+    expect(f.knowledge.search).toHaveBeenCalledOnce();
+    f.finish("Next user answer"); await f.done(2);
+  });
+}
+
+it.each([2, 3, 4])("preserves the chain reservation with %i slots before a retry", async (slots) => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
+  const original = await f.sessions.create({ agentId: f.agent.id, agentName: "Ada", agentBackend: "claude", projectId: f.project.id, text: "Earlier attempt" });
+  const messages = Array.from({ length: MAX_SESSION_MESSAGES - slots }, (_, index) => ({ ...original.messages[0], id: `old-${index}` }));
+  await fs.writeFile(join(root, "sessions", original.id, "session.json"), JSON.stringify({ ...original, messages }));
+  await f.send(original.id); await f.waitSpawn();
+  expect(f.start.mock.calls[0][1].join(" ")).toContain("<knowledge>");
+  const notices = slots === 4 ? 1 : 0;
+  expect((await f.sessions.get(original.id)).messages.filter((message) => message.role === "notice")).toHaveLength(notices);
+  f.finish("Final answer"); await f.done();
+  expect(f.events.at(-1)?.type).toBe("done");
+  expect((await f.sessions.get(original.id)).messages).toHaveLength(MAX_SESSION_MESSAGES - slots + 2 + notices);
+});
+
 it("omits a blank text part and allows calls from a follow-up", async () => {
   const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish(block()); await f.waitSpawn(2);
   f.finish(block()); await f.waitSpawn(3); f.finish("Done"); await f.done();
