@@ -10,6 +10,7 @@ export function useSessionEvents() {
       const previous = current[event.sessionId] ?? { running: false, text: "" };
       let next: SessionTurn;
       if (event.type === "started") next = { running: true, text: "" };
+      else if (event.type === "message") next = { running: true, text: "" };
       else if (event.type === "delta") next = { ...previous, running: true,
         text: (event.replace ? event.text : previous.text + event.text).slice(0, MAX_REPLY_TEXT) };
       else if (event.type === "error" && event.code === "busy") next = { ...previous, error: event.code };

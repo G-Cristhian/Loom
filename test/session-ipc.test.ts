@@ -24,7 +24,7 @@ it("registers session channels and sends events only to the registered window", 
   expect(f.sessions.search).toHaveBeenCalledExactlyOnceWith("  Hello world  ");
   expect(await f.invoke("sessions:get", "session")).toEqual({ ok: false, code: "storage" });
   expect(await f.invoke("sessions:send", null, input)).toEqual({ ok: true, value: { sessionId: "session" } });
-  expect(f.sessionRunner.send).toHaveBeenCalledExactlyOnceWith(null, input, expect.any(Function));
+  expect(f.sessionRunner.send).toHaveBeenCalledExactlyOnceWith(null, input, expect.any(Function), { tools: true });
   expect(f.contents.send).toHaveBeenCalledExactlyOnceWith("sessions:event", { sessionId: "session", type: "started" });
   f.contents.isDestroyed.mockReturnValue(true);
   f.sessionRunner.send.mock.calls[0][2]({ sessionId: "session", type: "error", code: "failed" });

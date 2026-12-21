@@ -93,10 +93,14 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
           : <Hint>{S.skills.empty}</Hint>}
       </ProfileCard>
       <ProfileCard title={S.builder.sections.tools}>
+        {tools.custom.length > 0 && <p role="note" className="hint rounded-md border p-3">{S.tools.custom.profileWarning}</p>}
         <ul>{toolRows.map(({ name, permission, detail }) => <li key={name} className="tool-row">
           <div className="profile-tool-heading"><span>{name}</span><Badge>{permission}</Badge></div>
           {detail && <Hint className="profile-text">{detail}</Hint>}
         </li>)}</ul>
+        {tools.custom.length > 0 && <div><h3>{S.tools.custom.title}</h3><ul>{tools.custom.map((tool) => <li key={tool.id} className="tool-row profile-tool-heading">
+          <span>{tool.name}</span><Badge>{S.tools.custom.types[tool.type]}</Badge>
+        </li>)}</ul></div>}
       </ProfileCard>
       <ProfileCard title={S.profile.assignedTo} wide>
         <AssignedProjects projects={assignedProjects} loading={projectsLoading} loadError={projectsLoadError} />

@@ -36,6 +36,7 @@ beforeEach(async () => {
     skills: ["testing", "debug", "review"],
     memory: { enabled: false, categories: { decisions: true, corrections: false, preferences: true, domain: false, history: true }, seed: "A course project.\nKeep the UI small." },
     tools: {
+      custom: [],
       github: { enabled: true, permission: "write" }, canvas: { enabled: true },
       files: { enabled: true, directory: "/workspace/project" }, web: { enabled: false },
       terminal: { permission: "allowed", allowedCommands: "npm test\nnpm run build" },
@@ -239,6 +240,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(await readJson(bridge.root, agent.id, "skills.json")).toEqual(["debug", "testing", "review"]);
   expect(await readJson(bridge.root, agent.id, "memory/config.json")).toEqual({ enabled: false, categories: { ...agent.memory.categories, corrections: true }, seed: "Updated context." });
   expect(await readJson(bridge.root, agent.id, "tools.json")).toEqual({
+    custom: [],
     github: { enabled: true, permission: "read" }, canvas: { enabled: false },
     files: { enabled: true, directory }, web: { enabled: true },
     terminal: { permission: "allowed", allowedCommands: "npm run typecheck" },

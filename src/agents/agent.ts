@@ -1,4 +1,6 @@
 import { S } from "../strings.js";
+import type { CustomTool } from "../tools/custom-tool.js";
+export type { CustomTool } from "../tools/custom-tool.js";
 import { BACKENDS, backendFor, type AgentColor, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data.js";
 
 export type Harness = Record<HarnessBlock, string>;
@@ -11,6 +13,7 @@ export interface Agent {
   skills: SkillId[];
   memory: { enabled: boolean; categories: Record<MemoryCategory, boolean>; seed: string };
   tools: {
+    custom: CustomTool[];
     github: { enabled: boolean; permission: "read" | "write" };
     canvas: { enabled: boolean };
     files: { enabled: boolean; directory: string };
@@ -45,6 +48,7 @@ export function createAgentDraft(): AgentDraft {
     skills: [],
     memory: { enabled: false, categories: { decisions: false, corrections: false, preferences: false, domain: false, history: false }, seed: "" },
     tools: {
+      custom: [],
       github: { enabled: false, permission: "read" },
       canvas: { enabled: false },
       files: { enabled: false, directory: "" },

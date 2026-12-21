@@ -18,9 +18,10 @@ import { SessionEditorLayout } from "./session-editor-layout";
 import type { SessionTurn } from "./use-session-events";
 import { useSessionSearch } from "./use-session-search";
 
-function withReply(session: Session, message?: SessionMessage): Session {
-  if (!message || session.messages.some((item) => item.id === message.id)) return session;
-  return { ...session, messages: [...session.messages, message], updatedAt: message.createdAt };
+function withReplies(session: Session, messages: SessionMessage[] = []): Session {
+  const ids = new Set(session.messages.map((item) => item.id));
+  const added = messages.filter((message) => !ids.has(message.id));
+  return added.length ? { ...session, messages: [...session.messages, ...added], updatedAt: added.at(-1)!.createdAt } : session;
 }
 function sortItems(items: SessionSummary[]) {
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
@@ -52,7 +53,7 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   const [sendError, setSendError] = useState<string>();
   const pending = useRef(false);
   const route = useRef(id);
-  const replies = useRef(new Map<string, SessionMessage>());
+  const replies = useRef(new Map<string, SessionMessage[]>());
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
   route.current = id;
@@ -75,7 +76,7 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
     setLoadingSession(true);
     void getSession(id).then((saved) => {
       if (!cancelled) {
-        const updated = withReply(saved, replies.current.get(id));
+        const updated = withReplies(saved, replies.current.get(id));
         setSession(updated); patchRow(updated);
       }
     }).catch(() => { if (!cancelled) setLoadError(true); }).finally(() => { if (!cancelled) setLoadingSession(false); });
@@ -86,9 +87,10 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
     const unsubscribe = onSessionEvent((event) => {
       if (event.type === "started") {
         if (!itemsRef.current.some((item) => item.id === event.sessionId)) setRetryList((value) => value + 1);
-      } else if (event.type === "done") {
-        replies.current.set(event.sessionId, event.message);
-        setSession((current) => current?.id === event.sessionId ? withReply(current, event.message) : current);
+      } else if (event.type === "done" || event.type === "message") {
+        const previous = replies.current.get(event.sessionId) ?? [];
+        if (!previous.some(({ id }) => id === event.message.id)) replies.current.set(event.sessionId, [...previous, event.message]);
+        setSession((current) => current?.id === event.sessionId ? withReplies(current, [event.message]) : current);
         setItems((current) => sortItems(current.map((item) => item.id === event.sessionId ? { ...item, updatedAt: event.message.createdAt } : item)));
       }
       // Memory updates need the CLI session id saved by the first completed turn.
@@ -98,7 +100,7 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
       if (event.type === "error" || needsCliId) {
         void getSession(event.sessionId).then((saved) => {
           if (cancelled) return;
-          const updated = withReply(saved, replies.current.get(saved.id));
+          const updated = withReplies(saved, replies.current.get(saved.id));
           if (route.current === saved.id) { setSession(updated); setLoadError(false); }
           patchRow(updated);
         }).catch(() => { if (!cancelled && event.type === "error" && route.current === event.sessionId) setLoadError(true); });

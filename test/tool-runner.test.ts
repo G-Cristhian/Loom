@@ -1,0 +1,240 @@
+import fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { PassThrough } from "node:stream";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createSessionRunner } from "../src/session-runner.js";
+import { SessionFileStore } from "../src/session-files.js";
+import { MAX_SESSION_MESSAGES, type SessionEvent } from "../src/sessions/session.js";
+import { toolsPrompt } from "../src/tools/tool-protocol.js";
+import { MAX_TOOL_CALLS } from "../src/tools/custom-tool.js";
+import type { executeTool } from "../src/tools/tool-executor.js";
+import { S } from "../src/strings.js";
+import { deferred, savedAgent } from "./agent-fixtures.js";
+import { sessionSpawnFixture } from "./cli-fixtures.js";
+
+let root: string;
+const runners: ReturnType<typeof createSessionRunner>[] = [];
+beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-tool-runner-")); });
+afterEach(async () => {
+  runners.splice(0).forEach((runner) => runner.stopAll());
+  vi.useRealTimers(); vi.restoreAllMocks();
+  await fs.rm(root, { force: true, recursive: true });
+});
+const block = (tool = "read", input?: string) => "```loom-tool\n" + JSON.stringify({ tool, input }) + "\n```";
+async function fixture(backend: "claude" | "codex" | "gemini" = "claude", timeoutMs?: number) {
+  const agent = savedAgent({ backend: { id: backend, model: "fixture-model" } });
+  agent.tools.custom = [{ id: "read", name: "read", description: "Read fixture", type: "file", path: join(root, "fixture.txt") }];
+  agent.memory.enabled = true;
+  const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "Remembered fact", overLimit: false })), appendMemory: vi.fn(async () => "added" as const) };
+  const sessions = new SessionFileStore(root); await sessions.initialize();
+  const spawned = sessionSpawnFixture();
+  const resolve = async () => ({ command: "/fake/fixture-cli", env: {} });
+  const execute = vi.fn<typeof executeTool>(async (tool) => ({ status: tool ? "ok" : "refused", detail: tool ? "File read" : "Unknown tool", output: tool ? "Fixture result" : "", durationMs: 12 }));
+  const project = { id: "project", name: "Fixture project", type: "code" as const, localPath: root, additionalContext: "", agents: [agent.id], contextFiles: [], createdAt: agent.createdAt };
+  const runner = createSessionRunner({ agents, projects: { list: async () => [project] }, sessions, workspace: root, spawn: spawned.start, kill: vi.fn<typeof process.kill>(() => true),
+    claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve },
+    codexCli: { status: async () => ({ installed: true, signedIn: true }), resolve },
+    geminiCli: { status: async () => ({ installed: true, ready: true }), resolve }, executeTool: execute, timeoutMs });
+  runners.push(runner);
+  const events: SessionEvent[] = [];
+  const send = async (id: string | null = null, tools = true) => {
+    const result = await runner.send(id, { agentId: agent.id, projectId: project.id, text: "User question" }, (event) => events.push(event), { tools });
+    if (!("sessionId" in result)) throw new Error("Unsupported fixture");
+    return result.sessionId;
+  };
+  const waitSpawn = (count = 1) => vi.waitFor(() => expect(spawned.start).toHaveBeenCalledTimes(count));
+  const done = (count = 1) => vi.waitFor(() => expect(events.filter((event) => event.type === "done" || event.type === "error")).toHaveLength(count));
+  function finish(text: string, failed = false, index = spawned.children.length - 1) {
+    const usage = { input_tokens: 12, output_tokens: 7 };
+    if (backend === "claude") spawned.line({ type: "result", subtype: failed ? "error" : "success", result: text, session_id: "same-thread", usage }, index);
+    if (backend === "codex") {
+      spawned.line({ type: "thread.started", thread_id: "same-thread" }, index);
+      spawned.line({ type: "item.completed", item: { type: "agent_message", text } }, index);
+      spawned.line({ type: failed ? "turn.failed" : "turn.completed", usage }, index);
+    }
+    if (backend === "gemini") {
+      spawned.line({ type: "init", session_id: "same-thread" }, index);
+      spawned.line({ type: "message", role: "assistant", content: text }, index);
+      spawned.line({ type: "result", status: failed ? "error" : "success", stats: usage }, index);
+    }
+  }
+  function input(index: number): string {
+    const text = (spawned.children[index].stdin as PassThrough).read()?.toString();
+    return backend === "claude" ? JSON.parse(text).message.content : text;
+  }
+  return { ...spawned, runner, agent, agents, project, sessions, execute, events, send, waitSpawn, done, finish, input };
+}
+
+it.each(["claude", "codex", "gemini"] as const)("%s stores ordered messages live, resumes with results and records each turn's usage", async (backend) => {
+  const f = await fixture(backend); const id = await f.send(); await f.waitSpawn();
+  const prompt = toolsPrompt(f.agent.tools.custom, true);
+  if (backend === "gemini") expect(f.input(0)).toContain(prompt);
+  else expect(f.start.mock.calls[0][1].join(" ")).toContain(backend === "codex" ? "loom-tool" : prompt);
+  f.finish("Reading now\n" + block("read", "input text") + "\n" + block());
+  await f.waitSpawn(2);
+  expect(f.runner.busy()).toBe(true);
+  expect(f.execute).toHaveBeenCalledTimes(2);
+  expect(f.execute.mock.calls[0]).toEqual([f.agent.tools.custom[0], "input text", expect.any(AbortSignal), { projectPath: root }]);
+  const rows = (await f.sessions.get(id)).messages;
+  expect(rows.map(({ role }) => role)).toEqual(["user", "agent", "tool", "tool"]);
+  expect(rows[1].text).toBe("Reading now");
+  expect(f.events.filter((event) => event.type === "message").map((event) => event.message)).toEqual(rows.slice(1));
+  expect(f.events.filter((event) => event.type === "done" || event.type === "error")).toEqual([]);
+  expect(f.start.mock.calls[1][1]).toContain("same-thread");
+  const results = f.input(1);
+  expect(results).toContain(S.tools.custom.results.heading); expect(results).toContain("Fixture result");
+  if (backend === "gemini") expect(results).not.toContain("<agent_instructions>");
+  if (backend === "claude") {
+    expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep"]));
+  } else if (backend === "codex") expect(f.start.mock.calls[1][1]).toContain('sandbox_mode="read-only"');
+  else expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--approval-mode", "plan", "--extensions", "none"]));
+  f.finish("Final answer"); await f.done();
+  const saved = await f.sessions.get(id);
+  expect(saved.messages.map(({ role }) => role)).toEqual(["user", "agent", "tool", "tool", "agent"]);
+  expect(saved.usage).toMatchObject({ tokensIn: 24, tokensOut: 14 });
+  expect((await f.sessions.list())[0].runs).toHaveLength(1);
+  expect(f.runner.busy()).toBe(false);
+});
+it("omits a blank text part and allows calls from a follow-up", async () => {
+  const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish(block()); await f.waitSpawn(2);
+  f.finish(block()); await f.waitSpawn(3); f.finish("Done"); await f.done();
+  expect((await f.sessions.get(id)).messages.map(({ role }) => role)).toEqual(["user", "tool", "tool", "agent"]);
+  expect(f.execute).toHaveBeenCalledTimes(2);
+});
+it.each([true, false])("runs at most five calls and allows only one final follow-up, same reply=%s", async (together) => {
+  const f = await fixture(); const id = await f.send(); await f.waitSpawn();
+  if (together) { f.finish(Array(7).fill(block()).join("\n")); await f.waitSpawn(2); }
+  else for (let i = 0; i < MAX_TOOL_CALLS; i++) { f.finish(block()); await f.waitSpawn(i + 2); }
+  const finalIndex = together ? 1 : 5;
+  expect(f.input(finalIndex)).toContain(S.tools.custom.results.limit);
+  expect(f.execute).toHaveBeenCalledTimes(5);
+  f.finish("Answer without further execution\n" + block()); await f.done();
+  expect(f.start).toHaveBeenCalledTimes(finalIndex + 1); expect(f.execute).toHaveBeenCalledTimes(5);
+  const rows = (await f.sessions.get(id)).messages.filter((message) => message.role === "tool");
+  expect(rows).toHaveLength(together ? 7 : 5);
+  if (together) for (const row of rows.slice(5)) expect(row.tool).toMatchObject({ status: "refused", detail: "Tool limit reached" });
+  expect((await f.sessions.get(id)).messages.at(-1)?.text).toBe("Answer without further execution");
+  expect(f.runner.busy()).toBe(false);
+});
+it("ends the last follow-up even if it contains only more tool fences", async () => {
+  const f = await fixture(); await f.send(); await f.waitSpawn(); f.finish(Array(5).fill(block()).join("\n")); await f.waitSpawn(2);
+  f.finish(block()); await f.done();
+  expect(f.runner.busy()).toBe(false); expect(f.execute).toHaveBeenCalledTimes(5); expect(f.events.at(-1)?.type).toBe("done");
+});
+it("unknown names and invalid blocks become refused rows and cannot make an endless chain", async () => {
+  const f = await fixture(); const id = await f.send(); await f.waitSpawn();
+  f.finish(block("missing") + '\n```loom-tool\n{"tool":"read","input":1}\n```'); await f.waitSpawn(2);
+  expect((await f.sessions.get(id)).messages.filter((message) => message.role === "tool").map((message) => message.tool.detail))
+    .toEqual(["Unknown tool", "Input must be a string"]);
+  expect(f.execute).toHaveBeenCalledOnce(); expect(f.execute.mock.calls[0][0]).toBeUndefined();
+  f.finish(Array(3).fill("```loom-tool\nbad\n```").join("\n")); await f.waitSpawn(3);
+  expect(f.input(2)).toContain(S.tools.custom.results.limit);
+  f.finish(block()); await f.done(); expect(f.start).toHaveBeenCalledTimes(3);
+});
+it.each(["stop", "stopAll"] as const)("%s aborts the executing tool, persists Stopped, and ends without following up", async (method) => {
+  const f = await fixture(); const started = deferred<AbortSignal>();
+  f.execute.mockImplementationOnce(async (_tool, _input, signal) => {
+    started.resolve(signal);
+    await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    return { status: "failed", detail: "Stopped", output: "partial output", durationMs: 9 };
+  });
+  const id = await f.send(); await f.waitSpawn(); f.finish("Working\n" + block());
+  const signal = await started.promise;
+  expect(f.runner.busy()).toBe(true);
+  const overlaps: SessionEvent[] = [];
+  await f.runner.send(id, { agentId: f.agent.id, projectId: f.project.id, text: "Overlap" }, (event) => overlaps.push(event), { tools: true });
+  expect(overlaps).toEqual([{ sessionId: id, type: "error", code: "busy" }]);
+  await expect(f.runner.updateMemory(id)).rejects.toMatchObject({ code: "busy" });
+  if (method === "stop") f.runner.stop(id); else f.runner.stopAll();
+  expect(signal.aborted).toBe(true); await f.done();
+  const row = (await f.sessions.get(id)).messages.at(-1);
+  expect(row).toMatchObject({ role: "tool", text: "partial output", tool: { status: "failed", detail: "Stopped" } });
+  expect(f.events.at(-2)).toMatchObject({ type: "message", message: row });
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
+  expect(f.start).toHaveBeenCalledOnce(); expect(f.runner.busy()).toBe(false);
+});
+it.each(["failed", "timeout"] as const)("a follow-up %s ends the chain and preserves stored rows", async (code) => {
+  const f = await fixture("claude", 1000); const id = await f.send(); await f.waitSpawn();
+  if (code === "timeout") vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  f.finish("Reading\n" + block()); await f.waitSpawn(2);
+  await expect(f.runner.updateMemory(id)).rejects.toMatchObject({ code: "busy" });
+  if (code === "failed") f.finish("", true); else await vi.advanceTimersByTimeAsync(1000);
+  await f.done();
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code });
+  expect((await f.sessions.get(id)).messages.map(({ role }) => role)).toEqual(["user", "agent", "tool"]);
+  expect(f.runner.busy()).toBe(false);
+});
+it("starts a fresh normal timeout for every follow-up", async () => {
+  const f = await fixture("claude", 1000);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await f.send(); await f.waitSpawn(); await vi.advanceTimersByTimeAsync(800);
+  f.finish(block()); await f.waitSpawn(2); await vi.advanceTimersByTimeAsync(300);
+  expect(f.runner.busy()).toBe(true); expect(f.events.some((event) => event.type === "error")).toBe(false);
+  f.finish("Done"); await f.done();
+});
+it("ignores duplicate result and close events from an earlier turn while following up", async () => {
+  const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish(block()); await f.waitSpawn(2);
+  f.finish(block(), false, 0); f.children[0].emit("close", 0);
+  expect(f.runner.busy()).toBe(true); f.finish("Done"); await f.done();
+  expect(f.execute).toHaveBeenCalledOnce(); expect((await f.sessions.get(id)).usage).toMatchObject({ tokensIn: 24, tokensOut: 14 });
+});
+it("never executes fences on a failed visible turn", async () => {
+  const f = await fixture("codex"); const id = await f.send(); await f.waitSpawn(); f.finish(block(), true); await f.done();
+  expect(f.execute).not.toHaveBeenCalled();
+  expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "agent", failed: true, text: block() });
+});
+it.each(["scheduled", "workflow"])("%s calls use the default disabled tools option and leave fences untouched", async () => {
+  const f = await fixture();
+  const result = await f.runner.send(null, { agentId: f.agent.id, text: "Background task" }, (event) => f.events.push(event), { title: "Fixture run", timeoutMs: 10000 });
+  await f.waitSpawn();
+  expect(f.start.mock.calls[0][1].join(" ")).not.toContain("loom-tool");
+  f.finish(block()); await f.done(); expect(f.execute).not.toHaveBeenCalled();
+  expect("sessionId" in result && (await f.sessions.get(result.sessionId)).messages.at(-1)?.text).toBe(block());
+});
+it("the hidden memory turn neither receives tool instructions nor executes tool fences", async () => {
+  const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish("First answer"); await f.done();
+  const pending = f.runner.updateMemory(id); await f.waitSpawn(2);
+  expect(f.start.mock.calls[1][1].join(" ")).not.toContain("```loom-tool");
+  f.finish(block()); expect(await pending).toEqual({ outcome: "updated" });
+  expect(f.execute).not.toHaveBeenCalled(); expect(f.events.filter((event) => event.type === "started")).toHaveLength(1);
+});
+it("an agent without custom tools preserves the original turn path even with tools enabled", async () => {
+  const f = await fixture(); f.agent.tools.custom = [];
+  const id = await f.send(); await f.waitSpawn(); f.finish(block()); await f.done();
+  expect((await f.sessions.get(id)).messages.at(-1)?.text).toBe(block());
+  expect(f.events.map((event) => event.type)).toEqual(["started", "done"]); expect(f.execute).not.toHaveBeenCalled();
+});
+it("never executes a call for which the session has no room to store a tool row", async () => {
+  const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish("Initial"); await f.done();
+  const saved = await f.sessions.get(id);
+  saved.messages = Array.from({ length: MAX_SESSION_MESSAGES - 2 }, (_, i) => ({ id: `message-${i}`, role: "agent", text: "Old", createdAt: saved.createdAt }));
+  await fs.writeFile(join(root, "sessions", id, "session.json"), JSON.stringify(saved));
+  await f.send(id); await f.waitSpawn(2); f.finish("Reading\n" + block()); await f.done(2);
+  expect(f.execute).not.toHaveBeenCalled(); expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES);
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
+});
+
+it("keeps the session active while saving tool rows and stops before the next call", async () => {
+  const f = await fixture(); const save = deferred(); const reached = deferred();
+  const append = f.sessions.appendMessage.bind(f.sessions);
+  vi.spyOn(f.sessions, "appendMessage").mockImplementation(async (...args) => {
+    if (args[1].role === "tool") { reached.resolve(); await save.promise; }
+    return append(...args);
+  });
+  const id = await f.send(); await f.waitSpawn(); f.finish(block() + "\n" + block()); await reached.promise;
+  expect(f.runner.busy()).toBe(true); await expect(f.runner.updateMemory(id)).rejects.toMatchObject({ code: "busy" });
+  f.runner.stop(id); expect(f.runner.busy()).toBe(true);
+  save.resolve(); await f.done();
+  expect(f.execute).toHaveBeenCalledOnce(); expect(f.start).toHaveBeenCalledOnce(); expect(f.runner.busy()).toBe(false);
+});
+it("fails the chain if a tool row cannot be saved and does not run subsequent calls", async () => {
+  const f = await fixture(); const append = f.sessions.appendMessage.bind(f.sessions);
+  vi.spyOn(f.sessions, "appendMessage").mockImplementation(async (...args) => {
+    if (args[1].role === "tool") throw new Error("Fixture write failure");
+    return append(...args);
+  });
+  await f.send(); await f.waitSpawn(); f.finish(block() + "\n" + block()); await f.done();
+  expect(f.execute).toHaveBeenCalledOnce(); expect(f.start).toHaveBeenCalledOnce();
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" }); expect(f.runner.busy()).toBe(false);
+});
