@@ -18,6 +18,7 @@ import { useLoadOnce } from "./lib/use-load-once";
 import { sessionAgent } from "./lib/session-agent";
 import { Field, Hint, NativeSelect, ProfileCard, RetryHint } from "./shared";
 import { Avatar } from "./topbar-avatar";
+import { ExportAgents } from "./transfer/export-agents";
 
 const text = S.profile;
 const errors = { invalid: text.saveError, storage: text.saveError };
@@ -115,6 +116,7 @@ function Export() {
     <Button className="self-start" disabled={state === "busy"} onClick={() => void run()}>{state === "busy" ? text.exporting : text.exportButton}</Button>
     <Hint aria-live="polite">{state === "done" ? text.exportDone : ""}</Hint>
     {state === "error" && <Hint error>{text.exportError}</Hint>}
+    <ExportAgents />
   </ProfileCard>;
 }
 

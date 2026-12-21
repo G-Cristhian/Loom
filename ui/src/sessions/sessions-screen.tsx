@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Profile } from "../../../src/profile/profile";
 import { S } from "../../../src/strings";
+import { sessionErrors } from "../../../src/agents/import-review";
 import { sessionSummary, type Session, type SessionInput, type SessionMessage, type SessionSummary } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
 import type { SavedProject } from "../../../src/projects/project";
@@ -142,7 +143,7 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
     try {
       const result = await sendSession(isLauncher ? null : id, input);
       if ("error" in result) {
-        if (route.current === previousRoute) setSendError(S.sessions.errors[result.error]);
+        if (route.current === previousRoute) setSendError(sessionErrors[result.error]);
         return false;
       }
       if (route.current === previousRoute) {

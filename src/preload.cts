@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
 
-const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge"] satisfies readonly SessionErrorCode[];
+const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired"] satisfies readonly SessionErrorCode[];
 
 // Sandboxed preloads can require Electron only. All other imports must be types.
 function validId(value: unknown): value is string {
@@ -45,6 +45,10 @@ const bridge: LoomBridge = {
     openReleases: () => ipcRenderer.invoke("settings:openReleases"),
   },
   agents: {
+    export: (id) => ipcRenderer.invoke("agents:export", id),
+    pickImport: () => ipcRenderer.invoke("agents:pickImport"),
+    previewImport: (text) => ipcRenderer.invoke("agents:previewImport", text),
+    import: (text, choices) => ipcRenderer.invoke("agents:import", text, choices),
     list: () => ipcRenderer.invoke("agents:list"),
     save: (agent, apiKey) => ipcRenderer.invoke("agents:save", agent, apiKey),
     delete: (id) => ipcRenderer.invoke("agents:delete", id),

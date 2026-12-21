@@ -30,11 +30,11 @@ export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "pro
   tags?: string[];
 };
 export interface CachedSessionSummary { summary: SessionSummary; unansweredRunStarted?: string; unansweredRunUpdatedAt?: string }
-export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
+export type SessionSendResult = { sessionId: string } | { error: "unsupported" | "importedReviewRequired" };
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
 export interface SessionInput { agentId: string; projectId?: string; text: string; continueFrom?: string; images?: SessionImageInput[] }
-export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy" | "continuationTooLarge";
+export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy" | "continuationTooLarge" | "importedReviewRequired";
 export type SessionEvent = { sessionId: string } & (
   { type: "started" } | { type: "delta"; text: string; replace?: true } | { type: "message"; message: SessionMessage }
   | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode }

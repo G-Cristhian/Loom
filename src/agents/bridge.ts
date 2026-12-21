@@ -1,8 +1,13 @@
 import type { SavedAgent, AgentInput } from "./agent.js";
 import type { StorageResult } from "../storage-result.js";
 import type { AgentMemory } from "./agent-memory.js";
+import type { AgentExportResult, AgentImportResult, ImportChoices, ImportPreview, PickImportResult } from "./transfer-types.js";
 
 export interface AgentBridge {
+  export(id: string | null): Promise<StorageResult<AgentExportResult>>;
+  pickImport(): Promise<StorageResult<PickImportResult>>;
+  previewImport(text: string): Promise<StorageResult<ImportPreview>>;
+  import(text: string, choices: ImportChoices): Promise<StorageResult<AgentImportResult>>;
   list(): Promise<StorageResult<SavedAgent[]>>;
   save(agent: AgentInput, apiKey?: string): Promise<StorageResult<SavedAgent>>;
   delete(id: string): Promise<StorageResult<void>>;

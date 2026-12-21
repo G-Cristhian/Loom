@@ -34,6 +34,7 @@ import { afterEach, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { agentDraft, type Agent, type AgentInput, type SavedAgent } from "../src/agents/agent.js";
 import type { AgentBridge } from "../src/agents/bridge.js";
+import type { AgentExportResult, AgentImportResult, ImportChoices, ImportPreview, PickImportResult } from "../src/agents/transfer-types.js";
 import { ProjectFileStore } from "../src/project-files.js";
 import type { ProjectInput, SavedProject } from "../src/projects/project.js";
 import type { ProjectBridge } from "../src/projects/bridge.js";
@@ -93,6 +94,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
     claudeCli: claudeFake.cli, codexCli: codexFake.cli, geminiCli: geminiFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
   const { invoke, external, contents, dialog } = ipcFixture({ links: true, gemini: geminiFake.key, profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, schedules: scheduleStore, workflows: workflowStore, claude: claudeFake.cli, codex: codexFake.cli,
+    transfer: { agents: store, schedules: scheduleStore, workflows: workflowStore, root },
     sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli, gemini: geminiFake.cli } });
   const listeners = new Set<(event: SessionEvent) => void>();
@@ -177,6 +179,10 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     openInstallGuide: vi.fn(() => invoke<void>("claude:openInstallGuide")),
   } satisfies ClaudeBridge;
   const bridge = {
+    export: vi.fn((id: string | null) => invoke<AgentExportResult>("agents:export", id)),
+    pickImport: vi.fn(() => invoke<PickImportResult>("agents:pickImport")),
+    previewImport: vi.fn((text: string) => invoke<ImportPreview>("agents:previewImport", text)),
+    import: vi.fn((text: string, choices: ImportChoices) => invoke<AgentImportResult>("agents:import", text, choices)),
     list: vi.fn(() => invoke<SavedAgent[]>("agents:list")),
     save: vi.fn((input: AgentInput, apiKey?: string) => invoke<SavedAgent>("agents:save", input, apiKey)),
     delete: vi.fn((id: string) => invoke<void>("agents:delete", id)),

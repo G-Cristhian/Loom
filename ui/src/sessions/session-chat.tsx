@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useEffect, useId, useRef, useState } from "react"
 import { hasToolType } from "../../../src/tools/custom-tool";
 import { S } from "../../../src/strings";
 import { MAX_MESSAGE_TEXT, sessionAtLimit, type Session, type SessionErrorCode, type SessionMessage } from "../../../src/sessions/session";
+import { sessionErrors } from "../../../src/agents/import-review";
 import type { SavedAgent } from "../../../src/agents/agent";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
@@ -56,7 +57,8 @@ export function SessionError({ code, agentId, backend }: { code: SessionErrorCod
       }}>{S.sessions.gemini.install}</a>}
     {installError && <Hint error>{S.backend.cli.installError}</Hint>}
   </div>;
-  return <div><Hint error>{S.sessions.errors[code]}</Hint>
+  return <div><Hint error>{sessionErrors[code]}</Hint>
+    {code === "importedReviewRequired" && <a className="underline" href={agentPath(agentId, true)}>{S.common.editAgent}</a>}
     {(code === "notInstalled" || code === "notConnected") && <a className="underline" href={agentPath(agentId, true)}>{S.sessions.backend}</a>}
   </div>;
 }
@@ -155,7 +157,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
       try { onReload?.(await getSession(session.id)); }
       catch { /* Keep the successful outcome; the next session load can show the notice. */ }
     } catch (error) {
-      setMemoryError(error instanceof StorageError && Object.hasOwn(S.sessions.errors, error.code) ? error.code as SessionErrorCode : "storage");
+      setMemoryError(error instanceof StorageError && Object.hasOwn(sessionErrors, error.code) ? error.code as SessionErrorCode : "storage");
     } finally { memoryPending.current = false; setUpdatingMemory(false); }
   }
   const [streamingTooLong, setStreamingTooLong] = useState(false);

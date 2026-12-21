@@ -79,6 +79,7 @@ export class AgentFileStore extends SafeDirectory {
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
       createdAt: createdAt(identity), hasApiKey: keyReference(backend),
+      imported: record(parseJson(metadata)).imported,
     });
     if (!agent) return null;
     let updatedAt = agent.createdAt;
@@ -177,7 +178,7 @@ export class AgentFileStore extends SafeDirectory {
 
   private files(agent: Agent & Pick<SavedAgent, "contextFiles">): Record<string, string> {
     return {
-      "agent.json": json({ contextFiles: agent.contextFiles }),
+      "agent.json": json({ contextFiles: agent.contextFiles, ...(agent.imported ? { imported: true } : {}) }),
       "identity.json": json({ ...agent.identity, createdAt: agent.createdAt }),
       "harness.md": harnessToConfig(agent.harness),
       "skills.json": json(agent.skills),
@@ -188,11 +189,12 @@ export class AgentFileStore extends SafeDirectory {
     };
   }
 
-  async save(rawInput: unknown, apiKey?: unknown): Promise<SavedAgent> {
+  async save(rawInput: unknown, apiKey?: unknown, transfer?: { imported: true; contextFiles: string[] }): Promise<SavedAgent> {
     // Context paths are owned by the main-process picker, including on updates.
-    const { contextFiles: _ignored, ...editable } = object(rawInput);
+    const { contextFiles: _ignored, imported: _imported, ...editable } = object(rawInput);
     const input: unknown = editable;
     if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid");
+    const importedPaths = transfer ? validateContextFiles(transfer.contextFiles) : undefined;
     return this.queued(async () => {
       if (!(await this.stat(this.agentsDirectory))?.isDirectory()) throw new StorageError("storage");
       const updating = "id" in input;
@@ -215,11 +217,13 @@ export class AgentFileStore extends SafeDirectory {
         for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
       }
       const hadKey = keyReference(parseJson(current["backend.json"]));
+      const reviewing = !transfer && record(parseJson(current["agent.json"])).imported === true;
       const agent: Agent & Pick<SavedAgent, "contextFiles"> = {
         ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
         backend: backendFor(input.backend.id, input.backend.model),
         hasApiKey: !!apiKey || hadKey,
-        contextFiles: contextPaths(current["agent.json"]),
+        contextFiles: importedPaths ?? contextPaths(current["agent.json"]),
+        ...(transfer ? { imported: true as const } : {}),
       };
       let previousKey: string | undefined;
       let keyWritten = false;
@@ -236,7 +240,9 @@ export class AgentFileStore extends SafeDirectory {
         const destination = temporary ?? folder;
         const memory = join(destination, "memory");
         await this.ensureDirectory(memory);
-        written = await this.replaceFiles(this.agentsDirectory, destination, this.files(agent), current);
+        // Keep the gate through the normal settings/keychain commit.
+        written = await this.replaceFiles(this.agentsDirectory, destination,
+          this.files(reviewing ? { ...agent, imported: true } : agent), current);
         if (temporary) {
           await this.stat(temporary);
           await this.stat(folder);
@@ -255,6 +261,11 @@ export class AgentFileStore extends SafeDirectory {
       } finally {
         if (temporary) await this.remove(temporary);
       }
+      // A failed review-marker write leaves the saved settings gated. The key
+      // already belongs to the committed settings and must not be rolled back.
+      if (reviewing) written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
+        "agent.json": json({ contextFiles: agent.contextFiles }),
+      }) || written;
       // The commit succeeded. Display metadata must never roll back its key or fail the save.
       let updatedAt: string;
       try {
@@ -273,7 +284,9 @@ export class AgentFileStore extends SafeDirectory {
       if (!saved) throw new StorageError("invalid");
       const contextFiles = validateContextFiles(await change([...saved.contextFiles]));
       if (JSON.stringify(contextFiles) === JSON.stringify(saved.contextFiles)) return saved;
-      const written = await this.replaceFiles(this.agentsDirectory, this.folder(id), { "agent.json": json({ contextFiles }) });
+      const written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
+        "agent.json": json({ contextFiles, ...(saved.imported ? { imported: true } : {}) }),
+      });
       return { ...saved, contextFiles, updatedAt: written ? new Date().toISOString() : saved.updatedAt };
     });
   }

@@ -36,6 +36,7 @@ export function recoverAgent(value: unknown): Agent | null {
   const terminal = record(tools.terminal);
   return {
     ...draft,
+    ...(saved.imported === true ? { imported: true as const } : {}),
     id: saved.id,
     hasApiKey: saved.hasApiKey === true,
     createdAt: typeof saved.createdAt === "string" && Number.isFinite(Date.parse(saved.createdAt)) ? saved.createdAt : new Date(0).toISOString(),

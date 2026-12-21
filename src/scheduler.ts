@@ -12,9 +12,10 @@ import { notificationBody, type ScheduleNotification, type ScheduleReply } from 
 import { S, scheduleDateTime } from "./strings.js";
 import { compareReadyFiles, createFolderWatcher, type FolderWatchFs, type ReadyFile } from "./folder-watcher.js";
 import { sendScheduleWebhook } from "./schedule-webhook.js";
+import { runReasons } from "./agents/import-review.js";
 
 export const SCHEDULE_TIMEOUT_MS = RUN_TIMEOUT_MS;
-const reasons = S.schedules.reasons;
+const reasons = runReasons;
 
 export function createScheduler(options: {
   schedules: Pick<ScheduleFileStore, "list" | "get" | "writeRun" | "webhookTarget">;

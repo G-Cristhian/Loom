@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
 import { SessionChat, STREAMING_MARKDOWN_INTERVAL_MS } from "../ui/src/sessions/session-chat";
 import { S } from "../src/strings.js";
+import { sessionErrors } from "../src/agents/import-review.js";
 import type { SessionErrorCode } from "../src/sessions/session.js";
 import { normalizeSession } from "../src/sessions/session.js";
 import { NEW_SESSION_ROUTE, parseSessionRoute, sessionPath } from "../ui/src/lib/hash-router";
@@ -120,7 +121,7 @@ it.each(["notInstalled", "notConnected", "unsupported", "failed", "timeout", "bu
   const f = await fixture(); const session = await f.saved(); f.open(sessionPath(session.id));
   await screen.findByRole("heading", { name: session.title });
   await act(async () => f.emitSession({ sessionId: session.id, type: "error", code }));
-  expect(await screen.findByText(S.sessions.errors[code])).toBeTruthy();
+  expect(await screen.findByText(sessionErrors[code])).toBeTruthy();
   if (code === "notConnected" || code === "notInstalled") expect(screen.getByRole("link", { name: S.sessions.backend }).getAttribute("href")).toBe("#/agents/ada/edit");
   else expect(screen.queryByRole("link", { name: S.sessions.backend })).toBeNull();
 });

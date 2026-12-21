@@ -5,6 +5,7 @@ import { AgentFormSection, EDIT_SECTIONS, type EditSection } from "./builder/age
 import { useAgentForm, type AgentFormProps } from "./builder/use-agent-form";
 import { FormHeader } from "./builder/form-header";
 import { Card } from "./components/ui/card";
+import { ImportedBanner } from "./transfer/imported-banner";
 
 export function AgentEdit({ agent, onExit, ...actions }: AgentFormProps & { agent: SavedAgent }) {
   const sections = useRef<Partial<Record<EditSection, HTMLElement>>>({});
@@ -14,6 +15,7 @@ export function AgentEdit({ agent, onExit, ...actions }: AgentFormProps & { agen
     section?.focus({ preventScroll: true });
   } });
   return <div className="builder">
+    <ImportedBanner imported={agent.imported} />
     <FormHeader title={S.common.editAgent} description={S.edit.description} saveLabel={S.edit.save}
       saving={form.saving} error={form.saveError || form.rawError} onSave={form.save} onCancel={onExit} />
     <Card className="panel edit-sections">

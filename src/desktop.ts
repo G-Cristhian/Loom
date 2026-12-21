@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { AgentFileStore } from "./agent-files.js";
 import { registerAgentHandlers } from "./agent-ipc.js";
+import { registerAgentTransferHandlers } from "./agent-transfer-ipc.js";
 import { ProjectFileStore } from "./project-files.js";
 import { registerProjectHandlers } from "./project-ipc.js";
 import { ProjectEditorStore } from "./project-editor.js";
@@ -162,6 +163,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     });
     const page = new URL("./ui/index.html", import.meta.url);
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog });
+    registerAgentTransferHandlers(ipcMain, window.webContents, { agents: store, schedules, workflows, root, window, dialog });
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
     registerEditorHandlers(ipcMain, window.webContents, new ProjectEditorStore(projects));
     registerContextFilesHandlers(ipcMain, window.webContents, { agent: store, project: projects });

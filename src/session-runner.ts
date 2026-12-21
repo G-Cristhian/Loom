@@ -129,6 +129,9 @@ export function createSessionRunner(options: {
     try {
       for (const [index, call] of calls.entries()) {
         if (chain.stopped) break;
+        if ((await options.agents.list()).find((agent) => agent.id === chain.agent.id)?.imported) {
+          end(turn, "importedReviewRequired"); return;
+        }
         // Reserve space for a follow-up reply and the next user message.
         if (chain.session.messages.length + 1 > MAX_SESSION_MESSAGES - 2) { end(turn, "failed"); return; }
         const tool = chain.agent.tools.custom.find((tool) => tool.name === call.name);
@@ -280,6 +283,9 @@ export function createSessionRunner(options: {
   }
   async function run(turn: Turn, session: Session, agent: SavedAgent, text: string, project?: SavedProject) {
     try {
+      if (agent.imported) {
+        await finish(turn, "importedReviewRequired"); return;
+      }
       if (!isSessionBackend(agent.backend.id) || agent.backend.id !== session.agentBackend) { await finish(turn, "unsupported"); return; }
       const adapter = adapters[agent.backend.id];
       turn.adapter = adapter;
@@ -335,6 +341,7 @@ export function createSessionRunner(options: {
         if (!session.cliSessionId || sessionAtLimit(session, 1)) throw new StorageError("invalid");
         const agent = (await options.agents.list()).find((item) => item.id === session.agentId);
         if (!agent?.memory.enabled) throw new StorageError("invalid");
+        if (agent.imported) throw new StorageError("importedReviewRequired");
         const project = session.projectId ? (await options.projects.list()).find((item) => item.id === session.projectId) : undefined;
         if (!turn.ended && !stopped) {
           turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, options.timeoutMs ?? 10 * 60_000);
@@ -390,6 +397,7 @@ export function createSessionRunner(options: {
         }
         const agent = (await options.agents.list()).find((item) => item.id === request.agentId);
         if (!agent) throw new StorageError("invalid");
+        if (agent.imported) { active.delete(turn.id); return { error: "importedReviewRequired" }; }
         if (request.images?.length && !supportsImages(agent.backend.id, agent.backend.model)) {
           throw new StorageError("imagesUnsupported");
         }
