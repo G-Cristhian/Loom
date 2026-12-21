@@ -579,6 +579,9 @@ input:focus-visible {
 .session-compare-line, .session-compare-plain { min-height: 1.5em; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .session-compare-removed { background: color-mix(in srgb, var(--destructive) 15%, var(--background)); }
 .session-compare-added { background: color-mix(in srgb, #27804c 20%, var(--background)); }
+@media (forced-colors: active) {
+  .session-compare-removed, .session-compare-added { border-inline-start: 3px solid CanvasText; }
+}
 @media (max-width: 760px) {
   .session-compare-page { padding: 16px; }
   .session-compare-columns { grid-template-columns: minmax(0, 1fr); gap: 12px; }

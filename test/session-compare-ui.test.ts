@@ -9,7 +9,7 @@ import { SessionCompare } from "../ui/src/sessions/session-compare";
 import { sessionComparePath, sessionPath } from "../ui/src/lib/hash-router";
 import { mediumDateFormat } from "../ui/src/shared";
 import { sessionSummary, type Session } from "../src/sessions/session.js";
-import { compareSessions, type TurnPair } from "../src/sessions/compare-sessions.js";
+import { compareSessions, MAX_COMPARE_CELLS, type TurnPair } from "../src/sessions/compare-sessions.js";
 import { S } from "../src/strings.js";
 import { deferred } from "./agent-fixtures.js";
 import { button, installFakeBridge } from "./fake-bridge.js";
@@ -20,6 +20,7 @@ const workers: FakeWorker[] = [];
 class FakeWorker {
   onmessage?: (event: { data: TurnPair[] }) => void;
   onerror?: () => void;
+  onmessageerror?: () => void;
   terminate = vi.fn();
   constructor() { workers.push(this); }
   postMessage(sessions: [Session, Session]) {
@@ -85,13 +86,19 @@ it("updates Compare availability when a live reply starts and finishes", async (
 });
 
 it("lists only other sessions newest first with dates and filters by agent or title", async () => {
-  const f = await fixture(); f.open(sessionPath("left"));
+  const f = await fixture();
+  f.right.updatedAt = "2026-04-02T12:00:00.000Z";
+  f.older.updatedAt = "2026-05-02T12:00:00.000Z";
+  f.sessions.list.mockResolvedValue({ ok: true, value: [f.left, f.right, f.older].map(sessionSummary) });
+  f.open(sessionPath("left"));
   await screen.findByRole("heading", { name: f.left.title });
   const user = userEvent.setup(); await user.click(button(text.button));
   const dialog = within(screen.getByRole("dialog", { name: text.pickerTitle }));
-  expect(dialog.getAllByRole("listitem").map((item) => item.querySelector("strong")?.textContent)).toEqual(["Bob", "Grace"]);
+  expect(dialog.getAllByRole("listitem").map((item) => item.querySelector("strong")?.textContent)).toEqual(["Grace", "Bob"]);
   expect(dialog.queryByText(f.left.title)).toBeNull();
-  expect(dialog.getByText(mediumDateFormat.format(new Date(f.right.createdAt)))).toBeTruthy();
+  const date = dialog.getByText(mediumDateFormat.format(new Date(f.right.updatedAt)));
+  expect(date.getAttribute("datetime")).toBe(f.right.updatedAt);
+  expect(dialog.queryByText(mediumDateFormat.format(new Date(f.right.createdAt)))).toBeNull();
   expect(document.activeElement).toBe(dialog.getByRole("searchbox", { name: text.filter }));
   await user.type(dialog.getByRole("searchbox"), "bOB");
   expect(dialog.getAllByRole("listitem")).toHaveLength(1); expect(dialog.getByText("Bob")).toBeTruthy();
@@ -100,6 +107,21 @@ it("lists only other sessions newest first with dates and filters by agent or ti
   await user.type(dialog.getByRole("searchbox"), "missing");
   expect(dialog.getByText(text.empty)).toBeTruthy();
   expect(f.sessions.list).toHaveBeenCalledOnce();
+});
+
+it("filters the displayed preview of an untitled session case-insensitively", async () => {
+  const f = await fixture();
+  f.right.title = "";
+  f.sessions.list.mockResolvedValue({ ok: true, value: [f.left, f.right, f.older].map(sessionSummary) });
+  f.open(sessionPath("left"));
+  await screen.findByRole("heading", { name: f.left.title });
+  const user = userEvent.setup(); await user.click(button(text.button));
+  const dialog = within(screen.getByRole("dialog"));
+  const preview = sessionSummary(f.right).preview;
+  expect(dialog.getByText(preview)).toBeTruthy();
+  await user.type(dialog.getByRole("searchbox"), preview.toUpperCase());
+  expect(dialog.getAllByRole("listitem")).toHaveLength(1);
+  expect(dialog.getByText(preview)).toBeTruthy();
 });
 
 it.each(["Escape", "Cancel"])("closes with %s and restores focus to Compare", async (method) => {
@@ -115,9 +137,12 @@ it.each(["Escape", "Cancel"])("closes with %s and restores focus to Compare", as
 it("chooses a session, uses the full-width route, swaps sides and returns to the left session", async () => {
   const f = await fixture(); f.open(sessionPath("left"));
   await screen.findByRole("heading", { name: f.left.title });
-  const user = userEvent.setup(); await user.click(button(text.button));
+  const user = userEvent.setup(); const trigger = button(text.button); await user.click(trigger);
+  const restoreFocus = vi.spyOn(trigger, "focus");
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Bob right title/ }));
   await screen.findByText(text.differences(1));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: text.title })));
+  expect(restoreFocus).not.toHaveBeenCalled();
   expect(location.hash).toBe(sessionComparePath("left", "right"));
   expect(screen.getByRole("main").classList.contains("sessions-page")).toBe(true);
   expect(screen.queryByRole("complementary", { name: S.sessions.list })).toBeNull();
@@ -146,7 +171,9 @@ it("renders headers, plain prompts and responses, aligned highlights, and a poli
   expect(screen.getByText("**old**").classList.contains("session-compare-removed")).toBe(true);
   expect(screen.getByText("**new**").classList.contains("session-compare-added")).toBe(true);
   expect(view.container.querySelector(".session-compare-line strong")).toBeNull();
-  expect(screen.getByText(text.differences(1)).getAttribute("aria-live")).toBe("polite");
+  expect(screen.getByRole("status").textContent).toBe(text.differences(1));
+  expect(screen.getByRole("status").hasAttribute("aria-live")).toBe(false);
+  expect(screen.getByRole("status").hasAttribute("aria-atomic")).toBe(false);
   expect(f.sessions.send).not.toHaveBeenCalled();
 });
 
@@ -202,6 +229,37 @@ it("waits for both sessions and ignores a stale load after the route changes", a
   expect(screen.getByRole("heading", { name: "Bob" })).toBeTruthy();
 });
 
+it("keeps the same single status node from loading through the comparison summary", async () => {
+  const f = await fixture(); const pending = deferred<Awaited<ReturnType<typeof f.sessions.get>>>();
+  f.sessions.get.mockReturnValueOnce(pending.promise);
+  render(createElement(SessionCompare, { leftId: "left", rightId: "right", projects: [], navigate: vi.fn() }));
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe(text.loading);
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  await act(async () => pending.resolve({ ok: true, value: f.left }));
+  await waitFor(() => expect(status.textContent).toBe(text.differences(1)));
+  expect(screen.getByRole("status")).toBe(status);
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+});
+
+it("announces an incomplete summary when the whole comparison exceeds its budget", async () => {
+  const f = await fixture();
+  const lines = 2000, response = Array(lines).fill("same").join("\n");
+  const allowed = MAX_COMPARE_CELLS / (lines * lines);
+  for (const session of [f.left, f.right]) {
+    session.messages = Array.from({ length: allowed + 1 }, (_, index) => [
+      { id: `${index}-prompt`, role: "user" as const, text: `Question ${index}`, createdAt: session.createdAt },
+      { id: `${index}-reply`, role: "agent" as const, text: response, createdAt: session.createdAt },
+    ]).flat();
+  }
+  const view = render(createElement(SessionCompare, { leftId: "left", rightId: "right", projects: [], navigate: vi.fn() }));
+  const status = screen.getByRole("status");
+  await waitFor(() => expect(status.textContent).toBe(text.incompleteCount));
+  expect(view.container.querySelectorAll(".session-compare-line")).toHaveLength(allowed * lines * 2);
+  expect([...view.container.querySelectorAll(".session-compare-plain")].map((element) => element.textContent)).toEqual([response, response]);
+  expect(screen.getByText(text.tooLarge)).toBeTruthy();
+}, 15000);
+
 it("retries a picker list failure without fetching another list when opening", async () => {
   const f = await fixture(); f.sessions.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   f.open(sessionPath("left")); await screen.findByRole("heading", { name: f.left.title });
@@ -239,10 +297,11 @@ it("terminates pending comparison work on navigation and ignores its late result
   expect(workers[1].terminate).toHaveBeenCalledOnce();
 });
 
-it("allows retry after a worker fails", async () => {
+it.each(["onerror", "onmessageerror"] as const)("shows a comparison failure and allows retry after worker %s", async (event) => {
   const f = await fixture();
-  vi.spyOn(FakeWorker.prototype, "postMessage").mockImplementationOnce(function (this: FakeWorker) { queueMicrotask(() => this.onerror?.()); });
-  f.open(); expect(await screen.findByRole("alert")).toHaveProperty("textContent", text.loadError);
+  vi.spyOn(FakeWorker.prototype, "postMessage").mockImplementationOnce(function (this: FakeWorker) { queueMicrotask(() => this[event]?.()); });
+  f.open(); expect(await screen.findByRole("alert")).toHaveProperty("textContent", text.comparisonError);
+  expect(screen.queryByText(text.loadError)).toBeNull();
   expect(workers[0].terminate).toHaveBeenCalled();
   await userEvent.setup().click(button(text.retry));
   await screen.findByText(text.differences(1));

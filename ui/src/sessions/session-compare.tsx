@@ -1,10 +1,10 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Session } from "../../../src/sessions/session";
 import type { SavedProject } from "../../../src/projects/project";
 import type { TurnPair } from "../../../src/sessions/compare-sessions";
 import { S } from "../../../src/strings";
 import { Button } from "../components/ui/button";
-import { EmptyState, Hint, mediumDateFormat } from "../shared";
+import { EmptyState, Hint, formatMediumDate } from "../shared";
 import { sessionComparePath, sessionPath } from "../lib/hash-router";
 import { getSession } from "../lib/session-store";
 
@@ -15,7 +15,7 @@ function SessionHeader({ session, project, side }: { session: Session; project?:
   return <header className="session-compare-header" aria-label={text.side[side]}>
     <h2>{session.agentName}</h2><p>{S.backend.names[session.agentBackend]}</p>
     {project && <p>{project.name}</p>}
-    <Hint>{text.created}{" "}<time dateTime={session.createdAt}>{mediumDateFormat.format(new Date(session.createdAt))}</time></Hint>
+    <Hint>{text.created}{" "}<time dateTime={session.createdAt}>{formatMediumDate(session.createdAt)}</time></Hint>
   </header>;
 }
 
@@ -48,12 +48,15 @@ function ComparedTurns({ pair, number }: { pair: TurnPair; number: number }) {
   </section>;
 }
 
-function Comparison({ left, right, pairs, projects }: { left: Session; right: Session; pairs: TurnPair[]; projects: SavedProject[] }) {
+function summary(pairs: TurnPair[]): string {
   const incomplete = pairs.some((pair) => !Array.isArray(pair.diff));
   // Each replacement row counts once, as do an insertion or a deletion.
   const count = pairs.reduce((total, pair) => total + (Array.isArray(pair.diff) ? pair.diff.filter((row) => row.kind !== "same").length : 0), 0);
+  return incomplete ? text.incompleteCount : count ? text.differences(count) : text.identical;
+}
+
+function Comparison({ left, right, pairs, projects }: { left: Session; right: Session; pairs: TurnPair[]; projects: SavedProject[] }) {
   return <>
-    <p role="status" aria-live="polite" aria-atomic="true">{incomplete ? text.incompleteCount : count ? text.differences(count) : text.identical}</p>
     <div className="session-compare-columns">
       <SessionHeader session={left} side="left" project={projects.find((project) => project.id === left.projectId)} />
       <SessionHeader session={right} side="right" project={projects.find((project) => project.id === right.projectId)} />
@@ -65,18 +68,22 @@ function Comparison({ left, right, pairs, projects }: { left: Session; right: Se
 export function SessionCompare({ leftId, rightId, projects, navigate }: {
   leftId: string; rightId: string; projects: SavedProject[]; navigate: (path: string) => void;
 }) {
-  const [result, setResult] = useState<{ leftId: string; rightId: string; comparison?: { sessions: [Session, Session]; pairs: TurnPair[] }; error?: true }>();
+  const [result, setResult] = useState<{ leftId: string; rightId: string; comparison?: { sessions: [Session, Session]; pairs: TurnPair[] }; error?: "load" | "comparison" }>();
   const [retry, setRetry] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   useEffect(() => {
     let cancelled = false;
+    let loaded = false;
     let worker: Worker | undefined;
     function fail() {
       worker?.terminate();
-      if (!cancelled) setResult({ leftId, rightId, error: true });
+      if (!cancelled) setResult({ leftId, rightId, error: loaded ? "comparison" : "load" });
     }
     setResult(undefined);
     void Promise.all([getSession(leftId), getSession(rightId)]).then((sessions) => {
       if (cancelled) return;
+      loaded = true;
       // A session can contain many individually bounded diffs. Keep their combined work off the renderer.
       worker = new Worker(new URL("./session-compare.worker.ts", import.meta.url), { type: "module" });
       worker.onmessage = (event: MessageEvent<TurnPair[]>) => {
@@ -91,13 +98,16 @@ export function SessionCompare({ leftId, rightId, projects, navigate }: {
   }, [leftId, rightId, retry]);
   const current = result?.leftId === leftId && result.rightId === rightId ? result : undefined;
   return <div className="session-compare-page">
-    <header className="page-head"><h1>{text.title}</h1><div className="button-row">
+    <header className="page-head"><h1 ref={heading} tabIndex={-1}>{text.title}</h1><div className="button-row">
       <Button variant="outline" onClick={() => navigate(sessionComparePath(rightId, leftId))}>{text.swap}</Button>
       <Button asChild variant="ghost"><a href={sessionPath(leftId)}>{text.back}</a></Button>
     </div></header>
-    {current?.error ? <EmptyState><Hint error>{text.loadError}</Hint>
+    <div className={!current ? "empty-state" : undefined}>
+      <p role="status" className={!current ? "hint" : undefined}>{current?.comparison ? summary(current.comparison.pairs) : current?.error ? "" : text.loading}</p>
+    </div>
+    {current?.error ? <EmptyState><Hint error>{current.error === "comparison" ? text.comparisonError : text.loadError}</Hint>
       <Button variant="outline" onClick={() => setRetry((value) => value + 1)}>{text.retry}</Button></EmptyState>
       : current?.comparison ? <Comparison left={current.comparison.sessions[0]} right={current.comparison.sessions[1]} pairs={current.comparison.pairs} projects={projects} />
-        : <EmptyState><p className="hint" role="status">{text.loading}</p></EmptyState>}
+        : null}
   </div>;
 }

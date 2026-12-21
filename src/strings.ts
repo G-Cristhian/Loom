@@ -346,6 +346,7 @@ export const S = {
       filter: "Filter sessions", filterPlaceholder: "Agent name or title", cancel: "Cancel",
       empty: "No other sessions match.", loading: "Loading sessions...", listError: "Sessions could not be loaded.",
       loadError: "This session could not be loaded.", retry: "Retry", noMatch: "No matching turn",
+      comparisonError: "The comparison could not be completed.",
       turn: (number: number) => `Turn ${number}`, prompt: "Prompt", response: "Response", failed: "This reply did not finish.",
       side: { left: "Left session", right: "Right session" }, created: "Created",
       removed: "Removed:", added: "Added:", identical: "Responses are identical",

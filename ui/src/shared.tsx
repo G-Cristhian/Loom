@@ -12,6 +12,10 @@ import { agentPath } from "./lib/hash-router";
 
 export const mediumDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
+export function formatMediumDate(value: string): string {
+  return mediumDateFormat.format(new Date(value));
+}
+
 export function AgentLabel({ agent, linked = false }: { agent: SavedAgent; linked?: boolean }) {
   return <>
     <span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" />

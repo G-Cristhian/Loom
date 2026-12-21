@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compareSessions } from "../src/sessions/compare-sessions.js";
+import { compareSessions, MAX_COMPARE_CELLS, MAX_COMPARE_ROWS } from "../src/sessions/compare-sessions.js";
 import type { Session, SessionMessage } from "../src/sessions/session.js";
 
 const createdAt = "2026-01-01T00:00:00.000Z";
@@ -64,4 +64,51 @@ it("keeps full responses when the diff exceeds its bound", () => {
   const [pair] = compareSessions(session([message("user", "Q"), message("agent", response)]), session([]));
   expect(pair.left?.response).toBe(response);
   expect(pair.diff).toEqual({ tooLarge: true });
+});
+
+function responses(texts: string[]): Session {
+  return session(texts.flatMap((text, index) => [message("user", `Question ${index}`), message("agent", text)]));
+}
+
+it("keeps diffs through the total cell budget and skips every later pair", () => {
+  const lines = 2000, response = Array(lines).fill("line").join("\n");
+  const allowed = MAX_COMPARE_CELLS / (lines * lines);
+  expect(Number.isInteger(allowed)).toBe(true);
+  expect(allowed * lines).toBeLessThan(MAX_COMPARE_ROWS);
+  const texts = [...Array<string>(allowed).fill(response), "extra", ""];
+  const pairs = compareSessions(responses(texts), responses(texts));
+  for (const pair of pairs.slice(0, allowed)) {
+    expect(pair.diff).toHaveLength(lines);
+    expect(Array.isArray(pair.diff) && pair.diff.every((row) => row.kind === "same")).toBe(true);
+  }
+  expect(pairs.slice(allowed).map((pair) => pair.diff)).toEqual([{ tooLarge: true }, { tooLarge: true }]);
+  expect(pairs[allowed].left?.response).toBe("extra");
+  expect(pairs[allowed].right?.response).toBe("extra");
+});
+
+it("keeps diffs through the total row budget even with no DP cells, then skips later pairs", () => {
+  const lines = 500, response = Array(lines).fill("line").join("\r\n");
+  const allowed = MAX_COMPARE_ROWS / lines;
+  expect(Number.isInteger(allowed)).toBe(true);
+  const pairs = compareSessions(responses([...Array<string>(allowed).fill(response), "extra", ""]), session([]));
+  for (const pair of pairs.slice(0, allowed)) {
+    expect(pair.diff).toHaveLength(lines);
+    expect(Array.isArray(pair.diff) && pair.diff.every((row) => row.kind === "removed")).toBe(true);
+  }
+  expect(pairs.slice(allowed).map((pair) => pair.diff)).toEqual([{ tooLarge: true }, { tooLarge: true }]);
+  expect(pairs[allowed].left?.response).toBe("extra");
+  expect(pairs[allowed].right).toBeUndefined();
+});
+
+it("budgets actual rows when insertions and deletions surround shared lines", () => {
+  const lines = 500, response = Array(lines).fill("line").join("\n");
+  const fullTurns = Math.floor((MAX_COMPARE_ROWS - 2) / lines);
+  const remainder = MAX_COMPARE_ROWS - 2 - fullTurns * lines;
+  const before = [...Array<string>(fullTurns).fill(response), Array(remainder).fill("line").join("\n")];
+  // A,B versus B,A needs three aligned rows although each response has two lines.
+  const pairs = compareSessions(responses([...before, "A\nB", "tiny"]), responses([...before.map(() => ""), "B\nA", "tiny"]));
+  expect(pairs.slice(0, before.length).reduce((sum, pair) => sum + (Array.isArray(pair.diff) ? pair.diff.length : 0), 0)).toBe(MAX_COMPARE_ROWS - 2);
+  expect(pairs.slice(before.length).map((pair) => pair.diff)).toEqual([{ tooLarge: true }, { tooLarge: true }]);
+  expect(pairs[before.length].left?.response).toBe("A\nB");
+  expect(pairs[before.length].right?.response).toBe("B\nA");
 });
