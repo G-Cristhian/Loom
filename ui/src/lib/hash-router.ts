@@ -27,7 +27,26 @@ function itemRoute(segment: string) {
 
 export const { path: workflowPath, parse: parseWorkflowRoute } = itemRoute("workflows");
 export const { path: schedulePath, parse: parseScheduleRoute } = itemRoute("schedules");
-export const { path: sessionPath, parse: parseSessionRoute } = itemRoute("sessions");
+const sessionRoutes = itemRoute("sessions");
+export const sessionPath = sessionRoutes.path;
+export function sessionComparePath(left: string, right: string): string {
+  return `${sessionPath(left)}/compare/${right}`;
+}
+export function parseSessionCompareRoute(path: string): { leftId: string; rightId: string } | null {
+  const match = /^#\/sessions\/([^/]+)\/compare\/([^/]+)$/.exec(path);
+  return match ? { leftId: match[1], rightId: match[2] } : null;
+}
+export function sessionContinuePath(id: string): string {
+  return `${sessionPath(id)}/continue`;
+}
+export function parseSessionContinueRoute(path: string): { id: string } | null {
+  const match = /^#\/sessions\/([^/]+)\/continue$/.exec(path);
+  return match ? { id: match[1] } : null;
+}
+export function parseSessionRoute(path: string): { id: string; editing: boolean } | null {
+  const route = sessionRoutes.parse(path);
+  return route && !route.id.includes("/") ? route : null;
+}
 export const { path: agentPath, parse: parseAgentRoute } = itemRoute("agents");
 export const { path: projectPath, parse: parseProjectRoute } = itemRoute("project");
 export const { path: teamPath, parse: parseTeamRoute } = itemRoute("team");

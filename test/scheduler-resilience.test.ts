@@ -99,8 +99,9 @@ it.each(["stat", "access"] as const)("fails a hung project %s after five seconds
 it.each([1, 2])("records wake-ups with 7 ms jitter while %s ticks are skipped during evaluation", async (skipped) => {
   const f = fixture();
   const listing = deferred<SavedSchedule[]>();
-  f.schedules.list.mockReturnValueOnce(listing.promise);
   await f.engine.start();
+  f.schedules.list.mockClear();
+  f.schedules.list.mockReturnValueOnce(listing.promise);
   expect(f.setTimer).toHaveBeenLastCalledWith(expect.any(Function), MINUTE + 250);
   await vi.advanceTimersToNextTimerAsync();
   vi.setSystemTime(Date.now() + 7);
@@ -191,13 +192,13 @@ it("shows one time for a single missed run", async () => {
 });
 it("only rereads schedules that have due slots", async () => {
   const f = fixture(); f.saved.trigger = { kind: "interval", every: 1, unit: "hours" };
-  await f.engine.start(); await vi.advanceTimersToNextTimerAsync();
+  await f.engine.start(); f.schedules.list.mockClear(); await vi.advanceTimersToNextTimerAsync();
   expect(f.schedules.list).toHaveBeenCalledOnce(); expect(f.schedules.get).not.toHaveBeenCalled();
 });
 it("cleans skips from listed schedules without rereading files on every tick", async () => {
   const f = fixture(); f.saved.trigger = { kind: "interval", every: 1, unit: "hours" };
   await f.engine.start(); await f.engine.skipNext(f.saved.id, slotAt(60));
-  f.schedules.get.mockClear();
+  f.schedules.get.mockClear(); f.schedules.list.mockClear();
   await vi.advanceTimersToNextTimerAsync();
   expect(f.schedules.list).toHaveBeenCalledOnce(); expect(f.schedules.get).not.toHaveBeenCalled();
   expect((await f.state.get()).skips[f.saved.id].slot).toBe(slotAt(60));
@@ -234,13 +235,14 @@ it.each([
 });
 it("does not fire slots calculated from a schedule edited after listing", async () => {
   const f = fixture();
+  await f.engine.start();
   const list = f.schedules.list.getMockImplementation()!;
   f.schedules.list.mockImplementationOnce(async () => {
     const items = await list();
     f.saved.updatedAt = new Date().toISOString(); f.saved.trigger = { kind: "interval", every: 1, unit: "hours" };
     return items;
   });
-  await f.engine.start(); await vi.advanceTimersToNextTimerAsync();
+  await vi.advanceTimersToNextTimerAsync();
   expect(f.schedules.get).toHaveBeenCalledOnce(); expect(f.runner.send).not.toHaveBeenCalled(); expect(f.runs()).toEqual([]);
 });
 
@@ -273,7 +275,7 @@ it("refuses Skip before start without loading state or schedules", async () => {
   expect(f.schedules.get).not.toHaveBeenCalled(); expect(f.logs).toEqual([]);
 });
 it.each([false, true])("refuses Skip when quitting while it is pending, reading: %s", async (reading) => {
-  const f = fixture(); await f.engine.start(); f.state.set.mockClear();
+  const f = fixture(); await f.engine.start(); f.state.set.mockClear(); f.schedules.list.mockClear();
   const pending = deferred<SavedSchedule>(); f.schedules.get.mockReturnValueOnce(pending.promise);
   const result = f.engine.skipNext(f.saved.id, slotAt(1));
   if (reading) await vi.waitFor(() => expect(f.schedules.get).toHaveBeenCalledOnce(), { interval: 1 });

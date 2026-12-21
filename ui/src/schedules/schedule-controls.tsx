@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ScheduleView, ScheduleStatus } from "../../../src/schedules/schedule.js";
 import { S } from "../../../src/strings.js";
 import { Button } from "../components/ui/button";
@@ -8,6 +8,7 @@ import { onScheduleRunsChanged, onScheduleStatusChanged, runScheduleNow, schedul
 const text = S.schedules.controls;
 export function ScheduleControls({ schedule }: { schedule: ScheduleView }) {
   const { id, updatedAt, enabled } = schedule;
+  const watchHintId = useId();
   const [status, setStatus] = useState<ScheduleStatus>();
   const [statusError, setStatusError] = useState(false);
   const [error, setError] = useState("");
@@ -53,12 +54,15 @@ export function ScheduleControls({ schedule }: { schedule: ScheduleView }) {
     } catch { setError(text.skipError); }
     finally { setSkippingCall(false); }
   }
+  const watch = schedule.trigger.kind === "watch";
   const nextRun = status?.nextRun;
   return <div className="button-row flex-wrap">
-    <Button type="button" disabled={runningCall || status === undefined || status.running} onClick={() => { void runNow(); }}>
+    <Button type="button" aria-describedby={watch ? watchHintId : undefined} disabled={watch || runningCall || status === undefined || status.running} onClick={() => { void runNow(); }}>
       {status?.running ? text.running : text.runNow}
     </Button>
-    {enabled && (status?.skippedRun ? <Hint>{text.skipped(status.skippedRun)}</Hint> : nextRun &&
+    {watch && <Hint id={watchHintId}>{text.watch}</Hint>}
+    {schedule.trigger.kind === "watch" && status?.watchError && <Hint error>{S.schedules.watch.detailError(status.watchError, schedule.trigger.folder)}</Hint>}
+    {!watch && enabled && (status?.skippedRun ? <Hint>{text.skipped(status.skippedRun)}</Hint> : nextRun &&
       <Button type="button" variant="outline" disabled={skippingCall} onClick={() => { void skip(nextRun); }}>{text.skip(nextRun)}</Button>)}
     {error && <Hint error>{error}</Hint>}
     {statusError && <RetryHint onRetry={() => reload.current()}>{text.statusError}</RetryHint>}

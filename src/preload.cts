@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
 
-const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy"] satisfies readonly SessionErrorCode[];
+const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge"] satisfies readonly SessionErrorCode[];
 
 // Sandboxed preloads can require Electron only. All other imports must be types.
 function validId(value: unknown): value is string {
@@ -88,6 +88,7 @@ const bridge: LoomBridge = {
     },
   },
   schedules: {
+    chooseFolder: () => ipcRenderer.invoke("schedules:chooseFolder"),
     notificationsSupported: () => ipcRenderer.invoke("schedules:notificationsSupported"),
     keychainAvailable: () => ipcRenderer.invoke("schedules:keychainAvailable"),
     onOpen: (callback) => {
@@ -135,6 +136,7 @@ const bridge: LoomBridge = {
     list: () => ipcRenderer.invoke("sessions:list"),
     search: (query) => ipcRenderer.invoke("sessions:search", query),
     get: (id) => ipcRenderer.invoke("sessions:get", id),
+    export: (input) => ipcRenderer.invoke("sessions:export", input),
     updateMemory: (id) => ipcRenderer.invoke("sessions:updateMemory", id),
     send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),
     onEvent: (callback) => {

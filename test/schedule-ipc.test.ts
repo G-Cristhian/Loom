@@ -13,7 +13,7 @@ afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: tru
 const calls: [string, unknown[]][] = [
   ["notificationsSupported", []], ["list", []], ["create", [scheduleInput()]], ["update", ["daily-review", scheduleInput()]],
   ["setEnabled", ["daily-review", false]], ["delete", ["daily-review"]], ["listRuns", ["daily-review"]],
-  ["runNow", ["daily-review"]], ["skipNext", ["daily-review", "2026-12-19T15:00:00.000Z"]], ["status", ["daily-review"]], ["keychainAvailable", []],
+  ["runNow", ["daily-review"]], ["skipNext", ["daily-review", "2026-12-19T15:00:00.000Z"]], ["status", ["daily-review"]], ["keychainAvailable", []], ["chooseFolder", []],
 ];
 it.each(["unknown", "subframe", "missing", "destroyed"])("rejects a %s sender on every schedule channel", async (kind) => {
   const f = ipcFixture({ schedules: store });
@@ -94,4 +94,43 @@ it("returns a field error for invalid output paths and projects without local fo
     expect(await f.invoke("schedules:create", input)).toEqual({ ok: false, code: "invalid", field: "output.file" });
     expect(await f.invoke("schedules:update", saved.id, input)).toEqual({ ok: false, code: "invalid", field: "output.file" });
   }
+});
+
+it("chooses only a directory and handles cancel through the storage wrapper", async () => {
+  const f = ipcFixture({ schedules: store });
+  f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [root] });
+  expect(await f.invoke("schedules:chooseFolder")).toEqual({ ok: true, value: root });
+  expect(f.dialog.showOpenDialog).toHaveBeenCalledWith(expect.anything(), { title: "Choose folder", properties: ["openDirectory"] });
+  expect(await f.invoke("schedules:chooseFolder")).toEqual({ ok: true, value: undefined });
+  f.dialog.showOpenDialog.mockRejectedValueOnce(new Error("private"));
+  expect(await f.invoke("schedules:chooseFolder")).toEqual({ ok: false, code: "storage" });
+});
+it("reconciles the watcher after each successful schedule mutation", async () => {
+  const scheduler = { runNow: async () => ({ ok: true } as const), skipNext: async () => ({ ok: false, reason: "noUpcomingSlot" } as const),
+    status: async () => ({ running: false }), scheduleChanged: vi.fn(async (_id: string) => {}) };
+  const f = ipcFixture({ schedules: store, scheduler });
+  const input = scheduleInput({ trigger: { kind: "watch", folder: root } });
+  await f.invoke("schedules:create", input);
+  await f.invoke("schedules:update", "daily-review", input);
+  await f.invoke("schedules:setEnabled", "daily-review", false);
+  await f.invoke("schedules:delete", "daily-review");
+  expect(scheduler.scheduleChanged.mock.calls).toEqual(Array.from({ length: 4 }, () => ["daily-review"]));
+});
+
+it("returns successful create, update, enable and delete results when watcher sync rejects", async () => {
+  const error = new Error("scheduler state unavailable");
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const scheduler = { runNow: async () => ({ ok: true } as const), skipNext: async () => ({ ok: false, reason: "noUpcomingSlot" } as const),
+    status: async () => ({ running: false }), scheduleChanged: vi.fn(async () => { throw error; }) };
+  const f = ipcFixture({ schedules: store, scheduler });
+  const input = scheduleInput({ enabled: false, trigger: { kind: "watch", folder: root } });
+  expect(await f.invoke("schedules:create", input)).toMatchObject({ ok: true, value: { id: "daily-review" } });
+  expect(await store.list()).toHaveLength(1);
+  expect(await f.invoke("schedules:update", "daily-review", { ...input, name: "Renamed" })).toMatchObject({ ok: true, value: { name: "Renamed" } });
+  expect((await store.get("daily-review"))?.name).toBe("Renamed");
+  expect(await f.invoke("schedules:setEnabled", "daily-review", true)).toMatchObject({ ok: true, value: { enabled: true } });
+  expect((await store.get("daily-review"))?.enabled).toBe(true);
+  expect(await f.invoke("schedules:delete", "daily-review")).toEqual({ ok: true, value: undefined });
+  expect(await store.list()).toEqual([]);
+  expect(log).toHaveBeenCalledTimes(4); expect(log).toHaveBeenLastCalledWith("Could not sync saved schedule", error);
 });

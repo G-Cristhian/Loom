@@ -5,6 +5,7 @@ export async function request<T>(invoke: () => Promise<StorageResult<T>>): Promi
   let result: StorageResult<T>;
   try { result = await invoke(); }
   catch { throw new Error(S.common.error); }
+  // Workflow condition messages come from local shared validation in the form.
   if (!result.ok) throw new StorageError(result.code, result.field);
   return result.value;
 }

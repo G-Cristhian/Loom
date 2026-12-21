@@ -1,6 +1,7 @@
 import type { RunNowResult, ScheduleView, ScheduleSaveInput, ScheduleRun, ScheduleStatus, SkipNextResult } from "../../../src/schedules/schedule.js";
 import { request } from "./bridge-request";
 
+export function chooseScheduleFolder(): Promise<string | undefined> { return request(() => window.loom.schedules.chooseFolder()); }
 export function listSchedules(): Promise<ScheduleView[]> { return request(() => window.loom.schedules.list()); }
 export function createSchedule(input: ScheduleSaveInput): Promise<ScheduleView> { return request(() => window.loom.schedules.create(input)); }
 export function updateSchedule(id: string, input: ScheduleSaveInput): Promise<ScheduleView> { return request(() => window.loom.schedules.update(id, input)); }

@@ -9,6 +9,9 @@ import { mergeById } from "../lib/use-saved-list";
 import { sessionPath } from "../lib/hash-router";
 import { RunHistoryRow } from "../schedules/run-history";
 import { WorkflowForm, type WorkflowResources } from "./workflow-form";
+import { parallelGroups, parallelOutput } from "../../../src/workflows/parallel-groups.js";
+import { WorkflowGroup } from "./workflow-group";
+import { ConditionLabel } from "./workflow-condition";
 
 const text = S.workflows;
 const history = S.schedules.history;
@@ -16,24 +19,30 @@ const historyLabels = { ...text.status, paused: text.history.paused };
 const latestRun = (runs: WorkflowRun[]) => runs.find((run) => run.status === "running" || run.status === "paused") ?? runs[0];
 const compare = (a: WorkflowRun, b: WorkflowRun) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id);
 
-const pausedStep = (run: WorkflowRun) => run.steps.findIndex((step) => step.status === "pending") - 1;
+const pausedStep = (run: WorkflowRun) => run.steps.map((step) => step.status).lastIndexOf("done");
 
 function RunSteps({ run, resources, reviewControls }: { run: WorkflowRun; resources: WorkflowResources; reviewControls?: ReactNode }) {
   const reviewStep = run.status === "paused" && reviewControls ? pausedStep(run) : -1;
   return <ol className="form">
-    {run.steps.map((step, index) => <li key={step.stepId} className="form">
-      <div className="button-row"><strong>{text.step(index + 1)}</strong>
-        <span>{resources.agents.find((agent) => agent.id === step.agentId)?.identity.name
-          ?? (resources.agentsLoading ? S.schedules.agentLoading : resources.agentsError ? S.schedules.agentUnknown : text.missingAgent(step.agentId))}</span>
-        <Badge className={step.status === "failed" ? "text-destructive" : undefined}>{text.status[step.status]}</Badge>
-      </div>
-      {step.error && <p className="error">{step.error}</p>}
-      {step.sessionId && <a href={sessionPath(step.sessionId)}>{history.openSession}</a>}
-      {index === reviewStep && <>
-        <div className="whitespace-pre-wrap break-words">{step.response}</div>
-        {reviewControls}
-      </>}
-    </li>)}
+    {parallelGroups(run.steps).map(({ start, end }) => <WorkflowGroup key={run.steps[start].stepId} start={start} end={end} list>
+      {run.steps.slice(start, end + 1).map((step, offset) => {
+        const index = start + offset;
+        return <li key={step.stepId} className="form">
+        <div className="button-row"><strong>{text.step(index + 1)}</strong>
+          <span>{resources.agents.find((agent) => agent.id === step.agentId)?.identity.name
+            ?? (resources.agentsLoading ? S.schedules.agentLoading : resources.agentsError ? S.schedules.agentUnknown : text.missingAgent(step.agentId))}</span>
+          <Badge className={step.status === "failed" ? "text-destructive" : undefined}>{text.status[step.status]}</Badge>
+        </div>
+        {step.condition && <ConditionLabel condition={step.condition} index={index} stepIds={run.steps.map((item) => item.stepId)} />}
+        {step.route && <Hint>{step.route === "match" ? text.condition.matched : text.condition.notMatched}</Hint>}
+        {step.error && <p className="error">{step.error}</p>}
+        {step.sessionId && <a href={sessionPath(step.sessionId)}>{history.openSession}</a>}
+        {index === reviewStep && <>
+          <div className="whitespace-pre-wrap break-words">{parallelOutput(run.steps.slice(start, end + 1).map((member) => member.response!), start)}</div>
+          {reviewControls}
+        </>}
+      </li>; })}
+    </WorkflowGroup>)}
   </ol>;
 }
 
@@ -67,13 +76,17 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       update(mergeById(current.current, [change.run], compare));
       if (change.run.status !== previous?.status) {
         if (change.run.status === "paused") { setAnnouncement(text.pausedAnnouncement(pausedStep(change.run) + 1)); return; }
-        if (change.run.status === "stopped") { setAnnouncement(text.stoppedAnnouncement); return; }
         if (previous?.status === "paused" && change.run.status === "running") { setAnnouncement(text.continuedAnnouncement); return; }
       }
-      const messages = change.run.steps.flatMap((step, index) => step.status !== "pending" && step.status !== "cancelled"
+      const messages = change.run.steps.flatMap((step, index) => step.status !== "pending" && step.status !== "cancelled" && step.status !== "skipped"
         && step.status !== previous?.steps[index]?.status ? [text.announcement(index + 1, text.status[step.status])] : []);
       const cancelledSteps = change.run.steps.filter((step, index) => step.status === "cancelled" && previous?.steps[index]?.status !== "cancelled").length;
       if (cancelledSteps) messages.push(text.cancelledSteps(cancelledSteps));
+      const skippedSteps = change.run.steps.filter((step, index) => step.status === "skipped" && previous?.steps[index]?.status !== "skipped").length;
+      if (skippedSteps) messages.push(text.skippedSteps(skippedSteps));
+      if (change.run.status !== previous?.status && ["done", "failed", "stopped"].includes(change.run.status)) {
+        messages.push(text.runAnnouncement(text.status[change.run.status]));
+      }
       if (messages.length) setAnnouncement(messages.join(" "));
       else if (!previous) setAnnouncement(text.runAnnouncement(text.status[change.run.status]));
     });

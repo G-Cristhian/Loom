@@ -10,7 +10,8 @@ import { Card } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { EmptyState, Field, Hint, LibraryLink, mediumDateFormat } from "../shared";
 import { MAX_SESSION_SEARCH_QUERY } from "../../../src/sessions/session-search";
-import { NEW_SESSION_ROUTE, sessionPath } from "../lib/hash-router";
+import { NEW_SESSION_ROUTE, sessionContinuePath, sessionPath } from "../lib/hash-router";
+import { StorageError } from "../../../src/storage-result";
 import { getSession, listSessions, onSessionEvent, sendSession } from "../lib/session-store";
 import { SessionReplies } from "./session-replies";
 import { SessionChat } from "./session-chat";
@@ -18,6 +19,8 @@ import { SessionLauncher } from "./session-launcher";
 import { SessionEditorLayout } from "./session-editor-layout";
 import type { SessionTurn } from "./use-session-events";
 import { useSessionSearch } from "./use-session-search";
+import { SessionComparePicker } from "./session-compare-picker";
+import { sessionComparePath } from "../lib/hash-router";
 
 function withReplies(session: Session, messages: SessionMessage[] = []): Session {
   const ids = new Set(session.messages.map((item) => item.id));
@@ -27,9 +30,10 @@ function withReplies(session: Session, messages: SessionMessage[] = []): Session
 function sortItems(items: SessionSummary[]) {
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
 }
-export function SessionsScreen({ profile, id, agents, projects, templates, loadingResources, resourcesError, turns, navigate }: {
+export function SessionsScreen({ profile, id, continuing = false, agents, projects, templates, loadingResources, resourcesError, turns, navigate }: {
   profile?: Profile; id: string; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loadingResources: boolean; resourcesError: boolean;
   turns: Record<string, SessionTurn>; navigate: (path: string) => void;
+  continuing?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const search = useSessionSearch(query);
@@ -44,6 +48,8 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState(false);
   const [retryList, setRetryList] = useState(0);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const compareTrigger = useRef<HTMLButtonElement>(null);
   const [session, setSession] = useState<Session>();
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -53,12 +59,14 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string>();
   const pending = useRef(false);
-  const route = useRef(id);
+  const routeKey = continuing ? `${id}/continue` : id;
+  const route = useRef(routeKey);
   const replies = useRef(new SessionReplies());
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
-  route.current = id;
-  const isNew = id === "new";
+  route.current = routeKey;
+  const isNew = id === "new" && !continuing;
+  const isLauncher = isNew || continuing;
   function patchRow(saved: Session) {
     setItems((current) => sortItems([...current.filter((item) => item.id !== saved.id), sessionSummary(saved)]));
   }
@@ -83,7 +91,7 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
       }
     }).catch(() => { if (!cancelled) setLoadError(true); }).finally(() => { replies.current.endLoad(id); if (!cancelled) setLoadingSession(false); });
     return () => { cancelled = true; };
-  }, [id, isNew, retrySession]);
+  }, [id, isNew, continuing, retrySession]);
   useEffect(() => {
     let cancelled = false;
     const unsubscribe = onSessionEvent((event) => {
@@ -118,41 +126,54 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   async function send(input: SessionInput): Promise<boolean> {
     if (pending.current) return false;
     pending.current = true; setSending(true); setSendError(undefined);
-    const previousRoute = id;
+    const previousRoute = routeKey;
     try {
-      const result = await sendSession(isNew ? null : id, input);
+      const result = await sendSession(isLauncher ? null : id, input);
       if ("error" in result) {
         if (route.current === previousRoute) setSendError(S.sessions.errors[result.error]);
         return false;
       }
       if (route.current === previousRoute) {
-        if (isNew) navigate(sessionPath(result.sessionId));
+        if (isLauncher) navigate(sessionPath(result.sessionId));
         else setRetrySession((value) => value + 1);
       }
       return true;
-    } catch { if (route.current === previousRoute) setSendError(S.sessions.errors.failed); return false; }
+    } catch (error) {
+      if (route.current === previousRoute) setSendError(error instanceof StorageError && error.code === "continuationUnavailable"
+        ? S.sessions.continue.loadError : S.sessions.errors.failed);
+      return false;
+    }
     finally { pending.current = false; setSending(false); }
   }
   const newButton = <Button asChild><a href={NEW_SESSION_ROUTE}>{S.sessions.newSession}</a></Button>;
   let pane;
-  if (isNew) pane = <SessionLauncher profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
+  if (isNew) pane = <SessionLauncher key="new" profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
     sending={sending} error={sendError} onSend={send} />;
   else if (!id) pane = <div className="session-center"><EmptyState>
     {!loading && !listError && !items.length && <><h1>{S.sessions.empty}</h1><p>{S.sessions.emptyHint}</p>{newButton}</>}
     {!!items.length && <p>{S.sessions.pickSession}</p>}
   </EmptyState></div>;
-  else if (loadError) pane = <EmptyState><Hint error>{S.sessions.loadError}</Hint>
-    <Button variant="outline" onClick={() => setRetrySession((value) => value + 1)}>{S.common.retry}</Button></EmptyState>;
+  else if (loadError) pane = <EmptyState><Hint error>{continuing ? S.sessions.continue.loadError : S.sessions.loadError}</Hint>
+    <Button variant="outline" onClick={() => setRetrySession((value) => value + 1)}>{S.common.retry}</Button>
+    {continuing && <a className="underline" href={NEW_SESSION_ROUTE}>{S.sessions.continue.startFresh}</a>}</EmptyState>;
+  else if (continuing && session?.id === id) pane = <SessionLauncher key={`continue:${id}`} continuation={session}
+    profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
+    sending={sending} error={sendError} onSend={send} />;
   else if (session?.id === id) pane = <SessionChat key={id} session={session} agent={agents.find((agent) => agent.id === session.agentId)}
     agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError}
+    onCompare={(button) => { compareTrigger.current = button; setCompareOpen(true); }}
+    onContinue={() => navigate(sessionContinuePath(id))}
     onReload={(saved) => { if (route.current === saved.id) setSession(saved); patchRow(saved); }}
     onSend={(text) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text })} />;
   else if (loadingSession) pane = <EmptyState><Hint>{S.sessions.loading}</Hint></EmptyState>;
   const project = projects.find((item) => item.id === session?.projectId);
-  if (!isNew && !loadError && session?.id === id && project?.localPath?.trim()) {
+  if (!isLauncher && !loadError && session?.id === id && project?.localPath?.trim()) {
     pane = <SessionEditorLayout key={`${project.id}:${project.localPath}`} project={project}>{pane}</SessionEditorLayout>;
   }
   return <div className="sessions-layout">
+    {compareOpen && <SessionComparePicker currentId={id} sessions={items} loading={loading} error={listError}
+      onRetry={() => setRetryList((value) => value + 1)} onClose={() => setCompareOpen(false)} returnFocus={() => compareTrigger.current?.focus()}
+      onSelect={(rightId) => { setCompareOpen(false); navigate(sessionComparePath(id, rightId)); }} />}
     <aside className="sessions-list" aria-label={S.sessions.list}>
       <div className="sessions-list-header"><h2>{S.sessions.title}</h2>{newButton}
         <div className="session-search-field">

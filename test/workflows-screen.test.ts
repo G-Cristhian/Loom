@@ -9,7 +9,7 @@ import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type Workfl
 import { NEW_WORKFLOW_ROUTE, parseWorkflowRoute, workflowPath } from "../ui/src/lib/hash-router";
 import { button, installFakeBridge, textbox } from "./fake-bridge.js";
 import { deferred, draft, savedAgent } from "./agent-fixtures.js";
-import { pausedWorkflowRun, workflowInput, workflowStep, workflowRun, workflowDate } from "./workflow-fixtures.js";
+import { pausedWorkflowRun, workflowCondition, workflowInput, workflowStep, workflowRun, workflowDate } from "./workflow-fixtures.js";
 
 const text = S.workflows;
 afterEach(() => { cleanup(); localStorage.clear(); history.replaceState(null, "", "#/"); vi.restoreAllMocks(); });
@@ -283,7 +283,7 @@ it("renders live step status, errors, cancellations and session links with conci
   act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: structuredClone(run) }));
   expect(latest.getByText(text.status.done)).toBeTruthy(); expect(latest.getByText(text.status.failed)).toBeTruthy(); expect(latest.getByText(text.status.cancelled)).toBeTruthy();
   expect(latest.getByText(S.workflows.runErrors.promptTooLong)).toBeTruthy();
-  expect(progress.textContent).toBe([text.announcement(1, text.status.done), text.announcement(2, text.status.failed), text.cancelledSteps(1)].join(" "));
+  expect(progress.textContent).toBe([text.announcement(1, text.status.done), text.announcement(2, text.status.failed), text.cancelledSteps(1), text.runAnnouncement(text.status.failed)].join(" "));
   expect(button(text.run).disabled).toBe(false); expect(button(text.form.delete).disabled).toBe(false);
 });
 it("loads newest-first history, expands each run and disables controls for a saved active run", async () => {
@@ -418,8 +418,9 @@ it("stops a paused run, announces it and shows Stopped (manual) in history", asy
   expect(f.workflows.stopRun).toHaveBeenCalledExactlyOnceWith(f.saved.id, f.run.id);
   const history = within(screen.getByRole("region", { name: S.schedules.history.count(1) }));
   expect(history.getByText(text.status.stopped)).toBeTruthy();
-  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(text.stoppedAnnouncement);
-  expect(screen.getAllByText(text.stoppedAnnouncement)).toHaveLength(1);
+  const announcement = [text.cancelledSteps(2), text.runAnnouncement(text.status.stopped)].join(" ");
+  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(announcement);
+  expect(screen.getAllByText(announcement)).toHaveLength(1);
   expect(screen.queryByRole("button", { name: text.stop })).toBeNull();
   await waitFor(() => expect(button(text.run).disabled).toBe(false)); expect(button(text.form.delete).disabled).toBe(false);
   await f.user.click(button(text.form.delete));
@@ -463,4 +464,324 @@ it("shows the paused deletion message if a pause is saved after the delete dialo
   await f.user.click(within(dialog).getByRole("button", { name: text.form.delete }));
   expect(await within(dialog).findByText(text.deletePaused)).toBeTruthy();
   expect(await f.workflowStore.get(f.saved.id)).toBeTruthy();
+});
+
+const conditionSelect = (position: number, label: (step: number) => string) => step(position).getByRole("combobox", { name: label(position) }) as HTMLSelectElement;
+const conditionPattern = (position: number) => step(position).getByRole("textbox", { name: text.condition.pattern(position) }) as HTMLInputElement;
+const branchingSteps = () => [workflowStep({ id: "one" }), workflowStep({ id: "two" }), workflowStep({ id: "three" })];
+
+it("adds, edits, saves and removes conditions with the requested defaults and later targets", async () => {
+  const f = await editing({ steps: branchingSteps() });
+  expect(step(1).queryByRole("button", { name: text.condition.add })).toBeNull();
+  await f.user.click(step(2).getByRole("button", { name: text.condition.add }));
+  expect(document.activeElement).toBe(conditionPattern(2));
+  expect(step(2).getByText(text.condition.hint)).toBeTruthy();
+  expect(conditionSelect(2, text.condition.mode).value).toBe("text"); expect(conditionPattern(2).value).toBe("");
+  expect(step(2).getByRole("checkbox", { name: text.condition.ignoreCase(2) }).getAttribute("aria-checked")).toBe("true");
+  expect(conditionSelect(2, text.condition.onMatch).value).toBe("three");
+  expect([...conditionSelect(2, text.condition.onMatch).options].map((option) => option.textContent)).toEqual([text.step(3), text.condition.end]);
+  expect(conditionSelect(2, text.condition.onNoMatch).value).toBe("");
+  expect([...conditionSelect(2, text.condition.onNoMatch).options].map((option) => option.textContent)).toEqual([text.condition.continue, text.step(3), text.condition.end]);
+  await f.user.selectOptions(conditionSelect(2, text.condition.mode), "regex");
+  fireEvent.change(conditionPattern(2), { target: { value: "  ^approved$  " } });
+  await f.user.click(step(2).getByRole("checkbox", { name: text.condition.ignoreCase(2) }));
+  await f.user.selectOptions(conditionSelect(2, text.condition.onNoMatch), "end");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1].condition).toEqual({ mode: "regex", pattern: "^approved$", ignoreCase: false, onMatch: "three", onNoMatch: "end" });
+  expect(step(2).getByText("If the previous step's output matches /^approved$/: go to step 3. Otherwise: end the workflow.")).toBeTruthy();
+  await f.user.selectOptions(conditionSelect(2, text.condition.onMatch), "end");
+  await f.user.selectOptions(conditionSelect(2, text.condition.onNoMatch), "three");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1].condition).toMatchObject({ onMatch: "end", onNoMatch: "three" });
+  await f.user.selectOptions(conditionSelect(2, text.condition.onNoMatch), "");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1].condition).not.toHaveProperty("onNoMatch");
+  await f.user.click(step(2).getByRole("button", { name: text.condition.remove }));
+  expect(step(2).queryByRole("group", { name: text.condition.title })).toBeNull();
+  expect(document.activeElement).toBe(step(2).getByRole("button", { name: text.condition.add }));
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1]).not.toHaveProperty("condition");
+  await f.user.click(step(3).getByRole("button", { name: text.condition.add }));
+  expect(conditionSelect(3, text.condition.onMatch).value).toBe("end");
+  expect(conditionSelect(3, text.condition.onNoMatch).value).toBe("");
+});
+it("shows shared inline errors for empty and invalid regex patterns, focuses the field and blocks save", async () => {
+  const f = await editing({ steps: branchingSteps() }); await f.user.click(step(2).getByRole("button", { name: text.condition.add }));
+  expect(step(2).queryByRole("alert")).toBeNull();
+  expect(conditionPattern(2).getAttribute("aria-invalid")).toBe("false");
+  expect(button(text.form.save).disabled).toBe(false);
+  await f.user.click(button(text.form.save));
+  expect(button(text.form.save).disabled).toBe(false);
+  expect(step(2).getByText(text.condition.errors.pattern(500))).toBeTruthy();
+  expect(conditionPattern(2).getAttribute("aria-invalid")).toBe("true"); expect(document.activeElement).toBe(conditionPattern(2));
+  expect(f.workflows.update).not.toHaveBeenCalled();
+  await f.user.selectOptions(conditionSelect(2, text.condition.mode), "regex");
+  fireEvent.change(conditionPattern(2), { target: { value: "[" } }); await f.user.click(button(text.form.save));
+  expect(step(2).getByText(text.condition.errors.regex)).toBeTruthy(); expect(f.workflows.update).not.toHaveBeenCalled();
+  fireEvent.change(conditionPattern(2), { target: { value: "approved" } });
+  expect(step(2).queryByText(text.condition.errors.regex)).toBeNull();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+});
+it.each(["onMatch", "onNoMatch"] as const)("retains a removed %s target id, shows the error and saves only after replacement", async (key) => {
+  const steps = branchingSteps(); steps[1].condition = workflowCondition({ [key]: "three" });
+  const f = await editing({ steps }); await f.user.click(button(text.removeStepLabel(3)));
+  expect(step(2).queryByRole("alert")).toBeNull();
+  await f.user.click(button(text.form.save));
+  const select = conditionSelect(2, text.condition[key]);
+  expect(select.value).toBe("three"); expect(select.getAttribute("aria-invalid")).toBe("true");
+  expect(select.selectedOptions[0].textContent).toBe(text.condition.errors.target);
+  expect(step(2).getByRole("alert").textContent).toBe(text.condition.errors.target);
+  expect(f.workflows.update).not.toHaveBeenCalled();
+  await f.user.selectOptions(select, "end");
+  expect(step(2).queryByRole("alert")).toBeNull();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1].condition?.[key]).toBe("end");
+});
+it.each(["onMatch", "onNoMatch"] as const)("keeps %s target ids through moves, blocks backward routes and clears the error when moved back", async (key) => {
+  const steps = branchingSteps(); steps[1].condition = workflowCondition({ [key]: "three" });
+  const f = await editing({ steps }); await f.user.click(button(text.moveStepDown(2)));
+  expect(conditionSelect(3, text.condition[key]).value).toBe("three");
+  expect(step(3).queryByRole("alert")).toBeNull();
+  await f.user.click(button(text.form.save));
+  expect(step(3).getByText("Step 3 can't route back to step 2. That would make a loop.")).toBeTruthy();
+  expect(f.workflows.update).not.toHaveBeenCalled();
+  await f.user.click(button(text.moveStepUp(3)));
+  expect(step(2).queryByRole("alert")).toBeNull();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps).toEqual(steps);
+});
+it("retains a condition moved to step 1 and clears its error after moving it down", async () => {
+  const steps = branchingSteps(); steps[1].condition = workflowCondition();
+  const f = await editing({ steps }); await f.user.click(button(text.moveStepUp(2)));
+  expect(step(1).getByText('If the previous step\'s output contains "approved": end the workflow. Otherwise: run this step.')).toBeTruthy();
+  await f.user.click(button(text.form.save));
+  expect(conditionPattern(1).value).toBe("approved"); expect(step(1).getByText(text.condition.errors.firstStep)).toBeTruthy();
+  expect(f.workflows.update).not.toHaveBeenCalled();
+  await f.user.click(button(text.moveStepDown(1)));
+  expect(screen.queryByText(text.condition.errors.firstStep)).toBeNull(); expect(conditionPattern(2).value).toBe("approved");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps).toEqual(steps);
+});
+it("preserves valid self routes and displays the routing label under the step heading", async () => {
+  const steps = branchingSteps(); steps[1].condition = workflowCondition({ onMatch: "two", onNoMatch: "two" });
+  const f = await editing({ steps });
+  const label = step(2).getByText('If the previous step\'s output contains "approved": run this step. Otherwise: run this step.');
+  expect(group(2).querySelector("legend")?.nextElementSibling).toBe(label);
+  expect(conditionSelect(2, text.condition.onMatch).value).toBe("two");
+  expect(conditionSelect(2, text.condition.onNoMatch).value).toBe("two");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1].condition).toEqual(steps[1].condition);
+});
+it("counts condition-only edits as dirty and returns to clean when restored", async () => {
+  const steps = branchingSteps(); steps[1].condition = workflowCondition();
+  const f = await editing({ steps }); await waitFor(() => expect(button(text.run).disabled).toBe(false));
+  await f.user.click(step(2).getByRole("checkbox", { name: text.condition.ignoreCase(2) }));
+  expect(button(text.run).disabled).toBe(true);
+  await f.user.click(list().getByRole("link", { name: text.new }));
+  await screen.findByRole("dialog", { name: S.builder.leaveTitle }); await f.user.click(button(S.builder.stay));
+  await f.user.click(step(2).getByRole("checkbox", { name: text.condition.ignoreCase(2) }));
+  expect(button(text.run).disabled).toBe(false);
+  await f.user.selectOptions(conditionSelect(2, text.condition.onNoMatch), "three"); expect(button(text.run).disabled).toBe(true);
+  await f.user.selectOptions(conditionSelect(2, text.condition.onNoMatch), ""); expect(button(text.run).disabled).toBe(false);
+  await f.user.click(step(2).getByRole("button", { name: text.condition.remove })); expect(button(text.run).disabled).toBe(true);
+});
+it("renders skipped statuses and both route notes in live progress and saved history with snapshot labels", async () => {
+  const steps = branchingSteps(); steps[1].condition = workflowCondition({ pattern: "Edited later" });
+  const f = await editing({ steps });
+  const run = workflowRun();
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: structuredClone(run) }));
+  run.steps[0] = { ...run.steps[0], status: "done", sessionId: "first-session", response: "Approved" };
+  run.steps[1] = { ...run.steps[1], condition: workflowCondition({ onMatch: "three" }), route: "match", status: "skipped" };
+  run.steps[2] = { ...run.steps[2], condition: workflowCondition({ pattern: "rejected", onMatch: "three", onNoMatch: "end" }), route: "noMatch", status: "skipped" };
+  run.status = "done"; run.finishedAt = workflowDate;
+  await f.workflowStore.writeRun(f.saved.id, run, f.saved.createdAt);
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run }));
+  const latest = within(screen.getByRole("region", { name: text.latestRun }));
+  expect(latest.getAllByText(text.status.skipped)).toHaveLength(2);
+  expect(latest.getByText(text.condition.matched)).toBeTruthy(); expect(latest.getByText(text.condition.notMatched)).toBeTruthy();
+  const label = 'If the previous step\'s output contains "approved": go to step 3. Otherwise: run this step.';
+  expect(latest.getByText(label)).toBeTruthy();
+  expect(latest.getByText('If the previous step\'s output contains "rejected": run this step. Otherwise: end the workflow.')).toBeTruthy();
+  expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(`${text.announcement(1, text.status.done)} 2 steps skipped. ${text.runAnnouncement(text.status.done)}`);
+  const runHistory = screen.getByRole("region", { name: S.schedules.history.count(1) });
+  await f.user.click(runHistory.querySelector("summary")!);
+  expect(within(runHistory).getAllByText(text.status.skipped)).toHaveLength(2);
+  expect(within(runHistory).getByText(text.condition.matched)).toBeTruthy(); expect(within(runHistory).getByText(text.condition.notMatched)).toBeTruthy();
+  expect(within(runHistory).getByText(label)).toBeTruthy();
+  cleanup(); f.open(workflowPath(f.saved.id));
+  const reloaded = within(await screen.findByRole("region", { name: text.latestRun }));
+  expect(reloaded.getByText(label)).toBeTruthy(); expect(reloaded.getAllByText(text.status.skipped)).toHaveLength(2);
+});
+
+it("numbers all condition field names by their step", async () => {
+  const f = await editing({ steps: branchingSteps() });
+  await f.user.click(step(2).getByRole("button", { name: text.condition.add }));
+  await f.user.click(step(3).getByRole("button", { name: text.condition.add }));
+  expect(screen.getByRole("combobox", { name: "Step 3 condition mode" })).toBe(conditionSelect(3, text.condition.mode));
+  expect(screen.getByRole("textbox", { name: "Step 3 pattern" })).toBe(conditionPattern(3));
+  expect(screen.getByRole("checkbox", { name: "Step 3 ignore case" })).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Step 3: if it matches, go to" })).toBe(conditionSelect(3, text.condition.onMatch));
+  expect(screen.getByRole("combobox", { name: "Step 3: otherwise, go to" })).toBe(conditionSelect(3, text.condition.onNoMatch));
+  expect(document.activeElement).toBe(conditionPattern(3));
+  await f.user.click(step(3).getByRole("button", { name: text.condition.remove }));
+  expect(document.activeElement).toBe(step(3).getByRole("button", { name: text.condition.add }));
+});
+
+it("keeps later option numbers when filtering a step named end", async () => {
+  const steps = [...branchingSteps(), workflowStep({ id: "four" })];
+  steps[2].id = "end"; steps[1].condition = workflowCondition();
+  await editing({ steps });
+  for (const key of ["onMatch", "onNoMatch"] as const) {
+    const options = [...conditionSelect(2, text.condition[key]).options];
+    expect(options.filter((option) => option.value === "end")).toHaveLength(1);
+    expect(options.find((option) => option.value === "four")?.textContent).toBe(text.step(4));
+  }
+});
+
+const parallelToggle = (position: number) => step(position).getByRole("checkbox", { name: text.parallel.toggle(position) });
+it.each(["on", "off", "join"])("keeps keyboard focus on the parallel toggle after %s", async (change) => {
+  const steps = branchingSteps();
+  if (change === "off") steps[0].parallel = true;
+  if (change === "join") steps[1].parallel = true;
+  const f = await editing({ steps });
+  parallelToggle(1).focus(); await f.user.keyboard(" ");
+  expect(document.activeElement).toBe(parallelToggle(1));
+  expect(parallelToggle(1).getAttribute("aria-checked")).toBe(change === "off" ? "false" : "true");
+  if (change === "join") expect(screen.getByRole("group", { name: text.parallel.label(1, 3) })).toBeTruthy();
+});
+it("toggles parallel groups, includes flags in dirty state, and saves only enabled flags", async () => {
+  const f = await editing({ steps: branchingSteps() }); await waitFor(() => expect(button(text.run).disabled).toBe(false));
+  expect(step(3).queryByRole("checkbox", { name: text.parallel.toggle(3) })).toBeNull();
+  await f.user.click(parallelToggle(1));
+  const block = screen.getByRole("group", { name: text.parallel.label(1, 2) });
+  expect(block.hasAttribute("aria-label")).toBe(false);
+  expect(document.getElementById(block.getAttribute("aria-labelledby")!)).toBe(within(block).getByText(text.parallel.label(1, 2)));
+  expect(document.activeElement).toBe(parallelToggle(1));
+  expect(block.className).toContain("border-l-4"); expect(within(block).getByRole("group", { name: text.step(1) })).toBeTruthy();
+  expect(within(block).getByRole("group", { name: text.step(2) })).toBeTruthy();
+  expect(button(text.run).disabled).toBe(true);
+  expect(disabled(step(1).getByRole("checkbox", { name: text.form.pause(1) }))).toBe(true);
+  expect(step(2).queryByRole("button", { name: text.condition.add })).toBeNull();
+  await f.user.click(parallelToggle(1)); expect(button(text.run).disabled).toBe(false);
+  expect(document.activeElement).toBe(parallelToggle(1));
+  await f.user.click(parallelToggle(1)); await f.user.click(parallelToggle(2));
+  expect(screen.getByRole("group", { name: text.parallel.label(1, 3) })).toBeTruthy();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps.map((step) => step.parallel)).toEqual([true, true, undefined]);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[2]).not.toHaveProperty("parallel");
+});
+it.each(["pause", "condition", "target"])("disables a join that would invalidate an existing %s and explains why", async (kind) => {
+  const steps = [...branchingSteps(), workflowStep({ id: "four" })];
+  if (kind === "pause") steps[1].pauseForReview = true;
+  if (kind === "condition") steps[2].condition = workflowCondition();
+  if (kind === "target") steps[1].condition = workflowCondition({ onMatch: "three" });
+  await editing({ steps });
+  expect(disabled(parallelToggle(2))).toBe(true);
+  const hint = step(2).getByText(kind === "pause" ? text.parallel.errors.pause : kind === "condition" ? text.parallel.errors.condition : text.parallel.errors.target(3, 2));
+  expect(document.getElementById(parallelToggle(2).getAttribute("aria-describedby")!)).toBe(hint);
+});
+it("keeps the parallel flag when moved to last, shows its error, and lets the user turn it off", async () => {
+  const steps = [workflowStep({ id: "one", parallel: true }), workflowStep({ id: "two" })];
+  const f = await editing({ steps }); await f.user.click(button(text.moveStepDown(1)));
+  expect(parallelToggle(2).getAttribute("aria-checked")).toBe("true");
+  expect(step(2).getByRole("alert").textContent).toBe(text.parallel.errors.last);
+  expect(document.getElementById(parallelToggle(2).getAttribute("aria-describedby")!)).toBe(step(2).getByRole("alert"));
+  await f.user.click(button(text.form.save)); expect(f.workflows.update).not.toHaveBeenCalled();
+  await f.user.click(parallelToggle(2)); expect(step(2).queryByText(text.parallel.errors.last)).toBeNull();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps.map((step) => step.id)).toEqual(["two", "one"]);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1]).not.toHaveProperty("parallel");
+});
+it("recomputes groups after removal and retains a trailing flag until corrected", async () => {
+  const f = await editing({ steps: [workflowStep({ parallel: true }), workflowStep({ id: "two", parallel: true }), workflowStep({ id: "three" })] });
+  await f.user.click(button(text.removeStepLabel(2)));
+  expect(screen.getByRole("group", { name: text.parallel.label(1, 2) })).toBeTruthy();
+  await f.user.click(button(text.removeStepLabel(2)));
+  expect(step(1).getByText(text.parallel.errors.last)).toBeTruthy();
+  expect(parallelToggle(1).getAttribute("aria-checked")).toBe("true");
+  await f.user.click(button(text.addStep));
+  expect(screen.queryByText(text.parallel.errors.last)).toBeNull();
+  expect(screen.getByRole("group", { name: text.parallel.label(1, 2) })).toBeTruthy();
+});
+it("prevents joining five steps and validates an oversized group created by moving a flagged step", async () => {
+  const steps = Array.from({ length: 6 }, (_, index) => workflowStep({ id: `step-${index}`, ...([0, 1, 2, 4].includes(index) ? { parallel: true } : {}) }));
+  const f = await editing({ steps }); expect(disabled(parallelToggle(4))).toBe(true);
+  expect(step(4).getByText(text.parallel.errors.size)).toBeTruthy();
+  await f.user.click(button(text.moveStepUp(5)));
+  expect(screen.getByRole("group", { name: text.parallel.label(1, 5) })).toBeTruthy();
+  expect(step(1).getByRole("alert").textContent).toBe(text.parallel.errors.size);
+  await f.user.click(button(text.form.save)); expect(f.workflows.update).not.toHaveBeenCalled();
+  await f.user.click(button(text.moveStepDown(4))); await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+});
+it("retains a condition moved inside a group and lets the user remove it", async () => {
+  const steps = [...branchingSteps(), workflowStep({ id: "four" })]; steps[1].condition = workflowCondition(); steps[2].parallel = true;
+  const f = await editing({ steps }); await f.user.click(button(text.moveStepUp(3)));
+  expect(conditionPattern(3).value).toBe("approved"); expect(step(3).getByText(text.parallel.errors.condition)).toBeTruthy();
+  await f.user.click(button(text.form.save)); expect(f.workflows.update).not.toHaveBeenCalled();
+  await f.user.click(step(3).getByRole("button", { name: text.condition.remove }));
+  expect(step(3).queryByRole("button", { name: text.condition.add })).toBeNull();
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+});
+it.each(["onMatch", "onNoMatch"] as const)("retains a %s target moved into a group and offers group starts for repair", async (key) => {
+  const steps = [...branchingSteps(), workflowStep({ id: "four" }), workflowStep({ id: "five", parallel: true }), workflowStep({ id: "six" })];
+  steps[1].condition = workflowCondition({ [key]: "four" });
+  const f = await editing({ steps }); await f.user.click(button(text.moveStepUp(5))); await f.user.click(button(text.form.save));
+  const select = conditionSelect(2, text.condition[key]); expect(select.value).toBe("four");
+  expect(select.selectedOptions[0].disabled).toBe(true);
+  expect(step(2).getByRole("alert").textContent).toBe(text.parallel.errors.target(5, 4));
+  expect(f.workflows.update).not.toHaveBeenCalled();
+  await f.user.selectOptions(select, "five"); await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1].condition?.[key]).toBe("five");
+});
+it("shows parallel blocks, multiple Running members, their sessions and cancellation reasons in detail and history", async () => {
+  const f = await editing({ steps: [workflowStep({ parallel: true }), workflowStep({ id: "two" }), workflowStep({ id: "three" })] });
+  const run = workflowRun(); run.steps[0].parallel = true;
+  for (const [index, step] of run.steps.slice(0, 2).entries()) { step.status = "running"; step.sessionId = `session-${index}`; }
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run: structuredClone(run) }));
+  const latest = within(screen.getByRole("region", { name: text.latestRun }));
+  const block = within(latest.getByRole("group", { name: text.parallel.label(1, 2) }));
+  expect(block.getAllByText(text.status.running)).toHaveLength(2);
+  expect(block.getAllByRole("link", { name: S.schedules.history.openSession }).map((link) => link.getAttribute("href"))).toEqual(["#/sessions/session-0", "#/sessions/session-1"]);
+  Object.assign(run.steps[0], { status: "cancelled", error: text.runErrors.parallelCancelled(2) });
+  Object.assign(run.steps[1], { status: "failed", error: S.schedules.reasons.failed }); run.steps[2].status = "cancelled";
+  run.status = "failed"; run.finishedAt = workflowDate;
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run }));
+  expect(block.getByText(text.runErrors.parallelCancelled(2))).toBeTruthy();
+  expect(block.queryByText(text.status.running)).toBeNull();
+  const history = screen.getByRole("region", { name: S.schedules.history.count(1) }); await f.user.click(history.querySelector("summary")!);
+  expect(within(history).getByRole("group", { name: text.parallel.label(1, 2) })).toBeTruthy();
+  expect(within(history).getByText(text.runErrors.parallelCancelled(2))).toBeTruthy();
+});
+it("shows every skipped group member and the first member's routing label", async () => {
+  const f = await editing(); const run = workflowRun({ status: "done", finishedAt: workflowDate });
+  Object.assign(run.steps[0], { status: "done", sessionId: "first", response: "Approved" });
+  Object.assign(run.steps[1], { parallel: true, condition: workflowCondition(), route: "match", status: "skipped" }); run.steps[2].status = "skipped";
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run }));
+  const latest = within(screen.getByRole("region", { name: text.latestRun }));
+  const block = within(latest.getByRole("group", { name: text.parallel.label(2, 3) }));
+  expect(block.getAllByText(text.status.skipped)).toHaveLength(2);
+  expect(block.getByText(text.condition.matched)).toBeTruthy();
+  expect(block.getByText(text.condition.label("approved", false, text.condition.routeEnd, text.condition.routeThis))).toBeTruthy();
+});
+it("reviews the whole group's saved output after a pause", async () => {
+  const f = await editing(); const run = pausedWorkflowRun(); run.steps[0].parallel = true; delete run.steps[0].pauseForReview;
+  run.steps[0].response = "First";
+  Object.assign(run.steps[1], { status: "done", pauseForReview: true, sessionId: "second", response: "Second" });
+  act(() => f.emitWorkflowRunChanged({ workflowId: f.saved.id, run }));
+  const latest = within(screen.getByRole("region", { name: text.latestRun }));
+  expect(latest.getByText("Step 1 output:\nFirst\n\nStep 2 output:\nSecond", { normalizer: (value) => value })).toBeTruthy();
+  expect(latest.getAllByRole("button", { name: text.continue })).toHaveLength(1);
+});
+it("lets a group condition run this group and excludes its inner members from both route menus", async () => {
+  const steps = [...branchingSteps(), workflowStep({ id: "four" })]; steps[1].parallel = true;
+  const f = await editing({ steps }); await f.user.click(step(2).getByRole("button", { name: text.condition.add }));
+  for (const key of ["onMatch", "onNoMatch"] as const) {
+    const select = conditionSelect(2, text.condition[key]);
+    expect([...select.options].some((option) => option.value === "three")).toBe(false);
+    expect([...select.options].some((option) => option.value === "two")).toBe(true);
+  }
+  fireEvent.change(conditionPattern(2), { target: { value: "approved" } });
+  await f.user.selectOptions(conditionSelect(2, text.condition.onMatch), "two");
+  await f.user.click(button(text.form.save)); await screen.findByText(text.saved);
+  expect((await f.workflowStore.get(f.saved.id))?.steps[1].condition?.onMatch).toBe("two");
 });

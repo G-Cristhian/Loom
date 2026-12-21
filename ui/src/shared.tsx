@@ -12,6 +12,10 @@ import { agentPath } from "./lib/hash-router";
 
 export const mediumDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
+export function formatMediumDate(value: string): string {
+  return mediumDateFormat.format(new Date(value));
+}
+
 export function AgentLabel({ agent, linked = false }: { agent: SavedAgent; linked?: boolean }) {
   return <>
     <span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" />
@@ -99,10 +103,12 @@ export function NativeSelect(props: ComponentProps<"select">) {
   return <select {...props} className="native-select" />;
 }
 
-export function CheckRow({ label, checked, onCheckedChange, disabled = false }: { label: string; checked: boolean; onCheckedChange?: (checked: boolean) => void; disabled?: boolean }) {
+export function CheckRow({ label, checked, onCheckedChange, disabled = false, describedBy }: {
+  label: string; checked: boolean; onCheckedChange?: (checked: boolean) => void; disabled?: boolean; describedBy?: string;
+}) {
   const id = useId();
   return <Label htmlFor={id} className="check-row">
-    <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(value) => onCheckedChange?.(value === true)} />
+    <Checkbox id={id} checked={checked} disabled={disabled} aria-describedby={describedBy} onCheckedChange={(value) => onCheckedChange?.(value === true)} />
     <span>{label}</span>
   </Label>;
 }

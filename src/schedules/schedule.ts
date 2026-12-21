@@ -4,7 +4,8 @@ export const MAX_SCHEDULE_NAME = MAX_TEMPLATE_NAME;
 export const MAX_SCHEDULE_PROMPT = MAX_TEMPLATE_TEXT;
 export type ScheduleTrigger =
   | { kind: "interval"; every: number; unit: "minutes" | "hours" | "days" }
-  | { kind: "cron"; expression: string };
+  | { kind: "cron"; expression: string }
+  | { kind: "watch"; folder: string; pattern?: string };
 export interface ScheduleOutput { file?: string; notify?: boolean; webhook?: { url: string; secret?: "keychain" } }
 export interface ScheduleOutputInput extends Omit<ScheduleOutput, "webhook"> { webhook?: { url: string; secret?: string | null } }
 export const MAX_OUTPUT_ERROR = 512;
@@ -23,11 +24,11 @@ export function scheduleView({ output, ...schedule }: SavedSchedule): ScheduleVi
   const { webhook, ...other } = output;
   return { ...schedule, output: { ...other, ...(webhook ? { webhook: { url: webhook.url, hasSecret: webhook.secret === "keychain" } } : {}) } };
 }
-export type RunNowResult = { ok: true } | { ok: false; reason: "notFound" | "alreadyRunning" | "notRunning" };
+export type RunNowResult = { ok: true } | { ok: false; reason: "notFound" | "alreadyRunning" | "notRunning" | "watch" };
 export type SkipNextResult = { ok: true; slot: string } | { ok: false; reason: "notFound" | "disabled" | "noUpcomingSlot" | "alreadySkipped" | "slotChanged" | "notRunning" };
-export interface ScheduleStatus { running: boolean; nextRun?: string; skippedRun?: string }
+export interface ScheduleStatus { running: boolean; nextRun?: string; skippedRun?: string; watchError?: string }
 export interface ScheduleRun {
   id: string; startedAt: string; finishedAt?: string; status: "ran" | "skipped" | "failed";
   prompt: string; sessionId?: string; response?: string; error?: string; reason?: string;
-  trigger?: "manual"; outputError?: string; webhookError?: string;
+  file?: string; trigger?: "manual"; outputError?: string; webhookError?: string;
 }

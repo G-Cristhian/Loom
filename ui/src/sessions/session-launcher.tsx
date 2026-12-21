@@ -1,40 +1,44 @@
 import { useEffect, useRef, useState } from "react";
 import type { Profile } from "../../../src/profile/profile";
 import { S } from "../../../src/strings";
-import { isSessionBackend, type SessionInput } from "../../../src/sessions/session";
+import { isSessionBackend, type Session, type SessionInput } from "../../../src/sessions/session";
 import type { SavedAgent } from "../../../src/agents/agent";
 import type { SavedProject } from "../../../src/projects/project";
 import type { SavedTemplate } from "../../../src/templates/template";
 import { ConfirmDialog } from "../delete-confirmation";
 import { Card } from "../components/ui/card";
 import { Field, Hint, NativeSelect, RetryHint } from "../shared";
-import { NEW_AGENT_ROUTE } from "../lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_SESSION_ROUTE, sessionPath } from "../lib/hash-router";
 import { sessionAgent } from "../lib/session-agent";
 import { Composer, SessionError } from "./session-chat";
 import { useGeminiConnection } from "./use-gemini-connection";
 
-export function SessionLauncher({ profile, agents, projects, templates, loading, resourcesError, sending, error, onSend }: {
+export function SessionLauncher({ profile, agents, projects, templates, loading, resourcesError, sending, error, onSend, continuation }: {
   profile?: Profile; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loading: boolean; resourcesError: boolean;
   sending: boolean; error?: string; onSend: (input: SessionInput) => Promise<boolean>;
+  continuation?: Session;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const continuationId = continuation?.id;
+  useEffect(() => { if (continuationId) heading.current?.focus(); }, [continuationId]);
   const [agentId, setAgentId] = useState("");
   const [projectId, setProjectId] = useState("");
   const agent = sessionAgent(agents, agentId);
   const gemini = useGeminiConnection(agent?.backend.id === "gemini");
   const picked = useRef({ agent: false, project: false });
   useEffect(() => {
-    if (!profile || loading || resourcesError) return;
+    if ((!profile && !continuation) || loading || resourcesError) return;
     if (!picked.current.agent) {
       picked.current.agent = true;
-      const agent = sessionAgent(agents, profile.defaultAgentId);
+      const agent = sessionAgent(agents, continuation ? continuation.agentId : profile?.defaultAgentId);
       if (agent) setAgentId(agent.id);
     }
     if (!picked.current.project) {
       picked.current.project = true;
-      const project = projects.find((project) => project.id === profile.defaultProjectId);
+      const project = projects.find((project) => project.id === (continuation ? continuation.projectId : profile?.defaultProjectId));
       if (project) setProjectId(project.id);
     }
-  }, [profile, agents, projects, loading, resourcesError]);
+  }, [profile, continuation, agents, projects, loading, resourcesError]);
   const [text, setText] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [lastFill, setLastFill] = useState<string>();
@@ -76,9 +80,15 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
     {gemini.error === "failed" ? <RetryHint onRetry={gemini.retry}>{S.settings.geminiKey.loadError}</RetryHint>
       : gemini.error && <SessionError code={gemini.error} agentId={agentId} backend="gemini" />}
     <Composer value={text} onChange={changeText} disabled={sending || gemini.checking || !!gemini.error} canSend={!!agent}
-      onSend={(text) => onSend({ agentId, ...(projectId ? { projectId } : {}), text })} />
+      onSend={(text) => onSend({ agentId, ...(projectId && projects.some((project) => project.id === projectId) ? { projectId } : {}), text,
+        ...(continuation ? { continueFrom: continuation.id } : {}) })} />
   </>;
-  return <div className="session-center"><Card className="panel session-launcher"><h1>{S.sessions.launcher}</h1>
+  return <div className="session-center"><Card className="panel session-launcher"><h1 ref={heading} tabIndex={-1}>{S.sessions.launcher}</h1>
+    {continuation && <div className="text-sm text-muted-foreground">
+      <p>{S.sessions.continue.continuing} <a className="underline" href={sessionPath(continuation.id)}>{continuation.title}</a></p>
+      <a className="underline" href={NEW_SESSION_ROUTE}>{S.sessions.continue.startFresh}</a>
+      {!loading && !resourcesError && !agentId && !agents.some((agent) => agent.id === continuation.agentId) && <Hint>{S.sessions.continue.deletedAgent}</Hint>}
+    </div>}
     {content}{error && <Hint error>{error}</Hint>}
     <ConfirmDialog open={pendingTemplate !== null} title={S.templates.replaceTitle} description={S.templates.replaceDescription}
       confirmLabel={S.templates.replace} cancelLabel={S.templates.keep} onClose={() => setPendingTemplate(null)}

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import { ipcFixture } from "./agent-fixtures.js";
-import { workflowInput, workflowStep } from "./workflow-fixtures.js";
+import { workflowCondition, workflowInput, workflowStep } from "./workflow-fixtures.js";
 
 let root: string;
 let store: WorkflowFileStore;
@@ -96,4 +96,19 @@ it.each(["continue", "stop"] as const)("validates both ids and returns review re
   expect(control).not.toHaveBeenCalled();
   control.mockRejectedValueOnce(new Error("/private/filesystem/path"));
   expect(await f.invoke(`workflows:${channel}`, "review", "run-one")).toEqual({ ok: false, code: "storage" });
+});
+
+it("uses shared condition validation on create and update and returns the invalid field", async () => {
+  const f = ipcFixture({ workflows: store });
+  const steps = [workflowStep({ id: "one" }), workflowStep({ id: "two", condition: workflowCondition() })];
+  const input = workflowInput({ steps });
+  const result = await f.invoke("workflows:create", input);
+  expect(result).toMatchObject({ ok: true, value: { steps } });
+  for (const [changes, field] of [[{ pattern: "" }, "pattern"], [{ onMatch: "removed" }, "onMatch"], [{ onNoMatch: "one" }, "onNoMatch"]] as const) {
+    const invalid = workflowInput({ steps: [steps[0], { ...steps[1], condition: workflowCondition(changes) }] });
+    for (const [channel, args] of [["create", [invalid]], ["update", ["review-workflow", invalid]]] as const) {
+      expect(await f.invoke(`workflows:${channel}`, ...args)).toEqual({ ok: false, code: "invalid", field: `steps.1.condition.${field}` });
+    }
+  }
+  expect((await store.get("review-workflow"))?.steps).toEqual(steps);
 });

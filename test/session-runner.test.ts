@@ -7,6 +7,7 @@ import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import { tomlString } from "../src/sessions/codex-session.js";
 import * as sessionUsage from "../src/sessions/session-usage.js";
+import * as contextFiles from "../src/context-file-reader.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 import { projectContext } from "../src/projects/context.js";
 import type { SavedProject } from "../src/projects/project.js";
@@ -864,4 +865,74 @@ it("counts a terminal result once when duplicate results and process close arriv
   await f.done();
   expect((await f.sessions.get(sessionId)).usage).toEqual({ tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 });
   expect(f.events.at(-1)?.type).toBe("done");
+});
+
+it("aborting one send stops only its turn and leaves other sessions and later sends usable", async () => {
+  const f = await fixture(); const controller = new AbortController();
+  const first = await f.runner.send(null, { agentId: "ada", text: "First" }, f.emit, { signal: controller.signal });
+  await f.spawned(); const second = await f.send(); await f.spawned(2);
+  controller.abort(); await f.done();
+  expect(f.kill).toHaveBeenCalledExactlyOnceWith(-f.children[0].pid!, "SIGKILL");
+  expect(f.events.at(-1)).toMatchObject({ ...first, type: "error", code: "failed" });
+  expect(f.runner.busy()).toBe(true);
+  f.result("Second finished"); await f.done(2);
+  expect(f.events.at(-1)).toMatchObject({ sessionId: second.sessionId, type: "done" });
+  await f.send(); await f.spawned(3); f.result(); await f.done(3);
+});
+it("an already aborted signal never creates a session or starts a turn", async () => {
+  const f = await fixture(); const controller = new AbortController(); controller.abort();
+  await expect(f.runner.send(null, { agentId: "ada", text: "First" }, f.emit, { signal: controller.signal })).rejects.toMatchObject({ code: "failed" });
+  expect(await f.sessions.list()).toEqual([]); expect(f.start).not.toHaveBeenCalled(); expect(f.runner.busy()).toBe(false);
+});
+it.each(["new", "existing"])("aborting context setup leaves a %s session unchanged", async (kind) => {
+  const f = await fixture(); const controller = new AbortController();
+  const session = kind === "existing" ? await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Original" }) : undefined;
+  const create = vi.spyOn(f.sessions, "create"); const append = vi.spyOn(f.sessions, "appendUserMessage");
+  const gate = deferred<Awaited<ReturnType<typeof contextFiles.readContextFiles>>>();
+  const read = vi.spyOn(contextFiles, "readContextFiles").mockReturnValueOnce(gate.promise);
+  const sending = f.runner.send(session?.id ?? null, { agentId: "ada", text: "Cancelled" }, f.emit, { signal: controller.signal });
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  controller.abort();
+  const rejected = expect(sending).rejects.toMatchObject({ code: "failed" });
+  gate.resolve({ prefix: "Context", notices: ["Context notice"] }); await rejected; await f.done();
+  expect(create).not.toHaveBeenCalled(); expect(append).not.toHaveBeenCalled();
+  if (session) expect(await f.sessions.get(session.id)).toEqual(session);
+  else expect(await f.sessions.list()).toEqual([]);
+  expect(f.start).not.toHaveBeenCalled(); expect(f.runner.busy()).toBe(false);
+});
+it.each(["setup", "started", "availability"])("aborts a targeted turn during %s without spawning", async (stage) => {
+  const f = await fixture(); const controller = new AbortController(); const gate = deferred();
+  if (stage === "setup") f.agents.list.mockImplementationOnce(async () => { await gate.promise; return [f.agent]; });
+  if (stage === "availability") vi.mocked(f.claude.cli.status).mockImplementationOnce(async () => { await gate.promise; return { installed: true, signedIn: true, tokenSaved: false }; });
+  const sending = f.runner.send(null, { agentId: "ada", text: "First" }, (event) => {
+    f.emit(event); if (stage === "started" && event.type === "started") controller.abort();
+  }, { signal: controller.signal });
+  if (stage !== "setup") await sending;
+  controller.abort();
+  const completed = stage === "setup" ? expect(sending).rejects.toMatchObject({ code: "failed" }) : sending;
+  gate.resolve(); await completed; await f.done();
+  expect(f.start).not.toHaveBeenCalled(); expect(f.runner.busy()).toBe(false);
+});
+it("removes the abort listener when the turn completes so a later turn is not cancelled", async () => {
+  const f = await fixture(); const controller = new AbortController(); const remove = vi.spyOn(controller.signal, "removeEventListener");
+  const first = await f.runner.send(null, { agentId: "ada", text: "First" }, f.emit, { signal: controller.signal });
+  if (!("sessionId" in first)) throw new Error("Expected saved session");
+  await f.spawned(); f.result(); await f.done(); expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+  await f.send(first.sessionId); await f.spawned(2); controller.abort();
+  expect(f.kill).not.toHaveBeenCalled(); expect(f.runner.busy()).toBe(true); f.result(); await f.done(2);
+});
+it("an aborted setup cannot release a newer turn on the same saved session", async () => {
+  const f = await fixture(); const { sessionId } = await f.send(); await f.spawned(); f.result(); await f.done();
+  const controller = new AbortController(); const gate = deferred<ReturnType<typeof savedAgent>[]>();
+  f.agents.list.mockReturnValueOnce(gate.promise);
+  const cancelled = f.runner.send(sessionId, { agentId: "ada", text: "Cancelled" }, f.emit, { signal: controller.signal });
+  await vi.waitFor(() => expect(f.agents.list).toHaveBeenCalledTimes(2)); controller.abort(); await f.done(2);
+  await f.send(sessionId, "New turn"); await f.spawned(2);
+  const saved = await f.sessions.get(sessionId);
+  const rejected = expect(cancelled).rejects.toMatchObject({ code: "failed" });
+  gate.resolve([f.agent]); await rejected;
+  expect(await f.sessions.get(sessionId)).toEqual(saved);
+  expect(f.runner.busy()).toBe(true);
+  await f.send(sessionId, "Overlapping"); expect(f.events.at(-1)).toMatchObject({ type: "error", code: "busy" });
+  f.result(); await f.done(4); expect(f.runner.busy()).toBe(false);
 });

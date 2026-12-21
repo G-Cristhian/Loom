@@ -3,10 +3,12 @@ import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
 import type { SavedTemplate } from "../../../src/templates/template.js";
 import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type ScheduleView, type ScheduleSaveInput, type ScheduleTrigger } from "../../../src/schedules/schedule.js";
+import { MAX_WATCH_PATH, MAX_WATCH_PATTERN, watchFolder, watchPattern } from "../../../src/schedules/watch-pattern.js";
+import { triggerSummary } from "../../../src/schedules/trigger-summary.js";
 import { MAX_CRON_LENGTH } from "../../../src/schedules/cron.js";
 import { normalizeSchedule } from "../../../src/schedules/schedule-validation.js";
 import { StorageError } from "../../../src/storage-result.js";
-import { notificationsSupported, scheduleKeychainAvailable } from "../lib/schedule-store";
+import { chooseScheduleFolder, notificationsSupported, scheduleKeychainAvailable } from "../lib/schedule-store";
 import { MAX_WEBHOOK_URL, webhookSecret, webhookUrl } from "../../../src/schedules/webhook.js";
 import { S } from "../../../src/strings.js";
 import { Button } from "../components/ui/button";
@@ -59,10 +61,31 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const [every, setEvery] = useState(String(initial?.trigger.kind === "interval" ? initial.trigger.every : 1));
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">(initial?.trigger.kind === "interval" ? initial.trigger.unit : "hours");
   const [expression, setExpression] = useState(initial?.trigger.kind === "cron" ? initial.trigger.expression : "0 9 * * *");
+  const [folder, setFolder] = useState(initial?.trigger.kind === "watch" ? initial.trigger.folder : "");
+  const [pattern, setPattern] = useState(initial?.trigger.kind === "watch" ? initial.trigger.pattern ?? "" : "");
+  const [folderTouched, setFolderTouched] = useState(false);
+  const [patternTouched, setPatternTouched] = useState(false);
+  const [saveAttempted, setSaveAttempted] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [chooseError, setChooseError] = useState(false);
+  async function chooseFolder() {
+    setChoosing(true); setChooseError(false);
+    try {
+      const selected = await chooseScheduleFolder();
+      if (selected !== undefined) { setFolder(selected); setSaved(false); }
+    } catch { setChooseError(true); }
+    finally { setChoosing(false); }
+  }
+  let folderError: string | undefined;
+  let patternError: string | undefined;
+  if (kind === "watch") {
+    try { watchFolder(folder); } catch { folderError = text.watch.folderInvalid; }
+    try { watchPattern(pattern); } catch { patternError = text.watch.patternInvalid; }
+  }
   const [saved, setSaved] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const draft = { name, agentId, projectId, prompt, enabled, file, notify, url, secret, removeSecret,
-    trigger: kind === "interval" ? { kind, every, unit } : { kind, expression } };
+    trigger: kind === "interval" ? { kind, every, unit } : kind === "watch" ? { kind, folder, pattern } : { kind, expression } };
   const [baseline, setBaseline] = useState(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   // A saved row toggle updates both the draft and its baseline, preserving other edits.
@@ -78,7 +101,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const agentDeleted = !!agentId && !agentsLoading && !agentsError && !agent;
   const projectDeleted = !!projectId && !projectsLoading && !projectsError && !project;
   const preview = useMemo(() => cronPreview(expression), [expression]);
-  const trigger: ScheduleTrigger = kind === "interval" ? { kind, every: Number(every), unit } : { kind, expression };
+  const trigger: ScheduleTrigger = kind === "interval" ? { kind, every: Number(every), unit } : kind === "watch" ? { kind, folder, pattern } : { kind, expression };
   let input: ScheduleSaveInput | undefined;
   let urlError: string | undefined;
   let secretError: string | undefined;
@@ -119,9 +142,10 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
     }
     setName(input.name);
     if (input.trigger.kind === "cron") setExpression(input.trigger.expression);
+    if (input.trigger.kind === "watch") { setFolder(input.trigger.folder); setPattern(input.trigger.pattern ?? ""); }
     setSecret(""); setRemoveSecret(false);
     setBaseline({ ...draft, secret: "", removeSecret: false, name: input.name,
-      trigger: input.trigger.kind === "interval" ? { ...input.trigger, every: String(input.trigger.every) } : input.trigger });
+      trigger: input.trigger.kind === "interval" ? { ...input.trigger, every: String(input.trigger.every) } : input.trigger.kind === "watch" ? { ...input.trigger, pattern: input.trigger.pattern ?? "" } : input.trigger });
     if (input.trigger.kind === "interval") setEvery(String(input.trigger.every));
     setSaved(true);
   }, { invalid: text.invalidError, storage: text.saveError });
@@ -135,7 +159,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const disabled = saving || deleting || toggling;
   return <>
     <form className="form schedule-form" onChange={() => setSaved(false)} onSubmit={(event) => {
-      event.preventDefault(); if (valid && input && !disabled) void submit(input);
+      event.preventDefault(); setSaveAttempted(true); if (valid && input && !disabled) void submit(input);
     }}>
       <fieldset className="form" disabled={disabled}>
         <Field label={text.form.name}><Input required maxLength={MAX_SCHEDULE_NAME} value={name} onChange={(event) => setName(event.target.value)} /></Field>
@@ -168,10 +192,11 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
           <Textarea required rows={6} maxLength={MAX_SCHEDULE_PROMPT} placeholder={text.form.taskPlaceholder} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
         </Field>
         <fieldset className="form"><legend>{text.form.trigger}</legend>
-          <Tabs value={kind} onValueChange={(value) => { if (value === "interval" || value === "cron") { setKind(value); setSaved(false); } }}>
+          <Tabs value={kind} onValueChange={(value) => { if (value === "interval" || value === "cron" || value === "watch") { setKind(value); setSaved(false); } }}>
             <TabsList aria-label={text.form.trigger}>
               <TabsTrigger value="interval" disabled={disabled}>{text.interval}</TabsTrigger>
               <TabsTrigger value="cron" disabled={disabled}>{text.cron}</TabsTrigger>
+              <TabsTrigger value="watch" disabled={disabled}>{text.watch.title}</TabsTrigger>
             </TabsList>
             <TabsContent value="interval"><div className="schedule-interval">
               <span>{text.every}</span><Input type="number" min={1} max={999} step={1} required aria-label={text.intervalNumber} value={every} onChange={(event) => setEvery(event.target.value)} />
@@ -182,6 +207,19 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
             <TabsContent value="cron"><Field label={text.cronExpression} hint={text.cronHint} error={preview === null ? text.cronInvalid : undefined}>
               <Input className="font-mono" maxLength={MAX_CRON_LENGTH} value={expression} onChange={(event) => setExpression(event.target.value)} />
             </Field>{preview && <Hint aria-live="polite">{preview}</Hint>}</TabsContent>
+            <TabsContent value="watch" className="form">
+              <Field label={text.watch.folder} error={folderTouched || saveAttempted ? folderError : undefined}>
+                <Input value={folder} maxLength={MAX_WATCH_PATH} onBlur={() => setFolderTouched(true)} onChange={(event) => setFolder(event.target.value)} />
+              </Field>
+              <Button type="button" variant="outline" className="self-start" disabled={disabled || choosing}
+                onClick={() => { void chooseFolder(); }}>{text.watch.choose}</Button>
+              {chooseError && <Hint error>{text.watch.chooseError}</Hint>}
+              <Field label={text.watch.pattern} hint={text.watch.patternHint} error={patternTouched || saveAttempted ? patternError : undefined}>
+                <Input value={pattern} maxLength={MAX_WATCH_PATTERN} onBlur={() => setPatternTouched(true)} placeholder={text.watch.placeholder} onChange={(event) => setPattern(event.target.value)} />
+              </Field>
+              <Hint>{text.watch.hint}</Hint>
+              {!folderError && !patternError && <Hint aria-live="polite">{triggerSummary({ kind: "watch", folder: folder.trim(), pattern: pattern.trim() || undefined }, cronPreview)}</Hint>}
+            </TabsContent>
           </Tabs>
         </fieldset>
         <fieldset className="form"><legend>{text.output.title}</legend>

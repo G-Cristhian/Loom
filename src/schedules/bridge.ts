@@ -2,6 +2,7 @@ import type { StorageResult } from "../storage-result.js";
 import type { RunNowResult, ScheduleView, ScheduleSaveInput, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedule.js";
 
 export interface ScheduleBridge {
+  chooseFolder(): Promise<StorageResult<string | undefined>>;
   keychainAvailable(): Promise<StorageResult<boolean>>;
   notificationsSupported(): Promise<StorageResult<boolean>>;
   onOpen(callback: (id: string | null) => void): () => void;

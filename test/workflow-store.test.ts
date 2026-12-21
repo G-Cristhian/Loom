@@ -6,7 +6,7 @@ import { WorkflowFileStore } from "../src/workflow-files.js";
 import { AgentFileStore } from "../src/agent-files.js";
 import { ProjectFileStore } from "../src/project-files.js";
 import { deferred, draft, fakeKeychain } from "./agent-fixtures.js";
-import { workflowDate, workflowInput, workflowStep } from "./workflow-fixtures.js";
+import { workflowCondition, workflowDate, workflowInput, workflowStep } from "./workflow-fixtures.js";
 
 let root: string;
 let store: WorkflowFileStore;
@@ -143,4 +143,18 @@ it("queues reads and deletion behind updates", async () => {
   const update = store.update(saved.id, workflowInput({ name: "Changed" })); await started.promise;
   const list = store.list(); const remove = store.delete(saved.id); pause.resolve();
   expect(await list).toEqual([await update]); await remove; expect(await store.list()).toEqual([]);
+});
+
+it("round trips conditions and rejects a deleted or backward target without changing the saved file", async () => {
+  const steps = [workflowStep({ id: "one" }), workflowStep({ id: "two", condition: workflowCondition({ onMatch: "three", onNoMatch: "two" }) }), workflowStep({ id: "three" })];
+  const saved = await store.create(workflowInput({ steps }));
+  expect((await store.get(saved.id))?.steps).toEqual(steps);
+  const original = await fs.readFile(path(saved.id), "utf8");
+  for (const reordered of [[steps[0], steps[1]], [steps[0], steps[2], steps[1]]]) {
+    await expect(store.update(saved.id, workflowInput({ steps: reordered }))).rejects.toMatchObject({ code: "invalid" });
+    expect(await fs.readFile(path(saved.id), "utf8")).toBe(original);
+  }
+  steps[1].condition = workflowCondition({ mode: "regex", pattern: "^done$" });
+  await store.update(saved.id, workflowInput({ steps }));
+  expect((await store.list())[0].steps[1].condition).toEqual(steps[1].condition);
 });

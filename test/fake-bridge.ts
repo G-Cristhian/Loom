@@ -129,6 +129,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     list: vi.fn(() => invoke<SessionSummary[]>("sessions:list")),
     search: vi.fn((query: string) => invoke<SessionSearchResponse>("sessions:search", query)),
     get: vi.fn((id: string) => invoke<Session>("sessions:get", id)),
+    export: vi.fn<SessionBridge["export"]>(async () => ({ ok: true, value: { canceled: true } })),
     updateMemory: vi.fn((id: string) => invoke<MemoryUpdateResult>("sessions:updateMemory", id)),
     send: vi.fn((id: string | null, input: SessionInput) => invoke<SessionSendResult>("sessions:send", id, input)),
     onEvent: vi.fn((callback: (event: SessionEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; }),
@@ -192,6 +193,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     }),
   } satisfies WorkflowBridge;
   const schedules = {
+    chooseFolder: vi.fn(() => invoke<string | undefined>("schedules:chooseFolder")),
     keychainAvailable: vi.fn(() => invoke<boolean>("schedules:keychainAvailable")),
     notificationsSupported: vi.fn(async (): Promise<StorageResult<boolean>> => ({ ok: true, value: true })),
     onOpen: vi.fn((callback: (id: string | null) => void) => { openListeners.add(callback); return () => { openListeners.delete(callback); }; }),

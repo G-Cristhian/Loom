@@ -30,7 +30,8 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
     return items.map((item) => {
       const agentName = agentNames.get(item.agentId)
         ?? (agentsLoading ? text.agentLoading : agentsError ? text.agentUnknown : text.agentDeleted);
-      return { item, meta: `${agentName} · ${triggerSummary(item.trigger, cronPreview)}` };
+      const summary = triggerSummary(item.trigger, cronPreview);
+      return { item, meta: `${agentName} · ${summary.length > 30 ? summary.slice(0, 29) + "…" : summary}` };
     });
   }, [items, agents, agentsLoading, agentsError]);
   async function toggle(id: string, enabled: boolean) {

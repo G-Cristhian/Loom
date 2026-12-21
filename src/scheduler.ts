@@ -5,11 +5,12 @@ import type { ScheduleFileStore } from "./schedule-files.js";
 import type { SchedulerState, SchedulerStateStore } from "./scheduler-state.js";
 import type { createSessionRunner } from "./session-runner.js";
 import { checkRunResources, RUN_TIMEOUT_MS } from "./run-resources.js";
-import { MAX_REPLY_TEXT, type SessionEvent } from "./sessions/session.js";
+import { MAX_MESSAGE_TEXT, MAX_REPLY_TEXT, type SessionEvent } from "./sessions/session.js";
 import type { RunNowResult, SavedSchedule, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedules/schedule.js";
 import { MAX_MISSED_SLOTS, MINUTE, minute, scheduleSlots, type Slots } from "./schedules/slots.js";
 import { notificationBody, type ScheduleNotification, type ScheduleReply } from "./schedule-output.js";
 import { S, scheduleDateTime } from "./strings.js";
+import { compareReadyFiles, createFolderWatcher, type FolderWatchFs, type ReadyFile } from "./folder-watcher.js";
 import { sendScheduleWebhook } from "./schedule-webhook.js";
 
 export const SCHEDULE_TIMEOUT_MS = RUN_TIMEOUT_MS;
@@ -24,6 +25,7 @@ export function createScheduler(options: {
   notify?: (notification: ScheduleNotification) => void;
   fetch?: typeof fetch;
   now?: () => number;
+  watchFs?: FolderWatchFs; platform?: string;
   setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout;
   isWindowOpen: () => boolean;
   onSessionEvent?: (event: SessionEvent) => void;
@@ -47,6 +49,74 @@ export function createScheduler(options: {
   let skips: SchedulerState["skips"] = {};
   let loaded: Promise<void> | undefined;
   let stateQueue = Promise.resolve();
+  let watches: NonNullable<SchedulerState["watches"]> = {};
+  const watchDefinitions = new Map<string, SavedSchedule>();
+  type WatchEntry = { watcher: ReturnType<typeof createFolderWatcher>; schedule: SavedSchedule; queue: ReadyFile[]; error?: string };
+  const watchers = new Map<string, WatchEntry>();
+
+  function drainWatches() {
+    if (!running) return;
+    for (const [id, entry] of watchers) {
+      if (active.size >= 2) break;
+      if (active.has(id) || !entry.queue.length) continue;
+      const file = entry.queue.shift()!;
+      void track(fire(entry.schedule, now(), false, file.path));
+    }
+  }
+  async function syncWatch(id: string, schedule: SavedSchedule | undefined) {
+    const previous = watchDefinitions.get(id);
+    const trigger = schedule?.trigger;
+    const reset = previous && (previous.createdAt !== schedule?.createdAt || JSON.stringify(previous.trigger) !== JSON.stringify(trigger));
+    const existing = watchers.get(id);
+    if (existing && (reset || !schedule?.enabled || trigger?.kind !== "watch")) {
+      existing.watcher.stop(); watchers.delete(id); changed(id);
+      if (schedule && existing.queue.length) await skipped(existing.schedule, now(), S.schedules.watch.discarded(existing.queue.length));
+    }
+    if (reset || trigger?.kind !== "watch") delete watches[id];
+    if (!schedule || trigger?.kind !== "watch") { watchDefinitions.delete(id); return; }
+    watchDefinitions.set(id, schedule);
+    if (!schedule.enabled || !running) return;
+    const current = watchers.get(id);
+    if (current) { current.schedule = schedule; return; }
+    const entry: WatchEntry = { schedule, queue: [], watcher: createFolderWatcher({
+      ...trigger, seen: watches[id]?.seen, fs: options.watchFs, platform: options.platform, now, setTimer, clearTimer,
+      onError(error) {
+        if (watchers.get(id) !== entry || entry.error === error) return;
+        entry.error = error; changed(id);
+      },
+      onScan(seen, files) {
+        return serialized(async () => {
+          if (!running || watchers.get(id) !== entry) return;
+          const previous = watches[id];
+          watches[id] = { seen };
+          // Queue only after persisting the names, including any overflow.
+          try { await saveState(new Map([[id, entry.schedule]])); }
+          catch (error) {
+            if (previous) watches[id] = previous;
+            else delete watches[id];
+            throw error;
+          }
+          if (!running || watchers.get(id) !== entry) return;
+          const available = Math.max(0, 20 - entry.queue.length);
+          entry.queue.push(...files.slice(0, available));
+          entry.queue.sort(compareReadyFiles);
+          if (files.length > available) await skipped(entry.schedule, now(), S.schedules.watch.overflow(files.length - available));
+          drainWatches();
+        });
+      },
+    }) };
+    watchers.set(id, entry);
+    void track(entry.watcher.start());
+  }
+  async function syncWatches(schedules: ReadonlyMap<string, SavedSchedule | undefined>) {
+    for (const [id, schedule] of schedules) await syncWatch(id, schedule);
+    for (const id of new Set([...watchDefinitions.keys(), ...Object.keys(watches)])) {
+      if (schedules.has(id)) continue;
+      try { await syncWatch(id, await options.schedules.get(id)); }
+      catch { /* Preserve seen names if a schedule temporarily cannot be read. */ }
+    }
+    drainWatches();
+  }
 
   function changed(id: string) {
     try { options.onStatusChanged?.(id); } catch { /* Renderer failures must not interrupt the scheduler. */ }
@@ -65,6 +135,7 @@ export function createScheduler(options: {
   function loadState() {
     return loaded ??= options.state.get().then((saved) => {
       skips = saved.skips;
+      watches = saved.watches ?? {};
       lastTick = saved.lastTick === undefined ? undefined : Date.parse(saved.lastTick);
       if (lastTick !== undefined && lastTick > now() + 5 * MINUTE) lastTick = undefined;
     });
@@ -80,7 +151,7 @@ export function createScheduler(options: {
   }
   async function saveState(schedules: ReadonlyMap<string, SavedSchedule | undefined>, time = Math.min(lastTick ?? -Infinity, now())) {
     await clearStaleSkips(schedules, time);
-    return options.state.set({ ...(lastTick === undefined ? {} : { lastTick: new Date(lastTick).toISOString() }), skips });
+    return options.state.set({ ...(lastTick === undefined ? {} : { lastTick: new Date(lastTick).toISOString() }), skips, ...(Object.keys(watches).length ? { watches } : {}) });
   }
   function clearSkip(id: string) {
     if (!Object.hasOwn(skips, id)) return;
@@ -89,7 +160,7 @@ export function createScheduler(options: {
   }
   function matchingSkip(schedule: SavedSchedule) {
     const skip = Object.hasOwn(skips, schedule.id) ? skips[schedule.id] : undefined;
-    return schedule.enabled && skip?.updatedAt === schedule.updatedAt ? skip : undefined;
+    return schedule.trigger.kind !== "watch" && schedule.enabled && skip?.updatedAt === schedule.updatedAt ? skip : undefined;
   }
   function nextSlot(schedule: SavedSchedule, time: number) {
     return schedule.enabled ? scheduleSlots(schedule, time, time + 366 * 24 * 60 * MINUTE).first : undefined;
@@ -118,8 +189,8 @@ export function createScheduler(options: {
     }
     return written;
   }
-  function base(schedule: SavedSchedule, at: number, manual = false): Pick<ScheduleRun, "id" | "startedAt" | "prompt" | "trigger"> {
-    return { id: randomUUID(), startedAt: new Date(at).toISOString(), prompt: schedule.prompt, ...(manual ? { trigger: "manual" } : {}) };
+  function base(schedule: SavedSchedule, at: number, manual = false, file?: string): Pick<ScheduleRun, "id" | "startedAt" | "prompt" | "trigger" | "file"> {
+    return { id: randomUUID(), startedAt: new Date(at).toISOString(), prompt: schedule.prompt, ...(file === undefined ? {} : { file }), ...(manual ? { trigger: "manual" } : {}) };
   }
   async function skipped(schedule: SavedSchedule, at: number, reason: string, manual = false) {
     await write(schedule, { ...base(schedule, at, manual), status: "skipped", reason });
@@ -129,12 +200,22 @@ export function createScheduler(options: {
     await skipped(schedule, slots.first!, reasons.missed(slots.count, slots.capped, cause,
       scheduleDateTime(slots.first!), scheduleDateTime(slots.capped ? through : slots.last!)));
   }
-  async function fire(schedule: SavedSchedule, at: number, manual = false) {
+  async function fire(schedule: SavedSchedule, at: number, manual = false, file?: string) {
     if (!running) return;
     if (active.has(schedule.id)) { await skipped(schedule, at, reasons.stillRunning); return; }
     if (active.size >= 2) { await skipped(schedule, at, reasons.limit, manual); return; }
-    const run = base(schedule, at, manual);
-    const outputError = schedule.output?.file ? S.schedules.output.writeError(schedule.output.file) : undefined;
+    const run = base(schedule, at, manual, file);
+    let outputError: string | undefined;
+    function prepareRun() {
+      run.prompt = schedule.prompt;
+      outputError = schedule.output?.file ? S.schedules.output.writeError(schedule.output.file) : undefined;
+      if (file === undefined) return true;
+      const parts = schedule.prompt.split("{{file}}");
+      const length = parts.reduce((sum, part) => sum + part.length, 0) + (parts.length - 1) * file.length;
+      if (length > MAX_MESSAGE_TEXT) return false;
+      run.prompt = parts.join(file);
+      return true;
+    }
     let sessionId: string | undefined;
     let sending = true;
     let outcome: Pick<ScheduleRun, "status" | "error" | "reason" | "response" | "outputError"> | undefined;
@@ -144,7 +225,7 @@ export function createScheduler(options: {
     pending.add(completion);
     active.add(schedule.id);
     changed(schedule.id);
-    const release = () => { active.delete(schedule.id); pending.delete(completion); resolve(); changed(schedule.id); };
+    const release = () => { active.delete(schedule.id); pending.delete(completion); resolve(); changed(schedule.id); drainWatches(); };
     const finish = async (result: Pick<ScheduleRun, "status" | "error" | "reason" | "response" | "outputError">) => {
       if (ended) return;
       ended = true;
@@ -164,7 +245,7 @@ export function createScheduler(options: {
         let webhookError: string | undefined;
         if (result.status === "ran" && schedule.output?.webhook) {
           try {
-            webhookError = await sendScheduleWebhook(schedule, { finishedAt, response: result.response! }, {
+            webhookError = await sendScheduleWebhook({ ...schedule, prompt: run.prompt }, { finishedAt, response: result.response! }, {
               agents: options.agents, schedules: options.schedules, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,
             });
           } catch { webhookError = S.schedules.webhook.network; }
@@ -173,31 +254,42 @@ export function createScheduler(options: {
       } finally { release(); }
     };
     try {
-      const resourceFailure = await checkRunResources(schedule, options.agents, options.projects);
-      if (resourceFailure) {
-        await finish(resourceFailure === "agentDeleted" || resourceFailure === "projectDeleted"
-          ? { status: "skipped", reason: reasons[resourceFailure] }
-          : { status: "failed", error: reasons[resourceFailure],
-            ...(outputError && (resourceFailure === "projectUnavailable" || resourceFailure === "projectUnreachable") ? { outputError } : {}) });
-        return;
+      while (true) {
+        if (!prepareRun()) { await finish({ status: "failed", error: S.schedules.watch.promptTooLong }); return; }
+        const resourceFailure = await checkRunResources(schedule, options.agents, options.projects);
+        // Resource checks can yield to a toggle, edit, deletion or shutdown.
+        const current = await options.schedules.get(schedule.id);
+        if (!running) { await finish({ status: "failed", error: reasons.closedDuringRun }); return; }
+        if (!current || current.createdAt !== schedule.createdAt) { release(); return; }
+        if (!manual && (!current.enabled || current.updatedAt !== schedule.updatedAt)) {
+          if (file !== undefined && current.enabled && current.trigger.kind === "watch"
+            && schedule.trigger.kind === "watch" && current.trigger.folder === schedule.trigger.folder
+            && current.trigger.pattern === schedule.trigger.pattern) {
+            schedule = current;
+            continue; // Recheck resources and expand the latest prompt before sending.
+          }
+          if (file !== undefined) await syncWatch(schedule.id, current);
+          release(); return;
+        }
+        if (resourceFailure) {
+          await finish(resourceFailure === "agentDeleted" || resourceFailure === "projectDeleted"
+            ? { status: "skipped", reason: reasons[resourceFailure] }
+            : { status: "failed", error: reasons[resourceFailure],
+              ...(outputError && (resourceFailure === "projectUnavailable" || resourceFailure === "projectUnreachable") ? { outputError } : {}) });
+          return;
+        }
+        break;
       }
-      // Resource checks can yield to a toggle, edit, deletion or shutdown.
-      const current = await options.schedules.get(schedule.id);
-      if (!running) { await finish({ status: "failed", error: reasons.closedDuringRun }); return; }
-      if (!current || current.createdAt !== schedule.createdAt
-        || (!manual && (!current.enabled || current.updatedAt !== schedule.updatedAt))) {
-        release(); return;
-      }
-      if (!manual && !options.isWindowOpen()) {
+      if (!manual && file === undefined && !options.isWindowOpen()) {
         try { await missed(schedule, { count: 1, capped: false, first: at, last: at }, reasons.windowClosed, at); }
         finally { release(); }
         return;
       }
-      if (!manual) {
+      if (!manual && file === undefined) {
         if ((firedMinute.get(schedule.id) ?? -Infinity) >= minute(at)) { release(); return; }
         firedMinute.set(schedule.id, minute(at));
       }
-      const result = await options.runner.send(null, { agentId: schedule.agentId, projectId: schedule.projectId, text: schedule.prompt }, (event) => {
+      const result = await options.runner.send(null, { agentId: schedule.agentId, projectId: schedule.projectId, text: run.prompt }, (event) => {
         try { options.onSessionEvent?.(event); } catch { /* A renderer failure must not lose the run result. */ }
         if (event.type === "done") {
           outcome = { status: "ran", response: event.message.text.slice(0, MAX_REPLY_TEXT) };
@@ -218,10 +310,12 @@ export function createScheduler(options: {
     const current = new Map<string, SavedSchedule | undefined>();
     try {
       await loadState();
+      const schedules = await options.schedules.list();
+      for (const schedule of schedules) current.set(schedule.id, schedule);
+      if (!running) return;
+      await syncWatches(current);
       if ((lastTick !== undefined && time > lastTick) || Object.keys(skips).length) {
         const cause = launch || !options.isWindowOpen() ? reasons.windowClosed : asleep ? reasons.asleep : undefined;
-        const schedules = await options.schedules.list();
-        for (const schedule of schedules) current.set(schedule.id, schedule);
         for (const listed of schedules) {
           if (!running) return;
           if (!listed.enabled || lastTick === undefined || time <= lastTick) continue;
@@ -266,11 +360,27 @@ export function createScheduler(options: {
     timer = setTimer(() => { arm(); void runTick(); }, MINUTE - (now() % MINUTE) + 250);
   }
   return {
+    async scheduleChanged(id: string) {
+      if (!running) return;
+      await serialized(async () => {
+        await loadState();
+        const schedule = await options.schedules.get(id);
+        await syncWatch(id, schedule);
+        await saveState(new Map([[id, schedule]]));
+      });
+    },
+    // Test hook: wait for scans and their state writes without reconciling schedules.
+    async idle() {
+      await stateQueue;
+      await Promise.all([...watchers.values()].map((entry) => entry.watcher.idle()));
+      await stateQueue;
+    },
     async runNow(id: string): Promise<RunNowResult> {
       if (!running) return { ok: false, reason: "notRunning" };
       const schedule = await options.schedules.get(id);
       if (!running) return { ok: false, reason: "notRunning" };
       if (!schedule) return { ok: false, reason: "notFound" };
+      if (schedule.trigger.kind === "watch") return { ok: false, reason: "watch" };
       if (active.has(id)) return { ok: false, reason: "alreadyRunning" };
       void track(fire(schedule, now(), true));
       return { ok: true };
@@ -321,7 +431,8 @@ export function createScheduler(options: {
       const time = now();
       const next = schedule ? nextSlot(schedule, time) : undefined;
       const skip = schedule ? matchingSkip(schedule) : undefined;
-      return { running: active.has(id), ...(next === undefined ? {} : { nextRun: new Date(next).toISOString() }),
+      const watchError = watchers.get(id)?.error;
+      return { running: active.has(id), ...(watchError ? { watchError } : {}), ...(next === undefined ? {} : { nextRun: new Date(next).toISOString() }),
         ...(skip && Date.parse(skip.slot) > time ? { skippedRun: skip.slot } : {}) };
     },
     async start() {
@@ -329,10 +440,16 @@ export function createScheduler(options: {
       running = true;
       arm();
       await runTick();
+      await Promise.all([...watchers.values()].map((entry) => entry.watcher.idle()));
     },
     stop() {
       running = false;
       stopped = true;
+      for (const entry of watchers.values()) {
+        entry.watcher.stop();
+        if (entry.queue.length) void track(skipped(entry.schedule, now(), S.schedules.watch.quitDiscarded(entry.queue.length)));
+      }
+      watchers.clear();
       webhookStop.abort();
       if (timer !== undefined) clearTimer(timer);
       return Promise.allSettled([...pending]).then(() => {});

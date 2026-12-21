@@ -8,6 +8,7 @@ export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
 export const MAX_SESSION_MESSAGES = 1_000;
 export const MAX_NOTICE_TEXT = 1_000;
+export const MAX_CONTINUATION_CONTEXT = 40_000;
 export type SessionMessage = { id: string; text: string; createdAt: string } & (
   { role: "user" | "notice"; failed?: never } | { role: "agent"; failed?: true }
   | { role: "tool"; failed?: never; tool: { name: string; type: CustomTool["type"]; input?: string; status: ToolStatus; detail?: string; durationMs: number } }
@@ -17,6 +18,8 @@ export interface Session {
   projectId?: string; title: string; createdAt: string; updatedAt: string; cliSessionId?: string;
   messages: SessionMessage[];
   usage?: SessionUsage;
+  /** Immutable conversation snapshot, bounded in UTF-16 code units like message text. */
+  continuedFrom?: { sessionId: string; title: string; context: string };
 }
 export interface SessionRunSummary { started: string; durationMs?: number; failed: boolean }
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "createdAt" | "updatedAt" | "usage"> & {
@@ -26,8 +29,8 @@ export interface CachedSessionSummary { summary: SessionSummary; unansweredRunSt
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
-export interface SessionInput { agentId: string; projectId?: string; text: string }
-export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy";
+export interface SessionInput { agentId: string; projectId?: string; text: string; continueFrom?: string }
+export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy" | "continuationTooLarge";
 export type SessionEvent = { sessionId: string } & (
   { type: "started" } | { type: "delta"; text: string; replace?: true } | { type: "message"; message: SessionMessage }
   | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode }
@@ -48,6 +51,7 @@ export function cliSessionId(value: unknown): string {
 export function sessionInput(input: unknown): SessionInput {
   const raw = object(input);
   return { agentId: sessionId(raw.agentId), text: sessionText(raw.text),
+    ...(raw.continueFrom === undefined ? {} : { continueFrom: sessionId(raw.continueFrom) }),
     ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }) };
 }
 export function normalizeMessage(input: unknown): SessionMessage {
@@ -78,10 +82,18 @@ export function normalizeSession(input: unknown): Session {
   const messages = raw.messages.map(normalizeMessage);
   if (new Set(messages.map((message) => message.id)).size !== messages.length) throw new StorageError("invalid");
   const usage = normalizeUsage(raw.usage);
+  let continuedFrom: Session["continuedFrom"];
+  if (raw.continuedFrom !== undefined) {
+    const previous = object(raw.continuedFrom);
+    if (typeof previous.context !== "string" || previous.context.length > MAX_CONTINUATION_CONTEXT) throw new StorageError("invalid");
+    continuedFrom = { sessionId: sessionId(previous.sessionId),
+      title: fieldText(previous.title, { kind: "text", maxLength: 60, required: true }), context: previous.context };
+  }
   return { id: sessionId(raw.id), agentId: sessionId(raw.agentId), agentName: fieldText(raw.agentName, { kind: "text", maxLength: 200, required: true }),
     agentBackend: raw.agentBackend, title: fieldText(raw.title, { kind: "text", maxLength: 60, required: true }),
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,
     ...(usage === undefined ? {} : { usage }),
+    ...(continuedFrom === undefined ? {} : { continuedFrom }),
     ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }),
     ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }) };
 }

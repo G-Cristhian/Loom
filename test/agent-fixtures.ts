@@ -8,6 +8,7 @@ import type { SessionFileStore } from "../src/session-files.js";
 import { sessionInput } from "../src/sessions/session.js";
 import { registerSessionHandlers } from "../src/session-ipc.js";
 import fs from "node:fs/promises";
+import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from "electron";
 import { vi } from "vitest";
@@ -91,7 +92,7 @@ export function ipcFixture({ store, projects, templates, teams, workflows, workf
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const ipcMain = { handle: vi.fn((channel, handler) => { handlers.set(channel, handler); }) };
-  const window = { webContents: contents } as unknown as BrowserWindow;
+  const window = Object.assign(new EventEmitter(), { webContents: contents }) as unknown as BrowserWindow;
   const dialog = { showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })), showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })) };
   if (store) registerAgentHandlers(ipcMain, contents as unknown as WebContents, store, { window, dialog });
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects, { window, dialog });
@@ -103,7 +104,7 @@ export function ipcFixture({ store, projects, templates, teams, workflows, workf
     runNow: async () => ({ ok: false, reason: "notRunning" }),
     skipNext: async () => ({ ok: false, reason: "noUpcomingSlot" }),
     status: async () => ({ running: false }),
-  });
+  }, undefined, { window, dialog });
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };

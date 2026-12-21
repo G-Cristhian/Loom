@@ -8,8 +8,7 @@ export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): Sessi
     resolve: () => cli.resolve(),
     args: ({ model, cliSessionId }) => ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", model,
       ...(cliSessionId ? ["--resume", cliSessionId] : [])],
-    // Gemini receives instructions, including memory and custom tools, only on the first turn.
-    // Claude and Codex send current instructions on every resumed turn.
+    // Gemini retains first-turn instructions, including continuation background.
     input: (text, { prompt, cliSessionId }) => cliSessionId ? text : `<agent_instructions>\n${prompt}\n</agent_instructions>\n\n${text}`,
     parse(line) {
       const value = JSON.parse(line);

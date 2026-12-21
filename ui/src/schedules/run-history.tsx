@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { ScheduleRun } from "../../../src/schedules/schedule.js";
+import { pathName } from "../../../src/schedules/watch-pattern.js";
 import { sessionPath } from "../lib/hash-router";
 import { S } from "../../../src/strings.js";
 import { Badge } from "../components/ui/badge";
@@ -69,6 +70,7 @@ export function RunHistory({ id }: { id: string }) {
         return <RunHistoryRow key={run.id} startedAt={run.startedAt} contentClassName="form profile-disclosure-content" summary={<>
           <Badge className={status.className}>{status.label}</Badge>
           {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
+          {run.file && <span className="break-all" title={run.file}>{pathName(run.file)}</span>}
           <span className="schedule-run-preview">{preview}</span>
           {run.outputError && <span className="hint w-full break-words">{run.outputError}</span>}
           {run.webhookError && <span className="hint w-full break-words">{text.webhookError(run.webhookError)}</span>}
