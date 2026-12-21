@@ -13,7 +13,7 @@ afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: tru
 const calls: [string, unknown[]][] = [
   ["notificationsSupported", []], ["list", []], ["create", [scheduleInput()]], ["update", ["daily-review", scheduleInput()]],
   ["setEnabled", ["daily-review", false]], ["delete", ["daily-review"]], ["listRuns", ["daily-review"]],
-  ["runNow", ["daily-review"]], ["skipNext", ["daily-review", "2026-12-19T15:00:00.000Z"]], ["status", ["daily-review"]],
+  ["runNow", ["daily-review"]], ["skipNext", ["daily-review", "2026-12-19T15:00:00.000Z"]], ["status", ["daily-review"]], ["keychainAvailable", []],
 ];
 it.each(["unknown", "subframe", "missing", "destroyed"])("rejects a %s sender on every schedule channel", async (kind) => {
   const f = ipcFixture({ schedules: store });
@@ -40,7 +40,7 @@ it("validates untrusted payloads through the main process store", async () => {
     expect(await f.invoke("schedules:update", "daily-review", input)).toEqual({ ok: false, code: "invalid" });
   }
   expect(await f.invoke("schedules:setEnabled", "daily-review", "true")).toEqual({ ok: false, code: "invalid" });
-  for (const [method, args] of calls.slice(3)) expect(await f.invoke(`schedules:${method}`, "../private", ...args.slice(1))).toEqual({ ok: false, code: "invalid" });
+  for (const [method, args] of calls.slice(3, 10)) expect(await f.invoke(`schedules:${method}`, "../private", ...args.slice(1))).toEqual({ ok: false, code: "invalid" });
   expect(await store.list()).toEqual([]);
 });
 it("round trips CRUD, toggle and empty run history without exposing filesystem errors", async () => {

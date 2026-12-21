@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Calendar } from "lucide-react";
 import { S } from "../../../src/strings.js";
-import type { ScheduleInput } from "../../../src/schedules/schedule.js";
+import type { ScheduleSaveInput } from "../../../src/schedules/schedule.js";
 import { triggerSummary } from "../../../src/schedules/trigger-summary.js";
 import { compareByCreatedAtThenName } from "../../../src/saved-items.js";
 import { Button } from "../components/ui/button";
@@ -45,7 +45,7 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
       setPending((current) => { const next = { ...current }; delete next[id]; return next; });
     }
   }
-  async function save(input: ScheduleInput) {
+  async function save(input: ScheduleSaveInput) {
     const saved = isNew ? await createSchedule(input) : await updateSchedule(id, input);
     add([saved]);
     if (isNew) navigate(schedulePath(saved.id));
@@ -76,6 +76,7 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
         {!isNew && selected?.output && <div className="form">
           {selected.output.file && <Hint>{text.output.writesTo(selected.output.file)}</Hint>}
           {selected.output.notify && <Hint>{text.output.notifies}</Hint>}
+          {selected.output.webhook && <Hint>{text.webhook.sendsTo(new URL(selected.output.webhook.url).host)}</Hint>}
         </div>}
         {!isNew && selected && <ScheduleControls key={`controls-${selected.id}`} schedule={selected} />}
         {!isNew && selected && <RunHistory key={`history-${selected.id}`} id={selected.id} />}

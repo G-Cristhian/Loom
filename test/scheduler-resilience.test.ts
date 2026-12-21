@@ -22,6 +22,7 @@ function fixture(savedTick?: string) {
   const items = [saved];
   const logs: { id: string; run: ScheduleRun }[] = [];
   const schedules = {
+    webhookTarget: vi.fn<Options["schedules"]["webhookTarget"]>(async () => undefined),
     list: vi.fn<Options["schedules"]["list"]>(async () => items.map((item) => ({ ...item }))),
     get: vi.fn<Options["schedules"]["get"]>(async (id) => items.find((item) => item.id === id)),
     writeRun: vi.fn<Options["schedules"]["writeRun"]>(async (id, run) => { logs.push({ id: id as string, run }); return true; }),

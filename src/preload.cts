@@ -89,6 +89,7 @@ const bridge: LoomBridge = {
   },
   schedules: {
     notificationsSupported: () => ipcRenderer.invoke("schedules:notificationsSupported"),
+    keychainAvailable: () => ipcRenderer.invoke("schedules:keychainAvailable"),
     onOpen: (callback) => {
       const listener = (_event: unknown, id: unknown) => { if (id === null || validId(id)) callback(id); };
       ipcRenderer.on("schedules:open", listener);

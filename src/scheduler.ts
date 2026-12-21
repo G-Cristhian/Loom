@@ -10,17 +10,19 @@ import type { RunNowResult, SavedSchedule, ScheduleRun, ScheduleStatus, SkipNext
 import { MAX_MISSED_SLOTS, MINUTE, minute, scheduleSlots, type Slots } from "./schedules/slots.js";
 import { notificationBody, type ScheduleNotification, type ScheduleReply } from "./schedule-output.js";
 import { S, scheduleDateTime } from "./strings.js";
+import { sendScheduleWebhook } from "./schedule-webhook.js";
 
 export const SCHEDULE_TIMEOUT_MS = RUN_TIMEOUT_MS;
 const reasons = S.schedules.reasons;
 
 export function createScheduler(options: {
-  schedules: Pick<ScheduleFileStore, "list" | "get" | "writeRun">;
+  schedules: Pick<ScheduleFileStore, "list" | "get" | "writeRun" | "webhookTarget">;
   runner: Pick<ReturnType<typeof createSessionRunner>, "send">;
   agents: Pick<AgentFileStore, "get">; projects: Pick<ProjectFileStore, "get">;
   state: Pick<SchedulerStateStore, "get" | "set">;
   appendOutput?: (schedule: SavedSchedule, reply: ScheduleReply) => Promise<void>;
   notify?: (notification: ScheduleNotification) => void;
+  fetch?: typeof fetch;
   now?: () => number;
   setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout;
   isWindowOpen: () => boolean;
@@ -31,6 +33,7 @@ export function createScheduler(options: {
   const now = options.now ?? Date.now;
   const setTimer = options.setTimer ?? setTimeout;
   const clearTimer = options.clearTimer ?? clearTimeout;
+  const webhookStop = new AbortController();
   const active = new Set<string>();
   const pending = new Set<Promise<void>>();
   const firedMinute = new Map<string, number>();
@@ -154,11 +157,19 @@ export function createScheduler(options: {
             await options.appendOutput(schedule, { finishedAt, response: result.response! });
           } catch { result = { ...result, outputError }; }
         }
-        await write(schedule, { ...run, ...result, finishedAt, ...(sessionId ? { sessionId } : {}) });
         if (!stopped && schedule.output?.notify && result.status !== "skipped") {
           try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody(result) }); }
           catch { /* Notification failures must not change the saved run. */ }
         }
+        let webhookError: string | undefined;
+        if (result.status === "ran" && schedule.output?.webhook) {
+          try {
+            webhookError = await sendScheduleWebhook(schedule, { finishedAt, response: result.response! }, {
+              agents: options.agents, schedules: options.schedules, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,
+            });
+          } catch { webhookError = S.schedules.webhook.network; }
+        }
+        await write(schedule, { ...run, ...result, finishedAt, ...(sessionId ? { sessionId } : {}), ...(webhookError ? { webhookError } : {}) });
       } finally { release(); }
     };
     try {
@@ -322,6 +333,7 @@ export function createScheduler(options: {
     stop() {
       running = false;
       stopped = true;
+      webhookStop.abort();
       if (timer !== undefined) clearTimer(timer);
       return Promise.allSettled([...pending]).then(() => {});
     },

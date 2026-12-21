@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
 import type { SavedTemplate } from "../../../src/templates/template.js";
-import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type SavedSchedule, type ScheduleInput, type ScheduleTrigger } from "../../../src/schedules/schedule.js";
+import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT, type ScheduleView, type ScheduleSaveInput, type ScheduleTrigger } from "../../../src/schedules/schedule.js";
 import { MAX_CRON_LENGTH } from "../../../src/schedules/cron.js";
 import { normalizeSchedule } from "../../../src/schedules/schedule-validation.js";
 import { StorageError } from "../../../src/storage-result.js";
-import { notificationsSupported } from "../lib/schedule-store";
+import { notificationsSupported, scheduleKeychainAvailable } from "../lib/schedule-store";
+import { MAX_WEBHOOK_URL, webhookSecret, webhookUrl } from "../../../src/schedules/webhook.js";
 import { S } from "../../../src/strings.js";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -26,8 +27,8 @@ export interface ScheduleResources {
 }
 
 export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, onBusyChange, onDirtyChange }: {
-  initial?: SavedSchedule; resources: ScheduleResources; toggling: boolean;
-  onSave: (input: ScheduleInput) => Promise<void>; onDelete: () => Promise<void>; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void;
+  initial?: ScheduleView; resources: ScheduleResources; toggling: boolean;
+  onSave: (input: ScheduleSaveInput) => Promise<void>; onDelete: () => Promise<void>; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void;
 }) {
   const { agents, projects, templates, agentsLoading, projectsLoading, agentsError, projectsError, templatesLoading, templatesError } = resources;
   const [name, setName] = useState(initial?.name ?? "");
@@ -37,12 +38,20 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const [templateId, setTemplateId] = useState("");
   const [file, setFile] = useState(initial?.output?.file ?? "");
   const [notify, setNotify] = useState(initial?.output?.notify ?? false);
+  const [url, setUrl] = useState(initial?.output?.webhook?.url ?? "");
+  const [secret, setSecret] = useState("");
+  const [removeSecret, setRemoveSecret] = useState(false);
+  const [keychainAvailable, setKeychainAvailable] = useState<boolean>();
+  const [webhookSaveError, setWebhookSaveError] = useState<string>();
+  const hasSecret = !!initial?.output?.webhook?.hasSecret && !removeSecret;
   const [supported, setSupported] = useState<boolean>();
   const [fileError, setFileError] = useState<string>();
   useEffect(() => {
     let cancelled = false;
     void notificationsSupported().then((value) => { if (!cancelled) setSupported(value); })
       .catch(() => { if (!cancelled) setSupported(false); });
+    void scheduleKeychainAvailable().then((value) => { if (!cancelled) setKeychainAvailable(value); })
+      .catch(() => { if (!cancelled) setKeychainAvailable(false); });
     return () => { cancelled = true; };
   }, []);
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
@@ -52,7 +61,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const [expression, setExpression] = useState(initial?.trigger.kind === "cron" ? initial.trigger.expression : "0 9 * * *");
   const [saved, setSaved] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const draft = { name, agentId, projectId, prompt, enabled, file, notify,
+  const draft = { name, agentId, projectId, prompt, enabled, file, notify, url, secret, removeSecret,
     trigger: kind === "interval" ? { kind, every, unit } : { kind, expression } };
   const [baseline, setBaseline] = useState(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
@@ -70,25 +79,48 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
   const projectDeleted = !!projectId && !projectsLoading && !projectsError && !project;
   const preview = useMemo(() => cronPreview(expression), [expression]);
   const trigger: ScheduleTrigger = kind === "interval" ? { kind, every: Number(every), unit } : { kind, expression };
-  let input: ScheduleInput | undefined;
+  let input: ScheduleSaveInput | undefined;
+  let urlError: string | undefined;
+  let secretError: string | undefined;
+  let checkedUrl: string | undefined;
+  let checkedSecret: string | undefined;
+  try { checkedUrl = webhookUrl(url); } catch { urlError = text.webhook.invalidUrl; }
+  if (url && secret) {
+    try { checkedSecret = webhookSecret(secret); } catch { secretError = text.webhook.invalidSecret; }
+  }
   try { input = normalizeSchedule({ name, agentId, ...(projectId ? { projectId } : {}), prompt, enabled, trigger }); }
   catch { /* Invalid drafts stay editable and cannot be submitted. */ }
   if (input) {
     const outputFile = project?.localPath ? file.trim() : "";
-    if (outputFile || notify) input.output = { ...(outputFile ? { file: outputFile } : {}), ...(notify ? { notify: true } : {}) };
+    if (outputFile || notify || checkedUrl) input.output = { ...(outputFile ? { file: outputFile } : {}), ...(notify ? { notify: true } : {}),
+      ...(checkedUrl ? { webhook: { url: checkedUrl, ...(checkedSecret ? { secret: checkedSecret } : removeSecret ? { secret: null } : {}) } } : {}) };
   }
   const valid = !!input && !!agent && (!projectId || !!project) && !agentsLoading && !projectsLoading
-    && !agentsError && !projectsError && (kind !== "cron" || preview !== null);
-  const { submit, saving, error } = useFormSubmit(async (input: ScheduleInput) => {
+    && !agentsError && !projectsError && (kind !== "cron" || preview !== null) && !urlError && !secretError
+    && (!secret || !url || keychainAvailable === true);
+  const { submit, saving, error } = useFormSubmit(async (input: ScheduleSaveInput) => {
     setFileError(undefined);
+    setWebhookSaveError(undefined);
     try { await onSave(input); }
     catch (error) {
-      if (error instanceof StorageError && error.field === "output.file") setFileError(text.output.invalidFile);
+      if (error instanceof StorageError) {
+        const messages: Record<string, string> = {
+          "output.file": text.output.invalidFile,
+          "output.webhook.url": text.webhook.invalidUrl,
+          "output.webhook.secret": text.webhook.invalidSecret,
+          keychain: text.webhook.keychainSaveError,
+        };
+        const message = messages[error.code === "keychain" ? error.code : error.field ?? ""];
+        if (error.field === "output.file") setFileError(message);
+        else setWebhookSaveError(message);
+        if (error.code === "keychain") throw new StorageError("storage");
+      }
       throw error;
     }
     setName(input.name);
     if (input.trigger.kind === "cron") setExpression(input.trigger.expression);
-    setBaseline({ ...draft, name: input.name,
+    setSecret(""); setRemoveSecret(false);
+    setBaseline({ ...draft, secret: "", removeSecret: false, name: input.name,
       trigger: input.trigger.kind === "interval" ? { ...input.trigger, every: String(input.trigger.every) } : input.trigger });
     if (input.trigger.kind === "interval") setEvery(String(input.trigger.every));
     setSaved(true);
@@ -161,6 +193,22 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
             <Switch checked={notify} disabled={!supported} onChange={(event) => setNotify(event.target.checked)} />
           </Field>
           {supported === false && <Hint>{text.output.unsupported}</Hint>}
+          <Field label={text.webhook.url} hint={text.webhook.hint} error={urlError}>
+            <Input value={url} maxLength={MAX_WEBHOOK_URL} onChange={(event) => {
+              setUrl(event.target.value); setWebhookSaveError(undefined);
+              if (!event.target.value) { setSecret(""); setRemoveSecret(false); }
+            }} />
+          </Field>
+          <Field label={text.webhook.secret} hint={url ? text.webhook.secretHint : text.webhook.urlRequired} error={secretError}>
+            <Input type="password" autoComplete="new-password" value={secret} disabled={!url || keychainAvailable !== true}
+              placeholder={hasSecret ? text.webhook.savedSecret : undefined}
+              onChange={(event) => { setSecret(event.target.value); setWebhookSaveError(undefined); }} />
+          </Field>
+          {hasSecret && <Button type="button" variant="ghost" disabled={!url} onClick={() => {
+            setSecret(""); setRemoveSecret(true); setSaved(false); setWebhookSaveError(undefined);
+          }}>{text.webhook.removeSecret}</Button>}
+          {keychainAvailable === false && <Hint>{text.webhook.unavailable}</Hint>}
+          {webhookSaveError && <Hint error>{webhookSaveError}</Hint>}
         </fieldset>
         <Field label={text.form.enabled} hint={text.form.enabledHint}>
           <Switch checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />

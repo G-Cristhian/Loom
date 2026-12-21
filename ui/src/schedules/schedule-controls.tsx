@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { SavedSchedule, ScheduleStatus } from "../../../src/schedules/schedule.js";
+import type { ScheduleView, ScheduleStatus } from "../../../src/schedules/schedule.js";
 import { S } from "../../../src/strings.js";
 import { Button } from "../components/ui/button";
 import { Hint, RetryHint } from "../shared";
 import { onScheduleRunsChanged, onScheduleStatusChanged, runScheduleNow, scheduleStatus, skipNextScheduleRun } from "../lib/schedule-store";
 
 const text = S.schedules.controls;
-export function ScheduleControls({ schedule }: { schedule: SavedSchedule }) {
+export function ScheduleControls({ schedule }: { schedule: ScheduleView }) {
   const { id, updatedAt, enabled } = schedule;
   const [status, setStatus] = useState<ScheduleStatus>();
   const [statusError, setStatusError] = useState(false);

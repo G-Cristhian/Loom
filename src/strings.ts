@@ -113,6 +113,22 @@ export const S = {
       pause: (position: number) => `Step ${position} pause for review`, save: "Save workflow", delete: "Delete workflow" },
   },
   schedules: {
+    webhook: {
+      urlRequired: "Enter a webhook URL before adding a secret.",
+      url: "Webhook URL", secret: "Secret", savedSecret: "Secret saved", removeSecret: "Remove secret",
+      hint: "Sends the schedule name, agent name, prompt, full response and completion time as JSON when a run succeeds. Leave blank to turn off.",
+      secretHint: "Optional. Sent as the X-Loom-Secret header.",
+      unavailable: "The system keychain is unavailable. You can save a webhook URL without a secret.",
+      invalidUrl: "Use an HTTPS URL with at most 2,000 characters, no username or password, and no whitespace or control characters.",
+      invalidSecret: "Use 1 to 512 characters after trimming, with no control characters or line breaks and only characters accepted in an HTTP header.",
+      keychainSaveError: "Couldn't save the secret in the system keychain. Try again.",
+      sendsTo: (host: string) => `Webhook to ${host}`,
+      http: (status: number) => `HTTP ${status}`,
+      redirect: (status: number) => `HTTP ${status}: redirect not followed`,
+      timeout: "Timed out", stopped: "Stopped", invalid: "Invalid webhook URL",
+      missing: "Secret missing, enter it again", keychainReadError: "Couldn't read the secret from the system keychain",
+      network: "Network error", dns: "Host not found", refused: "Connection refused", certificate: "Certificate error",
+    },
     output: {
       title: "Output", file: "Write to file", placeholder: "notes/schedule-log.md",
       fileHint: "Relative to the project folder. Leave blank to turn off.",
@@ -179,7 +195,8 @@ export const S = {
       enabledHint: "Disabled schedules won't fire until turned on.", save: "Save schedule", delete: "Delete schedule",
     },
     history: {
-      outputError: "Output error", manual: "Manual", openSession: "Open session",
+      outputError: "Output error", webhookError: (error?: string) => error ? `Webhook failed: ${error}` : "Webhook failed",
+      manual: "Manual", openSession: "Open session",
       title: "Run history", count: (count: number) => `Run history (${count})`, prompt: "Prompt", response: "Response",
       reason: "Skip reason", error: "Error", empty: "No runs yet. This schedule hasn't fired, or was just created.",
       loading: "Loading run history...", loadError: "Run history could not be loaded.",
