@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SavedAgent } from "../../src/agents/agent";
-import type { VersionChange, VersionDetail, VersionEntry, VersionList } from "../../src/agents/agent-versions";
+import { versionEqual, versionState, type VersionChange, type VersionDetail, type VersionEntry, type VersionList } from "../../src/agents/agent-versions";
 import { S } from "../../src/strings";
 import { request } from "./lib/bridge-request";
 import { Badge } from "./components/ui/badge";
@@ -10,7 +10,7 @@ import { ConfirmDialog } from "./delete-confirmation";
 import { Hint } from "./shared";
 
 const text = S.agents.versions;
-const date = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const entrySummary = (entry: VersionEntry) => entry.restoredFrom ? text.restoredFrom(text.date(entry.restoredFrom)) : entry.summary;
 
 function Change({ change }: { change: VersionChange }) {
   const rows = Array.isArray(change.diff) ? change.diff : undefined;
@@ -31,8 +31,8 @@ function Change({ change }: { change: VersionChange }) {
   </li>;
 }
 
-function VersionDialog({ id, entry, latest, onClose, onRestored, onReturnFocus }: {
-  id: string; entry: VersionEntry; latest: boolean; onClose: () => void; onRestored: (agent: SavedAgent) => void; onReturnFocus: () => void;
+function VersionDialog({ id, entry, latest, onClose, onRestored, onRestoreStart, onReturnFocus }: {
+  id: string; entry: VersionEntry; latest: boolean; onClose: () => void; onRestored: (agent: SavedAgent) => void; onRestoreStart: () => void; onReturnFocus: () => void;
 }) {
   const [detail, setDetail] = useState<VersionDetail>();
   const [loadError, setLoadError] = useState(false);
@@ -52,7 +52,7 @@ function VersionDialog({ id, entry, latest, onClose, onRestored, onReturnFocus }
   }, [id, entry.file, retry]);
   async function restore() {
     if (busy) return;
-    setBusy(true); setRestoreError(false);
+    setBusy(true); setRestoreError(false); onRestoreStart();
     try {
       const saved = await request(() => window.loom.agents.restore(id, entry.file));
       if (mounted.current) onRestored(saved);
@@ -62,12 +62,12 @@ function VersionDialog({ id, entry, latest, onClose, onRestored, onReturnFocus }
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl" onCloseAutoFocus={(event) => { event.preventDefault(); onReturnFocus(); }}>
       <DialogHeader><DialogTitle>{text.changesTitle}</DialogTitle>
-        <DialogDescription>{date(entry.savedAt)}{": "}{entry.summary}</DialogDescription>
+        <DialogDescription>{text.datedSummary(text.date(entry.savedAt), entrySummary(entry))}</DialogDescription>
       </DialogHeader>
       {loadError ? <div><Hint error>{text.detailError}</Hint><Button variant="outline" onClick={() => setRetry((value) => value + 1)}>{text.retry}</Button></div>
         : !detail ? <p role="status">{text.detailLoading}</p>
           : detail.changes.length ? <ul className="space-y-5">{detail.changes.map((change, index) => <Change key={index} change={change} />)}</ul>
-            : <Hint>{text.noPrevious}</Hint>}
+            : <Hint>{detail.comparison === "first" ? text.noPrevious : detail.comparison === "unavailable" ? text.earlierUnavailable : text.unchanged}</Hint>}
       <DialogFooter>
         <DialogClose asChild><Button variant="outline" disabled={busy}>{text.close}</Button></DialogClose>
         {!latest && detail && <Button disabled={busy} onClick={() => { setRestoreError(false); setConfirm(true); }}>{text.restore}</Button>}
@@ -84,42 +84,56 @@ export function AgentVersionHistory({ agent, onSaved }: { agent: SavedAgent; onS
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState<VersionEntry>();
-  const [restored, setRestored] = useState(false);
+  const [status, setStatus] = useState<{ message: string; key: number }>();
+  const announcement = useRef(0);
+  const pendingStatus = useRef<string | undefined>(undefined);
+  const focusRestored = useRef(false);
+  const newestButton = useRef<HTMLButtonElement | null>(null);
   const selectedButton = useRef<HTMLButtonElement | null>(null);
   const summary = useRef<HTMLElement | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setError(false); setList(undefined);
+    setError(false); setList(undefined); setStatus(undefined);
+    const message = pendingStatus.current; pendingStatus.current = undefined;
     void request(() => window.loom.agents.versions(agent.id)).then((value) => {
-      if (!cancelled) setList(value);
+      if (!cancelled) {
+        setList(value);
+        if (message) setStatus({ message, key: ++announcement.current });
+      }
     }).catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
-  }, [agent.id, agent.updatedAt, retry]);
+  }, [agent, retry]);
+  useEffect(() => {
+    if (list && focusRestored.current) (newestButton.current ?? summary.current)?.focus();
+  }, [list]);
   return <section className="panel p-4">
-    <p role="status" aria-live="polite">{restored ? text.restored : ""}</p>
+    <p role="status" aria-live="polite">{status && <span key={status.key}>{status.message}</span>}</p>
     <details>
       <summary ref={summary} className="cursor-pointer font-medium">{list ? text.count(list.versions.length) : text.title}</summary>
       {error ? <div><Hint error>{text.loadError}</Hint><Button variant="outline" onClick={() => setRetry((value) => value + 1)}>{text.retry}</Button></div>
         : !list ? <p role="status">{text.loading}</p> : <>
           {list.skipped > 0 && <Hint>{text.skipped(list.skipped)}</Hint>}
           {!list.versions.length && <Hint>{text.empty}</Hint>}
-          <ul>{list.versions.map((entry) => <li key={entry.file} className="tool-row">
-            <button className="flex w-full flex-wrap items-center gap-2 rounded-sm text-left focus-visible:outline-2" onClick={(event) => {
-              selectedButton.current = event.currentTarget; setSelected(entry);
+          <ul>{list.versions.map((entry, index) => <li key={entry.file} className="tool-row">
+            <button ref={index === 0 ? newestButton : undefined} className="flex w-full flex-wrap items-center gap-2 rounded-sm text-left focus-visible:outline-2" onClick={(event) => {
+              focusRestored.current = false; selectedButton.current = event.currentTarget; setSelected(entry);
             }}>
-              <time dateTime={entry.savedAt}>{date(entry.savedAt)}</time>
-              <span className="grow">{entry.summary}</span>
+              <time dateTime={entry.savedAt}>{text.date(entry.savedAt)}</time>
+              <span className="grow">{entrySummary(entry)}</span>
               {entry.reason !== "save" && <Badge>{text.reasons[entry.reason]}</Badge>}
             </button>
           </li>)}</ul>
         </>}
     </details>
     {selected && <VersionDialog key={selected.file} id={agent.id} entry={selected} latest={!list || list.versions[0]?.file === selected.file}
+      onRestoreStart={() => { setStatus(undefined); pendingStatus.current = undefined; }}
       onClose={() => setSelected(undefined)} onReturnFocus={() => {
-        if (selectedButton.current?.isConnected) selectedButton.current.focus();
+        if (focusRestored.current) (newestButton.current ?? summary.current)?.focus();
+        else if (selectedButton.current?.isConnected) selectedButton.current.focus();
         else summary.current?.focus();
       }} onRestored={(saved) => {
-        setSelected(undefined); setRestored(true); setRetry((value) => value + 1); onSaved(saved);
+        pendingStatus.current = versionEqual(versionState(agent), versionState(saved)) ? text.alreadyInUse : text.restored;
+        focusRestored.current = true; setSelected(undefined); onSaved(saved);
       }} />}
   </section>;
 }

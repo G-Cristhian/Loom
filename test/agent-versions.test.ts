@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { versionChanges, versionEqual, versionState, versionSummary, type VersionState } from "../src/agents/agent-versions.js";
+import { sameShape } from "../src/agents/agent-validation.js";
 import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
 import { S } from "../src/strings.js";
 import { savedAgent } from "./agent-fixtures.js";
@@ -10,7 +11,9 @@ const text = S.agents.versions;
 it("ignores object key order and reports no changes for equal settings", () => {
   const a = state(), b = state();
   b.agent.identity = { role: a.agent.identity.role, color: a.agent.identity.color, name: a.agent.identity.name };
+  expect(sameShape).toBe(versionEqual);
   expect(versionEqual(a, b)).toBe(true);
+  expect(versionEqual([], Array(1))).toBe(false);
   expect(versionChanges(a, b)).toEqual([]);
   expect(versionSummary([])).toBe(text.unchanged);
 });
@@ -114,5 +117,5 @@ it("uses special summaries for first, before and restored versions", () => {
   expect(versionSummary([], { reason: "import" }, true)).toBe(text.first);
   expect(versionSummary([], { reason: "before" }, true)).toBe(text.beforeHistory);
   const restoredFrom = "2026-01-02T03:04:00.000Z";
-  expect(versionSummary([], { reason: "restore", restoredFrom }, true)).toBe(text.restoredFrom(new Date(restoredFrom).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })));
+  expect(versionSummary([], { reason: "restore", restoredFrom }, true)).toBe(text.restoredFrom(text.date(restoredFrom)));
 });

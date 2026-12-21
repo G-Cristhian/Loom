@@ -1,5 +1,6 @@
+import { S } from "./strings.js";
 import { AgentVersionFiles } from "./agent-version-files.js";
-import { versionState, type VersionDetail, type VersionList } from "./agents/agent-versions.js";
+import { versionEqual, versionState, type VersionDetail, type VersionList } from "./agents/agent-versions.js";
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { join, sep } from "node:path";
@@ -53,6 +54,13 @@ export class AgentFileStore extends SafeDirectory {
 
   async initialize(): Promise<void> {
     await this.initializeDirectory(this.agentsDirectory);
+    try {
+      const agents = await fs.readdir(this.agentsDirectory, { withFileTypes: true });
+      await Promise.allSettled(agents.filter((entry) => entry.isDirectory() && validSlugId(entry.name)).map(async (entry) => {
+        const versions = join(this.folder(entry.name), "versions");
+        if ((await this.stat(versions))?.isDirectory()) await this.sweepTemp(versions);
+      }));
+    } catch { /* Retry interrupted history cleanup on the next startup. */ }
   }
 
   private folder(id: string): string {
@@ -293,8 +301,10 @@ export class AgentFileStore extends SafeDirectory {
         await Promise.all(AGENT_FILES.map((name) => this.stat(join(this.folder(id), name)))), agent.createdAt,
       );
     } catch { updatedAt = new Date().toISOString(); }
-    await this.history.recordSave(id, previous ? versionState(previous) : undefined, versionState(agent),
-      restore ? "restore" : transfer ? "import" : "save", restore?.restoredFrom);
+    try {
+      await this.history.recordSave(id, previous ? versionState(previous) : undefined, versionState(agent),
+        restore ? "restore" : transfer ? "import" : "save", restore?.restoredFrom);
+    } catch { console.warn(S.agents.versions.recordError); }
     return this.metadata(agent, updatedAt);
   }
 
@@ -312,8 +322,12 @@ export class AgentFileStore extends SafeDirectory {
       // detail validates both selectors before any settings or history writes.
       const current = await this.readAgent(id as string);
       if (!current) throw new StorageError("invalid");
+      // Strict update validation needs createdAt and hasApiKey from the current agent, not the snapshot.
+      const input = { ...agentDraft(version.agent), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey };
+      if (!validAgentInput(input)) throw new StorageError("invalid");
+      if (versionEqual(versionState(current), { agent: version.agent, contextFiles: version.contextFiles })) return current;
       await this.history.preserveCurrent(current.id, versionState(current));
-      return this.saveQueued({ ...agentDraft(version.agent), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey },
+      return this.saveQueued(input,
         undefined, undefined, { restoredFrom: version.savedAt, contextFiles: version.contextFiles });
     });
   }
@@ -328,7 +342,9 @@ export class AgentFileStore extends SafeDirectory {
       const written = await this.replaceFiles(this.agentsDirectory, this.folder(id), {
         "agent.json": json({ contextFiles, ...(saved.imported ? { imported: true } : {}) }),
       });
-      await this.history.recordSave(id, versionState(saved), versionState({ ...saved, contextFiles }), "save");
+      try {
+        await this.history.recordSave(id, versionState(saved), versionState({ ...saved, contextFiles }), "save");
+      } catch { console.warn(S.agents.versions.recordError); }
       return { ...saved, contextFiles, updatedAt: written ? new Date().toISOString() : saved.updatedAt };
     });
   }

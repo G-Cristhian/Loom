@@ -98,7 +98,8 @@ it("prunes the oldest past 50 with ordered timestamps under a fixed and backward
   expect(new Set(list.map((entry) => entry.savedAt)).size).toBe(50);
   await expect(fs.stat(join(folder(), first.file))).rejects.toMatchObject({ code: "ENOENT" });
   expect((await store.version("ada", list[49].file)).version.agent.identity.role).toBe("Role 2");
-  expect(list[49].summary).toBe(S.agents.versions.first);
+  expect(list[49].summary).toBe(S.agents.versions.oldestKept);
+  expect((await store.version("ada", list[49].file)).comparison).toBe("unavailable");
 }, 15_000);
 
 it("deletes versions with the agent", async () => {
@@ -123,7 +124,7 @@ it("skips and counts malformed, unreadable, linked and non-file entries, compari
     return read(...args);
   });
   const list = await store.versions(agent.id);
-  expect(list.skipped).toBe(5); expect(list.versions).toHaveLength(2);
+  expect(list.skipped).toBe(4); expect(list.versions).toHaveLength(2);
   const latest = await store.version(agent.id, list.versions[0].file);
   expect(latest.changes).toMatchObject([{ field: "skills", kind: "added", after: S.skills.names.testing }]);
   expect(latest.changes).toHaveLength(1);
@@ -132,7 +133,7 @@ it("skips and counts malformed, unreadable, linked and non-file entries, compari
 it.each([
   { version: 2 }, { savedAt: "not a date" }, { savedAt: "2020-01-01T00:00:00.000Z" }, { reason: "other" },
   { restoredFrom: "2020-01-01T00:00:00.000Z" }, { contextFiles: ["relative"] }, { contextFiles: null },
-  { hasApiKey: true }, { agent: { ...draft(), hasApiKey: true } },
+  { hasApiKey: true }, { agent: { ...draft(), id: "ada" } },
 ])("skips invalid snapshot shapes: %j", async (patch) => {
   await store.save(draft()); const [entry] = await entries();
   const path = join(folder(), entry.file); const original = JSON.parse(await fs.readFile(path, "utf8"));
@@ -167,14 +168,110 @@ it("holds the agent queue until the version is committed", async () => {
   await saving; expect((await listing).versions).toHaveLength(1);
 });
 
-it("does not roll back a committed key when writing history fails and cleans staged versions", async () => {
+it("succeeds with committed settings and key when history fails, without adding a version", async () => {
   const agent = await store.save(draft(), "old-key"); const rename = fs.rename;
+  const before = await entries(); const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
     if (String(to).includes("/versions/")) throw new Error("History disk failure");
     return rename(from, to);
   });
-  await expect(store.save({ ...agentInput(agent), skills: ["debug"] }, "new-key")).rejects.toThrow("History disk failure");
+  await expect(store.save({ ...agentInput(agent), skills: ["debug"] }, "new-key")).resolves.toMatchObject({ skills: ["debug"], hasApiKey: true });
+  expect(await entries()).toEqual(before); expect(warn).toHaveBeenCalledWith(S.agents.versions.recordError);
   expect(await keychain.get(agent.id)).toBe("new-key");
   expect(await store.get(agent.id)).toMatchObject({ skills: ["debug"], hasApiKey: true });
   expect((await fs.readdir(folder())).some((file) => file.startsWith(".tmp-"))).toBe(false);
+});
+
+it("succeeds with committed context paths when history fails, without adding a version", async () => {
+  const agent = await store.save(draft()); const before = await entries(); const rename = fs.rename;
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+    if (String(to).includes("/versions/")) throw new Error("History disk failure");
+    return rename(from, to);
+  });
+  const contextFiles = [join(root, "pinned")];
+  await expect(store.updateContextFiles(agent.id, async () => contextFiles)).resolves.toMatchObject({ contextFiles });
+  expect(await store.get(agent.id)).toMatchObject({ contextFiles });
+  expect(await entries()).toEqual(before); expect(warn).toHaveBeenCalledWith(S.agents.versions.recordError);
+  expect((await fs.readdir(folder())).some((file) => file.startsWith(".tmp-"))).toBe(false);
+});
+
+it("loads retired models and restores their replacement through strict save validation", async () => {
+  const agent = await store.save(draft()); const [first] = await entries();
+  const path = join(folder(), first.file); const old = JSON.parse(await fs.readFile(path, "utf8"));
+  old.agent.backend.model = "claude-sonnet-4"; await fs.writeFile(path, JSON.stringify(old));
+  expect((await store.versions(agent.id)).skipped).toBe(0);
+  expect((await store.version(agent.id, first.file)).version.agent.backend.model).toBe("claude-sonnet-5-5");
+  await expect(store.save(old.agent)).rejects.toMatchObject({ code: "invalid" });
+  await store.save({ ...agentInput(agent), skills: ["debug"] });
+  expect(await store.restore(agent.id, first.file)).toMatchObject({ backend: { model: "claude-sonnet-5-5" }, skills: [] });
+  expect((await snapshots())[0].version.agent.backend.model).toBe("claude-sonnet-5-5");
+});
+
+it("loads versions missing a newer field using the agent loader defaults", async () => {
+  const agent = await store.save(draft()); const [first] = await entries();
+  const path = join(folder(), first.file); const old = JSON.parse(await fs.readFile(path, "utf8"));
+  delete old.agent.tools.web; await fs.writeFile(path, JSON.stringify(old));
+  expect((await store.versions(agent.id)).skipped).toBe(0);
+  expect((await store.version(agent.id, first.file)).version.agent.tools.web).toEqual({ enabled: false });
+  await expect(store.save(old.agent)).rejects.toMatchObject({ code: "invalid" });
+});
+
+it("still rejects a recovered version that fails normal save validation before restoring", async () => {
+  const agent = await store.save(draft()); const [first] = await entries();
+  const path = join(folder(), first.file); const old = JSON.parse(await fs.readFile(path, "utf8"));
+  old.agent.tools.files = { enabled: true, directory: "" }; await fs.writeFile(path, JSON.stringify(old));
+  expect((await store.versions(agent.id)).skipped).toBe(0);
+  await expect(store.restore(agent.id, first.file)).rejects.toMatchObject({ code: "invalid" });
+  expect(await store.get(agent.id)).toMatchObject(agentInput(agent));
+  expect(await entries()).toHaveLength(1);
+});
+
+it("sweeps interrupted version temp files on startup without touching versions or following links", async () => {
+  await store.save(draft()); await store.save(draft("Grace"));
+  const before = await entries();
+  const outside = join(root, "outside"); await fs.mkdir(outside);
+  await fs.writeFile(join(outside, ".tmp-keep"), "keep");
+  await fs.writeFile(join(folder(), ".tmp-interrupted"), "partial version");
+  await fs.rm(folder("grace"), { recursive: true }); await fs.symlink(outside, folder("grace"), "dir");
+  await store.initialize();
+  expect(await fs.readdir(folder())).toEqual(before.map((entry) => entry.file));
+  expect(await fs.readFile(join(outside, ".tmp-keep"), "utf8")).toBe("keep");
+});
+
+it("does not block startup when a version temp sweep fails", async () => {
+  await store.save(draft()); await fs.writeFile(join(folder(), ".tmp-interrupted"), "partial version");
+  vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("Cleanup unavailable"));
+  await expect(store.initialize()).resolves.toBeUndefined();
+  expect(await entries()).toHaveLength(1);
+});
+
+it("ignores stray files without counting them as unreadable versions", async () => {
+  await store.save(draft()); const before = await store.versions("ada");
+  for (const file of ["notes.txt", "broken.json", ".tmp-interrupted", "2020-01-01.json"]) {
+    await fs.writeFile(join(folder(), file), "not a version");
+  }
+  expect(await store.versions("ada")).toEqual(before);
+});
+
+it("does not call a readable version the first when an earlier version cannot be read", async () => {
+  const agent = await store.save(draft()); const [first] = await entries();
+  await store.save({ ...agentInput(agent), skills: ["debug"] });
+  await fs.writeFile(join(folder(), first.file), "invalid json");
+  const [oldest] = await entries();
+  expect(oldest.summary).toBe(S.agents.versions.oldestKept);
+  expect((await store.version("ada", oldest.file)).comparison).toBe("unavailable");
+});
+
+it("does not rewrite settings or history for an identical restore after recovery reorders fields", async () => {
+  const agent = await store.save(draft()); const [entry] = await entries();
+  const path = join(root, "agents", agent.id, "memory", "config.json");
+  const date = new Date("2020-01-01T00:00:00.000Z"); await fs.utimes(path, date, date);
+  const original = await fs.readFile(path, "utf8"); const before = await fs.stat(path);
+  const current = await store.get(agent.id);
+  const rename = vi.spyOn(fs, "rename");
+  expect(await store.restore(agent.id, entry.file)).toEqual(current);
+  expect(rename).not.toHaveBeenCalled();
+  expect(await fs.readFile(path, "utf8")).toBe(original); expect((await fs.stat(path)).mtimeMs).toBe(before.mtimeMs);
+  expect(await entries()).toEqual([entry]);
 });

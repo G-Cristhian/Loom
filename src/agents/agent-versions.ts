@@ -20,9 +20,9 @@ export interface VersionChange {
   count?: number;
   diff?: LineDiff;
 }
-export interface VersionEntry { file: string; savedAt: string; reason: VersionReason; summary: string }
+export interface VersionEntry { file: string; savedAt: string; reason: VersionReason; summary: string; restoredFrom?: string }
 export interface VersionList { versions: VersionEntry[]; skipped: number }
-export interface VersionDetail { file: string; version: AgentVersion; changes: VersionChange[] }
+export interface VersionDetail { file: string; version: AgentVersion; changes: VersionChange[]; comparison: "first" | "unavailable" | "previous" }
 
 export function versionState(agent: AgentDraft & { contextFiles: string[] }): VersionState {
   return { agent: agentDraft(agent), contextFiles: agent.contextFiles };
@@ -33,6 +33,7 @@ export function versionEqual(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
   if (Array.isArray(left) !== Array.isArray(right)) return false;
+  if (Array.isArray(left) && Array.isArray(right) && left.length !== right.length) return false;
   const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
   return Object.keys(a).length === Object.keys(b).length
     && Object.keys(a).every((key) => Object.hasOwn(b, key) && versionEqual(a[key], b[key]));
@@ -89,7 +90,7 @@ export function versionChanges(older: VersionState, newer: VersionState, include
 
 export function versionSummary(changes: VersionChange[], version?: Pick<AgentVersion, "reason" | "restoredFrom">, first = false): string {
   if (version?.reason === "before") return text.beforeHistory;
-  if (version?.reason === "restore" && version.restoredFrom) return text.restoredFrom(new Date(version.restoredFrom).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
+  if (version?.reason === "restore" && version.restoredFrom) return text.restoredFrom(text.date(version.restoredFrom));
   if (first) return text.first;
   if (!changes.length) return text.unchanged;
   const phrases = changes.map((change) => text.change[change.kind](change.count
@@ -100,5 +101,5 @@ export function versionSummary(changes: VersionChange[], version?: Pick<AgentVer
   const result = summary();
   if (result.length <= 80) return result;
   const suffix = count < phrases.length ? text.more(phrases.length - count) : ".";
-  return phrases[0].slice(0, 77 - suffix.length).trimEnd() + "..." + suffix;
+  return text.truncate(phrases[0].slice(0, 77 - suffix.length).trimEnd()) + suffix;
 }

@@ -1,3 +1,5 @@
+import { versionEqual as sameShape } from "./agent-versions.js";
+export { versionEqual as sameShape } from "./agent-versions.js";
 import { hasControlCharacters, nameSlug, validSlugId } from "../text-validation.js";
 import { isAbsolute } from "node:path";
 import { recoverCustomTools } from "../tools/custom-tool.js";
@@ -62,17 +64,6 @@ export function recoverAgent(value: unknown): Agent | null {
 
 export function agentSlug(name: string): string {
   return nameSlug(name, "agent");
-}
-
-function sameShape(value: unknown, expected: unknown): boolean {
-  if (value === expected) return true;
-  if (!value || !expected || typeof value !== "object" || typeof expected !== "object") return false;
-  if (Array.isArray(value) !== Array.isArray(expected)) return false;
-  if (Array.isArray(value) && Array.isArray(expected) && value.length !== expected.length) return false;
-  const actual = value as Record<string, unknown>;
-  const canonical = expected as Record<string, unknown>;
-  return Object.keys(actual).length === Object.keys(canonical).length
-    && Object.keys(canonical).every((key) => Object.hasOwn(actual, key) && sameShape(actual[key], canonical[key]));
 }
 
 /** Reads recover partial data; saves must already match the complete, supported shape. */

@@ -1,10 +1,12 @@
 import fs from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { SafeDirectory, TEMP_PREFIX, json } from "./safe-directory.js";
+import { SafeDirectory, json } from "./safe-directory.js";
+import { S } from "./strings.js";
 import { StorageError } from "./storage-result.js";
 import { validSlugId } from "./text-validation.js";
-import { record, validAgentInput } from "./agents/agent-validation.js";
+import { record, recoverAgent } from "./agents/agent-validation.js";
+import { agentDraft } from "./agents/agent.js";
 import { validateContextFiles } from "./context-files.js";
 import { versionChanges, versionEqual, versionSummary, type AgentVersion, type VersionDetail, type VersionList, type VersionReason, type VersionState } from "./agents/agent-versions.js";
 
@@ -22,9 +24,11 @@ function parseVersion(raw: unknown, file: string): AgentVersion {
     || value.version !== 1 || !validDate(value.savedAt) || !["save", "restore", "import", "before"].includes(value.reason as string)
     || (value.reason === "restore" && !validDate(value.restoredFrom))
     || !file.startsWith(value.savedAt.replaceAll(":", "-") + "-")
-    || !validAgentInput(value.agent) || Object.hasOwn(value.agent, "id") || !Array.isArray(value.contextFiles)) throw new StorageError("invalid");
+    || Object.hasOwn(record(value.agent), "id") || !Array.isArray(value.contextFiles)) throw new StorageError("invalid");
   validateContextFiles(value.contextFiles);
-  return value as unknown as AgentVersion;
+  const recovered = recoverAgent({ ...record(value.agent), id: "agent" });
+  if (!recovered) throw new StorageError("invalid");
+  return { ...value, agent: agentDraft(recovered) } as unknown as AgentVersion;
 }
 
 type StoredVersion = { file: string; version: AgentVersion };
@@ -37,39 +41,40 @@ export class AgentVersionFiles extends SafeDirectory {
     return join(agent, "versions");
   }
 
-  private async read(id: unknown, latestOnly = false): Promise<{ versions: StoredVersion[]; skipped: number }> {
+  private async read(id: unknown, latestOnly = false): Promise<{ versions: StoredVersion[]; skipped: number; firstKnown: boolean }> {
     const directory = await this.directory(id);
     const info = await this.stat(directory);
-    if (!info) return { versions: [], skipped: 0 };
+    if (!info) return { versions: [], skipped: 0, firstKnown: true };
     if (!info.isDirectory()) throw new StorageError("storage");
-    const files = (await fs.readdir(directory)).filter((file) => !file.startsWith(TEMP_PREFIX));
+    const files = (await fs.readdir(directory)).filter(validVersionFile);
     const versions: StoredVersion[] = [];
     let skipped = 0;
     const ordered = files.sort();
     for (const file of latestOnly ? ordered.reverse() : ordered) {
       try {
-        if (!validVersionFile(file)) throw new StorageError("invalid");
         const version = await this.readJson(join(directory, file), (raw) => parseVersion(raw, file));
         versions.push({ file, version });
         if (latestOnly) break;
       } catch { skipped++; }
     }
-    return { versions, skipped };
+    // At capacity the unchanged file format cannot distinguish a full history from a pruned one.
+    return { versions, skipped, firstKnown: files.length < VERSION_LIMIT && skipped === 0 };
   }
 
   async list(id: unknown): Promise<VersionList> {
-    const { versions, skipped } = await this.read(id);
-    return { skipped, versions: versions.map(({ file, version }, index) => ({ file, savedAt: version.savedAt, reason: version.reason,
-      summary: versionSummary(index ? versionChanges(versions[index - 1].version, version, false) : [], version, index === 0),
+    const { versions, skipped, firstKnown } = await this.read(id);
+    return { skipped, versions: versions.map(({ file, version }, index) => ({ file, savedAt: version.savedAt, reason: version.reason, ...(version.restoredFrom && (index > 0 || firstKnown) ? { restoredFrom: version.restoredFrom } : {}),
+      summary: index === 0 && !firstKnown && version.reason !== "before" ? S.agents.versions.oldestKept
+        : versionSummary(index ? versionChanges(versions[index - 1].version, version, false) : [], version, index === 0),
     })).reverse() };
   }
 
   async detail(id: unknown, file: unknown): Promise<VersionDetail> {
-    if (!validSlugId(id) || !validVersionFile(file)) throw new StorageError("invalid");
-    const { versions } = await this.read(id);
+    if (!validVersionFile(file)) throw new StorageError("invalid");
+    const { versions, firstKnown } = await this.read(id);
     const index = versions.findIndex((entry) => entry.file === file);
     if (index < 0) throw new StorageError("invalid");
-    return { ...versions[index], changes: index ? versionChanges(versions[index - 1].version, versions[index].version) : [] };
+    return { ...versions[index], comparison: index ? "previous" : firstKnown || versions[index].version.reason === "before" ? "first" : "unavailable", changes: index ? versionChanges(versions[index - 1].version, versions[index].version) : [] };
   }
 
   async append(id: string, state: VersionState, reason: VersionReason, restoredFrom?: string): Promise<void> {

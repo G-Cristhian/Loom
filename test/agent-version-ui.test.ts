@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import fs from "node:fs/promises";
 import { join } from "node:path";
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,11 +9,16 @@ import { AgentVersionHistory } from "../ui/src/agent-version-history";
 import { App } from "../ui/src/App";
 import { S } from "../src/strings.js";
 import type { StorageResult } from "../src/storage-result.js";
+import type { SavedAgent } from "../src/agents/agent.js";
 import type { VersionDetail, VersionList } from "../src/agents/agent-versions.js";
 import { agentInput, deferred, savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge } from "./fake-bridge.js";
 
 const text = S.agents.versions;
+function History({ agent: initial, onSaved }: { agent: SavedAgent; onSaved: (saved: SavedAgent) => void }) {
+  const [agent, setAgent] = useState(initial);
+  return createElement(AgentVersionHistory, { agent, onSaved: (saved) => { setAgent(saved); onSaved(saved); } });
+}
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); history.replaceState(null, "", "#/"); });
 async function fixture() {
   const f = await installFakeBridge([savedAgent({ harness: { does: "shared\nold instruction", always: "", never: "", communicates: "" } })]);
@@ -36,7 +41,7 @@ it("starts collapsed with a count, then lists local dates, summaries and only no
   await f.store.save({ ...agentInput(f.agent), identity: { ...f.agent.identity, role: "Imported" } }, undefined, { imported: true, contextFiles: [] });
   const versions = (await f.store.versions("ada")).versions;
   const restored = await f.store.restore("ada", versions[1].file);
-  render(createElement(AgentVersionHistory, { agent: restored, onSaved: f.onSaved }));
+  render(createElement(History, { agent: restored, onSaved: f.onSaved }));
   const summary = await screen.findByText(text.count(3));
   expect(summary.closest("details")?.open).toBe(false);
   const history = await expand();
@@ -54,7 +59,7 @@ it("starts collapsed with a count, then lists local dates, summaries and only no
 });
 
 it("shows changed fields and accessible red and green diff lines in the dialog", async () => {
-  const f = await fixture(); render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  const f = await fixture(); render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
   const history = await expand(); await f.user.click(history.getAllByRole("button")[1]);
   expect(await dialog().findByRole("heading", { name: text.change.changed(S.harness.blocks.does) })).toBeTruthy();
   const removed = dialog().getByText("old instruction"), added = dialog().getByText("new instruction");
@@ -71,7 +76,7 @@ it("shows changed fields and accessible red and green diff lines in the dialog",
 it("shows both texts and the hint when a text diff exceeds its bounds", async () => {
   const f = await fixture();
   const agent = await f.store.save({ ...agentInput(f.agent), harness: { ...f.agent.harness, does: "long line\n".repeat(5001) } });
-  render(createElement(AgentVersionHistory, { agent, onSaved: f.onSaved }));
+  render(createElement(History, { agent, onSaved: f.onSaved }));
   const history = await expand(4); await f.user.click(history.getAllByRole("button")[0]);
   expect(await dialog().findByText(text.tooLarge)).toBeTruthy();
   const texts = screen.getByRole("dialog").querySelectorAll("pre");
@@ -79,7 +84,7 @@ it("shows both texts and the hint when a text diff exceeds its bounds", async ()
 });
 
 it("does not offer Restore for the latest version", async () => {
-  const f = await fixture(); render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  const f = await fixture(); render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
   const history = await expand(); await f.user.click(history.getAllByRole("button")[0]);
   await dialog().findByRole("heading", { name: text.change.added(text.fields.skills) });
   expect(dialog().queryByRole("button", { name: text.restore })).toBeNull();
@@ -93,18 +98,19 @@ it("confirms restore, refreshes the profile and history, and announces success p
   const confirmation = within(screen.getByRole("dialog", { name: text.restoreTitle }));
   expect(confirmation.getByText(text.restoreDescription)).toBeTruthy(); expect(f.restore).not.toHaveBeenCalled();
   await f.user.click(confirmation.getByRole("button", { name: text.restore }));
-  const status = await screen.findByText(text.restored);
+  const status = (await screen.findByText(text.restored)).closest("[role=status]")!;
   expect(status.getAttribute("role")).toBe("status"); expect(status.getAttribute("aria-live")).toBe("polite");
   await screen.findByText(text.count(4));
   expect(f.restore).toHaveBeenCalledExactlyOnceWith("ada", f.entries[2].file);
   expect(document.getElementById("agent-prompt")?.textContent).toContain("old instruction");
   expect(document.getElementById("agent-prompt")?.textContent).not.toContain("new instruction");
-  expect(f.versions.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(f.versions).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(document.activeElement).toBe(history.getAllByRole("button")[0]));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("cancels confirmation without restoring", async () => {
-  const f = await fixture(); render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  const f = await fixture(); render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
   const history = await expand(); await f.user.click(history.getAllByRole("button")[2]);
   await f.user.click(await dialog().findByRole("button", { name: text.restore }));
   await f.user.click(within(screen.getByRole("dialog", { name: text.restoreTitle })).getByRole("button", { name: text.cancel }));
@@ -113,7 +119,7 @@ it("cancels confirmation without restoring", async () => {
 
 it("keeps the confirmation open with a safe restore error and permits retry", async () => {
   const f = await fixture(); f.restore.mockResolvedValueOnce({ ok: false, code: "storage" });
-  render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
   const history = await expand(); await f.user.click(history.getAllByRole("button")[2]);
   await f.user.click(await dialog().findByRole("button", { name: text.restore }));
   const confirmation = within(screen.getByRole("dialog", { name: text.restoreTitle }));
@@ -126,8 +132,8 @@ it("keeps the confirmation open with a safe restore error and permits retry", as
 it("shows loading, then a list error with Retry and a skipped-files note", async () => {
   const f = await fixture(); const pending = deferred<StorageResult<VersionList>>();
   f.versions.mockReturnValueOnce(pending.promise);
-  await fs.writeFile(join(f.root, "agents", "ada", "versions", "malformed.json"), "bad");
-  render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  await fs.writeFile(join(f.root, "agents", "ada", "versions", "2020-01-01T00-00-00.000Z-abcd.json"), "bad");
+  render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
   await f.user.click(screen.getByText(text.title)); expect(screen.getByText(text.loading)).toBeTruthy();
   await act(async () => pending.resolve({ ok: false, code: "storage" }));
   expect(await screen.findByText(text.loadError)).toBeTruthy();
@@ -138,7 +144,7 @@ it("shows loading, then a list error with Retry and a skipped-files note", async
 
 it("offers Retry when a selected version cannot be read", async () => {
   const f = await fixture(); f.version.mockResolvedValueOnce({ ok: false, code: "invalid" });
-  render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
   const history = await expand(); await f.user.click(history.getAllByRole("button")[1]);
   expect(await dialog().findByText(text.detailError)).toBeTruthy();
   expect(dialog().queryByRole("button", { name: text.restore })).toBeNull();
@@ -148,7 +154,7 @@ it("offers Retry when a selected version cannot be read", async () => {
 
 it("discards a late detail response after closing and selecting another version", async () => {
   const f = await fixture(); const pending = deferred<StorageResult<VersionDetail>>(); f.version.mockReturnValueOnce(pending.promise);
-  render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
   const history = await expand(); await f.user.click(history.getAllByRole("button")[1]);
   expect(dialog().getByText(text.detailLoading)).toBeTruthy();
   await f.user.click(dialog().getAllByRole("button", { name: text.close })[0]);
@@ -162,6 +168,81 @@ it("discards a late detail response after closing and selecting another version"
 
 it("shows an empty history for a legacy agent", async () => {
   const f = await fixture(); await fs.rm(join(f.root, "agents", "ada", "versions"), { recursive: true });
-  render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
   await expand(0); expect(screen.getByText(text.empty)).toBeTruthy();
+});
+
+it("announces two consecutive restores and clears the previous status while restoring", async () => {
+  const f = await fixture(); render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
+  const history = await expand();
+  async function restoreRow(index: number) {
+    await f.user.click(history.getAllByRole("button")[index]);
+    await f.user.click(await dialog().findByRole("button", { name: text.restore }));
+    await f.user.click(within(screen.getByRole("dialog", { name: text.restoreTitle })).getByRole("button", { name: text.restore }));
+  }
+  await restoreRow(2);
+  const firstAnnouncement = await screen.findByText(text.restored);
+  await screen.findByText(text.count(4));
+  const pending = deferred<StorageResult<SavedAgent>>(); f.restore.mockReturnValueOnce(pending.promise);
+  await restoreRow(1);
+  expect(screen.queryByText(text.restored)).toBeNull();
+  await act(async () => pending.resolve({ ok: true, value: await f.store.restore("ada", f.entries[0].file) }));
+  const secondAnnouncement = await screen.findByText(text.restored);
+  expect(secondAnnouncement).not.toBe(firstAnnouncement);
+  await screen.findByText(text.count(5));
+  await waitFor(() => expect(document.activeElement).toBe(history.getAllByRole("button")[0]));
+  expect(f.versions).toHaveBeenCalledTimes(3); expect(f.onSaved).toHaveBeenCalledTimes(2);
+});
+
+it("announces a no-op restore clearly and falls back to the summary when the list is empty", async () => {
+  const f = await fixture(); render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
+  const history = await expand();
+  async function restoreOldest() {
+    await f.user.click(history.getAllByRole("button").at(-1)!);
+    await f.user.click(await dialog().findByRole("button", { name: text.restore }));
+    await f.user.click(within(screen.getByRole("dialog", { name: text.restoreTitle })).getByRole("button", { name: text.restore }));
+  }
+  await restoreOldest(); await screen.findByText(text.restored); await screen.findByText(text.count(4));
+  f.versions.mockResolvedValueOnce({ ok: true, value: { versions: [], skipped: 0 } });
+  await restoreOldest();
+  await screen.findByText(text.alreadyInUse); expect(screen.queryByText(text.restored)).toBeNull();
+  const summary = await screen.findByText(text.count(0));
+  await waitFor(() => expect(document.activeElement).toBe(summary));
+  expect((await f.store.versions("ada")).versions).toHaveLength(4);
+});
+
+it("clears restore status on reload and retry", async () => {
+  const f = await fixture(); const view = render(createElement(AgentVersionHistory, { agent: f.agent, onSaved: f.onSaved }));
+  const history = await expand(); await f.user.click(history.getAllByRole("button")[2]);
+  await f.user.click(await dialog().findByRole("button", { name: text.restore }));
+  await f.user.click(within(screen.getByRole("dialog", { name: text.restoreTitle })).getByRole("button", { name: text.restore }));
+  await waitFor(() => expect(f.onSaved).toHaveBeenCalledOnce());
+  const saved = f.onSaved.mock.calls[0][0] as SavedAgent;
+  view.rerender(createElement(AgentVersionHistory, { agent: saved, onSaved: f.onSaved }));
+  await screen.findByText(text.restored);
+  f.versions.mockResolvedValueOnce({ ok: false, code: "storage" });
+  view.rerender(createElement(AgentVersionHistory, { agent: { ...saved, updatedAt: "changed" }, onSaved: f.onSaved }));
+  await screen.findByText(text.loadError); expect(screen.queryByText(text.restored)).toBeNull();
+  await f.user.click(screen.getByRole("button", { name: text.retry }));
+  await screen.findByText(text.count(4)); expect(screen.queryByText(text.restored)).toBeNull();
+});
+
+it("uses a neutral explanation when the earlier version is no longer available", async () => {
+  const f = await fixture();
+  const detail = await f.store.version("ada", f.entries[2].file);
+  f.version.mockResolvedValueOnce({ ok: true, value: { ...detail, comparison: "unavailable" } });
+  render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
+  const history = await expand(); await f.user.click(history.getAllByRole("button")[2]);
+  await dialog().findByText(text.earlierUnavailable); expect(dialog().queryByText(text.noPrevious)).toBeNull();
+});
+
+it("formats restore summary dates in the renderer rather than displaying the main-process date", async () => {
+  const f = await fixture(); const restoredFrom = "2026-01-02T03:04:00.000Z";
+  const entry = { ...f.entries[0], reason: "restore" as const, restoredFrom, summary: "Main process date" };
+  f.versions.mockResolvedValueOnce({ ok: true, value: { versions: [entry, ...f.entries.slice(1)], skipped: 0 } });
+  render(createElement(History, { agent: f.agent, onSaved: f.onSaved }));
+  const history = await expand(); const expected = text.restoredFrom(text.date(restoredFrom));
+  expect(history.getByText(expected)).toBeTruthy(); expect(history.queryByText(entry.summary)).toBeNull();
+  await f.user.click(history.getAllByRole("button")[0]);
+  expect(dialog().getByText(text.datedSummary(text.date(entry.savedAt), expected))).toBeTruthy();
 });
