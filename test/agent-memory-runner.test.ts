@@ -24,7 +24,7 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
-async function fixture(backend: "claude" | "codex" | "gemini" = "claude", enabled = true) {
+async function fixture(backend: "claude" | "codex" | "gemini" = "claude", enabled = true, platform: NodeJS.Platform = "linux") {
   const agents = new AgentFileStore(root, fakeKeychain(), root); await agents.initialize();
   const input = draft();
   input.backend = backendFor(backend, BACKENDS[backend].models[0].id);
@@ -42,7 +42,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", enable
   const child = sessionSpawnFixture();
   const kill = vi.fn<typeof process.kill>(() => true);
   const runner = createSessionRunner({ agents, sessions, projects: { list: async () => [] }, claudeCli: claude.cli, codexCli: codex.cli,
-    geminiCli: gemini.cli, workspace: await sessions.ensureWorkspace(), spawn: child.start, kill });
+    geminiCli: gemini.cli, workspace: await sessions.ensureWorkspace(), spawn: child.start, kill, platform });
   runners.push(runner);
   const events: SessionEvent[] = [];
   const emit = (event: SessionEvent) => events.push(event);
@@ -73,7 +73,7 @@ for (const enabled of [true, false]) {
     for (const [index, text] of ["Earlier fact", "Changed memory"].entries()) {
       if (index) await f.agents.saveMemory(f.agent.id, text);
       await f.send(); await f.spawned(index + 1);
-      const prompt = memoryBlock(enabled, text) + harnessToConfig(f.agent.harness);
+      const prompt = (enabled ? memoryBlock(text) : "") + harnessToConfig(f.agent.harness);
       expect(f.start.mock.calls[index][1]).toContain(backend === "claude" ? prompt : `developer_instructions=${tomlString(prompt)}`);
       f.finish(); await f.done(index + 1);
     }
@@ -156,7 +156,7 @@ it("saves a changed CLI id with usage once and supports repeated updates", async
   expect(f.start.mock.calls[1][1]).toContain("new-thread");
   f.finish("Second", false, "new-thread"); await again;
   expect((await f.sessions.get(f.session.id)).usage).toMatchObject({ tokensIn: 24, tokensOut: 14 });
-  expect(await fs.readFile(f.path, "utf8")).toContain("First\n\n\n## ");
+  expect(await fs.readFile(f.path, "utf8")).toContain("First\n\n## ");
   expect((await f.sessions.get(f.session.id)).messages).toHaveLength(3);
 });
 
@@ -236,4 +236,66 @@ it("stops a hidden turn while availability is pending and never spawns it later"
   await vi.waitFor(() => expect(f.claude.cli.status).toHaveBeenCalled()); f.runner.stopAll(); await rejected;
   status.resolve({ installed: true, signedIn: true, tokenSaved: false });
   await vi.waitFor(() => expect(f.runner.busy()).toBe(false)); expect(f.start).not.toHaveBeenCalled();
+});
+
+for (const backend of ["claude", "codex", "gemini"] as const) {
+  it.each(["linux", "win32"] as const)(`bounds the full ${backend} prompt argument on %s and keeps the newest entry`, async (platform) => {
+    const f = await fixture(backend, true, platform);
+    // Gemini includes the prompt only on its first turn.
+    if (backend === "gemini") vi.spyOn(f.sessions, "appendUserMessage").mockResolvedValue({ ...f.session, cliSessionId: undefined });
+    const text = ("界".repeat(97) + "😀\n").repeat(450) + "Newest entry";
+    await f.agents.saveMemory(f.agent.id, text);
+    await f.send(); await f.spawned();
+    const arg = backend === "gemini"
+      ? (f.children[0].stdin as PassThrough).read().toString().split("<agent_instructions>\n")[1].split("\n</agent_instructions>")[0]
+      : f.start.mock.calls[0][1].find((value) => value.includes("<memory>"))!;
+    expect(arg).toBeDefined();
+    expect(platform === "win32" ? arg.length : Buffer.byteLength(arg, "utf8")).toBeLessThanOrEqual(platform === "win32" ? 24_000 : 100_000);
+    expect(arg).toContain("Newest entry"); expect(arg).toContain(S.memory.leftOut);
+    expect(Buffer.from(arg).toString("utf8")).toBe(arg);
+    f.finish(); await f.done();
+  });
+}
+
+it("omits memory when the harness alone exceeds the prompt budget", async () => {
+  const f = await fixture("claude", true, "win32");
+  const agent = structuredClone(f.agent);
+  for (const key of Object.keys(agent.harness) as (keyof typeof agent.harness)[]) agent.harness[key] = "x".repeat(6000);
+  vi.spyOn(f.agents, "list").mockResolvedValue([agent]);
+  await f.send(); await f.spawned();
+  expect(f.start.mock.calls[0][1]).toContain(harnessToConfig(agent.harness));
+  expect(f.start.mock.calls[0][1].join(" ")).not.toContain("<memory>");
+  f.finish(); await f.done();
+});
+
+it.each(["updated", "nothing", "full"] as const)("returns %s even when the session notice cannot be saved", async (outcome) => {
+  const f = await fixture();
+  if (outcome === "full") await f.agents.saveMemory(f.agent.id, "x".repeat(MAX_AGENT_MEMORY));
+  const append = vi.spyOn(f.agents, "appendMemory");
+  vi.spyOn(f.sessions, "appendMessage").mockRejectedValue(new Error("Fixture notice failure"));
+  const pending = f.runner.updateMemory(f.session.id); await f.spawned();
+  f.finish(outcome === "nothing" ? "NOTHING_NEW" : "New fact");
+  expect(await pending).toEqual({ outcome });
+  expect(append).toHaveBeenCalledTimes(outcome === "nothing" ? 0 : 1);
+  if (outcome === "updated") expect((await f.agents.readMemory(f.agent.id)).text).toContain("New fact");
+  expect(f.runner.busy()).toBe(false);
+});
+
+it("appends streamed hidden text when the final result is empty", async () => {
+  const f = await fixture();
+  const pending = f.runner.updateMemory(f.session.id); await f.spawned();
+  f.line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "- Streamed fact" } } });
+  f.finish("");
+  expect(await pending).toEqual({ outcome: "updated" });
+  expect((await f.agents.readMemory(f.agent.id)).text).toContain("- Streamed fact");
+});
+
+it.each(["linux", "win32"] as const)("includes Codex argument escaping in the %s budget", async (platform) => {
+  const f = await fixture("codex", true, platform);
+  await f.agents.saveMemory(f.agent.id, '\"\u007f\\\n'.repeat(12_000) + "Newest entry");
+  await f.send(); await f.spawned();
+  const arg = f.start.mock.calls[0][1].find((value) => value.startsWith("developer_instructions="))!;
+  expect(platform === "win32" ? arg.length : Buffer.byteLength(arg, "utf8")).toBeLessThanOrEqual(platform === "win32" ? 24_000 : 100_000);
+  expect(arg).toContain("Newest entry"); expect(arg).toContain(S.memory.leftOut);
+  f.finish(); await f.done();
 });

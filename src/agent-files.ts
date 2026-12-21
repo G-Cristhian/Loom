@@ -121,11 +121,10 @@ export class AgentFileStore extends SafeDirectory {
   }
 
   private async memorySnapshot(id: string): Promise<AgentMemory> {
-    const agent = await this.readAgent(id);
-    if (!agent) throw new StorageError("invalid");
+    if (!(await this.stat(this.folder(id)))?.isDirectory()) throw new StorageError("invalid");
     const path = join(this.folder(id), "memory.md");
     const info = await this.stat(path);
-    let text = agent.memory.seed;
+    let text: string;
     if (info) {
       if (!info.isFile()) throw new StorageError("storage");
       const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -136,8 +135,14 @@ export class AgentFileStore extends SafeDirectory {
         // distinguishes a full file from an oversized one without unbounded reads.
         text = (await readBounded(file, (MAX_AGENT_MEMORY + 1) * 3, opened.size)).toString("utf8");
       } finally { await file.close(); }
+    } else {
+      const agent = await this.readAgent(id);
+      if (!agent) throw new StorageError("invalid");
+      text = agent.memory.seed;
     }
-    return { text: text.slice(0, MAX_AGENT_MEMORY), overLimit: text.length > MAX_AGENT_MEMORY };
+    let end = MAX_AGENT_MEMORY;
+    if (text.length > end && /[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end--;
+    return { text: text.slice(0, end), overLimit: text.length > MAX_AGENT_MEMORY };
   }
 
   readMemory(id: unknown): Promise<AgentMemory> {
@@ -145,12 +150,16 @@ export class AgentFileStore extends SafeDirectory {
     return this.queued(() => this.memorySnapshot(id));
   }
 
+  private async writeMemory(id: string, text: string): Promise<void> {
+    // Supplying current avoids an unbounded read of a file edited outside Loom.
+    await this.replaceFiles(this.agentsDirectory, this.folder(id), { "memory.md": text }, { "memory.md": undefined });
+  }
+
   saveMemory(id: unknown, text: unknown): Promise<void> {
     if (!validSlugId(id) || typeof text !== "string" || text.length > MAX_AGENT_MEMORY) throw new StorageError("invalid");
     return this.queued(async () => {
-      if (!await this.readAgent(id)) throw new StorageError("invalid");
-      // Supplying current avoids an unbounded read of a file edited outside Loom.
-      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "memory.md": text }, { "memory.md": undefined });
+      if (!(await this.stat(this.folder(id)))?.isDirectory()) throw new StorageError("invalid");
+      await this.writeMemory(id, text);
     });
   }
 
@@ -161,7 +170,7 @@ export class AgentFileStore extends SafeDirectory {
       if (current.overLimit) return "full";
       const text = appendMemoryText(current.text, entry);
       if (text.length > MAX_AGENT_MEMORY) return "full";
-      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "memory.md": text }, { "memory.md": undefined });
+      await this.writeMemory(id, text);
       return "added";
     });
   }

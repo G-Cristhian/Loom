@@ -43,6 +43,8 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
   const [listError, setListError] = useState(false);
   const [retryList, setRetryList] = useState(0);
   const [session, setSession] = useState<Session>();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const [loadingSession, setLoadingSession] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [retrySession, setRetrySession] = useState(0);
@@ -90,9 +92,10 @@ export function SessionsScreen({ profile, id, agents, projects, templates, loadi
         setItems((current) => sortItems(current.map((item) => item.id === event.sessionId ? { ...item, updatedAt: event.message.createdAt } : item)));
       }
       // Memory updates need the CLI session id saved by the first completed turn.
-      const memoryEnabled = event.type === "done" && agentsRef.current.some((agent) => agent.memory.enabled
-        && itemsRef.current.some((item) => item.id === event.sessionId && item.agentId === agent.id));
-      if (event.type === "error" || (event.type === "done" && memoryEnabled)) {
+      const current = sessionRef.current;
+      const needsCliId = event.type === "done" && route.current === event.sessionId && current?.id === event.sessionId
+        && !current.cliSessionId && agentsRef.current.some((agent) => agent.id === current.agentId && agent.memory.enabled);
+      if (event.type === "error" || needsCliId) {
         void getSession(event.sessionId).then((saved) => {
           if (cancelled) return;
           const updated = withReply(saved, replies.current.get(saved.id));

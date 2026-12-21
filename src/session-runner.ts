@@ -13,13 +13,13 @@ import type { ClaudeCli } from "./claude-cli.js";
 import type { CodexCli } from "./codex-cli.js";
 import type { GeminiCli } from "./gemini-cli.js";
 import { harnessToConfig } from "./agents/harness-config.js";
-import { memoryBlock, memoryEntry, memoryRequest, nothingNew, type MemoryUpdateResult } from "./agents/agent-memory.js";
+import { fitMemoryPrompt, memoryEntry, memoryRequest, nothingNew, type MemoryUpdateResult } from "./agents/agent-memory.js";
 import { S } from "./strings.js";
 import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
 import { fieldText } from "./text-validation.js";
 import { claudeSession } from "./sessions/claude-session.js";
-import { codexSession } from "./sessions/codex-session.js";
+import { codexSession, tomlString } from "./sessions/codex-session.js";
 import { geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter } from "./sessions/session-adapter.js";
 import { priceUsage, type SessionUsage } from "./sessions/session-usage.js";
@@ -84,7 +84,6 @@ export function createSessionRunner(options: {
   const children = new Set<SessionChild>();
   let stopped = false;
   const emit = (turn: Turn, event: SessionEvent) => {
-    if (turn.hidden) return;
     try { turn.emit(event); } catch { /* The window may have closed. */ }
   };
   function kill(child: SessionChild) {
@@ -119,7 +118,7 @@ export function createSessionRunner(options: {
       } catch { code = "failed"; if (turn.child) kill(turn.child); }
       // The caller owns the active slot until memory and its notice are saved.
       // Hidden turns never persist the request/reply or publish renderer events.
-      turn.hidden(code ? { code } : { text: (finalText ?? turn.text).slice(0, MAX_REPLY_TEXT) });
+      turn.hidden(code ? { code } : { text: (finalText || turn.text).slice(0, MAX_REPLY_TEXT) });
       return;
     }
     try {
@@ -176,10 +175,12 @@ export function createSessionRunner(options: {
   async function context(session: Session, agent: SavedAgent, project?: SavedProject) {
     let memory = "";
     if (agent.memory.enabled) {
-      try { memory = memoryBlock(true, (await options.agents.readMemory(agent.id)).text); }
+      try { memory = (await options.agents.readMemory(agent.id)).text; }
       catch { /* Unreadable memory must not prevent a turn. */ }
     }
-    const prompt = memory + harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "");
+    const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "");
+    const { prompt } = fitMemoryPrompt(memory, base, options.platform ?? process.platform,
+      agent.backend.id === "codex" ? (value) => `developer_instructions=${tomlString(value)}` : undefined);
     const cwd = project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()
       ? project.localPath : options.workspace;
     return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId };
@@ -235,9 +236,11 @@ export function createSessionRunner(options: {
           const appended = await options.agents.appendMemory(agent.id, memoryEntry(result.text, new Date()));
           outcome = appended === "added" ? "updated" : "full";
         }
-        await options.sessions.appendMessage(safeId, {
-          id: randomUUID(), role: "notice", text: S.memory.outcomes[outcome], createdAt: new Date().toISOString(),
-        });
+        try {
+          await options.sessions.appendMessage(safeId, {
+            id: randomUUID(), role: "notice", text: S.memory.outcomes[outcome], createdAt: new Date().toISOString(),
+          });
+        } catch { /* The outcome is already decided. Retrying could duplicate saved memory. */ }
         return { outcome };
       } catch (error) { throw error instanceof StorageError ? error : new StorageError("storage"); }
       finally { active.delete(safeId); }

@@ -45,7 +45,8 @@ function AssignedProjects({ projects, loading, loadError }: { projects: SavedPro
   </li>)}</ul>;
 }
 
-export function AgentProfile({ agent, projects, projectsLoading, projectsLoadError, onDelete, onSaved }: {
+export function AgentProfile({ agent, projects, projectsLoading, projectsLoadError, onDelete, onSaved, onDirtyChange }: {
+  onDirtyChange?: (dirty: boolean) => void;
   agent: SavedAgent; projects: SavedProject[]; projectsLoading: boolean; projectsLoadError: boolean; onDelete: () => void; onSaved: (saved: SavedAgent) => void;
 }) {
   const { identity, tools } = agent;
@@ -79,7 +80,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
           <CheckRow key={key} label={S.memory.categories[key]} checked={agent.memory.categories[key]} disabled />
         )}</div>
         {agent.memory.seed && <div><h3>{S.memory.seed}</h3><p className="profile-text">{agent.memory.seed}</p></div>}
-        {agent.memory.enabled ? <AgentMemoryEditor key={agent.id} id={agent.id} /> : <>
+        {agent.memory.enabled ? <AgentMemoryEditor key={agent.id} id={agent.id} onDirtyChange={onDirtyChange} /> : <>
           <Hint>{S.memory.off}</Hint>
           <a className="underline" href={agentPath(agent.id, true)}>{S.memory.edit}</a>
         </>}

@@ -105,8 +105,9 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
     memoryPending.current = true; setUpdatingMemory(true); setMemoryStatus(""); setMemoryError(undefined);
     try {
       const result = await updateMemory(session.id);
-      onReload?.(await getSession(session.id));
       setMemoryStatus(S.memory.outcomes[result.outcome]);
+      try { onReload?.(await getSession(session.id)); }
+      catch { /* Keep the successful outcome; the next session load can show the notice. */ }
     } catch (error) {
       setMemoryError(error instanceof StorageError && Object.hasOwn(S.sessions.errors, error.code) ? error.code as SessionErrorCode : "storage");
     } finally { memoryPending.current = false; setUpdatingMemory(false); }
@@ -163,7 +164,8 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
     </div>
     <div className="session-footer">
       <p role="status" aria-live="polite" className="sr-only">{memoryStatus}</p>
-      {memoryError === "storage" ? <Hint error>{S.memory.updateError}</Hint>
+      {memoryError === "busy" ? <Hint error>{S.memory.busy}</Hint>
+        : memoryError === "storage" || memoryError === "failed" || memoryError === "timeout" ? <Hint error>{S.memory.updateError}</Hint>
         : memoryError && <SessionError code={memoryError} agentId={session.agentId} backend={session.agentBackend} />}
       {agentsReady && !agent && <Hint>{S.sessions.deletedAgent}</Hint>}
       {atLimit && <Hint>{S.sessions.limit}</Hint>}
@@ -171,7 +173,10 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
         : connectionError && <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />}
       {error && <Hint error>{S.sessions.errors.failed}</Hint>}
       <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || updatingMemory || atLimit || gemini.checking || !!gemini.error
-        || (isGemini && connectionError === "notInstalled")} onSend={onSend} />
+        || (isGemini && connectionError === "notInstalled")} onSend={(text) => {
+          setMemoryStatus(""); setMemoryError(undefined);
+          return onSend(text);
+        }} />
     </div>
   </div>;
 }

@@ -58,18 +58,16 @@ it("loads the editor from memory, shows the count and read-only enabled state, a
   expect(screen.getByText(S.memory.saved).getAttribute("aria-live")).toBe("polite");
 });
 
-it("shows truncated over-limit memory and enables Save only below the cap", async () => {
+it("shows truncated over-limit memory and allows saving at the cap", async () => {
   const f = await fixture(); await fs.writeFile(join(f.root, "agents", "ada", "memory.md"), "x".repeat(MAX_AGENT_MEMORY + 1));
   f.profile(); const editor = await screen.findByRole("textbox", { name: S.memory.editor }) as HTMLTextAreaElement;
   expect(editor.value).toHaveLength(MAX_AGENT_MEMORY);
-  expect(screen.getByText(S.memory.overLimit)).toBeTruthy(); expect(button(S.memory.save).disabled).toBe(true);
+  expect(screen.getByText(S.memory.overLimit(MAX_AGENT_MEMORY))).toBeTruthy(); expect(button(S.memory.save).disabled).toBe(false);
   fireEvent.change(editor, { target: { value: "y".repeat(MAX_AGENT_MEMORY) } });
-  expect(button(S.memory.save).disabled).toBe(true);
-  fireEvent.change(editor, { target: { value: "y".repeat(MAX_AGENT_MEMORY - 1) } });
   expect(button(S.memory.save).disabled).toBe(false);
   await userEvent.setup().click(button(S.memory.save)); await screen.findByText(S.memory.saved);
-  expect(screen.queryByText(S.memory.overLimit)).toBeNull();
-  expect((await f.store.readMemory("ada")).text).toHaveLength(MAX_AGENT_MEMORY - 1);
+  expect(screen.queryByText(S.memory.overLimit(MAX_AGENT_MEMORY))).toBeNull();
+  expect((await f.store.readMemory("ada")).text).toHaveLength(MAX_AGENT_MEMORY);
   fireEvent.change(editor, { target: { value: "y".repeat(MAX_AGENT_MEMORY + 1) } });
   expect(button(S.memory.save).disabled).toBe(true);
 });
@@ -180,12 +178,12 @@ it("runs a hidden update, disables sending, reloads the notice and announces the
   unsubscribe();
 });
 
-it.each(["failed", "timeout", "notConnected", "storage"] as const)("shows a safe %s update error and leaves sending available", async (code) => {
+it.each(["failed", "timeout", "notConnected", "notInstalled", "unsupported", "storage", "busy"] as const)("shows a safe %s update error and leaves sending available", async (code) => {
   const f = await fixture(); await f.openSession();
   await screen.findByRole("button", { name: S.memory.update });
   f.sessions.updateMemory.mockResolvedValueOnce({ ok: false, code });
   await userEvent.setup().click(button(S.memory.update));
-  expect(await screen.findByText(code === "storage" ? S.memory.updateError : S.sessions.errors[code])).toBeTruthy();
+  expect(await screen.findByText(code === "busy" ? S.memory.busy : code === "notConnected" || code === "notInstalled" || code === "unsupported" ? S.sessions.errors[code] : S.memory.updateError)).toBeTruthy();
   expect(button(S.memory.update).disabled).toBe(false); expect(textbox(S.sessions.message).disabled).toBe(false);
 });
 
@@ -198,4 +196,95 @@ it("reveals Update memory after the first normal reply stores a CLI session id",
   await user.click(button(S.sessions.send)); await waitFor(() => expect(f.sessionSpawn.start).toHaveBeenCalledOnce());
   await act(async () => f.sessionSpawn.line({ type: "result", subtype: "success", result: "Reply", session_id: "first-thread" }));
   expect(await screen.findByRole("button", { name: S.memory.update })).toBeTruthy();
+});
+
+it.each(["Linux x86_64", "Win32"])("shows a prompt truncation hint for large memory on %s", async (platform) => {
+  const f = await fixture(); vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+  await f.store.saveMemory("ada", "界\n".repeat(24_000));
+  f.profile(); await screen.findByRole("textbox", { name: S.memory.editor });
+  if (platform === "Win32") expect(screen.getByText(S.memory.promptTruncated)).toBeTruthy();
+  else expect(screen.queryByText(S.memory.promptTruncated)).toBeNull();
+  fireEvent.change(textbox(S.memory.editor), { target: { value: "界".repeat(45_000) } });
+  expect(screen.getByText(S.memory.promptTruncated)).toBeTruthy();
+});
+
+it("keeps the successful status when reloading the session fails", async () => {
+  const f = await fixture(); await f.openSession();
+  await screen.findByRole("button", { name: S.memory.update });
+  f.sessions.updateMemory.mockResolvedValueOnce({ ok: true, value: { outcome: "updated" } });
+  f.sessions.get.mockResolvedValueOnce({ ok: false, code: "storage" });
+  await userEvent.setup().click(button(S.memory.update));
+  expect(await screen.findByText(S.memory.outcomes.updated)).toBeTruthy();
+  expect(screen.queryByText(S.memory.updateError)).toBeNull();
+  expect(button(S.memory.update).disabled).toBe(false);
+});
+
+it.each(["success", "failure"])("clears stale memory %s status when sending a new message", async (kind) => {
+  const f = await fixture(); const session = await f.session();
+  const send = vi.fn(async () => true);
+  render(createElement(SessionChat, { session, agent: f.agent, agentsReady: true, error: false, sending: false, onSend: send }));
+  f.sessions.updateMemory.mockResolvedValueOnce(kind === "success" ? { ok: true, value: { outcome: "updated" } } : { ok: false, code: "failed" });
+  const user = userEvent.setup(); await user.click(button(S.memory.update));
+  const status = kind === "success" ? S.memory.outcomes.updated : S.memory.updateError;
+  await screen.findByText(status);
+  fireEvent.change(textbox(S.sessions.message), { target: { value: "Next" } });
+  await user.click(button(S.sessions.send));
+  expect(send).toHaveBeenCalledExactlyOnceWith("Next");
+  expect(screen.queryByText(status)).toBeNull();
+});
+
+it("reports busy after a remount during an update without starting another run", async () => {
+  const f = await fixture(); const session = await f.session();
+  vi.spyOn(f.claudeFake.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
+  const props = { session, agent: f.agent, agentsReady: true, error: false, sending: false, onSend: async () => true };
+  const view = render(createElement(SessionChat, props));
+  const user = userEvent.setup(); await user.click(button(S.memory.update));
+  await waitFor(() => expect(f.sessionSpawn.start).toHaveBeenCalledOnce());
+  view.unmount(); render(createElement(SessionChat, props));
+  await user.click(button(S.memory.update));
+  expect(await screen.findByText(S.memory.busy)).toBeTruthy();
+  expect(f.sessionSpawn.start).toHaveBeenCalledOnce();
+  await act(async () => f.sessionSpawn.line({ type: "result", subtype: "success", result: "New fact", session_id: "existing-thread" }));
+  await waitFor(() => expect(f.sessionRunner.busy()).toBe(false));
+});
+
+it("guards unsaved memory navigation and clears the guard after saving", async () => {
+  const f = await fixture(); history.replaceState(null, "", "#/agents/ada"); render(createElement(App));
+  const editor = await screen.findByRole("textbox", { name: S.memory.editor });
+  fireEvent.change(editor, { target: { value: "Unsaved memory" } });
+  const user = userEvent.setup(); await user.click(screen.getByRole("link", { name: S.nav.sessions }));
+  expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
+  await user.click(button(S.builder.stay));
+  expect((editor as HTMLTextAreaElement).value).toBe("Unsaved memory");
+  await user.click(button(S.memory.save)); await screen.findByText(S.memory.saved);
+  await user.click(screen.getByRole("link", { name: S.nav.sessions }));
+  await waitFor(() => expect(location.hash).toBe("#/sessions"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each([[false, false, true, 0], [true, true, true, 0], [true, false, true, 1], [true, false, false, 0]] as const)(
+  "reloads done only for an on-screen first memory turn: enabled=%s cliId=%s visible=%s", async (enabled, cliId, visible, count) => {
+    const f = await fixture(enabled); const session = await f.openSession(cliId);
+    const other = visible ? session : await f.session(false);
+    f.sessions.get.mockClear();
+    await f.sessionStore.setCliSessionId(other.id, "first-thread");
+    await act(async () => f.emitSession({ type: "done", sessionId: other.id, message: { id: "reply", role: "agent", text: "Reply", createdAt: new Date().toISOString() } }));
+    await waitFor(() => expect(f.sessions.get).toHaveBeenCalledTimes(count));
+    if (count) {
+      await screen.findByRole("button", { name: S.memory.update });
+      await act(async () => f.emitSession({ type: "done", sessionId: other.id, message: { id: "reply2", role: "agent", text: "Reply again", createdAt: new Date().toISOString() } }));
+      expect(f.sessions.get).toHaveBeenCalledTimes(1);
+    }
+  });
+
+it("announces the update outcome before a pending session reload completes", async () => {
+  const f = await fixture(); const session = await f.openSession();
+  await screen.findByRole("button", { name: S.memory.update });
+  f.sessions.updateMemory.mockResolvedValueOnce({ ok: true, value: { outcome: "nothing" } });
+  const reload = deferred<Awaited<ReturnType<typeof f.sessions.get>>>();
+  f.sessions.get.mockReturnValueOnce(reload.promise);
+  await userEvent.setup().click(button(S.memory.update));
+  expect(await screen.findByText(S.memory.outcomes.nothing)).toBeTruthy();
+  await act(async () => reload.resolve({ ok: true, value: session }));
+  expect(screen.getByText(S.memory.outcomes.nothing)).toBeTruthy();
 });

@@ -8,9 +8,13 @@ function mapLines(text: string, transform: (line: string) => string): string {
   return text.split(/(\r?\n)/).map((line, index) => index % 2 ? line : transform(line)).join("");
 }
 
+export function escapeHarnessBody(text: string): string {
+  return mapLines(text, (line) => headingKey(line.replace(/^\\+/, "")) ? `\\${line}` : line);
+}
+
 export function harnessToConfig(harness: Harness): string {
   return HARNESS_BLOCKS.map((key) => {
-    const body = mapLines(harness[key], (line) => headingKey(line.replace(/^\\+/, "")) ? `\\${line}` : line);
+    const body = escapeHarnessBody(harness[key]);
     return `## ${S.harness.blocks[key]}\n${body}`;
   }).join("\n\n");
 }

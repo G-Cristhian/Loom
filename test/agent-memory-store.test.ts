@@ -30,9 +30,9 @@ it("reads the seed without writing, creates on save, and retains an empty file o
   expect(await new AgentFileStore(root, fakeKeychain(), root).readMemory("ada")).toEqual({ text: "", overLimit: false });
 });
 
-it.each([undefined, "", "Existing", "Existing\n"])("appends to seed or saved memory with exact spacing: %j", async (current) => {
+it.each([undefined, "", "Existing", "Existing\n", " \n\t"])("appends to seed or saved memory with exact spacing: %j", async (current) => {
   if (current !== undefined) await store.saveMemory("ada", current);
-  const previous = current ?? "Seed\n";
+  const previous = (current ?? "Seed\n").trimEnd();
   expect(await store.appendMemory("ada", "## 2026-01-02 03:04\n\n- Fact.\n")).toBe("added");
   expect(await fs.readFile(path(), "utf8")).toBe(previous + (previous ? "\n\n" : "") + "## 2026-01-02 03:04\n\n- Fact.\n");
 });
@@ -131,4 +131,21 @@ it("retains previous memory and cleans up staging files if rename fails", async 
   await expect(store.saveMemory("ada", "Replacement")).rejects.toThrow();
   expect(await store.readMemory("ada")).toEqual({ text: "Original", overLimit: false });
   expect(await fs.readdir(join(root, "agents"))).toEqual(["ada"]);
+});
+
+it("does not split a surrogate pair at the external-file read cap", async () => {
+  const prefix = "x".repeat(MAX_AGENT_MEMORY - 1);
+  await fs.writeFile(path(), prefix + "😀newer");
+  expect(await store.readMemory("ada")).toEqual({ text: prefix, overLimit: true });
+});
+
+it("reads agent configuration only for a missing memory file and avoids it on save", async () => {
+  const read = vi.spyOn(fs, "readFile");
+  await store.readMemory("ada");
+  expect(read).toHaveBeenCalledTimes(7);
+  read.mockClear();
+  await store.saveMemory("ada", "Saved");
+  await store.readMemory("ada");
+  await store.appendMemory("ada", "Next");
+  expect(read).not.toHaveBeenCalled();
 });
