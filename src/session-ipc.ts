@@ -17,5 +17,5 @@ export function registerSessionHandlers(ipcMain: Pick<IpcMain, "handle">, conten
   handle("sessions:updateMemory", 1, (id) => runner.updateMemory(id));
   handle("sessions:send", 2, (id, input) => runner.send(id, input, (event) => {
     if (!contents.isDestroyed()) contents.send("sessions:event", event);
-  }));
+  }, { tools: true }));
 }

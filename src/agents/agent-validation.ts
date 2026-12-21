@@ -1,4 +1,6 @@
 import { hasControlCharacters, nameSlug, validSlugId } from "../text-validation.js";
+import { isAbsolute } from "node:path";
+import { recoverCustomTools } from "../tools/custom-tool.js";
 export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, backendFor, RETIRED_MODELS, SKILLS, type BackendId } from "./agent-data.js";
 import { agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
@@ -43,6 +45,7 @@ export function recoverAgent(value: unknown): Agent | null {
     skills: Array.isArray(saved.skills) ? [...new Set(saved.skills.filter((id): id is Agent["skills"][number] => SKILLS.includes(id)))] : draft.skills,
     memory: { ...fields(memory, { enabled: false, seed: draft.memory.seed }), categories: fields(memory.categories, draft.memory.categories) },
     tools: {
+      custom: recoverCustomTools(tools.custom, isAbsolute),
       github: { ...fields(github, draft.tools.github), permission: choice(github.permission, ["read", "write"], draft.tools.github.permission) },
       canvas: fields(tools.canvas, draft.tools.canvas),
       files: fields(tools.files, draft.tools.files),

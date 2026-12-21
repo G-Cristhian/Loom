@@ -3,7 +3,7 @@ import { MAX_REPLY_TEXT, type Session, type SessionMessage } from "../src/sessio
 import { foldSessionSearchText, matchSessionSearch, sessionSearchDocument, sessionSearchSnippet } from "../src/sessions/session-search.js";
 
 const createdAt = "2026-01-01T00:00:00.000Z";
-const message = (role: SessionMessage["role"], text: string): SessionMessage => ({ id: role, role, text, createdAt });
+const message = (role: Exclude<SessionMessage["role"], "tool">, text: string): SessionMessage => ({ id: role, role, text, createdAt });
 const session: Session = { id: "example", title: "My title", agentId: "ada", agentName: "Ada", agentBackend: "claude",
   createdAt, updatedAt: createdAt, messages: [message("notice", "Ignore this notice"), message("user", "My prompt"), message("agent", "The answer")] };
 

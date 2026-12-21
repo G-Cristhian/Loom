@@ -22,7 +22,7 @@ export function sessionSearchQuery(value: unknown): string {
 
 export function sessionSearchDocument(session: Session): SessionSearchDocument {
   const { id, title, agentName, updatedAt } = session;
-  return { id, title, agentName, updatedAt, texts: [title, ...session.messages.filter((message) => message.role !== "notice").map((message) => message.text)]
+  return { id, title, agentName, updatedAt, texts: [title, ...session.messages.filter((message) => message.role === "user" || message.role === "agent").map((message) => message.text)]
     .map((original) => ({ original, folded: foldSessionSearchText(original) })) };
 }
 

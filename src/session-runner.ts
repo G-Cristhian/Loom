@@ -23,13 +23,20 @@ import { codexSession, tomlString } from "./sessions/codex-session.js";
 import { geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter } from "./sessions/session-adapter.js";
 import { priceUsage, type SessionUsage } from "./sessions/session-usage.js";
-import { cliSessionId, isSessionBackend, MAX_REPLY_TEXT, sessionAtLimit, sessionId, sessionInput,
+import { executeTool } from "./tools/tool-executor.js";
+import { MAX_TOOL_CALLS } from "./tools/custom-tool.js";
+import { parseToolCalls, toolResults, toolsPrompt, type ToolCall } from "./tools/tool-protocol.js";
+import { cliSessionId, isSessionBackend, MAX_REPLY_TEXT, MAX_SESSION_MESSAGES, sessionAtLimit, sessionId, sessionInput,
   type Session, type SessionEvent, type SessionErrorCode, type SessionMessage, type SessionSendResult } from "./sessions/session.js";
 
 export type SessionChild = Pick<ChildProcess, "pid" | "on" | "kill" | "stdin" | "stdout">;
 export type SessionSpawn = (command: string, args: string[], options: SpawnOptions) => SessionChild;
 type Emit = (event: SessionEvent) => void;
 type HiddenResult = { text: string } | { code: SessionErrorCode };
+interface ToolChain {
+  session: Session; agent: SavedAgent; project?: SavedProject; count: number; lastFollowup: boolean;
+  timeoutMs: number; stopped: boolean; controller?: AbortController; lastMessage?: SessionMessage;
+}
 interface Turn {
   id: string; emit: Emit; text: string; ended: boolean;
   timer?: ReturnType<typeof setTimeout>; child?: SessionChild; adapter?: SessionAdapter;
@@ -37,6 +44,7 @@ interface Turn {
   model?: string; usage?: SessionUsage;
   deltaTimer?: ReturnType<typeof setTimeout>; pending?: { text: string; replace?: true };
   hidden?: (result: HiddenResult) => void;
+  chain?: ToolChain;
 }
 
 /** Frame bytes before decoding so both the buffer and each JSON line are bounded. */
@@ -75,8 +83,10 @@ export function createSessionRunner(options: {
   agents: Pick<AgentFileStore, "list" | "readMemory" | "appendMemory">; projects: Pick<ProjectFileStore, "list">;
   sessions: SessionFileStore; workspace: string; spawn?: SessionSpawn; timeoutMs?: number;
   platform?: NodeJS.Platform; kill?: typeof process.kill;
+  executeTool?: typeof executeTool;
 }) {
   const start = options.spawn ?? spawn;
+  const execute = options.executeTool ?? executeTool;
   const detached = (options.platform ?? process.platform) !== "win32";
   const killGroup = options.kill ?? process.kill;
   const adapters = { claude: claudeSession(options.claudeCli), codex: codexSession(options.codexCli), gemini: geminiSession(options.geminiCli) };
@@ -98,6 +108,57 @@ export function createSessionRunner(options: {
     turn.deltaTimer = undefined;
     if (turn.pending) emit(turn, { sessionId: turn.id, type: "delta", ...turn.pending });
     turn.pending = undefined;
+  }
+  function end(turn: Turn, code?: SessionErrorCode, message?: SessionMessage) {
+    active.delete(turn.id);
+    if (code) emit(turn, { sessionId: turn.id, type: "error", code });
+    else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
+  }
+  async function runTools(turn: Turn, calls: ToolCall[]) {
+    const chain = turn.chain!;
+    const rows: Extract<SessionMessage, { role: "tool" }>[] = [];
+    try {
+      for (const [index, call] of calls.entries()) {
+        if (chain.stopped) break;
+        // Reserve space for a follow-up reply and the next user message.
+        if (chain.session.messages.length + 1 > MAX_SESSION_MESSAGES - 2) { end(turn, "failed"); return; }
+        const tool = chain.agent.tools.custom.find((tool) => tool.name === call.name);
+        const skipped = chain.count >= MAX_TOOL_CALLS;
+        const detail = skipped ? S.tools.custom.details.skipped(calls.length - index) : call.invalid;
+        // Every request consumes a slot, including malformed or unknown calls,
+        // so a provider repeating refusals cannot keep the chain alive forever.
+        if (chain.count < MAX_TOOL_CALLS) chain.count++;
+        chain.controller = new AbortController();
+        const result = detail ? { status: "refused" as const, detail, output: "", durationMs: 0 }
+          : await execute(tool, call.input, chain.controller.signal, { projectPath: chain.project?.localPath });
+        chain.controller = undefined;
+        const message: Extract<SessionMessage, { role: "tool" }> = {
+          id: randomUUID(), role: "tool", createdAt: new Date().toISOString(), text: result.output,
+          // Unknown and malformed requests have no configured type. File is the
+          // inert display fallback; the refusal detail explains why nothing ran.
+          tool: { name: call.name, type: tool?.type ?? "file", ...(call.input === undefined ? {} : { input: call.input }),
+            status: result.status, detail: result.detail, durationMs: result.durationMs },
+        };
+        chain.session = await options.sessions.appendMessage(turn.id, message);
+        rows.push(message); chain.lastMessage = message;
+        emit(turn, { sessionId: turn.id, type: "message", message });
+        if (skipped) break;
+      }
+      if (chain.stopped) { end(turn, "failed"); return; }
+      if (chain.session.messages.length > MAX_SESSION_MESSAGES - 2) { end(turn, "failed"); return; }
+      // A follow-up must resume the same provider session, never start a new one.
+      const cliId = turn.cliId ?? chain.session.cliSessionId;
+      if (!cliId) { end(turn, "failed"); return; }
+      chain.session = { ...chain.session, cliSessionId: cliId };
+      chain.lastFollowup = chain.count >= MAX_TOOL_CALLS;
+      const next: Turn = { id: turn.id, emit: turn.emit, text: "", ended: false, chain };
+      active.set(turn.id, next);
+      emit(next, { sessionId: turn.id, type: "started" });
+      // The synchronous started callback can call stopAll, which finishes next.
+      if (next.ended || chain.stopped) return;
+      next.timer = setTimeout(() => { void finish(next, "timeout"); }, chain.timeoutMs);
+      void run(next, chain.session, chain.agent, toolResults(rows, chain.lastFollowup), chain.project);
+    } catch { end(turn, "failed"); }
   }
   async function finish(turn: Turn, code?: SessionErrorCode, finalText?: string) {
     if (turn.ended) return;
@@ -121,23 +182,34 @@ export function createSessionRunner(options: {
       turn.hidden(code ? { code } : { text: (finalText || turn.text).slice(0, MAX_REPLY_TEXT) });
       return;
     }
+    let calls: ToolCall[] = [];
     try {
-      const text = (code ? turn.text : finalText || turn.text).slice(0, MAX_REPLY_TEXT);
+      const parsed = parseToolCalls((code ? turn.text : finalText || turn.text).slice(0, MAX_REPLY_TEXT), !!turn.chain);
+      const text = parsed.text;
+      calls = parsed.calls;
       const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
       if (text.trim()) {
         message = { id: randomUUID(), role: "agent", text, createdAt: new Date().toISOString(), ...(code ? { failed: true as const } : {}) };
-        await options.sessions.appendMessage(turn.id, message, newId, usage);
+        const saved = await options.sessions.appendMessage(turn.id, message, newId, usage);
+        if (turn.chain) turn.chain.session = saved;
       } else {
         if (newId) await options.sessions.setCliSessionId(turn.id, newId, usage);
         else if (usage) {
           try { await options.sessions.recordUsage(turn.id, usage); } catch { /* Usage must not change the turn outcome. */ }
         }
-        if (!code) { code = "failed"; if (turn.child) kill(turn.child); }
+        if (!code && !calls.length) { code = "failed"; if (turn.child) kill(turn.child); }
       }
     } catch { code = "failed"; if (turn.child) kill(turn.child); }
-    active.delete(turn.id);
-    if (code) emit(turn, { sessionId: turn.id, type: "error", code });
-    else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
+    if (turn.chain?.stopped) code = "failed";
+    if (!code && calls.length && turn.chain && !turn.chain.lastFollowup) {
+      if (message) {
+        turn.chain.lastMessage = message;
+        emit(turn, { sessionId: turn.id, type: "message", message });
+      } else emit(turn, { sessionId: turn.id, type: "delta", text: "", replace: true });
+      await runTools(turn, calls);
+      return;
+    }
+    end(turn, code, message ?? turn.chain?.lastMessage);
   }
   function delta(turn: Turn, text: string, replace?: true) {
     const next = text.slice(0, replace ? MAX_REPLY_TEXT : MAX_REPLY_TEXT - turn.text.length);
@@ -172,13 +244,13 @@ export function createSessionRunner(options: {
     child.stdin?.on("error", failed);
     child.stdout?.on("error", failed);
   }
-  async function context(session: Session, agent: SavedAgent, project?: SavedProject) {
+  async function context(session: Session, agent: SavedAgent, project?: SavedProject, enabled = false) {
     let memory = "";
     if (agent.memory.enabled) {
       try { memory = (await options.agents.readMemory(agent.id)).text; }
       catch { /* Unreadable memory must not prevent a turn. */ }
     }
-    const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "");
+    const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled);
     const { prompt } = fitMemoryPrompt(memory, base, options.platform ?? process.platform,
       agent.backend.id === "codex" ? (value) => `developer_instructions=${tomlString(value)}` : undefined);
     const cwd = project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()
@@ -191,7 +263,7 @@ export function createSessionRunner(options: {
       const adapter = adapters[agent.backend.id];
       turn.adapter = adapter;
       turn.cliId = turn.savedCliId = session.cliSessionId;
-      const [status, config] = await Promise.all([adapter.status(), context(session, agent, project)]);
+      const [status, config] = await Promise.all([adapter.status(), context(session, agent, project, !!turn.chain)]);
       turn.model = config.model;
       if (turn.ended) return;
       if (!status.installed) { await finish(turn, "notInstalled"); return; }
@@ -245,7 +317,7 @@ export function createSessionRunner(options: {
       } catch (error) { throw error instanceof StorageError ? error : new StorageError("storage"); }
       finally { active.delete(safeId); }
     },
-    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string } = {}): Promise<SessionSendResult> {
+    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean } = {}): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
       if (stopped) throw new StorageError("storage");
@@ -275,6 +347,8 @@ export function createSessionRunner(options: {
           active.delete(turn.id); turn.id = session.id; active.set(turn.id, turn);
         }
         if (stopped || turn.ended) { active.delete(turn.id); return { sessionId: session.id }; }
+        if (call.tools && agent.tools.custom.length) turn.chain = { session, agent, project, count: 0, lastFollowup: false, stopped: false,
+          timeoutMs: call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000 };
         emit(turn, { sessionId: turn.id, type: "started" });
         turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000);
         void run(turn, session, agent, contextFiles.prefix + request.text, project);
@@ -283,8 +357,13 @@ export function createSessionRunner(options: {
     },
     stopAll() {
       stopped = true;
-      for (const turn of active.values()) void finish(turn, "failed");
+      for (const turn of active.values()) stopTurn(turn);
       for (const child of children) kill(child);
     },
   };
+  function stopTurn(turn: Turn) {
+    if (turn.chain) { turn.chain.stopped = true; turn.chain.controller?.abort(); }
+    if (turn.ended && turn.child) kill(turn.child);
+    void finish(turn, "failed");
+  }
 }

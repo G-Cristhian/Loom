@@ -4,6 +4,7 @@ import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import type { Agent } from "../../../src/agents/agent.js";
 import { CheckRow, Field, Hint, NativeSelect } from "../shared";
+import { CustomToolsEditor } from "./custom-tools-editor";
 
 function ToolRow({ children }: { children: ReactNode }) {
   return <div className="tool-row">{children}</div>;
@@ -15,7 +16,7 @@ export function ToolsEditor({ tools, onChange, directoryError, directoryRef }: {
   directoryError: boolean;
   directoryRef: Ref<HTMLInputElement>;
 }) {
-  function update<K extends keyof Agent["tools"]>(key: K, patch: Partial<Agent["tools"][K]>) {
+  function update<K extends Exclude<keyof Agent["tools"], "custom">>(key: K, patch: Partial<Agent["tools"][K]>) {
     onChange({ [key]: { ...tools[key], ...patch } });
   }
   return (
@@ -57,6 +58,7 @@ export function ToolsEditor({ tools, onChange, directoryError, directoryRef }: {
             onChange={(event) => update("terminal", { allowedCommands: event.target.value })} />
         </Field>}
       </ToolRow>
+      <CustomToolsEditor tools={tools.custom} onChange={(custom) => onChange({ custom })} />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../turn-timeouts.
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
 import { normalizeUsage, type SessionUsage } from "./session-usage.js";
+import { MAX_TOOL_INPUT, MAX_TOOL_OUTPUT, type CustomTool, type ToolStatus } from "../tools/custom-tool.js";
 
 export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
@@ -9,6 +10,7 @@ export const MAX_SESSION_MESSAGES = 1_000;
 export const MAX_NOTICE_TEXT = 1_000;
 export type SessionMessage = { id: string; text: string; createdAt: string } & (
   { role: "user" | "notice"; failed?: never } | { role: "agent"; failed?: true }
+  | { role: "tool"; failed?: never; tool: { name: string; type: CustomTool["type"]; input?: string; status: ToolStatus; detail?: string; durationMs: number } }
 );
 export interface Session {
   id: string; agentId: string; agentName: string; agentBackend: "claude" | "codex" | "gemini";
@@ -20,14 +22,15 @@ export interface SessionRunSummary { started: string; durationMs?: number; faile
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "createdAt" | "updatedAt" | "usage"> & {
   preview: string; runs: SessionRunSummary[];
 };
-export interface CachedSessionSummary { summary: SessionSummary; unansweredRunStarted?: string }
+export interface CachedSessionSummary { summary: SessionSummary; unansweredRunStarted?: string; unansweredRunUpdatedAt?: string }
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" };
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
 export interface SessionInput { agentId: string; projectId?: string; text: string }
 export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy";
 export type SessionEvent = { sessionId: string } & (
-  { type: "started" } | { type: "delta"; text: string; replace?: true } | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode }
+  { type: "started" } | { type: "delta"; text: string; replace?: true } | { type: "message"; message: SessionMessage }
+  | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode }
 );
 
 export function sessionText(value: unknown, max = MAX_MESSAGE_TEXT): string {
@@ -49,6 +52,19 @@ export function sessionInput(input: unknown): SessionInput {
 }
 export function normalizeMessage(input: unknown): SessionMessage {
   const raw = object(input);
+  if (raw.role === "tool") {
+    const tool = object(raw.tool);
+    if (raw.failed !== undefined || typeof raw.text !== "string" || new TextEncoder().encode(raw.text).length > MAX_TOOL_OUTPUT
+      || typeof tool.name !== "string" || tool.name.length > MAX_REPLY_TEXT
+      || (tool.type !== "http" && tool.type !== "script" && tool.type !== "file")
+      || (tool.status !== "ok" && tool.status !== "failed" && tool.status !== "timeout" && tool.status !== "refused")
+      || (tool.input !== undefined && (typeof tool.input !== "string" || tool.input.length > MAX_TOOL_INPUT))
+      || (tool.detail !== undefined && (typeof tool.detail !== "string" || tool.detail.length > MAX_NOTICE_TEXT))
+      || typeof tool.durationMs !== "number" || !Number.isFinite(tool.durationMs) || tool.durationMs < 0) throw new StorageError("invalid");
+    return { id: sessionId(raw.id), role: "tool", text: raw.text, createdAt: normalizeCreatedAt(raw.createdAt),
+      tool: { name: tool.name, type: tool.type, status: tool.status, durationMs: tool.durationMs,
+        ...(tool.input === undefined ? {} : { input: tool.input as string }), ...(tool.detail === undefined ? {} : { detail: tool.detail as string }) } };
+  }
   if (raw.role !== "user" && raw.role !== "agent" && raw.role !== "notice") throw new StorageError("invalid");
   if (raw.failed !== undefined && (raw.failed !== true || raw.role !== "agent")) throw new StorageError("invalid");
   const base = { id: sessionId(raw.id), text: sessionText(raw.text, raw.role === "notice" ? MAX_NOTICE_TEXT : raw.role === "user" ? MAX_MESSAGE_TEXT : MAX_REPLY_TEXT),
@@ -74,26 +90,38 @@ export function cacheSessionSummary(session: Session): CachedSessionSummary {
   const { id, agentId, agentName, projectId, title, createdAt, updatedAt } = session;
   const runs: SessionRunSummary[] = [];
   let pending: SessionMessage | undefined;
+  let answer: SessionMessage | undefined;
+  let waiting = false;
+  let progress: string | undefined;
   let preview: string | undefined;
+  function finishRun() {
+    if (!pending) return;
+    const duration = answer && !waiting ? Date.parse(answer.createdAt) - Date.parse(pending.createdAt) : NaN;
+    runs.push({ started: pending.createdAt, failed: !answer || waiting || answer.failed === true,
+      ...(Number.isFinite(duration) && duration >= 0 ? { durationMs: duration } : {}) });
+  }
   for (const message of session.messages) {
     if (message.role === "notice") continue;
-    if (pending) {
-      const duration = message.role === "agent" ? Date.parse(message.createdAt) - Date.parse(pending.createdAt) : NaN;
-      runs.push({ started: pending.createdAt, failed: message.role !== "agent" || message.failed === true,
-        ...(Number.isFinite(duration) && duration >= 0 ? { durationMs: duration } : {}) });
+    if (message.role === "tool") {
+      if (pending) { waiting = true; progress = message.createdAt; }
+      continue;
     }
-    pending = message.role === "user" ? message : undefined;
-    if (message.role === "user") preview ??= message.text.slice(0, 120);
+    if (message.role === "user") {
+      finishRun(); pending = message; answer = undefined; waiting = false; progress = undefined;
+      preview ??= message.text.slice(0, 120);
+    } else if (pending && (!answer || waiting)) { answer = message; waiting = false; }
   }
+  if (answer && !waiting) { finishRun(); pending = undefined; }
   return { summary: { id, agentId, agentName, ...(projectId ? { projectId } : {}), title, createdAt, updatedAt,
     ...(session.usage ? { usage: { ...session.usage } } : {}),
-    preview: preview ?? "", runs }, ...(pending ? { unansweredRunStarted: pending.createdAt } : {}) };
+    preview: preview ?? "", runs }, ...(pending ? { unansweredRunStarted: pending.createdAt,
+      ...(progress ? { unansweredRunUpdatedAt: progress } : {}) } : {}) };
 }
 
 /** Resolve the time-dependent last run on every list, without rereading or writing files. */
-export function readSessionSummary({ summary, unansweredRunStarted }: CachedSessionSummary, now = Date.now()): SessionSummary {
+export function readSessionSummary({ summary, unansweredRunStarted, unansweredRunUpdatedAt }: CachedSessionSummary, now = Date.now()): SessionSummary {
   const runs = summary.runs.map((run) => ({ ...run }));
-  if (unansweredRunStarted !== undefined && !(now - Date.parse(unansweredRunStarted) < LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS)) {
+  if (unansweredRunStarted !== undefined && !(now - Date.parse(unansweredRunUpdatedAt ?? unansweredRunStarted) < LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS)) {
     runs.push({ started: unansweredRunStarted, failed: true });
   }
   return { ...summary, runs, ...(summary.usage ? { usage: { ...summary.usage } } : {}) };

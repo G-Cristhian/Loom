@@ -4,7 +4,7 @@ import { MAX_SESSION_MESSAGES, sessionSummary, type Session, type SessionMessage
 
 const now = Date.parse("2026-03-10T12:00:00.000Z");
 const iso = (time: number) => new Date(time).toISOString();
-const message = (role: SessionMessage["role"], time = now - 60_000): SessionMessage => ({ id: `${role}-${time}`, role, text: role, createdAt: iso(time) });
+const message = (role: Exclude<SessionMessage["role"], "tool">, time = now - 60_000): SessionMessage => ({ id: `${role}-${time}`, role, text: role, createdAt: iso(time) });
 const session = (messages: SessionMessage[]): Session => ({ id: "session", agentId: "ada", agentName: "Ada", agentBackend: "claude",
   title: "Hello", createdAt: iso(now - 86_400_000), updatedAt: iso(now), messages });
 
