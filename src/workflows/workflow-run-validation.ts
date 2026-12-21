@@ -2,27 +2,32 @@ import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, onlyKeys, slugId } from "../text-validation.js";
 import { MAX_MESSAGE_TEXT, MAX_REPLY_TEXT, sessionId } from "../sessions/session.js";
 import { MAX_WORKFLOW_STEPS, type WorkflowRun, type WorkflowRunStep } from "./workflow.js";
+import { normalizeWorkflowCondition } from "./workflow-validation.js";
 
 export function normalizeWorkflowRun(input: unknown): WorkflowRun {
   const raw = object(input);
   onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "steps"]);
   if (raw.status !== "running" && raw.status !== "paused" && raw.status !== "done" && raw.status !== "failed" && raw.status !== "stopped") throw new StorageError("invalid");
   if (!Array.isArray(raw.steps) || !raw.steps.length || raw.steps.length > MAX_WORKFLOW_STEPS) throw new StorageError("invalid");
-  const steps = raw.steps.map((input): WorkflowRunStep => {
+  const stepIds = Array.from(raw.steps, (input) => slugId(object(input).stepId));
+  const steps = raw.steps.map((input, index): WorkflowRunStep => {
     const step = object(input);
-    onlyKeys(step, ["stepId", "agentId", "projectId", "prompt", "pauseForReview", "status", "sessionId", "response", "error"]);
+    onlyKeys(step, ["stepId", "agentId", "projectId", "prompt", "pauseForReview", "status", "sessionId", "response", "error", "condition", "route"]);
     if (Object.hasOwn(step, "pauseForReview") && step.pauseForReview !== true) throw new StorageError("invalid");
-    if (step.status !== "pending" && step.status !== "running" && step.status !== "done" && step.status !== "failed" && step.status !== "cancelled") throw new StorageError("invalid");
+    if (step.status !== "pending" && step.status !== "running" && step.status !== "done" && step.status !== "failed" && step.status !== "cancelled" && step.status !== "skipped") throw new StorageError("invalid");
+    if (step.route !== undefined && ((step.route !== "match" && step.route !== "noMatch") || step.condition === undefined)) throw new StorageError("invalid");
     if (typeof step.prompt !== "string" || step.prompt.length > MAX_MESSAGE_TEXT || (step.status !== "failed" && !step.prompt.trim())) throw new StorageError("invalid");
     if (step.response !== undefined && (typeof step.response !== "string" || step.response.length > MAX_REPLY_TEXT)) throw new StorageError("invalid");
     if (step.status === "done" && (step.response === undefined || step.sessionId === undefined)) throw new StorageError("invalid");
     if (step.status === "failed" && step.error === undefined) throw new StorageError("invalid");
-    if ((step.status === "pending" || step.status === "cancelled") && (step.sessionId !== undefined || step.response !== undefined || step.error !== undefined)) throw new StorageError("invalid");
+    if ((step.status === "pending" || step.status === "cancelled" || step.status === "skipped") && (step.sessionId !== undefined || step.response !== undefined || step.error !== undefined)) throw new StorageError("invalid");
     if (step.status !== "done" && step.response !== undefined) throw new StorageError("invalid");
     if (step.status !== "failed" && step.error !== undefined) throw new StorageError("invalid");
     return {
       stepId: slugId(step.stepId), agentId: slugId(step.agentId), prompt: step.prompt, status: step.status,
       ...(step.pauseForReview === true ? { pauseForReview: true } : {}),
+      ...(step.condition === undefined ? {} : { condition: normalizeWorkflowCondition(step.condition, index, stepIds) }),
+      ...(step.route === undefined ? {} : { route: step.route as "match" | "noMatch" }),
       ...(step.projectId === undefined ? {} : { projectId: slugId(step.projectId) }),
       ...(step.sessionId === undefined ? {} : { sessionId: sessionId(step.sessionId) }),
       ...(step.response === undefined ? {} : { response: step.response as string }),
@@ -30,14 +35,15 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
     };
   });
   if (new Set(steps.map((step) => step.stepId)).size !== steps.length) throw new StorageError("invalid");
-  const first = steps.findIndex((step) => step.status !== "done");
+  const first = steps.findIndex((step) => step.status !== "done" && step.status !== "skipped");
   const current = steps[first];
   const remaining = steps.slice(first + 1);
   const validOrder = raw.status === "done" ? first === -1
-    : raw.status === "failed" ? current?.status === "failed" && remaining.every((step) => step.status === "cancelled")
-    : raw.status === "paused" ? first > 0 && steps[first - 1].pauseForReview === true
+    : raw.status === "failed" ? current?.status === "failed" && remaining.every((step) => step.status === "cancelled" || step.status === "skipped")
+    : raw.status === "paused" ? first > 0 && steps.slice(0, first).filter((step) => step.status === "done").at(-1)?.pauseForReview === true
       && steps.slice(first).every((step) => step.status === "pending")
-    : raw.status === "stopped" ? first > 0 && steps.slice(first).every((step) => step.status === "cancelled")
+    : raw.status === "stopped" ? first > 0 && steps.slice(0, first).some((step) => step.status === "done")
+      && steps.slice(first).every((step) => step.status === "cancelled" || step.status === "skipped")
     : (current?.status === "pending" || current?.status === "running") && remaining.every((step) => step.status === "pending");
   if (!validOrder) throw new StorageError("invalid");
   if ((raw.status === "running" || raw.status === "paused") !== (raw.finishedAt === undefined)) throw new StorageError("invalid");

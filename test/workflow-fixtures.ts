@@ -1,4 +1,8 @@
-import type { WorkflowInput, WorkflowStep, WorkflowRun } from "../src/workflows/workflow.js";
+import type { WorkflowCondition, WorkflowInput, WorkflowStep, WorkflowRun } from "../src/workflows/workflow.js";
+
+export const workflowCondition = (changes: Partial<WorkflowCondition> = {}): WorkflowCondition => ({
+  mode: "text", pattern: "approved", ignoreCase: true, onMatch: "end", ...changes,
+});
 
 export const workflowDate = "2026-12-18T12:00:00.000Z";
 export const workflowStep = (changes: Partial<WorkflowStep> = {}): WorkflowStep => ({

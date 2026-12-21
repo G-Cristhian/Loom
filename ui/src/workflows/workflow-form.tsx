@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
 import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type SavedWorkflow, type WorkflowInput, type WorkflowStep } from "../../../src/workflows/workflow.js";
-import { normalizeWorkflow, workflowName, workflowPrompt } from "../../../src/workflows/workflow-validation.js";
+import { normalizeWorkflow, normalizeWorkflowCondition, workflowName, workflowPrompt } from "../../../src/workflows/workflow-validation.js";
+import { StorageError } from "../../../src/storage-result.js";
 import { S } from "../../../src/strings.js";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
@@ -10,6 +11,7 @@ import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { CheckRow, Field, Hint, NativeSelect, RetryHint } from "../shared";
 import { useFormSubmit } from "../lib/use-form-submit";
+import { ConditionEditor, ConditionLabel } from "./workflow-condition";
 
 const text = S.workflows;
 export interface WorkflowResources {
@@ -27,6 +29,10 @@ function draftSnapshot(input: WorkflowInput): string {
     id: step.id, agentId: step.agentId,
     ...(step.projectId === undefined ? {} : { projectId: step.projectId }),
     prompt: step.prompt, pauseForReview: step.pauseForReview,
+    ...(step.condition === undefined ? {} : { condition: {
+      mode: step.condition.mode, pattern: step.condition.pattern.trim(), ignoreCase: step.condition.ignoreCase,
+      onMatch: step.condition.onMatch, ...(step.condition.onNoMatch === undefined ? {} : { onNoMatch: step.condition.onNoMatch }),
+    } }),
   })) });
 }
 
@@ -47,12 +53,19 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
   const keptAgents = new Set(initial?.steps.map((step) => step.agentId));
   const keptProjects = new Set(initial?.steps.flatMap((step) => step.projectId ? [step.projectId] : []));
   const nameInvalid = invalid(draft.name, workflowName);
+  const stepIds = draft.steps.map((step) => step.id);
+  const conditionErrors = draft.steps.map((step, index) => {
+    if (!step.condition) return undefined;
+    try { normalizeWorkflowCondition(step.condition, index, stepIds); }
+    catch (error) { if (error instanceof StorageError) return error; }
+    return undefined;
+  });
   const stepErrors = draft.steps.map((step) => ({
     agent: !agents.some((agent) => agent.id === step.agentId) && !keptAgents.has(step.agentId),
     project: !!step.projectId && !projects.some((project) => project.id === step.projectId) && !keptProjects.has(step.projectId),
     prompt: invalid(step.prompt, workflowPrompt),
   }));
-  const valid = !nameInvalid && !stepErrors.some((error) => error.agent || error.project || error.prompt);
+  const valid = !nameInvalid && !stepErrors.some((error) => error.agent || error.project || error.prompt) && !conditionErrors.some(Boolean);
   const dirty = draftSnapshot(draft) !== baseline;
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
@@ -111,6 +124,7 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
             if (node) stepElements.current.set(step.id, node); else stepElements.current.delete(step.id);
           }}>
             <legend className="mb-3 text-lg font-semibold">{text.step(index + 1)}</legend>
+            {step.condition && <ConditionLabel condition={step.condition} index={index} stepIds={stepIds} />}
             <div className="button-row">
               <Button type="button" variant="outline" aria-label={text.moveStepUp(index + 1)} data-move-direction={-1} disabled={index === 0} onClick={() => move(index, -1)}>{text.moveUp}</Button>
               <Button type="button" variant="outline" aria-label={text.moveStepDown(index + 1)} data-move-direction={1} disabled={index === draft.steps.length - 1} onClick={() => move(index, 1)}>{text.moveDown}</Button>
@@ -144,6 +158,13 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
               <Textarea required rows={5} maxLength={MAX_WORKFLOW_PROMPT} value={step.prompt} onChange={(event) => updateStep(step.id, { prompt: event.target.value })} />
             </Field>
             <CheckRow label={text.form.pause(index + 1)} checked={step.pauseForReview} onCheckedChange={(pauseForReview) => updateStep(step.id, { pauseForReview })} />
+            {step.condition ? <ConditionEditor condition={step.condition} index={index} stepIds={stepIds} error={conditionErrors[index]}
+              onChange={(condition) => updateStep(step.id, { condition })} onRemove={() => {
+                const { condition: _condition, ...withoutCondition } = step;
+                change({ ...draft, steps: draft.steps.map((item) => item.id === step.id ? withoutCondition : item) });
+              }} /> : index > 0 && <Button type="button" variant="outline" className="self-start" onClick={() => updateStep(step.id, {
+                condition: { mode: "text", pattern: "", ignoreCase: true, onMatch: draft.steps[index + 1]?.id ?? "end" },
+              })}>{text.condition.add}</Button>}
           </fieldset>
         </Card>;
       })}

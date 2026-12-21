@@ -2,10 +2,11 @@ import type { SessionErrorCode } from "./sessions/session.js";
 
 export type StorageErrorCode = "storage" | "keychain" | "invalid" | SessionErrorCode;
 
-export type StorageErrorField = "trigger.folder" | "trigger.pattern" | "output.file" | "output.webhook.url" | "output.webhook.secret";
+export type StorageErrorField = "trigger.folder" | "trigger.pattern" | "output.file" | "output.webhook.url" | "output.webhook.secret"
+  | `steps.${number}.condition` | `steps.${number}.condition.${"pattern" | "onMatch" | "onNoMatch"}`;
 export class StorageError extends Error {
-  constructor(public readonly code: StorageErrorCode, public readonly field?: StorageErrorField) {
-    super(code);
+  constructor(public readonly code: StorageErrorCode, public readonly field?: StorageErrorField, message: string = code) {
+    super(message);
     this.name = "StorageError";
   }
 }

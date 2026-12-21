@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import vm from "node:vm";
 import type { AgentFileStore } from "./agent-files.js";
 import type { ProjectFileStore } from "./project-files.js";
 import type { WorkflowFileStore } from "./workflow-files.js";
@@ -9,6 +10,7 @@ import { checkRunResources, RUN_TIMEOUT_MS } from "./run-resources.js";
 import { S, scheduleDateTime } from "./strings.js";
 
 const errors = S.workflows.runErrors;
+const conditionTest = new vm.Script('new RegExp(pattern, ignoreCase ? "i" : "").test(previous)');
 type Outcome = { response: string } | { error: string };
 
 export function createWorkflowRunner(options: {
@@ -74,6 +76,11 @@ export function createWorkflowRunner(options: {
     const closed = new Promise<void>((resolve) => { close = resolve; });
     interruptions.add(close);
     let current = run.steps.find((step) => step.status === "pending")!;
+    function finishIfComplete() {
+      if (!run.steps.some((step) => step.status === "pending")) {
+        run.status = "done"; run.finishedAt = new Date(now()).toISOString();
+      }
+    }
     async function fail(error: string) {
       current.status = "failed"; current.error = stopped ? errors.closedDuringRun : error;
       delete current.response;
@@ -85,8 +92,38 @@ export function createWorkflowRunner(options: {
       let previous = "";
       for (const [index, step] of run.steps.entries()) {
         if (step.status === "done") { previous = step.response!; continue; }
+        if (step.status !== "pending") continue;
         current = step;
         if (stopped) { await fail(errors.closedDuringRun); return; }
+        if (step.condition) {
+          const { mode, pattern, ignoreCase, onMatch, onNoMatch } = step.condition;
+          let matched: boolean;
+          try {
+            matched = mode === "text"
+              ? (ignoreCase ? previous.toLocaleLowerCase().includes(pattern.toLocaleLowerCase()) : previous.includes(pattern))
+              : conditionTest.runInNewContext({ pattern, ignoreCase, previous }, { timeout: 1000 });
+          } catch (error) {
+            const timeout = error && typeof error === "object" && "code" in error && error.code === "ERR_SCRIPT_EXECUTION_TIMEOUT";
+            await fail(timeout ? errors.conditionTimeout(index + 1) : errors.conditionFailed(index + 1));
+            return;
+          }
+          step.route = matched ? "match" : "noMatch";
+          const target = matched ? onMatch : onNoMatch;
+          const to = target === undefined ? index : target === "end" ? run.steps.length : run.steps.findIndex((item) => item.stepId === target);
+          if (to !== index) {
+            const skipped = run.steps.slice(index, to).filter((item) => item.status === "pending");
+            for (const item of skipped) item.status = "skipped";
+            finishIfComplete();
+            try { if (!await write(workflow, run)) throw new Error(); }
+            catch (error) {
+              // A failed transition was not saved. Restore it before recording failure.
+              for (const item of skipped) item.status = "pending";
+              run.status = "running"; delete run.finishedAt;
+              throw error;
+            }
+            continue;
+          }
+        }
         const parts = step.prompt.split("{{output}}");
         const length = parts.reduce((total, part) => total + part.length, 0) + (parts.length - 1) * previous.length;
         // A rejected prompt is never sent, so keep its template in history.
@@ -106,8 +143,8 @@ export function createWorkflowRunner(options: {
         if ("error" in outcome) { await fail(outcome.error); return; }
         previous = outcome.response;
         step.response = previous.slice(0, MAX_REPLY_TEXT); step.status = "done";
-        if (index === run.steps.length - 1) { run.status = "done"; run.finishedAt = new Date(now()).toISOString(); }
-        else if (step.pauseForReview) run.status = "paused";
+        finishIfComplete();
+        if (run.status !== "done" && step.pauseForReview) run.status = "paused";
         if (!await write(workflow, run)) throw new Error();
         if (run.status === "paused") return;
       }
@@ -159,6 +196,7 @@ export function createWorkflowRunner(options: {
         const run: WorkflowRun = { id: randomUUID(), startedAt: new Date(Math.max(now(), latest ? Date.parse(latest.startedAt) + 1 : -Infinity)).toISOString(), status: "running",
           steps: workflow.steps.map((step) => ({ stepId: step.id, agentId: step.agentId,
             ...(step.projectId ? { projectId: step.projectId } : {}), ...(step.pauseForReview ? { pauseForReview: true } : {}),
+            ...(step.condition ? { condition: structuredClone(step.condition) } : {}),
             prompt: step.prompt, status: "pending" })) };
         return await start(workflow, run) ? { ok: true, runId: run.id } : { ok: false, reason: "notFound" };
       }));

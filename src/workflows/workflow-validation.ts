@@ -1,7 +1,8 @@
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, onlyKeys, slugId } from "../text-validation.js";
 import { sessionText } from "../sessions/session.js";
-import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type SavedWorkflow, type WorkflowInput } from "./workflow.js";
+import { S } from "../strings.js";
+import { MAX_CONDITION_PATTERN, MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type SavedWorkflow, type WorkflowCondition, type WorkflowInput } from "./workflow.js";
 
 export const workflowId = slugId;
 export function workflowName(value: unknown): string {
@@ -10,14 +11,41 @@ export function workflowName(value: unknown): string {
 export function workflowPrompt(value: unknown): string {
   return sessionText(value, MAX_WORKFLOW_PROMPT);
 }
+export function normalizeWorkflowCondition(input: unknown, index: number, stepIds: readonly string[]): WorkflowCondition {
+  const raw = object(input);
+  onlyKeys(raw, ["mode", "pattern", "ignoreCase", "onMatch", "onNoMatch"]);
+  const field = `steps.${index}.condition` as const;
+  const errors = S.workflows.condition.errors;
+  if (index === 0) throw new StorageError("invalid", field, errors.firstStep);
+  if ((raw.mode !== "text" && raw.mode !== "regex") || typeof raw.ignoreCase !== "boolean") throw new StorageError("invalid", field);
+  if (typeof raw.pattern !== "string" || /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/u.test(raw.pattern)
+    || !raw.pattern.trim() || raw.pattern.trim().length > MAX_CONDITION_PATTERN) {
+    throw new StorageError("invalid", `${field}.pattern`, errors.pattern(MAX_CONDITION_PATTERN));
+  }
+  const pattern = raw.pattern.trim();
+  if (raw.mode === "regex") {
+    try { new RegExp(pattern, raw.ignoreCase ? "i" : ""); }
+    catch { throw new StorageError("invalid", `${field}.pattern`, errors.regex); }
+  }
+  function target(value: unknown, key: "onMatch" | "onNoMatch"): string {
+    if (value === "end") return value;
+    const to = typeof value === "string" ? stepIds.indexOf(value) : -1;
+    if (to < 0) throw new StorageError("invalid", `${field}.${key}`, errors.target);
+    if (to < index) throw new StorageError("invalid", `${field}.${key}`, errors.loop(index + 1, to + 1));
+    return value as string;
+  }
+  return { mode: raw.mode, pattern, ignoreCase: raw.ignoreCase, onMatch: target(raw.onMatch, "onMatch"),
+    ...(raw.onNoMatch === undefined ? {} : { onNoMatch: target(raw.onNoMatch, "onNoMatch") }) };
+}
 export function normalizeWorkflow(input: unknown): WorkflowInput {
   const raw = object(input);
   onlyKeys(raw, ["name", "steps"]);
   if (!Array.isArray(raw.steps) || raw.steps.length < 1 || raw.steps.length > MAX_WORKFLOW_STEPS) throw new StorageError("invalid");
   const seen = new Set<string>();
-  const steps = Array.from(raw.steps, (input) => {
+  const stepIds = Array.from(raw.steps, (input) => workflowId(object(input).id));
+  const steps = Array.from(raw.steps, (input, index) => {
     const step = object(input);
-    onlyKeys(step, ["id", "agentId", "projectId", "prompt", "pauseForReview"]);
+    onlyKeys(step, ["id", "agentId", "projectId", "prompt", "pauseForReview", "condition"]);
     const id = workflowId(step.id);
     if (seen.has(id) || typeof step.pauseForReview !== "boolean") throw new StorageError("invalid");
     seen.add(id);
@@ -25,6 +53,7 @@ export function normalizeWorkflow(input: unknown): WorkflowInput {
       id, agentId: workflowId(step.agentId),
       ...(step.projectId === undefined ? {} : { projectId: workflowId(step.projectId) }),
       prompt: workflowPrompt(step.prompt), pauseForReview: step.pauseForReview,
+      ...(step.condition === undefined ? {} : { condition: normalizeWorkflowCondition(step.condition, index, stepIds) }),
     };
   });
   return { name: workflowName(raw.name), steps };
