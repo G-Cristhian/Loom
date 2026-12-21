@@ -340,6 +340,14 @@ export const S = {
       fallbackName: "Session", agent: "Agent", started: "Started", exported: "Exported", you: "You", failed: " (failed)",
       tool: (name: string, status: string) => `Tool ${name}: ${status}`,
     },
+    continue: {
+      button: "Continue", continuing: "Continuing", continuedFrom: "Continued from", deleted: "(deleted)",
+      startFresh: "Start fresh instead", deletedAgent: "The original agent was deleted. Pick an agent.",
+      loadError: "The earlier session could not be loaded.",
+      leftOut: "Earlier turns were left out.", user: "User:", failed: "(failed)",
+      heading: (title: string) => `Earlier session: ${title}`,
+      intro: "This conversation continues an earlier session. Use it as background.",
+    },
     compare: {
       button: "Compare", title: "Compare sessions", swap: "Swap sides", back: "Back to session",
       pickerTitle: "Choose a session to compare", pickerHint: "Compare prompts and responses side by side.",

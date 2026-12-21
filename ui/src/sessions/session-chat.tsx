@@ -15,6 +15,7 @@ import { useGeminiConnection } from "./use-gemini-connection";
 import { getSession, updateMemory } from "../lib/session-store";
 import { StorageError } from "../../../src/storage-result";
 import { SessionExportControl } from "./session-export-control";
+import { SessionOrigin } from "./session-origin";
 
 const MarkdownReply = lazy(() => import("./markdown-reply").then((module) => ({ default: module.MarkdownReply })));
 export const STREAMING_MARKDOWN_LIMIT = 20_000;
@@ -98,11 +99,12 @@ const Message = memo(function Message({ message, name, source }: { message: Sess
   </details>;
   return message.role === "user" ? <p className="session-user profile-text">{message.text}</p> : <Reply message={message} name={name} source={source} />;
 });
-export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare }: {
+export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare, onContinue }: {
   session: Session; agent?: SavedAgent; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
   onSend: (text: string) => Promise<boolean>; error: boolean;
   onReload?: (session: Session) => void;
   onCompare?: (button: HTMLButtonElement) => void;
+  onContinue?: () => void;
 }) {
   const feed = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -160,12 +162,15 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
         <SessionExportControl session={session} disabled={sending || !!turn?.running} />
         <Button size="sm" variant="ghost" disabled={sending || !!turn?.running || !session.messages.some((message) => message.role === "agent")}
           onClick={(event) => onCompare?.(event.currentTarget)}>{S.sessions.compare.button}</Button>
+        <Button size="sm" variant="ghost" disabled={sending || !!turn?.running || updatingMemory || !session.messages.some((message) => message.role === "agent")}
+          onClick={onContinue}>{S.sessions.continue.button}</Button>
         {agent?.memory.enabled && session.cliSessionId && <Button size="sm" variant="ghost" aria-busy={updatingMemory}
           disabled={!agentsReady || !!turn?.running || sending || updatingMemory || sessionAtLimit(session, 1)} onClick={() => void update()}>
           {updatingMemory ? S.memory.updating : S.memory.update}
         </Button>}
       </div>
     </header>
+    {session.continuedFrom && <SessionOrigin key={session.continuedFrom.sessionId} previous={session.continuedFrom} />}
     <div ref={feed} className="session-feed" role="log" aria-label={S.sessions.feed} onScroll={() => {
       const element = feed.current!;
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 64;

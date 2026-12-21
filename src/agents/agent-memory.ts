@@ -32,18 +32,20 @@ export function memoryBlock(text: string): string {
   return text.trim() ? `<memory>\n# ${S.memory.heading}\n${S.memory.intro}\n\n${escaped}\n</memory>\n\n` : "";
 }
 
+export function promptSize(prompt: string, platform: string, argument = (prompt: string) => prompt): number {
+  const value = argument(prompt);
+  if (platform === "win32") return value.length;
+  // Same UTF-8 size as Buffer.byteLength, without a Node dependency in the renderer.
+  let bytes = 0;
+  for (const char of value) {
+    const code = char.codePointAt(0)!;
+    bytes += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
+  }
+  return bytes;
+}
+
 export function fitMemoryPrompt(text: string, base: string, platform: string, argument = (prompt: string) => prompt): { prompt: string; truncated: boolean } {
-  const size = (prompt: string) => {
-    const value = argument(prompt);
-    if (platform === "win32") return value.length;
-    // Same UTF-8 size as Buffer.byteLength, without a Node dependency in the renderer.
-    let bytes = 0;
-    for (const char of value) {
-      const code = char.codePointAt(0)!;
-      bytes += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
-    }
-    return bytes;
-  };
+  const size = (prompt: string) => promptSize(prompt, platform, argument);
   const limit = platform === "win32" ? MEMORY_PROMPT_WINDOWS_CHARS : MEMORY_PROMPT_BYTES;
   const prompt = memoryBlock(text) + base;
   if (size(prompt) <= limit) return { prompt, truncated: false };

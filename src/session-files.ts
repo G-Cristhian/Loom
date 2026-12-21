@@ -134,7 +134,7 @@ export class SessionFileStore extends SafeDirectory {
     if (saved.id !== id) throw new StorageError("invalid");
     return saved;
   }
-  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId"> & { text: string; title?: string }, notices: string[] = []): Promise<Session> {
+  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom"> & { text: string; title?: string }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();
     const id = randomUUID();
     const text = sessionText(input.text);

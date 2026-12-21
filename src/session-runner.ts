@@ -22,6 +22,7 @@ import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession, tomlString } from "./sessions/codex-session.js";
 import { geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter } from "./sessions/session-adapter.js";
+import { continuationContext, fitContinuationBlock } from "./sessions/session-continuation.js";
 import { priceUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { executeTool } from "./tools/tool-executor.js";
 import { MAX_TOOL_CALLS } from "./tools/custom-tool.js";
@@ -247,18 +248,23 @@ export function createSessionRunner(options: {
     child.stdin?.on("error", failed);
     child.stdout?.on("error", failed);
   }
-  async function context(session: Session, agent: SavedAgent, project?: SavedProject, enabled = false) {
+  async function context(session: Session, agent: SavedAgent, project?: SavedProject, enabled = false, hidden = false) {
     let memory = "";
     if (agent.memory.enabled) {
       try { memory = (await options.agents.readMemory(agent.id)).text; }
       catch { /* Unreadable memory must not prevent a turn. */ }
     }
     const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled);
-    const { prompt } = fitMemoryPrompt(memory, base, options.platform ?? process.platform,
-      agent.backend.id === "codex" ? (value) => `developer_instructions=${tomlString(value)}` : undefined);
+    const platform = options.platform ?? process.platform;
+    const argument = agent.backend.id === "codex" ? (value: string) => `developer_instructions=${tomlString(value)}` : undefined;
+    const previous = hidden ? undefined : session.continuedFrom;
+    const continuationPrompt = previous ? fitContinuationBlock(previous.context, previous.title, base, platform, argument) : "";
+    // Never dispatch a continuation after silently dropping all of its background.
+    if (previous && !continuationPrompt) throw new StorageError("failed");
+    const { prompt } = fitMemoryPrompt(memory, continuationPrompt + base, platform, argument);
     const cwd = project?.localPath && isAbsolute(project.localPath) && (await fs.stat(project.localPath).catch(() => undefined))?.isDirectory()
       ? project.localPath : options.workspace;
-    return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId };
+    return { prompt, cwd, model: agent.backend.model, cliSessionId: session.cliSessionId, continuationPrompt };
   }
   async function run(turn: Turn, session: Session, agent: SavedAgent, text: string, project?: SavedProject) {
     try {
@@ -266,7 +272,7 @@ export function createSessionRunner(options: {
       const adapter = adapters[agent.backend.id];
       turn.adapter = adapter;
       turn.cliId = turn.savedCliId = session.cliSessionId;
-      const [status, config] = await Promise.all([adapter.status(), context(session, agent, project, !!turn.chain)]);
+      const [status, config] = await Promise.all([adapter.status(), context(session, agent, project, !!turn.chain, !!turn.hidden)]);
       turn.model = config.model;
       if (turn.ended) return;
       if (!status.installed) { await finish(turn, "notInstalled"); return; }
@@ -323,6 +329,7 @@ export function createSessionRunner(options: {
     async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; signal?: AbortSignal } = {}): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
+      if (existingId && request.continueFrom !== undefined) throw new StorageError("invalid");
       if (stopped) throw new StorageError("storage");
       if (call.signal?.aborted) throw new StorageError("failed");
       if (existingId && active.has(existingId)) {
@@ -339,6 +346,13 @@ export function createSessionRunner(options: {
       call.signal?.addEventListener("abort", abort, { once: true });
       try {
         let session: Session | undefined;
+        let continuedFrom: Session["continuedFrom"];
+        if (request.continueFrom !== undefined) {
+          let original: Session;
+          try { original = await options.sessions.get(request.continueFrom); }
+          catch { throw new StorageError("continuationUnavailable"); }
+          continuedFrom = { sessionId: original.id, title: original.title, context: continuationContext(original) };
+        }
         if (existingId) {
           session = await options.sessions.get(existingId);
           if (request.agentId !== session.agentId || request.projectId !== session.projectId || sessionAtLimit(session)) throw new StorageError("invalid");
@@ -354,7 +368,8 @@ export function createSessionRunner(options: {
         if (session) {
           session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices);
         } else {
-          session = await options.sessions.create({ ...request, title: call.title, agentName: agent.identity.name, agentBackend: backend }, contextFiles.notices);
+          session = await options.sessions.create({ ...request, title: call.title, agentName: agent.identity.name, agentBackend: backend,
+            ...(continuedFrom ? { continuedFrom } : {}) }, contextFiles.notices);
           release(turn); turn.id = session.id; active.set(turn.id, turn);
         }
         if (stopped || turn.ended) { cleanup(); release(turn); return { sessionId: session.id }; }

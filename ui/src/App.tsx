@@ -22,7 +22,7 @@ import { WorkflowsScreen } from "./workflows/workflows-screen";
 import { SchedulesScreen } from "./schedules/schedules-screen";
 import { SessionsScreen } from "./sessions/sessions-screen";
 import { SessionCompare } from "./sessions/session-compare";
-import { parseSessionCompareRoute } from "./lib/hash-router";
+import { parseSessionCompareRoute, parseSessionContinueRoute } from "./lib/hash-router";
 import { UsageScreen } from "./usage/usage-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
@@ -92,6 +92,7 @@ export function App() {
   const sessionTurns = useSessionEvents();
   const sessionRoute = parseSessionRoute(router.route);
   const sessionCompareRoute = parseSessionCompareRoute(router.route);
+  const sessionContinueRoute = parseSessionContinueRoute(router.route);
   const workflowRoute = parseWorkflowRoute(router.route);
   const scheduleRoute = parseScheduleRoute(router.route);
   const [agents, setAgents] = useState<SavedAgent[]>([]);
@@ -249,10 +250,10 @@ export function App() {
     }} />;
   } else if (sessionCompareRoute) {
     content = <SessionCompare {...sessionCompareRoute} projects={projects} navigate={router.leave} />;
-  } else if (sessionRoute) {
+  } else if (sessionRoute || sessionContinueRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
-    content = <SessionsScreen profile={profile} id={sessionRoute.id} agents={agents} projects={projects} templates={templates}
+    content = <SessionsScreen profile={profile} id={(sessionContinueRoute ?? sessionRoute)!.id} continuing={!!sessionContinueRoute} agents={agents} projects={projects} templates={templates}
       loadingResources={loading || projectLoading} resourcesError={loadError || projectLoadError}
       turns={sessionTurns} navigate={router.leave} />;
   } else if (router.route === NEW_AGENT_ROUTE) {
@@ -361,7 +362,7 @@ export function App() {
           <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
         </section>}
       </aside>
-      <main className={`page-content${sessionRoute || sessionCompareRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
+      <main className={`page-content${sessionRoute || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}

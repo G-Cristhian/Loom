@@ -36,6 +36,13 @@ export function parseSessionCompareRoute(path: string): { leftId: string; rightI
   const match = /^#\/sessions\/([^/]+)\/compare\/([^/]+)$/.exec(path);
   return match ? { leftId: match[1], rightId: match[2] } : null;
 }
+export function sessionContinuePath(id: string): string {
+  return `${sessionPath(id)}/continue`;
+}
+export function parseSessionContinueRoute(path: string): { id: string } | null {
+  const match = /^#\/sessions\/([^/]+)\/continue$/.exec(path);
+  return match ? { id: match[1] } : null;
+}
 export function parseSessionRoute(path: string): { id: string; editing: boolean } | null {
   const route = sessionRoutes.parse(path);
   return route && !route.id.includes("/") ? route : null;
