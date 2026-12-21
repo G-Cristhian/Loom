@@ -188,7 +188,7 @@ it("handles export cancellation and errors without reporting success", async () 
   await f.user.click(await main().findByRole("button", { name: text.exportAgent }));
   await f.user.click(dialog().getByRole("button", { name: text.exportConfirm }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(main().getByRole("status").textContent).toBe("");
+  expect(main().getByRole("status", { name: "" }).textContent).toBe("");
   f.export.mockResolvedValueOnce({ ok: false, code: "storage" });
   await f.user.click(main().getByRole("button", { name: text.exportAgent }));
   await f.user.click(dialog().getByRole("button", { name: text.exportConfirm }));
@@ -233,6 +233,19 @@ it("lists each agent's pinned paths and places Import before the agent list", as
     expect(row.getByText(text.pinnedPaths)).toBeTruthy();
     for (const path of entry.contextFiles) expect(row.getByText(path).tagName).toBe("LI");
   }
+});
+
+it("lists watch folders in the preview and imports their schedules turned off", async () => {
+  const f = await show(); const { file } = transferFile();
+  const folder = "/other-machine/inbox";
+  file.agents[0].schedules[0].trigger = { kind: "watch", folder, pattern: "*.pdf" };
+  await pick(f, JSON.stringify(file));
+  const row = within(dialog().getByRole("heading", { name: "Ada" }).closest("li")!);
+  expect(row.getByText(S.schedules.watch.title)).toBeTruthy();
+  expect(row.getByText(folder).tagName).toBe("LI");
+  await f.user.click(dialog().getByRole("button", { name: text.importConfirm }));
+  await screen.findByText(text.importedSummary(2, 1, 2));
+  expect(await f.scheduleStore.list()).toMatchObject([{ enabled: false, trigger: { kind: "watch", folder, pattern: "*.pdf" } }]);
 });
 
 it("rejects multiple dropped files without reading or importing either", async () => {

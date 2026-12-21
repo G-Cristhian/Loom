@@ -397,7 +397,7 @@ export function createSessionRunner(options: {
         }
         const agent = (await options.agents.list()).find((item) => item.id === request.agentId);
         if (!agent) throw new StorageError("invalid");
-        if (agent.imported) { active.delete(turn.id); return { error: "importedReviewRequired" }; }
+        if (agent.imported) { cleanup(); release(turn); return { error: "importedReviewRequired" }; }
         if (request.images?.length && !supportsImages(agent.backend.id, agent.backend.model)) {
           throw new StorageError("imagesUnsupported");
         }

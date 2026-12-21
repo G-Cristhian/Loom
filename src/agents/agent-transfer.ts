@@ -41,14 +41,19 @@ function portableAgent(value: unknown): unknown {
 function portableSchedule(value: unknown): TransferSchedule {
   const raw = pick(value, ["name", "prompt", "enabled", "trigger", "output"]);
   if (Object.hasOwn(raw, "trigger")) raw.trigger = pick(raw.trigger,
-    record(raw.trigger).kind === "interval" ? ["kind", "every", "unit"] : ["kind", "expression"]);
+    record(raw.trigger).kind === "interval" ? ["kind", "every", "unit"]
+      : record(raw.trigger).kind === "watch" ? ["kind", "folder", "pattern"] : ["kind", "expression"]);
   if (raw.output !== undefined) raw.output = pick(object(raw.output), ["file", "notify"]);
   const { agentId: _agent, projectId: _project, output, ...schedule } = normalizeSchedule({ ...raw, agentId: "a1" });
   return { ...schedule, ...(output ? { output: pick(output, ["file", "notify"]) } : {}) };
 }
 function portableWorkflow(value: unknown) {
   const raw = pick(value, ["name", "steps"]);
-  if (Array.isArray(raw.steps)) raw.steps = raw.steps.map((step) => pick(step, ["id", "agentId", "prompt", "pauseForReview"]));
+  if (Array.isArray(raw.steps)) raw.steps = raw.steps.map((step) => {
+    const value = pick(step, ["id", "agentId", "prompt", "pauseForReview", "condition", "parallel"]);
+    if (value.condition !== undefined) value.condition = pick(object(value.condition), ["mode", "pattern", "ignoreCase", "onMatch", "onNoMatch"]);
+    return value;
+  });
   return normalizeWorkflow(raw);
 }
 
@@ -61,8 +66,15 @@ export function buildExport(agents: readonly SavedAgent[], schedules: readonly S
     file: { format: "loom-agents", version: 1, exportedAt,
       agents: agents.map((agent) => ({ ref: refs.get(agent.id)!, agent: agentDraft(portableAgent(agent) as SavedAgent),
         contextFiles: [...agent.contextFiles], schedules: schedules.filter((schedule) => schedule.agentId === agent.id).map(portableSchedule) })),
-      workflows: included.map((workflow) => portableWorkflow({ name: workflow.name,
-        steps: workflow.steps.map((step, index) => ({ id: `s${index + 1}`, agentId: refs.get(step.agentId)!, prompt: step.prompt, pauseForReview: step.pauseForReview })) })),
+      workflows: included.map((workflow) => {
+        const stepRefs = new Map(workflow.steps.map((step, index) => [step.id, `s${index + 1}`]));
+        const target = (id: string) => id === "end" ? id : stepRefs.get(id)!;
+        return portableWorkflow({ name: workflow.name, steps: workflow.steps.map((step) => ({
+          ...step, id: stepRefs.get(step.id)!, agentId: refs.get(step.agentId)!,
+          ...(step.condition ? { condition: { ...step.condition, onMatch: target(step.condition.onMatch),
+            ...(step.condition.onNoMatch === undefined ? {} : { onNoMatch: target(step.condition.onNoMatch) }) } } : {}),
+        })) });
+      }),
     },
     skippedWorkflows: workflows.length - included.length,
   };
@@ -70,6 +82,7 @@ export function buildExport(agents: readonly SavedAgent[], schedules: readonly S
 
 export function parseImport(text: string, root: string): ImportPlan {
   const errors: string[] = [];
+  const unsafePath = (path: string) => /^[\\/]{2}/.test(path) || inside(resolve(root), resolve(path));
   if (typeof text !== "string") return { ok: false, errors: [S.transfer.invalidJson] };
   if (Buffer.byteLength(text, "utf8") > MAX_TRANSFER_BYTES) return { ok: false, errors: [S.transfer.tooLarge] };
   let raw: Record<string, unknown>;
@@ -96,7 +109,7 @@ export function parseImport(text: string, root: string): ImportPlan {
     let contextFiles: string[];
     try {
       contextFiles = validateContextFiles(entry.contextFiles);
-      if (contextFiles.some((path) => /^[\\/]{2}/.test(path) || inside(resolve(root), resolve(path)))) {
+      if (contextFiles.some(unsafePath)) {
         errors.push(S.transfer.unsafePaths(label)); continue;
       }
     }
@@ -105,7 +118,13 @@ export function parseImport(text: string, root: string): ImportPlan {
     if (entry.schedules.length > MAX_TRANSFER_SCHEDULES) { errors.push(S.transfer.tooManySchedules(label)); continue; }
     const schedules: TransferSchedule[] = [];
     for (const [scheduleIndex, schedule] of entry.schedules.entries()) {
-      try { schedules.push(portableSchedule(schedule)); }
+      try {
+        const portable = portableSchedule(schedule);
+        if (portable.trigger.kind === "watch" && unsafePath(portable.trigger.folder)) {
+          errors.push(S.transfer.unsafePaths(label)); continue;
+        }
+        schedules.push(portable);
+      }
       catch { errors.push(S.transfer.badSchedule(label, scheduleIndex + 1)); }
     }
     plan.agents.push({ ref: entry.ref, agent, contextFiles, schedules });

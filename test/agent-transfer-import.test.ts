@@ -8,7 +8,7 @@ import { SessionFileStore } from "../src/session-files.js";
 import { S } from "../src/strings.js";
 import { agentInput, draft } from "./agent-fixtures.js";
 import { scheduleInput } from "./schedule-fixtures.js";
-import { workflowInput } from "./workflow-fixtures.js";
+import { workflowCondition, workflowInput, workflowStep } from "./workflow-fixtures.js";
 import { transferFile, transferStores } from "./agent-transfer-fixtures.js";
 
 let root: string;
@@ -38,6 +38,28 @@ it("previews case-insensitive conflicts without writing anything", async () => {
   const save = vi.spyOn(f.agents, "save");
   const preview = await previewImport(JSON.stringify(transferFile().file), f.agents, root);
   expect(preview).toMatchObject({ ok: true, conflicts: { a1: saved.id } });
+  expect(save).not.toHaveBeenCalled(); expect(await f.schedules.list()).toEqual([]);
+});
+
+it("imports watch schedules disabled and keeps parallel steps and branch targets", async () => {
+  const f = await transferStores(root); const { file } = transferFile();
+  file.agents[0].schedules[0].trigger = { kind: "watch", folder: "/other-machine/inbox", pattern: "*.pdf" };
+  file.workflows[0].steps = [workflowStep({ id: "s1", agentId: "a1" }),
+    workflowStep({ id: "s2", agentId: "a2", parallel: true, condition: workflowCondition({ onMatch: "s2", onNoMatch: "end" }) }),
+    workflowStep({ id: "s3", agentId: "a1" })];
+  const result = await importAgents(JSON.stringify(file), {}, f);
+  expect(result).toMatchObject({ agents: 2, schedules: 1, workflows: 2, errors: [] });
+  expect(await f.schedules.list()).toMatchObject([{ enabled: false, trigger: file.agents[0].schedules[0].trigger }]);
+  const workflow = (await f.workflows.list()).find((item) => item.name === file.workflows[0].name)!;
+  expect(workflow.steps).toEqual(file.workflows[0].steps.map((step) => ({ ...step, agentId: step.agentId === "a1" ? "ada" : "grace" })));
+});
+
+it.each(["//host/share/inbox", "app-data"])("rejects the unsafe watch folder %s before saving any imports", async (path) => {
+  const f = await transferStores(root); const { file } = transferFile();
+  file.agents[0].schedules[0].trigger = { kind: "watch", folder: path === "app-data" ? join(root, "agents") : path };
+  const text = JSON.stringify(file); const save = vi.spyOn(f.agents, "save");
+  expect(await previewImport(text, f.agents, root)).toMatchObject({ ok: false, errors: [S.transfer.unsafePaths(1)] });
+  expect(await importAgents(text, {}, f)).toMatchObject({ agents: 0, schedules: 0, workflows: 0, errors: [S.transfer.unsafePaths(1)] });
   expect(save).not.toHaveBeenCalled(); expect(await f.schedules.list()).toEqual([]);
 });
 

@@ -124,6 +124,9 @@ export function ImportAgents({ children, onImported }: { children: ReactNode; on
             <h3 className="font-medium">{agent.identity.name}</h3>
             {names[ref] && <Hint>{text.finalName(names[ref])}</Hint>}
             <PinnedPaths paths={contextFiles} />
+            {schedules.some(({ trigger }) => trigger.kind === "watch") && <div><p>{S.schedules.watch.title}</p>
+              <ul className="list-disc break-all pl-5">{[...new Set(schedules.flatMap(({ trigger }) => trigger.kind === "watch" ? [trigger.folder] : []))]
+                .map((folder) => <li key={folder}>{folder}</li>)}</ul></div>}
             <p className="hint">{text.backendModel(BACKENDS[agent.backend.id].label, agent.backend.model)}</p>
             <Hint>{text.counts(schedules.length, preview.plan.workflows.filter((workflow) => workflow.steps.some((step) => step.agentId === ref)).length)}</Hint>
             {Object.hasOwn(preview.conflicts, ref) && <>

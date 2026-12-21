@@ -5,6 +5,7 @@ import { MAX_TRANSFER_BYTES, type AgentTransfer } from "../src/agents/transfer-t
 import { S } from "../src/strings.js";
 import { transferFile } from "./agent-transfer-fixtures.js";
 import { scheduleDate } from "./schedule-fixtures.js";
+import { workflowCondition, workflowStep } from "./workflow-fixtures.js";
 
 it("round trips settings, seed, paths, schedules and local workflow refs without mutating the source", () => {
   const f = transferFile();
@@ -44,6 +45,40 @@ it("keeps custom tool header values exactly as saved", () => {
   const { file } = buildExport(f.agents, [], [], scheduleDate);
   expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: true, plan: file });
   expect(JSON.stringify(file)).toContain("Bearer saved-header");
+});
+
+it.each([undefined, "*.pdf"])("round trips watch folders and their optional pattern %s", (pattern) => {
+  const f = transferFile();
+  f.schedules[0].trigger = { kind: "watch", folder: "/other-machine/inbox", ...(pattern ? { pattern } : {}) };
+  const { file } = buildExport(f.agents, f.schedules, [], scheduleDate);
+  expect(file.agents[0].schedules[0].trigger).toEqual(f.schedules[0].trigger);
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: true, plan: file });
+});
+
+it("round trips parallel groups and condition targets using local step references", () => {
+  const f = transferFile();
+  f.workflows[0].steps = [workflowStep({ id: "private-first" }),
+    workflowStep({ id: "private-branch", parallel: true, condition: workflowCondition({ onMatch: "private-branch", onNoMatch: "private-last" }) }),
+    workflowStep({ id: "private-peer", agentId: "grace" }),
+    workflowStep({ id: "private-last", condition: workflowCondition({ mode: "regex", onMatch: "end" }) })];
+  const snapshot = structuredClone(f.workflows);
+  const { file } = buildExport(f.agents, [], f.workflows, scheduleDate);
+  expect(file.workflows[0].steps[1]).toMatchObject({ id: "s2", parallel: true, condition: { onMatch: "s2", onNoMatch: "s4" } });
+  expect(file.workflows[0].steps[3].condition).toEqual(workflowCondition({ mode: "regex", onMatch: "end" }));
+  expect(JSON.stringify(file)).not.toContain("private-");
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: true, plan: file });
+  expect(f.workflows).toEqual(snapshot);
+  Object.assign(file.workflows[0].steps[1].condition!, { future: "ignored" });
+  const parsed = parseImport(JSON.stringify(file), "/fake-app-data");
+  expect(parsed.ok && parsed.plan.workflows[0].steps[1].condition).not.toHaveProperty("future");
+});
+
+it.each(["condition", "target", "parallel"])("rejects malformed workflow %s instead of dropping it", (kind) => {
+  const { file } = transferFile();
+  if (kind === "condition") Object.assign(file.workflows[1].steps[1], { condition: null });
+  else if (kind === "target") file.workflows[1].steps[1].condition = workflowCondition({ onMatch: "missing" });
+  else file.workflows[1].steps[1].parallel = true;
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.badWorkflow(2)] });
 });
 
 it("includes only single-agent workflows and counts every excluded workflow", () => {
@@ -125,6 +160,16 @@ it.each([String.raw`\\host\share\file.md`, "//host/share/file.md", "/fake-app-da
 it("accepts pinned paths beside the app data folder", () => {
   const { file } = transferFile(); file.agents[0].contextFiles = ["/fake-app-data-other/context.md"];
   expect(parseImport(JSON.stringify(file), "/fake-app-data").ok).toBe(true);
+});
+
+it.each([String.raw`\\host\share\inbox`, "//host/share/inbox", "/fake-app-data/agents", "/fake-app-data", "/elsewhere/../fake-app-data/private"])("rejects unsafe watch folder %s", (folder) => {
+  const { file } = transferFile(); file.agents[0].schedules[0].trigger = { kind: "watch", folder };
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.unsafePaths(1)] });
+});
+
+it("accepts watch folders beside app data without opening them", () => {
+  const { file } = transferFile(); file.agents[0].schedules[0].trigger = { kind: "watch", folder: "/fake-app-data-other/inbox" };
+  expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: true, plan: file });
 });
 
 it("accepts 100 agents and refuses 101", () => {
