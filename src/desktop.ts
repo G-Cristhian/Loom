@@ -41,6 +41,7 @@ import { createGeminiKey } from "./gemini-key.js";
 import { createGeminiCli } from "./gemini-cli.js";
 import { registerGeminiHandlers } from "./gemini-ipc.js";
 import { S } from "./strings.js";
+import { allowAudioPermission } from "./media-permission.js";
 
 type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell" | "Notification">;
 
@@ -185,7 +186,17 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     window.webContents.on("will-redirect", (event) => event.preventDefault());
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    const mainContents = window.webContents;
+    mainContents.session.setPermissionRequestHandler((contents, permission, callback, details) => callback(allowAudioPermission({
+      mainContents, contents, permission, pageUrl: page.href, requestingUrl: details?.requestingUrl,
+      requestingOrigin: details && "securityOrigin" in details ? details.securityOrigin : undefined,
+      mediaTypes: details && "mediaTypes" in details ? details.mediaTypes : undefined,
+    })));
+    mainContents.session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => allowAudioPermission({
+      mainContents, contents, permission, pageUrl: page.href, requestingOrigin, requestingUrl: details?.requestingUrl,
+      // Electron checks one media type at a time, unlike permission requests.
+      mediaTypes: details?.mediaType ? [details.mediaType] : undefined,
+    }));
     await window.loadFile(fileURLToPath(page), { query: { theme: settings.current.theme ?? "light" } });
     if (!window.isDestroyed()) {
       window.show();

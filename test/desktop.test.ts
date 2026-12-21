@@ -20,6 +20,7 @@ import * as imageFiles from "../src/session-image-files.js";
 import { runDesktop } from "../src/desktop.js";
 import { scheduleInput } from "./schedule-fixtures.js";
 import { S } from "../src/strings.js";
+import { pathToFileURL } from "node:url";
 
 let root: string;
 let createScheduler: MockInstance<typeof schedulerModule.createScheduler>;
@@ -47,7 +48,7 @@ function fixture() {
       isDestroyed: () => this.destroyed,
       mainFrame: { url: "" },
       setWindowOpenHandler: vi.fn(),
-      session: { setPermissionRequestHandler: vi.fn() },
+      session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() },
     });
     destroyed = false;
     minimized = false;
@@ -218,6 +219,37 @@ it("quits before readiness or window creation when the single-instance lock fail
   expect(f.Window.instances).toHaveLength(0);
   expect(f.loadFile).not.toHaveBeenCalled();
   expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
+});
+
+it("applies the same audio-only main-page rule to permission requests and checks", async () => {
+  const f = fixture();
+  await runDesktop(f.electron);
+  const contents = f.Window.instances[0].webContents;
+  const request = contents.session.setPermissionRequestHandler.mock.calls[0][0];
+  const check = contents.session.setPermissionCheckHandler.mock.calls[0][0];
+  expect(contents.session.setPermissionCheckHandler.mock.invocationCallOrder[0]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
+  const page = pathToFileURL(f.loadFile.mock.calls[0][0]).href;
+  const base = { contents, permission: "media", requestingUrl: `${page}?theme=dark#/sessions/new`, origin: "file://", mediaTypes: ["audio"], mediaType: "audio", allowed: true };
+  const cases = [
+    base,
+    { ...base, mediaTypes: ["video"], mediaType: "video", allowed: false },
+    { ...base, mediaTypes: ["audio", "video"], mediaType: "unknown", allowed: false },
+    { ...base, mediaTypes: [], mediaType: undefined, allowed: false },
+    { ...base, mediaTypes: undefined, mediaType: "unknown", allowed: false },
+    { ...base, requestingUrl: "https://example.com/", origin: "https://example.com", allowed: false },
+    { ...base, requestingUrl: "file:///tmp/other.html", allowed: false },
+    { ...base, requestingUrl: undefined, allowed: false },
+    { ...base, origin: "https://example.com", allowed: false },
+    { ...base, contents: null, allowed: false },
+    { ...base, contents: new f.Window({}).webContents, allowed: false },
+    ...["geolocation", "notifications", "display-capture", "camera"].map((permission) => ({ ...base, permission, allowed: false })),
+  ];
+  for (const row of cases) {
+    const callback = vi.fn();
+    request(row.contents, row.permission, callback, { isMainFrame: true, requestingUrl: row.requestingUrl, securityOrigin: row.origin, mediaTypes: row.mediaTypes });
+    expect(callback).toHaveBeenCalledExactlyOnceWith(row.allowed);
+    expect(check(row.contents, row.permission, row.origin, { isMainFrame: true, requestingUrl: row.requestingUrl, mediaType: row.mediaType })).toBe(row.allowed);
+  }
 });
 
 it("reports a failed load with fixed wording and exits without showing the window", async () => {

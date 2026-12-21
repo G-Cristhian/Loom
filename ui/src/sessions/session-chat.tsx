@@ -22,6 +22,8 @@ import type { SessionSummary } from "../../../src/sessions/session";
 import { supportsImages } from "../../../src/agents/agent-data";
 import type { SessionImageInput } from "../../../src/sessions/session-images";
 import { ImageAttachments, MessageImages } from "./image-attachments";
+import { useDictation } from "./use-dictation";
+import { DictationButton } from "./dictation-button";
 
 const MarkdownReply = lazy(() => import("./markdown-reply").then((module) => ({ default: module.MarkdownReply })));
 export const STREAMING_MARKDOWN_LIMIT = 20_000;
@@ -73,8 +75,10 @@ export function Composer({ disabled, canSend = true, onSend, value, onChange, im
   const blocked = !imagesSupported && images.length > 0;
   const text = value ?? draft;
   function setText(next: string) { if (value === undefined) setDraft(next); onChange?.(next); }
+  const dictation = useDictation({ textarea: messageField, text, onChange: setText, maxLength: MAX_MESSAGE_TEXT, disabled: disabled || sending });
   async function send() {
     if (disabled || pending.current || reading || blocked || !canSend || !text.trim()) return;
+    dictation.stop(true);
     pending.current = true; setSending(true);
     try {
       if (await (images.length ? onSend(text, images) : onSend(text))) { setText(""); setImages([]); }
@@ -83,10 +87,13 @@ export function Composer({ disabled, canSend = true, onSend, value, onChange, im
   return <form className="session-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
     <Textarea ref={messageField} aria-label={S.sessions.message} placeholder={S.sessions.placeholder} maxLength={MAX_MESSAGE_TEXT}
       disabled={disabled || sending} value={text} onChange={(event) => setText(event.target.value)}
+      onSelect={dictation.saveSelection}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
       }} />
-    <ImageAttachments images={images} onChange={setImages} supported={imagesSupported} disabled={disabled || sending} hintId={hintId} reading={reading} onReading={setReading} messageField={messageField} />
+    <ImageAttachments images={images} onChange={setImages} supported={imagesSupported} disabled={disabled || sending} hintId={hintId} reading={reading} onReading={setReading} messageField={messageField}>
+      <DictationButton dictation={dictation} disabled={disabled || sending} />
+    </ImageAttachments>
     <Button type="submit" disabled={disabled || sending || reading || blocked || !canSend || !text.trim()}
       aria-describedby={blocked ? hintId : undefined}>{S.sessions.send}</Button>
   </form>;

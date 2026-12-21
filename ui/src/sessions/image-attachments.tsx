@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { S } from "../../../src/strings";
 import { detectImageType, imageBytes, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_IMAGES_BYTES,
   type SessionAttachment, type SessionImageInput } from "../../../src/sessions/session-images";
@@ -8,9 +8,10 @@ import { request } from "../lib/bridge-request";
 
 const imageUrl = (image: SessionImageInput) => `data:${image.type};base64,${image.data}`;
 
-export function ImageAttachments({ images, onChange, supported, disabled, hintId, reading, onReading, messageField }: {
+export function ImageAttachments({ images, onChange, supported, disabled, hintId, reading, onReading, messageField, children }: {
   images: SessionImageInput[]; onChange: (images: SessionImageInput[]) => void; supported: boolean; disabled: boolean;
   hintId: string; reading: boolean; messageField: RefObject<HTMLTextAreaElement | null>; onReading: (reading: boolean) => void;
+  children?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const attach = useRef<HTMLButtonElement>(null);
@@ -71,8 +72,11 @@ export function ImageAttachments({ images, onChange, supported, disabled, hintId
       disabled={disabled || !supported || reading} onChange={(event) => {
         const files = Array.from(event.target.files ?? []); event.target.value = ""; void pick(files);
       }} />
-    <Button ref={attach} type="button" variant="outline" disabled={disabled || !supported || reading}
-      aria-describedby={!supported ? hintId : undefined} onClick={() => input.current?.click()}>{S.sessions.images.attach}</Button>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button ref={attach} type="button" variant="outline" disabled={disabled || !supported || reading}
+        aria-describedby={!supported ? hintId : undefined} onClick={() => input.current?.click()}>{S.sessions.images.attach}</Button>
+      {children}
+    </div>
     {!supported && <p id={hintId} className="text-sm text-muted-foreground">{S.sessions.images.hint}</p>}
     {!!images.length && <div className="flex flex-wrap gap-2">{images.map((image, index) => <div key={index} className="space-y-1">
       <img className="max-h-24 max-w-40 rounded object-contain" src={imageUrl(image)} alt={image.name} />

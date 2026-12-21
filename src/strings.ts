@@ -371,6 +371,11 @@ export const S = {
       showAll: "Show all tags", showLess: "Show fewer tags", more: (count: number) => `+${count}`,
       matches: (count: number) => `${count} ${count === 1 ? "session matches" : "sessions match"}`, noMatches: "No sessions have all of these tags.",
     },
+    voice: {
+      start: "Start voice input", stop: "Stop voice input", listening: "Listening...", stopped: "Voice input stopped.",
+      unavailable: "Voice input isn't available on this computer.",
+      noSpeech: "No speech heard. Try again.", truncated: "Some dictated text didn't fit.",
+    },
     images: {
       attach: "Attach image", hint: "Images work with Claude and Gemini agents.",
       unsupported: "This agent's model can't read images.",
