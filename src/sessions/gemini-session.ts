@@ -31,6 +31,8 @@ export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): Sessi
     parse(line) {
       const value = JSON.parse(line);
       if (!value || typeof value !== "object") return [];
+      if (value.type === "tool_use" && typeof value.tool_id === "string" && typeof value.tool_name === "string") return [{ type: "toolStart", id: value.tool_id, name: value.tool_name, input: value.parameters }];
+      if (value.type === "tool_result" && typeof value.tool_id === "string") return [{ type: "toolEnd", id: value.tool_id, output: value.output }];
       if (value.type === "init") return [{ type: "cliId", id: value.session_id }];
       if (value.type === "message" && value.role === "assistant" && typeof value.content === "string") {
         return [{ type: "delta", text: value.content, ...(value.delta === true ? {} : { replace: true }) }];

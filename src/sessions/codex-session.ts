@@ -22,6 +22,11 @@ export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): Session
     parse(line) {
       const value = JSON.parse(line);
       if (!value || typeof value !== "object") return [];
+      if ((value.type === "item.started" || value.type === "item.completed") && ["command_execution", "mcp_tool_call", "web_search", "file_change"].includes(value.item?.type)) {
+        const item = value.item;
+        const start = { type: "toolStart" as const, id: item.id, name: item.tool ?? item.type, input: item.command ?? item.arguments ?? item.query ?? item.changes };
+        return value.type === "item.completed" ? [start, { type: "toolEnd", id: item.id, output: item.aggregated_output ?? item.result ?? item.error ?? item.changes }] : [start];
+      }
       if (value.type === "thread.started") return [{ type: "cliId", id: value.thread_id }];
       if (value.type === "item.completed" && value.item?.type === "agent_message" && typeof value.item.text === "string") {
         return [{ type: "delta", text: value.item.text, replace: true }];

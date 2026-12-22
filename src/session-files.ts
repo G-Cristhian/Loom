@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { normalizeTrace, type SessionTrace } from "./sessions/session-trace.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { missing, SafeDirectory } from "./safe-directory.js";
@@ -136,6 +137,45 @@ export class SessionFileStore extends SafeDirectory {
     const saved = await this.readJson(join(this.directory, id, "session.json"), normalizeSession);
     if (saved.id !== id) throw new StorageError("invalid");
     return saved;
+  }
+  async trace(id: unknown): Promise<SessionTrace | null> {
+    return (await this.traceForRecording(id)) ?? null;
+  }
+  // undefined means an existing trace could not be safely read; null means absent.
+  traceForRecording(id: unknown): Promise<SessionTrace | null | undefined> {
+    const safeId = sessionId(id);
+    return this.queued(async () => {
+      try {
+        const path = join(this.directory, safeId, "trace.json");
+        const info = await this.stat(path);
+        if (!info) return null;
+        if (!info.isFile() || info.size > 20 * 1024 * 1024) return undefined;
+        const trace = await this.readJson(path, normalizeTrace);
+        return trace.sessionId === safeId ? trace : undefined;
+      } catch { return undefined; }
+    });
+  }
+  writeTrace(id: unknown, trace: SessionTrace, protectedSteps = 0): Promise<void> {
+    const safeId = sessionId(id);
+    normalizeTrace(trace);
+    if (trace.sessionId !== safeId) throw new StorageError("invalid");
+    let data = JSON.stringify(trace);
+    if (Buffer.byteLength(data) > 20 * 1024 * 1024) {
+      let excess = Buffer.byteLength(data) - 20 * 1024 * 1024 + 32;
+      while (excess > 0 && trace.steps.length > protectedSteps) {
+        excess -= Buffer.byteLength(JSON.stringify(trace.steps.pop())) + 1;
+        trace.truncated = true;
+      }
+      data = JSON.stringify(trace);
+      if (Buffer.byteLength(data) > 20 * 1024 * 1024) throw new StorageError("storage");
+    }
+    return this.queued(async () => {
+      const folder = join(this.directory, safeId);
+      if (!(await this.stat(folder))?.isDirectory()) throw new StorageError("storage");
+      const existing = await this.stat(join(folder, "trace.json"));
+      if (existing && !existing.isFile()) throw new StorageError("storage");
+      await this.replaceFiles(this.directory, folder, { "trace.json": data }, { "trace.json": undefined });
+    });
   }
   create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();

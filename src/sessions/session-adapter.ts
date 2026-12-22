@@ -2,6 +2,8 @@ import { validTokenCount } from "./session-usage.js";
 import type { SessionImageInput } from "./session-images.js";
 
 export type RunnerEvent =
+  | { type: "toolStart"; id: unknown; name: unknown; input: unknown }
+  | { type: "toolEnd"; id: unknown; output: unknown }
   | { type: "cliId"; id: unknown }
   | { type: "delta"; text: string; replace?: true }
   | { type: "usage"; tokensIn: number; tokensOut: number; model?: string }

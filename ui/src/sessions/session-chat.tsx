@@ -1,3 +1,4 @@
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { lazy, memo, Suspense, useEffect, useId, useRef, useState } from "react";
 import { hasToolType } from "../../../src/tools/custom-tool";
 import { S } from "../../../src/strings";
@@ -24,6 +25,7 @@ import { supportsImages } from "../../../src/agents/agent-data";
 import type { SessionImageInput } from "../../../src/sessions/session-images";
 import { ImageAttachments, MessageImages } from "./image-attachments";
 import { useDictation } from "./use-dictation";
+import { SessionTraceView } from "./session-trace-view";
 import { DictationButton } from "./dictation-button";
 
 const MarkdownReply = lazy(() => import("./markdown-reply").then((module) => ({ default: module.MarkdownReply })));
@@ -144,6 +146,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
   const feed = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [source, setSource] = useState(false);
+  const [showTrace, setShowTrace] = useState(false);
   const [updatingMemory, setUpdatingMemory] = useState(false);
   const [memoryStatus, setMemoryStatus] = useState("");
   const [memoryError, setMemoryError] = useState<SessionErrorCode | "storage">();
@@ -194,6 +197,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
         <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource((value) => !value)}>
           {source ? S.sessions.viewFormatted : S.sessions.viewSource}
         </Button>
+        <Tabs value={showTrace ? "trace" : "conversation"} onValueChange={(value) => setShowTrace(value === "trace")}><TabsList aria-label={S.sessions.trace.label}><TabsTrigger value="conversation">{S.sessions.trace.conversation}</TabsTrigger><TabsTrigger value="trace">{S.sessions.trace.label}</TabsTrigger></TabsList></Tabs>
         <SessionShareControl session={session} disabled={sending || !!turn?.running} />
         <SessionExportControl session={session} disabled={sending || !!turn?.running} />
         <Button size="sm" variant="ghost" disabled={sending || !!turn?.running || !session.messages.some((message) => message.role === "agent")}
@@ -208,7 +212,8 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
     </header>
     <SessionTags key={session.id} session={session} sessions={sessions} onSaved={onTagsSaved} />
     {session.continuedFrom && <SessionOrigin key={session.continuedFrom.sessionId} previous={session.continuedFrom} />}
-    <div ref={feed} className="session-feed" role="log" aria-label={S.sessions.feed} onScroll={() => {
+    {showTrace && <SessionTraceView sessionId={session.id} running={!!turn?.running} />}
+    <div ref={feed} hidden={showTrace} className="session-feed" role="log" aria-label={S.sessions.feed} onScroll={() => {
       const element = feed.current!;
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 64;
     }}>
@@ -218,7 +223,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
           : <><FormattedReply text={visibleStreaming} /><span className="session-pulse" role="status" aria-label={S.sessions.running} /></>}
       </article>}
     </div>
-    <div className="session-footer">
+    <div className="session-footer" hidden={showTrace}>
       <p role="status" aria-live="polite" className="sr-only">{memoryStatus}</p>
       {memoryError === "busy" ? <Hint error>{S.memory.busy}</Hint>
         : memoryError === "storage" || memoryError === "failed" || memoryError === "timeout" ? <Hint error>{S.memory.updateError}</Hint>

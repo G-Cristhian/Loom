@@ -100,6 +100,11 @@ it.each(["claude", "codex", "gemini"] as const)("%s stores ordered messages live
   const saved = await f.sessions.get(id);
   expect(saved.messages.map(({ role }) => role)).toEqual(["user", "agent", "tool", "tool", "agent"]);
   expect(saved.usage).toMatchObject({ tokensIn: 24, tokensOut: 14 });
+  const trace = await f.sessions.trace(id);
+  expect(trace?.steps.filter((step) => step.kind === "tool")).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: "read", input: "input text", output: "Fixture result", durationMs: expect.any(Number) }),
+  ]));
+  expect(trace?.steps.filter((step) => step.kind === "model")).toHaveLength(2);
   expect((await f.sessions.list())[0].runs).toHaveLength(1);
   expect(f.runner.busy()).toBe(false);
 });
@@ -167,6 +172,7 @@ it.each([true, false])("runs at most five calls and allows only one final follow
   expect(f.execute).toHaveBeenCalledTimes(5);
   f.finish("Answer without further execution\n" + block()); await f.done();
   expect(f.start).toHaveBeenCalledTimes(finalIndex + 1); expect(f.execute).toHaveBeenCalledTimes(5);
+  expect((await f.sessions.trace(id))?.end).toEqual({ reason: "limit", limit: S.sessions.trace.toolLimit });
   const rows = (await f.sessions.get(id)).messages.filter((message) => message.role === "tool");
   expect(rows).toHaveLength(together ? 6 : 5);
   if (together) for (const row of rows.slice(5)) expect(row.tool).toMatchObject({ status: "refused", detail: S.tools.custom.details.skipped(45) });

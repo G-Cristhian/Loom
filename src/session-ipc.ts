@@ -7,7 +7,7 @@ import { sessionId } from "./sessions/session.js";
 import { normalizeSessionTags } from "./sessions/session-tags.js";
 
 export function registerSessionHandlers(ipcMain: Pick<IpcMain, "handle">, contents: WebContents,
-  store: Pick<SessionFileStore, "list" | "search" | "get" | "clear" | "setTags" | "attachment">, runner: Pick<ReturnType<typeof createSessionRunner>, "send" | "busy" | "updateMemory">): void {
+  store: Pick<SessionFileStore, "list" | "search" | "get" | "clear" | "setTags" | "attachment" | "trace">, runner: Pick<ReturnType<typeof createSessionRunner>, "send" | "busy" | "updateMemory">): void {
   const handle = storageHandler(ipcMain, contents);
   handle("sessions:clear", 0, async () => {
     if (runner.busy()) throw new StorageError("busy");
@@ -16,6 +16,7 @@ export function registerSessionHandlers(ipcMain: Pick<IpcMain, "handle">, conten
   handle("sessions:list", 0, () => store.list());
   handle("sessions:search", 1, (query) => store.search(query));
   handle("sessions:get", 1, (id) => store.get(id));
+  handle("sessions:trace", 1, (id) => store.trace(id));
   handle("sessions:attachment", 2, (id, file) => store.attachment(id, file));
   handle("sessions:updateMemory", 1, (id) => runner.updateMemory(id));
   handle("sessions:send", 2, (id, input) => runner.send(id, input, (event) => {

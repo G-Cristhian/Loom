@@ -456,6 +456,16 @@ export const S = {
     stopError: "Sharing could not be stopped. Try again.", statusError: "Sharing status could not be loaded.",
   },
   sessions: {
+    trace: {
+      label: "Trace", conversation: "Conversation", empty: "No trace for this session. Traces are recorded for sessions run after this update.",
+      model: "Model turn", tool: "Tool used", toolLimit: "Tool call limit", timeLimit: "Time limit", messageLimit: "Session message limit", knowledge: "Searched knowledge base", duration: "Duration", tokens: "Tokens", steps: "Steps",
+      ended: "Ended", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
+      statuses: { returned: "Search complete", skipped: "Skipped", timedOut: "Timed out" },
+      truncated: "Later steps were not recorded because this session is very long.",
+      reasons: { finished: "Finished", error: "Error", cancelled: "Stopped by you", limit: "Limit reached", unknown: "Unknown" },
+      milliseconds: (ms: number) => ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`,
+      tokenCount: (n: number) => `${n.toLocaleString()} tokens`,
+    },
     share: {
       label: "Share", title: "Share this session", file: "Save as HTML file", save: "Save HTML file", saved: "Saved.",
       link: "Share with a link", port: "Port", start: "Start sharing", replace: "Share this session instead", cancel: "Cancel",

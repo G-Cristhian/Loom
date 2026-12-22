@@ -34,7 +34,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await fs.rm(root, { recursive: true, force: true });
 });
-async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude", platform: NodeJS.Platform = "linux", knowledgeBudgetMs?: number) {
+async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude", platform: NodeJS.Platform = "linux", knowledgeBudgetMs?: number, traceFlushMs?: number) {
   const claude = claudeFixture();
   const codex = codexFixture();
   const gemini = geminiFixture();
@@ -51,7 +51,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   const kill = vi.fn<typeof process.kill>(() => true);
   const knowledge = { search: vi.fn<(id: string, prompt: string, signal?: AbortSignal) => Promise<KnowledgeMatch[]>>(async () => []),
     check: vi.fn<(id: string) => unknown>(() => undefined) };
-  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, knowledge, knowledgeBudgetMs });
+  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, knowledge, knowledgeBudgetMs, traceFlushMs });
   runners.push(runner);
   const events: SessionEvent[] = [];
   const emit = (event: SessionEvent) => { events.push(event); };
@@ -339,7 +339,7 @@ it.each(["claude", "codex"] as const)("%s saves a new CLI ID with the reply in o
   else { f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } }); f.line({ type: "turn.completed" }); }
   await f.done();
   expect(append).toHaveBeenCalledExactlyOnceWith(sessionId, expect.objectContaining({ text: "Answer" }), "new-thread", undefined);
-  expect(write).toHaveBeenCalledOnce(); expect(idWrite).not.toHaveBeenCalled();
+  expect(write.mock.calls.filter((call) => String(call[1]).includes('"messages":'))).toHaveLength(1); expect(idWrite).not.toHaveBeenCalled();
   expect((await f.sessions.get(sessionId)).cliSessionId).toBe("new-thread");
 });
 it.each(["claude", "codex"] as const)("%s preserves a new CLI ID on an empty failed turn and skips unchanged IDs", async (backend) => {
@@ -706,9 +706,10 @@ it("writes the reply, CLI ID, and usage together in one session.json write", asy
   const record = vi.spyOn(f.sessions, "recordUsage");
   f.line({ type: "result", subtype: "success", result: "Answer", session_id: "new-thread", usage: { input_tokens: 12, output_tokens: 7 } });
   await f.done();
-  expect(write).toHaveBeenCalledOnce();
-  expect(await fs.readFile(join(root, "sessions", sessionId, "session.json"), "utf8")).toBe(write.mock.calls[0][1]);
-  expect(JSON.parse(write.mock.calls[0][1] as string)).toMatchObject({
+  expect(write.mock.calls.filter((call) => String(call[1]).includes('"messages":'))).toHaveLength(1);
+  const sessionWrite = write.mock.calls.find((call) => String(call[1]).includes('"messages":'))!;
+  expect(await fs.readFile(join(root, "sessions", sessionId, "session.json"), "utf8")).toBe(sessionWrite[1]);
+  expect(JSON.parse(sessionWrite[1] as string)).toMatchObject({
     cliSessionId: "new-thread", messages: [expect.objectContaining({ role: "user" }), expect.objectContaining({ role: "agent", text: "Answer" })],
     usage: { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 },
   });
@@ -723,7 +724,7 @@ it("writes usage with a new CLI ID once when there is no reply", async () => {
   const record = vi.spyOn(f.sessions, "recordUsage");
   f.line({ type: "result", subtype: "error", session_id: "new-thread", usage: { input_tokens: 12, output_tokens: 7 } });
   await f.done();
-  expect(write).toHaveBeenCalledOnce();
+  expect(write.mock.calls.filter((call) => String(call[1]).includes('"messages":'))).toHaveLength(1);
   expect(record).not.toHaveBeenCalled();
   expect(await f.sessions.get(sessionId)).toMatchObject({ cliSessionId: "new-thread", usage: { tokensIn: 12, tokensOut: 7, model: "model-id" } });
   expect((await f.sessions.get(sessionId)).messages).toHaveLength(1);
@@ -858,10 +859,14 @@ it.each([false, true])("does not retry usage when the combined write fails, repl
   const { sessionId } = await f.send(); await f.spawned();
   const original = await f.sessions.get(sessionId);
   const record = vi.spyOn(f.sessions, "recordUsage");
-  const write = vi.spyOn(fs, "writeFile").mockRejectedValueOnce(new Error("fixture combined write failure"));
+  const originalWrite = fs.writeFile.bind(fs);
+  const write = vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
+    if (String(args[1]).includes('"messages":')) throw new Error("fixture combined write failure");
+    return originalWrite(...args);
+  });
   f.line({ type: "result", subtype: "success", result: reply ? "Answer" : "", session_id: "new-thread", usage: { input_tokens: 12, output_tokens: 7 } });
   await f.done();
-  expect(write).toHaveBeenCalledOnce();
+  expect(write.mock.calls.filter((call) => String(call[1]).includes('"messages":'))).toHaveLength(1);
   expect(record).not.toHaveBeenCalled();
   expect(await f.sessions.get(sessionId)).toEqual(original);
   expect(f.events.at(-1)).toMatchObject({ sessionId, type: "error", code: "failed" });
@@ -1277,4 +1282,81 @@ it.each([2, 3])("preserves the reply slot when a first-turn retry has %i message
   expect(session.messages.at(-1)).toMatchObject({ role: "agent", text: "Answer" });
   expect(sessionAtLimit(session)).toBe(true);
   expect(session.messages.filter((message) => message.role === "notice")).toHaveLength(slots - 2);
+});
+it("records model usage, retrieval, and a finished trace", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "guide.md", text: "A useful passage", score: 0.8 }]);
+  const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "result", subtype: "success", is_error: false, result: "Done", session_id: "thread", usage: { input_tokens: 12, output_tokens: 5 } });
+  await f.done();
+  const trace = await f.sessions.trace(sessionId);
+  expect(trace?.end).toEqual({ reason: "finished" });
+  expect(trace?.steps).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: "knowledge", query: "Hello", status: "returned", passages: [{ source: "guide.md", snippet: "A useful passage" }] }),
+    expect.objectContaining({ kind: "model", tokensIn: 12, tokensOut: 5, durationMs: expect.any(Number) }),
+  ]));
+});
+it("records cancellation and failed turns", async () => {
+  const f = await fixture(); const controller = new AbortController();
+  const sent = await f.runner.send(null, { agentId: f.agent.id, text: "Hello" }, f.emit, { signal: controller.signal });
+  if (!("sessionId" in sent)) throw new Error("No session");
+  await f.spawned(); controller.abort(); await f.done();
+  expect((await f.sessions.trace(sent.sessionId))?.end).toEqual({ reason: "cancelled" });
+  const second = await f.send(); await f.spawned(2); f.line({ type: "result", subtype: "error", is_error: true }); await f.done(2);
+  expect((await f.sessions.trace(second.sessionId))?.end).toEqual({ reason: "error", message: S.sessions.errors.failed });
+});
+
+it("records native provider tool input and output with redaction", async () => {
+  const f = await fixture(); const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Read", input: { api_key: "private key" } }] } });
+  f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "Bearer secret-value" }] } });
+  f.result(); await f.done();
+  const step = (await f.sessions.trace(sessionId))?.steps.find((item) => item.kind === "tool");
+  expect(step).toMatchObject({ kind: "tool", name: "Read", durationMs: expect.any(Number) });
+  expect(JSON.stringify(step)).not.toContain("private key"); expect(JSON.stringify(step)).not.toContain("secret-value");
+});
+
+it("does not restart or overwrite a trace when cancelled during its read", async () => {
+  const f = await fixture(); const first = await f.send(); await f.spawned(); f.result(); await f.done();
+  const before = await f.sessions.trace(first.sessionId);
+  const gate = deferred<void>(); const entered = deferred<void>();
+  const original = f.sessions.traceForRecording.bind(f.sessions);
+  vi.spyOn(f.sessions, "traceForRecording").mockImplementation(async (id) => { const saved = await original(id); entered.resolve(); await gate.promise; return saved; });
+  const controller = new AbortController();
+  const pending = f.runner.send(first.sessionId, { agentId: f.agent.id, text: "Again" }, f.emit, { signal: controller.signal });
+  await entered.promise; controller.abort(); await f.done(2); gate.resolve(); await pending;
+  expect(f.events.filter((event) => event.type === "started")).toHaveLength(1);
+  expect(await f.sessions.trace(first.sessionId)).toEqual(before);
+});
+
+it.each(["corrupt", "oversized"])("preserves an existing %s trace while the session runs", async (kind) => {
+  const f = await fixture();
+  const session = await f.sessions.create({ agentId: f.agent.id, agentName: "Ada", agentBackend: "claude", text: "Hello" });
+  const path = join(root, "sessions", session.id, "trace.json");
+  const content = kind === "corrupt" ? "{broken" : "x".repeat(20 * 1024 * 1024 + 1);
+  await fs.writeFile(path, content);
+  await f.send(session.id); await f.spawned(); f.result(); await f.done();
+  expect(await fs.readFile(path, "utf8")).toBe(content);
+});
+
+it("caps trace steps and still saves the final end reason", async () => {
+  const f = await fixture(); const session = await f.sessions.create({ agentId: f.agent.id, agentName: "Ada", agentBackend: "claude", text: "Hello" });
+  const stamp = new Date().toISOString();
+  await f.sessions.writeTrace(session.id, { version: 1, sessionId: session.id, startedAt: stamp, end: { reason: "unknown" }, steps: Array.from({ length: 10000 }, () => ({ kind: "model", startedAt: stamp })) });
+  await f.send(session.id); await f.spawned(); f.result(); await f.done();
+  expect(await f.sessions.trace(session.id)).toMatchObject({ end: { reason: "finished" }, truncated: true, steps: { length: 10000 } });
+});
+
+it("coalesces step updates and flushes on turn completion", async () => {
+  const f = await fixture("claude", "linux", undefined, 60_000); const writes = vi.spyOn(f.sessions, "writeTrace");
+  const { sessionId } = await f.send(); await f.spawned();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  for (let i = 0; i < 20; i++) {
+    f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: String(i), name: "Read", input: "a" }] } });
+    f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: String(i), content: "ok" }] } });
+  }
+  expect(writes).not.toHaveBeenCalled();
+  f.result(); await f.done();
+  expect(writes).toHaveBeenCalledTimes(1);
+  expect((await f.sessions.trace(sessionId))?.steps.filter((step) => step.kind === "tool")).toHaveLength(20);
 });

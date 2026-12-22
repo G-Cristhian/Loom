@@ -249,6 +249,7 @@ it.each([false, true])("uses the real runner with fake spawn and fails at the 15
   await vi.advanceTimersByTimeAsync(MINUTE);
   await vi.waitFor(async () => expect(await f.runs()).toMatchObject([{ status: "failed", error: "Timed out after 15 minutes", sessionId: expect.any(String) }]), { interval: 1 });
   expect((await f.runs())[0].trigger).toBe(manual ? "manual" : undefined);
+  expect(await f.sessions.trace((await f.runs())[0].sessionId!)).toMatchObject({ end: { reason: "limit", limit: S.sessions.trace.timeLimit }, steps: expect.arrayContaining([expect.objectContaining({ kind: "model" })]) });
   runner.stopAll();
 });
 it("continues evaluating other schedules after one read fails without repeating their slots", async () => {

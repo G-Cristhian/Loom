@@ -9,6 +9,7 @@ export const formatFailureRate = (rate: number) => percentFormat.format(rate);
 
 export function formatDuration(durationMs: number | undefined): string {
   if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 0) return S.usage.noData;
+  if (durationMs > 0 && durationMs < 1000) return S.sessions.trace.milliseconds(Math.round(durationMs));
   const seconds = Math.round(durationMs / 1000);
   const minutes = Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
