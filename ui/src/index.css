@@ -599,8 +599,6 @@ input:focus-visible {
 .schedule-interval select { width: auto; }
 .schedule-run { border-top: 1px solid var(--border); padding-top: 12px; min-width: 0; }
 .schedule-run summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; cursor: pointer; }
-.schedule-run summary::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(-45deg); }
-.schedule-run[open] summary::before { transform: rotate(45deg); }
 .schedule-run summary > :not(.schedule-run-preview) { flex: none; }
 .schedule-run-preview { flex: 1 1 12rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-run pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; font: inherit; user-select: text; }
@@ -767,3 +765,22 @@ input:focus-visible {
 
 .rail-icon { position: relative; display: inline-flex; }
 .rail-count { position: absolute; top: -7px; right: -10px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 9999px; background: var(--primary); color: var(--primary-foreground); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+
+.tests-panel { display: flex; flex-direction: column; gap: 20px; }
+.test-heading, .test-case { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: center; }
+.test-case, .test-check, .test-result, .test-progress { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.test-check, .test-result-body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.test-check .field { width: 100%; }
+.test-result { margin-top: 10px; }
+.test-result summary { cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
+.test-result-body { padding-top: 16px; }
+.test-result-body pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.test-result-body li { margin-bottom: 10px; }
+.test-status.passed { color: var(--success); }
+.test-status.failed { color: var(--destructive); }
+.test-progress { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.disclosure-chevron::before {
+  content: ""; width: 7px; height: 7px; flex: 0 0 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin: 5px 6px 0 0;
+}
+details[open] > .disclosure-chevron::before { transform: rotate(45deg); margin-top: 3px; }
+.test-result summary > :first-child { margin-right: auto; }

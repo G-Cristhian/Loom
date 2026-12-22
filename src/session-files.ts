@@ -41,7 +41,7 @@ export class SessionFileStore extends SafeDirectory {
   list(): Promise<SessionSummary[]> {
     return this.queued(async () => {
       this.summaries ??= new Map((await this.listJsonFolders(this.directory, "session.json", normalizeSession))
-        .map((session) => [session.id, cacheSessionSummary(session)]));
+        .filter((session) => !session.hidden).map((session) => [session.id, cacheSessionSummary(session)]));
       const now = Date.now();
       return [...this.summaries.values()].map((cached) => readSessionSummary(cached, now))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
@@ -64,9 +64,10 @@ export class SessionFileStore extends SafeDirectory {
       };
       if (!this.searchCache) {
         const sessions = await this.listJsonFolders(this.directory, "session.json", normalizeSession);
-        this.summaries ??= new Map(sessions.map((session) => [session.id, cacheSessionSummary(session)]));
+        this.summaries ??= new Map(sessions.filter((session) => !session.hidden).map((session) => [session.id, cacheSessionSummary(session)]));
         const cache = new Map<string, CachedSearchSession>();
         for (const session of sessions) {
+          if (session.hidden) continue;
           await yieldIfNeeded();
           if (cancelled()) return empty();
           cache.set(session.id, cacheSearchSession(session));
@@ -109,7 +110,7 @@ export class SessionFileStore extends SafeDirectory {
     this.searchCache = new Map(entries.map((entry) => [entry.id, entry]));
   }
   private updateSearchCache(session: Session): void {
-    if (!this.searchCache) return;
+    if (!this.searchCache || session.hidden) return;
     this.searchCache.set(session.id, cacheSearchSession(session));
     this.balanceSearchCache();
   }
@@ -132,6 +133,14 @@ export class SessionFileStore extends SafeDirectory {
   get(id: unknown): Promise<Session> {
     const safeId = sessionId(id);
     return this.queued(() => this.read(safeId));
+  }
+  deleteHidden(id: unknown): Promise<void> {
+    const safeId = sessionId(id);
+    return this.queued(async () => {
+      const session = await this.read(safeId);
+      if (!session.hidden) throw new StorageError("invalid");
+      await this.removeFolder(this.directory, safeId);
+    });
   }
   private async read(id: string): Promise<Session> {
     const saved = await this.readJson(join(this.directory, id, "session.json"), normalizeSession);
@@ -177,7 +186,7 @@ export class SessionFileStore extends SafeDirectory {
       await this.replaceFiles(this.directory, folder, { "trace.json": data }, { "trace.json": undefined });
     });
   }
-  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
+  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom" | "hidden"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();
     const id = randomUUID();
     const text = sessionText(input.text);
@@ -190,7 +199,7 @@ export class SessionFileStore extends SafeDirectory {
         try { await this.writeImages(session, session.messages.at(-1)!, images); }
         catch (error) { await this.remove(join(this.directory, id)); throw error; }
       } else await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
-      this.summaries?.set(id, cacheSessionSummary(session));
+      if (!session.hidden) this.summaries?.set(id, cacheSessionSummary(session));
       this.updateSearchCache(session);
       return session;
     });
@@ -318,7 +327,7 @@ export class SessionFileStore extends SafeDirectory {
   // appends, CLI ID changes and usage writes. Mid-turn tag edits are preserved.
   private async write(session: Session): Promise<void> {
     await this.replaceFiles(this.directory, join(this.directory, session.id), { "session.json": JSON.stringify(session) }, { "session.json": undefined });
-    this.summaries?.set(session.id, cacheSessionSummary(session));
+    if (!session.hidden) this.summaries?.set(session.id, cacheSessionSummary(session));
     this.updateSearchCache(session);
   }
 }

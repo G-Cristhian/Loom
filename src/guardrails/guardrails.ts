@@ -111,13 +111,13 @@ function hasContact(text: string): boolean {
 }
 
 const regexCache = new Map<string, { error?: string; repeated: boolean; regex?: RegExp }>();
-function regexMatch(text: string, pattern: string): "match" | "none" | "incomplete" {
-  let compiled = regexCache.get(pattern);
+export function regexMatch(text: string, pattern: string, ignoreCase = true): "match" | "none" | "incomplete" {
+  let compiled = regexCache.get(`${ignoreCase}:${pattern}`);
   if (!compiled) {
     const analysis = analyzeRegex(pattern);
-    compiled = { ...analysis, ...(!analysis.error ? { regex: new RegExp(pattern, "iu") } : {}) };
+    compiled = { ...analysis, ...(!analysis.error ? { regex: new RegExp(pattern, ignoreCase ? "iu" : "u") } : {}) };
     if (regexCache.size >= 1000) regexCache.clear();
-    regexCache.set(pattern, compiled);
+    regexCache.set(`${ignoreCase}:${pattern}`, compiled);
   }
   if (compiled.error || text.length > MAX_REGEX_TEXT || (compiled.repeated && text.length > MAX_REPEATED_REGEX_TEXT)) return "incomplete";
   return compiled.regex!.test(text) ? "match" : "none";

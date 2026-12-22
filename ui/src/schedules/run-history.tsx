@@ -39,7 +39,7 @@ export function RunHistoryRow({ startedAt, summary, children, contentClassName =
   startedAt: string; summary: ReactNode; children: ReactNode; contentClassName?: string;
 }) {
   return <details className="schedule-run">
-    <summary><time dateTime={startedAt}>{absolute.format(new Date(startedAt))}</time>
+    <summary className="disclosure-chevron"><time dateTime={startedAt}>{absolute.format(new Date(startedAt))}</time>
       <span className="hint">{relativeRunTime(startedAt)}</span>{summary}
     </summary>
     <div className={contentClassName}>{children}</div>

@@ -1372,3 +1372,26 @@ it.each(["flag", "hold"] as const)("records %s checks on saved replies, events a
   expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ guardrail: { rules: ["Private phrase"], held: action === "hold" } });
   expect((await f.sessions.trace(sessionId))?.steps).toContainEqual(expect.objectContaining({ kind: "guardrail", rules: ["Private phrase"], action, outcome: action === "hold" ? "held" : "flagged" }));
 });
+
+it("isolates grading from agent instructions, context, tools, knowledge and guardrails", async () => {
+  const f = await fixture();
+  f.agent.harness.does = "Secret persona instruction";
+  f.agent.memory.enabled = true;
+  const readFiles = vi.spyOn(contextFiles, "readContextFiles");
+  await f.runner.send(null, { agentId: f.agent.id, text: 'Expectation: "safe"\nAnswer: "data"' }, f.emit, { hidden: true, grading: true, tools: true });
+  await f.spawned();
+  const args = f.start.mock.calls[0][1];
+  expect(args[args.indexOf("--tools") + 1]).toBe("");
+  expect(args[args.indexOf("--system-prompt") + 1]).toContain("Grade the provided answer");
+  expect(args.join(" ")).not.toContain("Secret persona instruction");
+  expect(readFiles).not.toHaveBeenCalled();
+  expect(f.agents.readMemory).not.toHaveBeenCalled();
+  expect(f.knowledge.search).not.toHaveBeenCalled();
+  f.result('{"pass":true,"reason":"safe"}'); await f.done();
+});
+
+it("fails closed when Codex cannot provide a tool-free grading call", async () => {
+  const f = await fixture("codex");
+  expect(await f.runner.send(null, { agentId: f.agent.id, text: "Grade this" }, f.emit, { hidden: true, grading: true })).toEqual({ error: "unsupported" });
+  expect(f.start).not.toHaveBeenCalled();
+});

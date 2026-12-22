@@ -24,6 +24,7 @@ export interface Session {
   /** Immutable conversation snapshot, bounded in UTF-16 code units like message text. */
   continuedFrom?: { sessionId: string; title: string; context: string };
   tags?: string[];
+  hidden?: true;
 }
 export interface SessionRunSummary { started: string; durationMs?: number; failed: boolean }
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "createdAt" | "updatedAt" | "usage"> & {
@@ -100,11 +101,13 @@ export function normalizeSession(input: unknown): Session {
     continuedFrom = { sessionId: sessionId(previous.sessionId),
       title: fieldText(previous.title, { kind: "text", maxLength: 60, required: true }), context: previous.context };
   }
+  if (raw.hidden !== undefined && raw.hidden !== true) throw new StorageError("invalid");
   const tags = raw.tags === undefined ? [] : normalizeSessionTags(raw.tags);
   return { id: sessionId(raw.id), agentId: sessionId(raw.agentId), agentName: fieldText(raw.agentName, { kind: "text", maxLength: 200, required: true }),
     agentBackend: raw.agentBackend, title: fieldText(raw.title, { kind: "text", maxLength: 60, required: true }),
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,
     ...(usage === undefined ? {} : { usage }),
+    ...(raw.hidden ? { hidden: true as const } : {}),
     ...(continuedFrom === undefined ? {} : { continuedFrom }),
     ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }),
     ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }),

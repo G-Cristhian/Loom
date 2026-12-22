@@ -11,7 +11,7 @@ import { S } from "./strings.js";
 
 export interface TransferStores {
   root: string;
-  agents: Pick<AgentFileStore, "list" | "save">;
+  agents: Pick<AgentFileStore, "list" | "save"> & Partial<Pick<AgentFileStore, "readTests" | "saveTests">>;
   schedules: Pick<ScheduleFileStore, "list" | "importDisabled">;
   workflows: Pick<WorkflowFileStore, "list" | "create">;
 }
@@ -62,6 +62,7 @@ export async function importAgents(text: string, rawChoices: unknown, stores: Tr
       const draft = { ...entry.agent, identity: { ...entry.agent.identity, name } };
       const saved = await stores.agents.save(previous ? { ...draft, id: previous.id, createdAt: previous.createdAt, hasApiKey: previous.hasApiKey } : draft,
         undefined, { imported: true, contextFiles: entry.contextFiles });
+      if (entry.tests !== undefined && stores.agents.saveTests) await stores.agents.saveTests(saved.id, entry.tests);
       ids.set(entry.ref, saved.id);
       result.agents++;
       result.savedAgentNames.push(saved.identity.name);

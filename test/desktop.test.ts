@@ -151,6 +151,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(await fs.readdir(join(root, "Loom", "schedules"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "templates"))).toEqual([]);
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
+    "agentTests:list", "agentTests:save", "agentTests:history", "agentTests:run", "agentTests:status", "agentTests:cancel",
     "guardrails:validateRegex", "guardrails:saveAgentRules", "guardrails:listHeld", "guardrails:approve", "guardrails:discard",
     "agents:versions", "agents:version", "agents:restore", "agents:list", "agents:save", "agents:delete", "agents:readMemory", "agents:saveMemory", "agents:addContextFiles", "agents:removeContextFile",
     "agents:chooseKnowledgeBase", "agents:removeKnowledgeBase", "agents:knowledgeBaseFiles", "agents:knowledgeBaseStatus", "agents:checkKnowledgeBase", "agents:reindexKnowledgeBase", "agents:export", "agents:pickImport", "agents:previewImport", "agents:import", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete", "projects:addContextFiles", "projects:removeContextFile", "editor:list", "editor:read", "editor:write", "contextFiles:status",

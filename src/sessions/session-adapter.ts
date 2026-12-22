@@ -17,12 +17,12 @@ export function usageEvents(tokensIn: unknown, tokensOut: unknown, model?: strin
 export interface TurnConfig {
   prompt: string; model: string; cwd: string; cliSessionId?: string;
   images?: SessionImageInput[]; imageDirectory?: string; imagePaths?: string[];
-  knowledgeCount?: number;
+  knowledgeCount?: number; noTools?: boolean;
 }
 export type CliResolution = { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
 export interface SessionAdapter {
   status(): Promise<{ installed: boolean; ready: boolean }>;
-  resolve(): Promise<CliResolution>;
+  resolve(noTools?: boolean): Promise<CliResolution>;
   args(config: TurnConfig): string[];
   input(text: string, config: TurnConfig): string;
   parse(line: string): RunnerEvent[];

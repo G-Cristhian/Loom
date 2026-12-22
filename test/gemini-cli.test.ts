@@ -127,3 +127,21 @@ it.each(["get", "available"] as const)("does not leak a keychain %s failure", as
   expect(error).not.toHaveProperty("cause");
   if (method === "available") expect(f.keychain.get).not.toHaveBeenCalled();
 });
+
+it("pins a tool-free settings file for grading", async () => {
+  const f = geminiFixture(); await f.key.save(fakeKey);
+  const resolved = await f.cli.resolve(true);
+  expect(resolved && "env" in resolved).toBe(true);
+  if (!resolved || !("env" in resolved)) throw new Error("missing CLI");
+  const settings = JSON.parse(await fs.readFile(resolved.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH!, "utf8"));
+  expect(settings.tools.core).toEqual([]);
+  expect(settings.tools.exclude).toEqual(expect.arrayContaining([
+    "glob", "grep_search", "search_file_content", "list_directory", "read_file", "read_many_files",
+    "run_shell_command", "write_file", "replace", "google_web_search", "web_fetch", "save_memory",
+    "write_todos", "get_internal_docs", "activate_skill", "ask_user", "enter_plan_mode", "exit_plan_mode",
+    "update_topic", "complete_task", "invoke_agent", "read_mcp_resource", "list_mcp_resources",
+    "tracker_create_task", "tracker_update_task", "tracker_get_task", "tracker_list_tasks",
+    "tracker_add_dependency", "tracker_visualize",
+  ]));
+  expect(settings.admin).toMatchObject({ extensions: { enabled: false }, mcp: { enabled: false } });
+});
