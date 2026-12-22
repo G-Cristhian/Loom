@@ -33,7 +33,7 @@ export function TraceTimeline({ trace }: { trace: SessionTrace | null }) {
         <div className="trace-content"><p>{t.started}: {new Date(step.startedAt).toLocaleString()}{step.endedAt && <> · {t.finishedAt}: {new Date(step.endedAt).toLocaleString()}</>}</p>
           {step.kind === "helper" && <><p>{S.helpers.statuses[step.status]}</p><Detail label={S.helpers.task} value={step.task} />{step.childSessionId && <Button asChild variant="ghost" size="xs"><a href={sessionPath(step.childSessionId)}>{S.helpers.open}</a></Button>}</>}
           {step.kind === "tool" && <><Detail label={t.input} value={step.input} /><Detail label={t.output} value={step.output} /></>}
-          {step.kind === "knowledge" && <><p>{t.statuses[step.status]}</p><Detail label={t.query} value={step.query} />{step.passages.map((passage, i) => <Detail key={i} label={passage.source} value={passage.snippet} />)}</>}
+          {step.kind === "knowledge" && <><p>{t.statuses[step.status]}</p><Detail label={t.query} value={step.query} />{!!step.alreadyInConversation && <p>{t.alreadyInConversation(step.alreadyInConversation)}</p>}{step.passages.map((passage, i) => <Detail key={i} label={passage.source} value={passage.snippet} />)}</>}
         </div>
       </details>;
     })}</div>

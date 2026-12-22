@@ -21,6 +21,7 @@ export interface Session {
   id: string; agentId: string; agentName: string; agentBackend: "claude" | "codex" | "gemini";
   projectId?: string; title: string; createdAt: string; updatedAt: string; cliSessionId?: string;
   messages: SessionMessage[];
+  knowledgeKeys?: string[];
   usage?: SessionUsage;
   /** Immutable conversation snapshot, bounded in UTF-16 code units like message text. */
   continuedFrom?: { sessionId: string; title: string; context: string };
@@ -100,6 +101,7 @@ export function normalizeSession(input: unknown): Session {
   if (!Array.isArray(raw.messages) || raw.messages.length > MAX_SESSION_MESSAGES) throw new StorageError("invalid");
   const messages = raw.messages.map(normalizeMessage);
   if (new Set(messages.map((message) => message.id)).size !== messages.length) throw new StorageError("invalid");
+  if (raw.knowledgeKeys !== undefined && (!Array.isArray(raw.knowledgeKeys) || raw.knowledgeKeys.length > 500 || !raw.knowledgeKeys.every((key) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)))) throw new StorageError("invalid");
   const usage = normalizeUsage(raw.usage);
   let continuedFrom: Session["continuedFrom"];
   if (raw.continuedFrom !== undefined) {
@@ -116,6 +118,7 @@ export function normalizeSession(input: unknown): Session {
     agentBackend: raw.agentBackend, title: fieldText(raw.title, { kind: "text", maxLength: 60, required: true }),
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,
     ...(usage === undefined ? {} : { usage }),
+    ...(raw.knowledgeKeys === undefined ? {} : { knowledgeKeys: raw.knowledgeKeys as string[] }),
     ...(raw.hidden ? { hidden: true as const } : {}),
     ...(raw.parentSessionId === undefined ? {} : { parentSessionId: sessionId(raw.parentSessionId) }),
     ...(raw.childSessionIds === undefined ? {} : { childSessionIds: (raw.childSessionIds as unknown[]).map(sessionId) }),

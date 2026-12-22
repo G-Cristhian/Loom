@@ -70,6 +70,6 @@ export class KnowledgeSearch {
         if (best.length > KNOWLEDGE_TOP_K) best.pop();
       }
       return best;
-    } catch { return []; }
+    } catch (error) { throw error; }
   }
 }

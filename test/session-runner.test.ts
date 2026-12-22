@@ -1006,7 +1006,7 @@ for (const count of [1, 3, 5]) {
       : backend === "codex" ? "Pinned context\nUser question" : `<agent_instructions>\n${config.prompt}\n</agent_instructions>\n\nPinned context\nUser question`);
     knowledgeReply(f); await f.done();
     await f.send(sessionId, "Next question"); await f.spawned(2);
-    expect(f.knowledge.search).toHaveBeenCalledOnce(); expect(f.knowledge.check).toHaveBeenCalledOnce();
+    expect(f.knowledge.search).toHaveBeenCalledTimes(2); expect(f.knowledge.check).toHaveBeenCalledTimes(2);
     expect(vi.mocked(adapter.args).mock.calls[1][0]).not.toHaveProperty("knowledgeCount");
     expect(vi.mocked(adapter.args).mock.calls[1][0].prompt).toBe(harnessToConfig(f.agent.harness));
     expect((f.children[1].stdin as PassThrough).read()?.toString()).not.toContain("<knowledge>");
@@ -1050,6 +1050,7 @@ for (const backend of ["claude", "codex", "gemini"] as const) {
     }
     await f.spawned(); knowledgeReply(f); await f.done();
     expect(f.events.at(-1)?.type).toBe("done");
+    expect((await f.sessions.trace(sessionId))?.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "knowledge", status: failure === "hang" ? "timedOut" : failure === "empty" ? "returned" : "skipped" })]));
     const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
     expect(vi.mocked(adapter.args).mock.calls[0][0]).not.toHaveProperty("knowledgeCount");
     expect(vi.mocked(adapter.args).mock.calls[0][0].prompt).toBe(harnessToConfig(f.agent.harness));
@@ -1394,4 +1395,49 @@ it("fails closed when Codex cannot provide a tool-free grading call", async () =
   const f = await fixture("codex");
   expect(await f.runner.send(null, { agentId: f.agent.id, text: "Grade this" }, f.emit, { hidden: true, grading: true })).toEqual({ error: "unsupported" });
   expect(f.start).not.toHaveBeenCalled();
+});
+
+it.each([["every", 2], ["first", 1], ["off", 0], [undefined, 2]] as const)("searches according to knowledge setting %s", async (setting, calls) => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") }; f.agent.knowledgeSearch = setting;
+  const { sessionId } = await f.send(); await f.spawned(); knowledgeReply(f); await f.done();
+  await f.send(sessionId, "Another question"); await f.spawned(2); knowledgeReply(f); await f.done(2);
+  expect(f.knowledge.search).toHaveBeenCalledTimes(calls);
+});
+
+it("adds only new passages to continued turns and records duplicates in the trace", async () => {
+  const f = await fixture("gemini"); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  const first = { file: "a.txt", text: "First passage", score: 1 }, second = { file: "b.txt", text: "Second passage", score: 0.8 };
+  f.knowledge.search.mockResolvedValueOnce([first]).mockResolvedValueOnce([first, second]).mockResolvedValueOnce([first, second]);
+  const { sessionId } = await f.send(); await f.spawned(); knowledgeReply(f); await f.done();
+  await f.send(sessionId, "Next"); await f.spawned(2);
+  const input = (f.children[1].stdin as PassThrough).read()?.toString();
+  expect(input).toContain("Second passage"); expect(input).not.toContain("First passage");
+  knowledgeReply(f); await f.done(2);
+  await f.send(sessionId, "Again"); await f.spawned(3);
+  expect((f.children[2].stdin as PassThrough).read()?.toString()).not.toContain("<knowledge>");
+  knowledgeReply(f); await f.done(3);
+  const trace = await f.sessions.trace(sessionId);
+  const steps = trace!.steps.filter((step) => step.kind === "knowledge");
+  expect(steps).toMatchObject([{ passages: [{ snippet: "First passage" }] }, { alreadyInConversation: 1, passages: [{ snippet: "Second passage" }] }, { alreadyInConversation: 2, passages: [] }]);
+  expect((await f.sessions.get(sessionId)).knowledgeKeys).toHaveLength(2);
+});
+
+it("records a timed-out search and still sends the message", async () => {
+  const f = await fixture("claude", "linux", 10); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockReturnValue(new Promise(() => {}));
+  const { sessionId } = await f.send(); await f.spawned(); knowledgeReply(f); await f.done();
+  expect((await f.sessions.trace(sessionId))?.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "knowledge", status: "timedOut", passages: [] })]));
+  expect(f.events.at(-1)?.type).toBe("done");
+});
+
+it("carries passage keys into a session continued from history", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "guide.md", text: "Previously used", score: 1 }]);
+  const { sessionId } = await f.send(); await f.spawned(); knowledgeReply(f); await f.done();
+  const result = await f.runner.send(null, { agentId: f.agent.id, text: "Continue", continueFrom: sessionId }, f.emit);
+  if (!("sessionId" in result)) throw new Error("Unsupported fixture agent");
+  await f.spawned(2); knowledgeReply(f); await f.done(2);
+  const trace = await f.sessions.trace(result.sessionId);
+  expect(trace?.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "knowledge", alreadyInConversation: 1, passages: [] })]));
+  expect((await f.sessions.get(result.sessionId)).knowledgeKeys).toEqual((await f.sessions.get(sessionId)).knowledgeKeys);
 });

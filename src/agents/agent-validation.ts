@@ -46,6 +46,7 @@ export function recoverAgent(value: unknown): Agent | null {
   const terminal = record(tools.terminal);
   return {
     ...draft,
+    knowledgeSearch: choice(saved.knowledgeSearch, ["first", "every", "off"] as const, "every"),
     ...(validHelpers(saved.helpers) ? { helpers: saved.helpers } : {}),
     ...(validGuardrailRules(saved.guardrails) ? { guardrails: saved.guardrails } : {}),
     ...(saved.imported === true ? { imported: true as const } : {}),
@@ -86,8 +87,8 @@ export function validAgentInput(value: unknown): value is AgentInput {
     ...saved, id: "agent", createdAt: new Date(0).toISOString(), hasApiKey: false,
   });
   if (!recovered || (recovered.tools.files.enabled && !recovered.tools.files.directory.trim())) return false;
-  if (updating) return sameShape(saved, recovered);
-  return sameShape(saved, agentDraft(recovered));
+  if (updating) return sameShape({ ...saved, knowledgeSearch: saved.knowledgeSearch ?? "every" }, recovered);
+  return sameShape({ ...saved, knowledgeSearch: saved.knowledgeSearch ?? "every" }, agentDraft(recovered));
 }
 
 export function validApiKey(value: unknown): value is string | undefined {

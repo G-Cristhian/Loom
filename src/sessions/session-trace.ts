@@ -8,7 +8,7 @@ export type TraceStep =
   | (Timed & { kind: "model" })
   | (Timed & { kind: "helper"; name: string; task: string; status: "running" | "ok" | "failed" | "refused" | "held"; childSessionId?: string; estimatedCost?: number })
   | (Timed & { kind: "tool"; name: string; input: string; output: string })
-  | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut" });
+  | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut"; alreadyInConversation?: number });
 export interface SessionTrace { version: 1; sessionId: string; startedAt: string; end: TraceEnd; steps: TraceStep[]; truncated?: boolean }
 
 export function traceText(value: unknown, maxBytes = 4096): string {
@@ -54,6 +54,7 @@ export function normalizeTrace(value: unknown): SessionTrace {
       if (typeof step.input !== "string") fail();
       if (typeof step.output !== "string") fail();
     } else if (step.kind === "knowledge") {
+      if (!count(step.alreadyInConversation)) fail();
       if (typeof step.query !== "string") fail();
       if (!["returned", "skipped", "timedOut"].includes(step.status)) fail();
       if (!Array.isArray(step.passages)) fail();

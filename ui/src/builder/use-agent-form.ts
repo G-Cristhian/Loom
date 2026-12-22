@@ -61,7 +61,7 @@ export function useAgentForm({ initial, preset, availableAgents = [], onSave, on
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useEffect(() => { setApiKey(""); }, [draft.backend.id]);
 
-  function patch<K extends Exclude<keyof AgentDraft, "skills">>(section: K, partial: Partial<AgentDraft[K]>) {
+  function patch<K extends Exclude<keyof AgentDraft, "skills" | "knowledgeSearch">>(section: K, partial: Partial<AgentDraft[K]>) {
     setDraft((current) => ({ ...current,
       [section]: section === "backend" && "id" in partial ? partial : { ...current[section], ...partial },
     }));

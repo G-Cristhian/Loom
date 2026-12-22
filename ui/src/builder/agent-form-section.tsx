@@ -22,7 +22,7 @@ const connections: Record<CliBackendId, ComponentType> = {
 };
 
 export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools", "helpers", "guardrails"] as const;
-export type EditSection = typeof EDIT_SECTIONS[number];
+export type EditSection = typeof EDIT_SECTIONS[number] | "knowledge";
 
 export function AgentFormSection({ id, form }: { id: EditSection; form: AgentForm }) {
   const { draft, setDraft, hasApiKey, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
@@ -83,6 +83,11 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
           onChange={(event) => patch("memory", { seed: event.target.value })} />
       </Field>
     </>;
+    case "knowledge": return <Field label={S.knowledgeBase.searchLabel} hint={S.knowledgeBase.searchHint}>
+      <NativeSelect value={draft.knowledgeSearch ?? "every"} onChange={(event) => setDraft((current) => ({ ...current, knowledgeSearch: event.target.value as "first" | "every" | "off" }))}>
+        {(["every", "first", "off"] as const).map((value) => <option key={value} value={value}>{S.knowledgeBase.searchOptions[value]}</option>)}
+      </NativeSelect>
+    </Field>;
     case "helpers": return <>
       <Hint>{S.helpers.hint}</Hint>
       {!("authMethod" in BACKENDS[draft.backend.id]) && <Hint>{S.helpers.unsupported}</Hint>}

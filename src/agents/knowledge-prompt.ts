@@ -15,13 +15,19 @@ export function knowledgeBlock(matches: readonly KnowledgeMatch[]): string {
 }
 
 /** Keep the highest-scoring whole chunks within the existing prompt budget. */
-export function fitKnowledgeBlock(matches: readonly KnowledgeMatch[], base: string, platform: string,
-  argument = (prompt: string) => prompt): { block: string; count: number } {
+export function fitKnowledgeMatches(matches: readonly KnowledgeMatch[], base: string, platform: string,
+  argument = (prompt: string) => prompt): { block: string; count: number; kept: KnowledgeMatch[] } {
   const kept = [...matches].sort((a, b) => b.score - a.score).slice(0, KNOWLEDGE_TOP_K);
   while (kept.length) {
     const block = knowledgeBlock(kept);
-    if (promptSize(block + base, platform, argument) <= promptLimit(platform)) return { block, count: kept.length };
+    if (promptSize(block + base, platform, argument) <= promptLimit(platform)) return { block, count: kept.length, kept };
     kept.pop();
   }
-  return { block: "", count: 0 };
+  return { block: "", count: 0, kept: [] };
+}
+
+export function fitKnowledgeBlock(matches: readonly KnowledgeMatch[], base: string, platform: string,
+  argument = (prompt: string) => prompt): { block: string; count: number } {
+  const { block, count } = fitKnowledgeMatches(matches, base, platform, argument);
+  return { block, count };
 }

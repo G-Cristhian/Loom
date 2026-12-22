@@ -44,9 +44,9 @@ function createdAt(identity: unknown): string {
 function needsReview(metadata: unknown): boolean {
   return metadata === null || typeof metadata !== "object" || Array.isArray(metadata) || record(metadata).imported === true;
 }
-type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported" | "guardrails" | "helpers">;
+type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "knowledgeSearch" | "imported" | "guardrails" | "helpers">;
 function agentMetadata(agent: AgentMetadata): string {
-  return json({ contextFiles: agent.contextFiles, ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }), ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
+  return json({ contextFiles: agent.contextFiles, ...(agent.knowledgeSearch && agent.knowledgeSearch !== "every" ? { knowledgeSearch: agent.knowledgeSearch } : {}), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }), ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
     ...(agent.imported ? { imported: true } : {}) });
 }
 
@@ -225,7 +225,7 @@ export class AgentFileStore extends SafeDirectory {
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
       createdAt: createdAt(identity), hasApiKey: keyReference(backend),
-      imported: needsReview(metadata), guardrails: record(metadata).guardrails, helpers: record(metadata).helpers,
+      knowledgeSearch: record(metadata).knowledgeSearch, imported: needsReview(metadata), guardrails: record(metadata).guardrails, helpers: record(metadata).helpers,
     });
     if (!agent) return null;
     let updatedAt = agent.createdAt;

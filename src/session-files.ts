@@ -199,7 +199,7 @@ export class SessionFileStore extends SafeDirectory {
       await this.replaceFiles(this.directory, folder, { "trace.json": data }, { "trace.json": undefined });
     });
   }
-  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom" | "hidden" | "parentSessionId"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
+  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom" | "knowledgeKeys" | "hidden" | "parentSessionId"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();
     const id = randomUUID();
     const text = sessionText(input.text);
@@ -220,6 +220,15 @@ export class SessionFileStore extends SafeDirectory {
       if (!session.hidden) this.summaries?.set(id, cacheSessionSummary(session));
       this.updateSearchCache(session);
       return session;
+    });
+  }
+  recordKnowledge(id: string, keys: string[]): Promise<Session> {
+    return this.queued(async () => {
+      const saved = await this.read(sessionId(id));
+      const knowledgeKeys = [...new Set([...(saved.knowledgeKeys ?? []), ...keys])].slice(-500);
+      const next = { ...saved, knowledgeKeys };
+      await this.write(next);
+      return next;
     });
   }
   reserveHelperCall(id: string, cap: number): Promise<boolean> {

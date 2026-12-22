@@ -11,6 +11,7 @@ import { BACKENDS, backendFor, type AgentColor, type BackendId, type HarnessBloc
 export type Harness = Record<HarnessBlock, string>;
 
 export interface Agent {
+  knowledgeSearch?: "first" | "every" | "off";
   guardrails?: GuardrailRule[];
   helpers?: { agentIds: string[]; maxCalls: number };
   imported?: true;
@@ -46,11 +47,12 @@ export interface SavedAgent extends Agent {
 
 export function agentDraft(agent: AgentDraft): AgentDraft {
   const { identity, backend, harness, skills, memory, tools } = agent;
-  return { identity, backend, harness, skills, memory, tools, ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }) };
+  return { identity, backend, harness, skills, memory, tools, knowledgeSearch: agent.knowledgeSearch ?? "every", ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }) };
 }
 
 export function createAgentDraft(): AgentDraft {
   return {
+    knowledgeSearch: "every",
     identity: { name: "", role: "", color: "blue" },
     backend: backendFor("claude", BACKENDS.claude.models[0].id),
     harness: { ...S.harness.templateText.blank },

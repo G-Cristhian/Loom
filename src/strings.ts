@@ -409,6 +409,8 @@ export const S = {
     replaceDescription: "The template will replace what you've typed.", replace: "Replace", keep: "Keep my message",
   },
   knowledgeBase: {
+    searchLabel: "Search knowledge", searchHint: "Choose when this agent searches its knowledge base.",
+    searchOptions: { every: "Every message", first: "First message only", off: "Off" },
     title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel",
     hint: "Loom indexes these files so the agent can search them. Search will be added in a later update. Supported types are TXT, Markdown, PDF and Word (.docx).",
     dialogTitle: "Choose a knowledge base folder",
@@ -501,6 +503,7 @@ export const S = {
       label: "Trace", conversation: "Conversation", empty: "No trace for this session. Traces are recorded for sessions run after this update.",
       guardrail: "Guardrail", guardrailOutcomes: { flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },
       model: "Model turn", tool: "Tool used", toolLimit: "Tool call limit", timeLimit: "Time limit", messageLimit: "Session message limit", knowledge: "Searched knowledge base", duration: "Duration", tokens: "Tokens", steps: "Steps",
+      alreadyInConversation: (count: number) => `${count} already in conversation`,
       ended: "Ended", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
       statuses: { returned: "Search complete", skipped: "Skipped", timedOut: "Timed out" },
       truncated: "Later steps were not recorded because this session is very long.",

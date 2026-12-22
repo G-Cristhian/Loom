@@ -126,7 +126,7 @@ for (const backend of ["claude", "codex"] as const) {
     const args = f.start.mock.calls[1][1];
     const prompt = backend === "claude" ? args[args.indexOf("--system-prompt") + 1]
       : JSON.parse(args.find((arg) => arg.startsWith("developer_instructions="))!.slice("developer_instructions=".length));
-    expect(prompt).toContain(knowledgeBlock(refit ? matches.slice(0, 1) : matches));
+    expect(prompt).not.toContain("<knowledge>");
     if (refit) expect(prompt).not.toContain("Lower scoring chunk");
     expect(promptSize(prompt, "linux", argument)).toBeLessThanOrEqual(promptLimit("linux"));
     expect(args).toContain("same-thread");
@@ -137,7 +137,7 @@ for (const backend of ["claude", "codex"] as const) {
     expect(f.events.filter((event) => event.type === "message" && event.message.role === "notice")).toHaveLength(1);
     await f.send(id); await f.waitSpawn(3);
     expect(f.start.mock.calls[2][1].join(" ")).not.toContain("<knowledge>");
-    expect(f.knowledge.search).toHaveBeenCalledOnce();
+    expect(f.knowledge.search).toHaveBeenCalledTimes(2);
     f.finish("Next user answer"); await f.done(2);
   });
 }

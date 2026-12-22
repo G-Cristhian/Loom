@@ -24,6 +24,9 @@ export function AgentEdit({ agent, onExit, ...actions }: AgentFormProps & { agen
         <h2 id={`edit-${id}`}>{S.builder.sections[id]}</h2>
         <AgentFormSection id={id} form={form} />
       </section>)}
+      {agent.knowledgeBase && <section className="form" aria-labelledby="edit-knowledge" tabIndex={-1}>
+        <h2 id="edit-knowledge">{S.knowledgeBase.title}</h2><AgentFormSection id="knowledge" form={form} />
+      </section>}
     </Card>
   </div>;
 }

@@ -29,6 +29,7 @@ function project(value: unknown, shape: unknown): unknown {
 function portableAgent(value: unknown): unknown {
   const draft = record(project(value, createAgentDraft()));
   const rawAgent = record(value);
+  if (Object.hasOwn(draft, "knowledgeSearch") && !["first", "every", "off"].includes(draft.knowledgeSearch as string)) draft.knowledgeSearch = "every";
   if (Object.hasOwn(rawAgent, "guardrails")) draft.guardrails = rawAgent.guardrails;
   if (Object.hasOwn(rawAgent, "helpers")) draft.helpers = rawAgent.helpers;
   if (Object.hasOwn(draft, "backend")) draft.backend = pick(draft.backend, ["id", "model", "authMethod"]);
