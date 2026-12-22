@@ -1,3 +1,5 @@
+import { RuleEditor } from "./guardrails/rule-editor";
+import { validGuardrailRules, type GuardrailRule } from "../../src/guardrails/guardrails";
 import { useEffect, useState } from "react";
 import { S } from "../../src/strings";
 import { StorageError } from "../../src/storage-result";
@@ -48,6 +50,9 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
   const [connections, setConnections] = useState({ claude: 0, codex: 0 });
   const [claudeBusy, setClaudeBusy] = useState(true);
   const [codexBusy, setCodexBusy] = useState(true);
+  const [rules, setRules] = useState<GuardrailRule[]>();
+  const [rulesMessage, setRulesMessage] = useState("");
+  const [rulesBusy, setRulesBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string>();
@@ -89,6 +94,15 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
   return <div className="form">
     <h1>{text.title}</h1>
     {settings.loadFailed && <Hint error>{text.readError}</Hint>}
+    <ProfileCard title={S.guardrails.title}>
+      <Hint>{S.guardrails.globalHint}</Hint>
+      <RuleEditor rules={rules ?? settings.guardrails ?? []} onChange={(next) => { setRules(next); setRulesMessage(""); }} />
+      <Button className="self-start" disabled={!rules || rulesBusy || !validGuardrailRules(rules)} onClick={() => {
+        if (!rules) return; setRulesBusy(true); setRulesMessage("");
+        void request(() => window.loom.settings.setGuardrails(rules)).then((saved) => { setData((current) => current && { ...current, settings: saved }); setRules(undefined); setRulesMessage(S.guardrails.saved); }).catch(() => setRulesMessage(S.guardrails.saveError)).finally(() => setRulesBusy(false));
+      }}>{S.guardrails.save}</Button>
+      {rulesMessage && <Hint>{rulesMessage}</Hint>}
+    </ProfileCard>
     <ProfileCard title={text.storage}>
       <div><h3>{text.dataFolder}</h3><p className="select-text break-all">{info.dataFolder}</p></div>
       <Button variant="outline" className="self-start" onClick={() => {

@@ -34,8 +34,20 @@ const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(u
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
   guardrails: {
+    title: "Guardrails", globalHint: "These rules apply to every agent.", editorHint: "Check replies before they are delivered.",
+    add: "Add rule", name: "Rule name", type: "What to check", pattern: "Text or pattern", action: "Action", enabled: "Enabled", delete: "Delete rule",
+    types: { phrase: "Blocked phrase", regex: "Pattern (advanced)", secrets: "Secrets and API keys", contact: "Emails and phone numbers" },
+    actions: { flag: "Flag", hold: "Hold" }, flagHint: "Flag: deliver it, but show a warning", holdHint: "Hold: keep it for you to review first",
+    nameRequired: "Enter a rule name.", phraseRequired: "Enter a blocked phrase.", save: "Save rules", saved: "Rules saved.", saveError: "Rules could not be saved.",
+    review: "Review", reviewTitle: "Held for review", empty: "Nothing is waiting for review.", loading: "Loading items...", loadError: "Items could not be loaded.",
+    approve: "Approve and send", discard: "Discard", discardTitle: "Discard this output?", discardDescription: "This output will be removed without sending it.",
+    reviewError: "This item could not be updated. Try again.", workflowNote: "Approving sends this step's output only. It does not restart the workflow.",
+    hits: (rules: string) => `Rules: ${rules}`, flagged: (rules: string) => `Flagged by: ${rules}`, held: (rules: string) => `Held for review by: ${rules}`,
+    incomplete: "Some rules could not fully check this output.", show: "Show anyway", flaggedStatus: "Flagged", openReview: "Open Review",
     holdError: "The output could not be saved for review.",
     deliveryUnknown: "Delivery could not be confirmed. Check the destination before trying again.",
+    deliveriesWaiting: (error: string, waiting: string) => `${error} Still waiting: ${waiting}.`,
+    deliveryNames: { file: "file", notification: "notification", webhook: "webhook" },
     regexLength: "Enter a pattern of 1 to 128 characters.",
     regexBackreference: "Backreferences are not supported.",
     regexGroups: "Groups and alternatives are not supported.",
@@ -469,7 +481,7 @@ export const S = {
   sessions: {
     trace: {
       label: "Trace", conversation: "Conversation", empty: "No trace for this session. Traces are recorded for sessions run after this update.",
-      guardrail: "Output check", guardrailOutcomes: { flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },
+      guardrail: "Guardrail", guardrailOutcomes: { flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },
       model: "Model turn", tool: "Tool used", toolLimit: "Tool call limit", timeLimit: "Time limit", messageLimit: "Session message limit", knowledge: "Searched knowledge base", duration: "Duration", tokens: "Tokens", steps: "Steps",
       ended: "Ended", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
       statuses: { returned: "Search complete", skipped: "Skipped", timedOut: "Timed out" },
@@ -721,7 +733,7 @@ export const S = {
       changeDescription: "Returning to the template picker will discard your unsaved edits.",
       confirm: "Discard edits and choose a template",
     },
-    sections: { identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", preview: "Preview" },
+    sections: { guardrails: "Guardrails", identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", preview: "Preview" },
   },
   agentTemplates: {
     research: {

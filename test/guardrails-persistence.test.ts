@@ -48,15 +48,15 @@ it("persists held items, serializes concurrent approvals, and discards without d
   expect(await restart.list()).toEqual([]); expect(deliver).not.toHaveBeenCalled();
 });
 
-it("keeps an unconfirmed delivery without automatically repeating it", async () => {
+it("retries a known failed delivery after restart", async () => {
   const store = new HeldStore(root); await store.initialize();
   const item = await store.add({ agentId: "ada", agentName: "Ada", source: "Schedule", createdAt: scheduleDate, response: "private", rules: ["Private"],
     schedule: { id: "schedule", name: "Schedule", agentId: "ada", prompt: "Run", enabled: true, trigger: { kind: "interval", every: 1, unit: "days" }, createdAt: scheduleDate, updatedAt: scheduleDate, output: { file: "out.md" } } });
   const deliver = vi.fn(async () => "File could not be written");
   expect(await store.approve(item.id, deliver)).toEqual({ ok: false, error: "File could not be written" });
   const restart = new HeldStore(root); await restart.initialize();
-  expect(await restart.approve(item.id, deliver)).toEqual({ ok: false, error: S.guardrails.deliveryUnknown });
-  expect(deliver).toHaveBeenCalledOnce();
+  expect(await restart.approve(item.id, deliver)).toEqual({ ok: false, error: "File could not be written" });
+  expect(deliver).toHaveBeenCalledTimes(2);
   expect(await restart.list()).toHaveLength(1);
 });
 
@@ -72,7 +72,7 @@ it.each(["approved", "discarded"] as const)("records %s decisions in the session
   else await held.discard(item.id);
   const trace = await sessions.trace(session.id);
   expect(trace?.steps).toContainEqual(expect.objectContaining({ kind: "guardrail", action: "hold", outcome, rules: ["Private"] }));
-  expect(traceExportLines(trace!).join(" ")).toContain("Output check");
+  expect(traceExportLines(trace!).join(" ")).toContain("Guardrail");
   expect(() => normalizeTrace({ ...trace, steps: [{ kind: "guardrail", startedAt: scheduleDate, rules: [], action: "hold", outcome }] })).toThrow();
 });
 
@@ -107,4 +107,26 @@ it("exposes rule validation, saving, and held decisions through guarded IPC", as
   expect(await f.invoke("guardrails:listHeld")).toMatchObject({ ok: true, value: [{ id: item.id }] });
   expect(await f.invoke("guardrails:approve", item.id)).toEqual({ ok: true, value: { ok: true } });
   expect(await f.invoke("guardrails:listHeld")).toEqual({ ok: true, value: [] });
+});
+
+it("keeps later deliveries waiting and never resends completed deliveries after a known error", async () => {
+  const store = new HeldStore(root); await store.initialize();
+  const item = await store.add({ agentId: "ada", agentName: "Ada", source: "Schedule", createdAt: scheduleDate, response: "private", rules: ["Private"],
+    schedule: { id: "schedule", name: "Schedule", agentId: "ada", prompt: "Run", enabled: true, trigger: { kind: "interval", every: 1, unit: "days" }, createdAt: scheduleDate, updatedAt: scheduleDate, output: { file: "out.md", notify: true, webhook: { url: "https://example.com" } } } });
+  const deliver = vi.fn(async (_item, kind: string) => kind === "notification" ? "Notification failed" : undefined);
+  expect(await store.approve(item.id, deliver)).toEqual({ ok: false, error: S.guardrails.deliveriesWaiting("Notification failed", "webhook") });
+  expect((await store.list())[0].deliveries).toEqual({ file: "done", notification: "pending", webhook: "pending" });
+  const retry = vi.fn(async (_item: import("../src/guardrails/held-store.js").HeldItem, _kind: import("../src/guardrails/held-store.js").DeliveryKind) => undefined);
+  expect(await store.approve(item.id, retry)).toEqual({ ok: true });
+  expect(retry.mock.calls.map((args) => args[1])).toEqual(["notification", "webhook"]);
+});
+
+it("does not retry a delivery whose outcome is unknown", async () => {
+  const store = new HeldStore(root); await store.initialize();
+  const item = await store.add({ agentId: "ada", agentName: "Ada", source: "Schedule", createdAt: scheduleDate, response: "private", rules: ["Private"],
+    schedule: { id: "schedule", name: "Schedule", agentId: "ada", prompt: "Run", enabled: true, trigger: { kind: "interval", every: 1, unit: "days" }, createdAt: scheduleDate, updatedAt: scheduleDate, output: { notify: true } } });
+  expect(await store.approve(item.id, async () => { throw new Error("interrupted"); })).toEqual({ ok: false, error: S.guardrails.deliveryUnknown });
+  const retry = vi.fn(async () => undefined);
+  expect(await store.approve(item.id, retry)).toEqual({ ok: false, error: S.guardrails.deliveryUnknown });
+  expect(retry).not.toHaveBeenCalled();
 });

@@ -13,13 +13,13 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-it("keeps exactly eight sidebar links in order and the library heading unchanged", () => {
+it("keeps exactly nine sidebar links in order and the library heading unchanged", () => {
   render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
   const links = within(sidebar.getByRole("navigation")).getAllByRole("link");
   expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
     ["Agents", "#/agents"], ["Projects", "#/projects"], ["Teams", "#/teams"],
-    ["Sessions", "#/sessions"], ["Schedules", "#/schedules"], ["Workflows", "#/workflows"], ["Usage", "#/usage"], ["Files", "#/files"],
+    ["Sessions", "#/sessions"], ["Review", "#/review"], ["Schedules", "#/schedules"], ["Workflows", "#/workflows"], ["Usage", "#/usage"], ["Files", "#/files"],
   ]);
   expect(sidebar.getByRole("link", { name: S.nav.settings }).getAttribute("href")).toBe("#/settings");
   expect(sidebar.getByRole("link", { name: S.profile.open }).getAttribute("href")).toBe("#/profile");

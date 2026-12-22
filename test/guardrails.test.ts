@@ -13,13 +13,18 @@ describe("output guardrails", () => {
   it("checks safe regexes and rejects dangerous and invalid expressions", () => {
     expect(checkOutput("order 12345", [rule({ type: "regex", pattern: "order [0-9]+" })])).toHaveLength(1);
     for (const pattern of ["(a+)+$", "a*a*", "(a|aa)+", "[", "\\1", "a{101}", "a".repeat(129)]) expect(validateRegex(pattern)).toBeTruthy();
-    expect(checkOutput("a".repeat(10000) + "!", [rule({ type: "regex", pattern: "(a+)+$" })])[0]).toMatchObject({ action: "hold", incomplete: true });
+    expect(checkOutput("a".repeat(10000) + "!", [rule({ type: "regex", pattern: "(a+)+$" })])[0]).toMatchObject({ action: "flag", incomplete: true });
   });
   it("scans beyond the old limit and records an incomplete check", () => {
     const regex = rule({ type: "regex", pattern: "needle" });
     expect(checkOutput("x".repeat(5000) + "needle", [regex])[0]).toMatchObject({ action: "flag" });
     expect(checkOutput("x".repeat(5000), [regex])).toEqual([]);
-    expect(checkOutput("x".repeat(5000), [rule({ type: "regex", pattern: "y+z" })])[0]).toMatchObject({ action: "hold", incomplete: true });
+    expect(checkOutput("x".repeat(5000), [rule({ type: "regex", pattern: "y+z" })])).toEqual([]);
+    expect(checkOutput("x".repeat(1000) + " confidential ", [rule({ type: "regex", pattern: "\\bconfidential\\b" })])).toHaveLength(1);
+    expect(checkOutput("x".repeat(1000), [rule({ type: "regex", pattern: "^no$" })])).toEqual([]);
+    expect(checkOutput(" ".repeat(10000) + "confidential", [rule({ type: "regex", pattern: "\\bconfidential\\b" })])).toHaveLength(1);
+    expect(checkOutput("x".repeat(9000), [rule({ type: "regex", pattern: "y+z" })])[0]).toMatchObject({ action: "flag", incomplete: true });
+    expect(checkOutput("x".repeat(9000), [rule({ type: "regex", pattern: "y+z", action: "hold" })])[0]).toMatchObject({ action: "hold", incomplete: true });
     expect(checkOutput("x".repeat(1020) + "needle", [regex])).toHaveLength(1);
   });
   it.each(["sk-abcdefghijklmnop", "ghp_abcdefghijklmnop", "AKIA1234567890ABCDEF", "-----BEGIN RSA PRIVATE KEY-----", "api_key=abcdefghijklm"])("detects secret %s", (secret) => {

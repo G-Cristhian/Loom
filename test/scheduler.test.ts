@@ -767,3 +767,16 @@ it("holds scheduled file, webhook, and notification delivery until one approval"
   await expect(reopened.approve(item.id, engine.deliverHeld)).rejects.toMatchObject({ code: "invalid" });
   expect(f.appendOutput).toHaveBeenCalledOnce(); expect(f.fetch).toHaveBeenCalledOnce(); expect(f.notify).toHaveBeenCalledOnce();
 });
+
+it("approves a held webhook after renaming or pausing, but rejects a changed target", async () => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  const schedule = (await f.schedules.get(f.saved.id))!;
+  const item = { id: "held", agentId: "ada", agentName: "Ada", source: schedule.name, createdAt: scheduleDate,
+    response: "Private", rules: ["Private"], schedule, deliveries: { webhook: "pending" as const } };
+  await f.schedules.update(schedule.id, scheduleInput({ name: "Renamed", enabled: false, trigger: schedule.trigger, output: { webhook: { url: webhookUrl } } }));
+  expect(await f.engine.deliverHeld(item, "webhook")).toBeUndefined();
+  expect(f.fetch).toHaveBeenCalledOnce();
+  await f.schedules.update(schedule.id, scheduleInput({ name: "Renamed", enabled: false, trigger: schedule.trigger, output: { webhook: { url: "https://example.com/other" } } }));
+  expect(await f.engine.deliverHeld(item, "webhook")).toBe(S.schedules.webhook.missing);
+  expect(f.fetch).toHaveBeenCalledOnce();
+});

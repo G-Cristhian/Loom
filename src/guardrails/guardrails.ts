@@ -14,8 +14,8 @@ export interface GuardrailRule {
 export interface GuardrailHit { ruleId: string; ruleName: string; action: GuardrailAction; excerpt: string; incomplete?: true }
 
 const MAX_PATTERN = 128;
-const REGEX_CHUNK = 512;
-const REGEX_OVERLAP = 128;
+const MAX_REGEX_TEXT = 200_000;
+const MAX_REPEATED_REGEX_TEXT = 8192;
 
 /**
  * Deliberately accept a small regex subset. JavaScript regexes cannot be interrupted,
@@ -76,32 +76,21 @@ function hasContact(text: string): boolean {
   return false;
 }
 
-/** A bounded scan prevents a pathological expression from monopolising the event loop.
- * A match spanning more than the overlap cannot be ruled out, so an otherwise
- * negative long scan is recorded as incomplete and held for review. */
+/** The accepted regex subset has one repeat, but a failed unanchored repeat can
+ * still take quadratic time. Limit input before testing the original text. */
 function regexMatch(text: string, pattern: string): "match" | "none" | "incomplete" {
-  const expression = new RegExp(pattern, "iu");
-  if (text.length <= REGEX_CHUNK) return expression.test(text) ? "match" : "none";
-  let escaped = false, inClass = false, anchored = false, unbounded = false;
-  for (let i = 0; i < pattern.length; i++) {
-    const char = pattern[i];
-    if (escaped) { if (!inClass && (char === "b" || char === "B")) anchored = true; escaped = false; continue; }
+  // A repeat can cause quadratic backtracking on a failed unanchored match.
+  // Escaped characters and character classes do not introduce repetitions.
+  let escaped = false, inClass = false, repeated = false;
+  for (const char of pattern) {
+    if (escaped) { escaped = false; continue; }
     if (char === "\\") { escaped = true; continue; }
-    if (inClass) { if (char === "]") inClass = false; continue; }
     if (char === "[") { inClass = true; continue; }
-    if (char === "^" || char === "$") anchored = true;
-    if (char === "*" || char === "+" || (char === "{" && /^\{\d+,\}/.test(pattern.slice(i)))) unbounded = true;
+    if (char === "]" && inClass) { inClass = false; continue; }
+    if (!inClass && "*+?{".includes(char)) repeated = true;
   }
-  // Anchors refer to the original text, not to the edges of a chunk.
-  if (anchored) return "incomplete";
-  // A bounded pattern has at most one repetition of up to 100 atoms. Allow
-  // two UTF-16 units per atom and overlap the entire possible match width.
-  const overlap = unbounded ? REGEX_OVERLAP : 2 * (pattern.length + 100);
-  const chunk = unbounded ? REGEX_CHUNK : 1024;
-  for (let start = 0; start < text.length; start += chunk - overlap) {
-    if (expression.test(text.slice(start, start + chunk))) return "match";
-  }
-  return unbounded ? "incomplete" : "none";
+  if (text.length > MAX_REGEX_TEXT || (repeated && text.length > MAX_REPEATED_REGEX_TEXT)) return "incomplete";
+  return new RegExp(pattern, "iu").test(text) ? "match" : "none";
 }
 
 /** Excerpts never include matched text: even phrase or regex matches may contain secrets. */
@@ -117,7 +106,7 @@ export function checkOutput(text: string, rules: readonly GuardrailRule[]): Guar
       case "contact": result = hasContact(text) ? "match" : "none"; break;
     }
     if (result !== "none") hits.push({ ruleId: rule.id, ruleName: rule.name,
-      action: result === "incomplete" ? "hold" : rule.action, excerpt: S.guardrails.redacted,
+      action: rule.action, excerpt: S.guardrails.redacted,
       ...(result === "incomplete" ? { incomplete: true as const } : {}) });
   }
   return hits;

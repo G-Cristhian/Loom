@@ -3,6 +3,7 @@ import { S } from "../../../src/strings";
 import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type Harness } from "../../../src/agents/agent.js";
 import { configToHarness, harnessToConfig } from "../../../src/agents/harness-config.js";
 import type { EditSection } from "./agent-form-section";
+import { validGuardrailRules } from "../../../src/guardrails/guardrails.js";
 import { StorageError } from "../../../src/storage-result.js";
 
 export interface AgentFormProps {
@@ -92,6 +93,7 @@ export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, o
       focusField("directory");
       return;
     }
+    if (!validGuardrailRules(draft.guardrails ?? [])) { onInvalid("guardrails"); setSaveError(S.guardrails.saveError); return; }
     setSaving(true);
     try {
       await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } },

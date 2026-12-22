@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Brain, Braces, FlaskConical, ListChecks, Plug, User, Wrench } from "lucide-react";
+import { Brain, Braces, ShieldCheck, FlaskConical, ListChecks, Plug, User, Wrench } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -15,7 +15,7 @@ import { FormHeader } from "./builder/form-header";
 import { AgentFormSection, EDIT_SECTIONS } from "./builder/agent-form-section";
 import { useAgentForm, type AgentFormProps } from "./builder/use-agent-form";
 
-const ICONS = { identity: User, backend: Plug, harness: Braces, skills: ListChecks, memory: Brain, tools: Wrench, preview: FlaskConical };
+const ICONS = { guardrails: ShieldCheck, identity: User, backend: Plug, harness: Braces, skills: ListChecks, memory: Brain, tools: Wrench, preview: FlaskConical };
 const SECTIONS = [...EDIT_SECTIONS, "preview" as const].map((id) => ({ id, icon: ICONS[id] }));
 
 export function AgentBuilder({ onExit, preset, template, onChangeTemplate, ...actions }: AgentFormProps & {

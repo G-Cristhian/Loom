@@ -220,7 +220,7 @@ export function createScheduler(options: {
       // A held item must not be sent to a destination edited after its run.
       if (approval) {
         const current = await options.schedules.get(schedule.id);
-        if (!current || current.createdAt !== schedule.createdAt || current.updatedAt !== schedule.updatedAt) return S.schedules.webhook.missing;
+        if (!current || current.createdAt !== schedule.createdAt || JSON.stringify(current.output?.webhook) !== JSON.stringify(schedule.output?.webhook)) return S.schedules.webhook.missing;
       }
       try { return await sendScheduleWebhook(schedule, reply, {
         agents: options.agents, schedules: options.schedules, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,

@@ -13,7 +13,7 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
   const stepIds = Array.from(raw.steps, (input) => slugId(object(input).stepId));
   const steps = raw.steps.map((input, index): WorkflowRunStep => {
     const step = object(input);
-    onlyKeys(step, ["stepId", "agentId", "projectId", "prompt", "pauseForReview", "parallel", "status", "sessionId", "response", "error", "condition", "route"]);
+    onlyKeys(step, ["stepId", "agentId", "projectId", "prompt", "pauseForReview", "parallel", "status", "sessionId", "response", "error", "condition", "route", "guardrail"]);
     if (Object.hasOwn(step, "pauseForReview") && step.pauseForReview !== true) throw new StorageError("invalid");
     if (Object.hasOwn(step, "parallel") && step.parallel !== true) throw new StorageError("invalid");
     if (step.status !== "pending" && step.status !== "running" && step.status !== "done" && step.status !== "failed" && step.status !== "cancelled" && step.status !== "skipped" && step.status !== "held") throw new StorageError("invalid");
@@ -27,7 +27,16 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
     if (step.status === "cancelled" && step.sessionId !== undefined && step.error === undefined) throw new StorageError("invalid");
     if (step.status !== "done" && step.response !== undefined) throw new StorageError("invalid");
     if (step.status !== "failed" && step.status !== "cancelled" && step.error !== undefined) throw new StorageError("invalid");
+    let guardrail: WorkflowRunStep["guardrail"];
+    if (step.guardrail !== undefined) {
+      const check = object(step.guardrail);
+      onlyKeys(check, ["rules", "held", "incomplete"]);
+      if (!Array.isArray(check.rules) || !check.rules.length || check.rules.length > 200 || !check.rules.every((name) => typeof name === "string" && name.length <= 200)
+        || typeof check.held !== "boolean" || (check.incomplete !== undefined && check.incomplete !== true)) throw new StorageError("invalid");
+      guardrail = { rules: check.rules as string[], held: check.held, ...(check.incomplete ? { incomplete: true } : {}) };
+    }
     return {
+      ...(guardrail ? { guardrail } : {}),
       stepId: slugId(step.stepId), agentId: slugId(step.agentId), prompt: step.prompt, status: step.status,
       ...(step.pauseForReview === true ? { pauseForReview: true } : {}),
       ...(step.parallel === true ? { parallel: true } : {}),

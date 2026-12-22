@@ -65,13 +65,21 @@ export class HeldStore extends SafeDirectory {
   approve(id: unknown, deliver: HeldDelivery): Promise<{ ok: true } | { ok: false; error: string }> {
     return this.queued(async () => {
       const item = await this.get(id);
-      for (const kind of ["file", "notification", "webhook"] as const) {
+      const order = ["file", "notification", "webhook"] as const;
+      function withWaiting(kind: DeliveryKind, error: string) {
+        const waiting = order.slice(order.indexOf(kind) + 1).filter((next) => item.deliveries[next] === "pending");
+        return waiting.length ? S.guardrails.deliveriesWaiting(error, waiting.map((next) => S.guardrails.deliveryNames[next]).join(", ")) : error;
+      }
+      for (const kind of order) {
         if (item.deliveries[kind] === "done" || item.deliveries[kind] === undefined) continue;
-        if (item.deliveries[kind] === "started") return { ok: false, error: S.guardrails.deliveryUnknown };
+        if (item.deliveries[kind] === "started") return { ok: false, error: withWaiting(kind, S.guardrails.deliveryUnknown) };
         item.deliveries[kind] = "started"; await this.save(item);
         let error: string | undefined;
         try { error = await deliver(item, kind); } catch { error = S.guardrails.deliveryUnknown; }
-        if (error) return { ok: false, error };
+        if (error) {
+          if (error !== S.guardrails.deliveryUnknown) { item.deliveries[kind] = "pending"; await this.save(item); }
+          return { ok: false, error: withWaiting(kind, error) };
+        }
         item.deliveries[kind] = "done"; await this.save(item);
       }
       await this.trace(item, "approved");

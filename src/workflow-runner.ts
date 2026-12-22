@@ -198,6 +198,7 @@ export function createWorkflowRunner(options: {
           return outcome;
         }));
         active.set(workflow.id, 1);
+        outcomes.forEach((outcome, offset) => { if ("response" in outcome && outcome.guardrail) members[offset].guardrail = outcome.guardrail; });
         const holds = outcomes.map((outcome, offset) => ({ outcome, member: members[offset] }))
           .filter((entry): entry is { outcome: Extract<Outcome, { response: string }>; member: WorkflowRunStep } => "response" in entry.outcome && entry.outcome.guardrail?.held === true);
         if (holds.length && !stopped) {

@@ -35,6 +35,7 @@ export interface WorkflowRunStep {
   condition?: WorkflowCondition;
   sessionId?: string;
   response?: string;
+  guardrail?: { rules: string[]; held: boolean; incomplete?: true };
   error?: string;
 }
 export interface WorkflowRun {

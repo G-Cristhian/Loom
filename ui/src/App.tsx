@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Calendar, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
+import { BookOpen, Calendar, ShieldCheck, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Badge } from "./components/ui/badge";
+import { ReviewPage } from "./guardrails/review-page";
+import { request } from "./lib/bridge-request";
+import type { HeldItem } from "../../src/guardrails/held-store";
 import { NewAgent } from "./new-agent";
 import { AgentEdit } from "./agent-edit";
 import { AgentProfile } from "./agent-profile";
@@ -60,6 +63,7 @@ const sections = [
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
+  { route: "#/review", label: S.guardrails.review, icon: ShieldCheck },
   { route: "#/schedules", label: S.nav.schedules, icon: Calendar },
   { route: "#/workflows", label: S.nav.workflows, icon: Workflow },
   { route: "#/usage", label: S.nav.usage, icon: ChartColumn },
@@ -84,6 +88,18 @@ function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: 
 
 export function App() {
   const router = useHashRouter();
+  const [heldItems, setHeldItems] = useState<HeldItem[]>([]);
+  const [heldLoading, setHeldLoading] = useState(true);
+  const [heldError, setHeldError] = useState(false);
+  const [heldRevision, setHeldRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const load = () => { if (!window.loom.guardrails) { if (active) setHeldLoading(false); return; }
+      void request(() => window.loom.guardrails.listHeld()).then((items) => { if (active) { setHeldItems(items); setHeldError(false); } })
+        .catch(() => { if (active) setHeldError(true); }).finally(() => { if (active) setHeldLoading(false); }); };
+    load(); const timer = setInterval(load, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [heldRevision, router.route]);
   const [profile, setProfile] = useState<SavedProfile>();
   useEffect(() => {
     let canceled = false;
@@ -211,7 +227,9 @@ export function App() {
   let content: ReactNode;
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
-  if (router.route === "#/settings") {
+  if (router.route === "#/review") {
+    content = <ReviewPage items={heldItems} loading={heldLoading} error={heldError} reload={() => setHeldRevision((value) => value + 1)} />;
+  } else if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
   } else if (router.route === "#/profile") {
     content = <ProfilePage profile={profile} agents={agents} projects={projects} resourcesUnavailable={loading || projectLoading || loadError || projectLoadError}
@@ -333,6 +351,7 @@ export function App() {
                 <a href={route} title={label} aria-current={isCurrent(route) ? "page" : undefined}>
                   <Icon aria-hidden="true" />
                   <span>{label}</span>
+                  {route === "#/review" && heldItems.length > 0 && <Badge>{heldItems.length}</Badge>}
                 </a>
               </Button>
             ))}

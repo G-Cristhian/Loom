@@ -70,6 +70,7 @@ export function RunHistory({ id }: { id: string }) {
         const status = statuses[run.status];
         return <RunHistoryRow key={run.id} startedAt={run.startedAt} contentClassName="form profile-disclosure-content" summary={<>
           <Badge className={status.className}>{status.label}</Badge>
+          {run.guardrail && !run.guardrail.held && <Badge>{S.guardrails.flaggedStatus}</Badge>}
           {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
           {run.file && <span className="break-all" title={run.file}>{pathName(run.file)}</span>}
           <span className="schedule-run-preview">{preview}</span>
@@ -78,6 +79,7 @@ export function RunHistory({ id }: { id: string }) {
         </>}>
           {run.outputError && <div><h3>{text.outputError}</h3><Hint>{run.outputError}</Hint></div>}
           {run.webhookError && <div><h3>{text.webhookError()}</h3><Hint>{run.webhookError}</Hint></div>}
+          {run.guardrail && <p>{S.guardrails.hits(run.guardrail.rules.join(", "))} {run.guardrail.held && <a href="#/review">{S.guardrails.openReview}</a>}</p>}
           {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
           <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
           <div><h3>{status.heading}</h3><pre>{run[status.field]}</pre></div>

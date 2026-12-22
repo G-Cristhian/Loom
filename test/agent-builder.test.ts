@@ -29,12 +29,12 @@ async function openBuilder() {
 function skillList(attached: boolean) { return within(screen.getByRole("region", { name: attached ? S.skills.attached : S.skills.available })); }
 function skillRow(name: string, attached: boolean) { return within(skillList(attached).getByText(name).closest("li")!); }
 
-it("opens in the main panel and navigates all seven sections", async () => {
+it("opens in the main panel and navigates all eight sections", async () => {
   const { user } = await openBuilder();
   expect(within(screen.getByRole("main")).getByRole("heading", { name: S.builder.title })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  expect(screen.getByRole("tablist", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(7);
+  expect(screen.getByRole("tablist", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(8);
   for (const key of Object.keys(S.builder.sections) as (keyof typeof S.builder.sections)[]) {
     await user.click(section(key));
     expect(screen.getByRole("heading", { name: S.builder.sections[key], level: 2 })).toBeTruthy();
