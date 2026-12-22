@@ -27,6 +27,6 @@ it("shows a timeline and expands a tool's input and output", async () => {
 it("explains truncated traces and displays the end reason", () => {
   const stamp = "2026-01-01T00:00:00.000Z";
   render(createElement(TraceTimeline, { trace: { version: 1, sessionId: "s", startedAt: stamp, end: { reason: "limit", limit: "Time limit" }, truncated: true, steps: [] } }));
-  expect(screen.getByText(S.sessions.trace.truncated)).toBeTruthy();
+  expect(screen.getByText("Later steps were not recorded because this session is very long.")).toBeTruthy();
   expect(screen.getByText("Limit reached: Time limit")).toBeTruthy();
 });

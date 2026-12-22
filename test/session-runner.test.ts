@@ -707,8 +707,9 @@ it("writes the reply, CLI ID, and usage together in one session.json write", asy
   f.line({ type: "result", subtype: "success", result: "Answer", session_id: "new-thread", usage: { input_tokens: 12, output_tokens: 7 } });
   await f.done();
   expect(write.mock.calls.filter((call) => String(call[1]).includes('"messages":'))).toHaveLength(1);
-  expect(await fs.readFile(join(root, "sessions", sessionId, "session.json"), "utf8")).toBe(write.mock.calls[0][1]);
-  expect(JSON.parse(write.mock.calls[0][1] as string)).toMatchObject({
+  const sessionWrite = write.mock.calls.find((call) => String(call[1]).includes('"messages":'))!;
+  expect(await fs.readFile(join(root, "sessions", sessionId, "session.json"), "utf8")).toBe(sessionWrite[1]);
+  expect(JSON.parse(sessionWrite[1] as string)).toMatchObject({
     cliSessionId: "new-thread", messages: [expect.objectContaining({ role: "user" }), expect.objectContaining({ role: "agent", text: "Answer" })],
     usage: { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 },
   });
@@ -858,7 +859,11 @@ it.each([false, true])("does not retry usage when the combined write fails, repl
   const { sessionId } = await f.send(); await f.spawned();
   const original = await f.sessions.get(sessionId);
   const record = vi.spyOn(f.sessions, "recordUsage");
-  const write = vi.spyOn(fs, "writeFile").mockRejectedValueOnce(new Error("fixture combined write failure"));
+  const originalWrite = fs.writeFile.bind(fs);
+  const write = vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
+    if (String(args[1]).includes('"messages":')) throw new Error("fixture combined write failure");
+    return originalWrite(...args);
+  });
   f.line({ type: "result", subtype: "success", result: reply ? "Answer" : "", session_id: "new-thread", usage: { input_tokens: 12, output_tokens: 7 } });
   await f.done();
   expect(write.mock.calls.filter((call) => String(call[1]).includes('"messages":'))).toHaveLength(1);
@@ -1345,6 +1350,7 @@ it("caps trace steps and still saves the final end reason", async () => {
 it("coalesces step updates and flushes on turn completion", async () => {
   const f = await fixture("claude", "linux", undefined, 60_000); const writes = vi.spyOn(f.sessions, "writeTrace");
   const { sessionId } = await f.send(); await f.spawned();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   for (let i = 0; i < 20; i++) {
     f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: String(i), name: "Read", input: "a" }] } });
     f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: String(i), content: "ok" }] } });
