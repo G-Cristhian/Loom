@@ -20,6 +20,8 @@ it("evaluates text and safe patterns and rejects unsafe patterns", () => {
   expect(evaluateCheck({ kind: "contains", value: "HELLO" }, "Hello").passed).toBe(false);
   expect(evaluateCheck({ kind: "notContains", value: "bye", ignoreCase: true }, "BYE").passed).toBe(false);
   expect(evaluateCheck({ kind: "notContains", value: "bye" }, "hello").passed).toBe(true);
+  expect(evaluateCheck({ kind: "regex", value: "hello" }, "HELLO").passed).toBe(false);
+  expect(evaluateCheck({ kind: "regex", value: "hello", ignoreCase: true }, "HELLO").passed).toBe(true);
   expect(evaluateCheck({ kind: "regex", value: "[0-9]+" }, "order 123").passed).toBe(true);
   expect(evaluateCheck({ kind: "regex", value: "a+" }, "b".repeat(9000)).reason).toBe(S.agentTests.regexIncomplete);
   expect(validTestCases([{ ...testCase, checks: [{ kind: "regex", value: "(a+)+" }] }])).toBe(false);
@@ -69,6 +71,8 @@ it("runs sequential cases with judge usage and writes a judge trace step", async
   expect(run.results[0]).toMatchObject({ tokensIn: 6, tokensOut: 4 });
   expect((await sessions.trace(run.results[0].sessionId!))?.steps).toContainEqual(expect.objectContaining({ kind: "judge", passed: true, reason: "Friendly" }));
   expect(send).toHaveBeenCalledTimes(3); expect(await sessions.list()).toEqual([]);
+  expect(send.mock.calls[1][3]).toMatchObject({ grading: true, tools: false });
+  expect(await fs.readdir(join(root, "sessions"))).toHaveLength(2);
 });
 it.each(["hold", "flag"] as const)("reports a guardrail %s clearly", async (action) => {
   const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
@@ -100,4 +104,29 @@ it("records provider errors and cancels the current case before skipping the res
   const pending = service.start(agent.id); await ready; service.cancel(agent.id); const run = await pending;
   expect(run.results.map((r) => r.status)).toEqual(["failed", "skipped"]);
   expect(send).toHaveBeenCalledTimes(1); expect(await agents.readTestRuns(agent.id)).toHaveLength(2);
+});
+
+it("keeps a guardrail note when a check fails", async () => {
+  const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
+  const sessions = new SessionFileStore(root); await sessions.initialize(); await agents.saveTests(agent.id, [{ ...testCase, checks: [{ kind: "contains", value: "missing" }] }]);
+  const send = vi.fn(async (_id, input, emit) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: true });
+    emit({ sessionId: session.id, type: "done", message: { id: "msg", role: "agent", text: "Hello", createdAt: new Date().toISOString(), guardrail: { held: false, rules: ["Private"] } } });
+    return { sessionId: session.id };
+  });
+  const result = (await createAgentTestRunner({ agents, sessions, runner: { send: send as any } }).start(agent.id)).results[0];
+  expect(result.status).toBe("failed"); expect(result.error).toContain("Private");
+});
+it("deletes hidden case sessions when their run is evicted", async () => {
+  const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
+  const sessions = new SessionFileStore(root); await sessions.initialize(); await agents.saveTests(agent.id, [testCase]);
+  const old = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: "Old", hidden: true });
+  await agents.saveTestRun(agent.id, { id: "old", startedAt: new Date().toISOString(), results: [{ caseId: "old", name: "Old", status: "failed", checks: [], answer: "", durationMs: 0, sessionId: old.id }] });
+  for (let i = 0; i < 49; i++) await agents.saveTestRun(agent.id, { id: String(i), startedAt: new Date().toISOString(), results: [] });
+  const send = vi.fn(async (_id, input, emit) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: true });
+    emit({ sessionId: session.id, type: "done", message: { id: "msg", role: "agent", text: "Hello", createdAt: new Date().toISOString() } }); return { sessionId: session.id };
+  });
+  await createAgentTestRunner({ agents, sessions, runner: { send: send as any } }).start(agent.id);
+  await expect(sessions.get(old.id)).rejects.toThrow();
 });

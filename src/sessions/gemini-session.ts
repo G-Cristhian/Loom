@@ -16,7 +16,7 @@ function imagePath(path: string): string {
 export function geminiSession(cli: Pick<GeminiCli, "status" | "resolve">): SessionAdapter {
   return {
     status: () => cli.status(),
-    resolve: () => cli.resolve(),
+    resolve: (noTools) => cli.resolve(noTools),
     args: ({ model, cliSessionId, imageDirectory }) => {
       if (imageDirectory?.includes(",")) throw new GeminiImagePathError();
       return ["--output-format", "stream-json", "--approval-mode", "plan", "--extensions", "none", "--model", model,

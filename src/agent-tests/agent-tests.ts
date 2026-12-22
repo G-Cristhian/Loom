@@ -1,27 +1,38 @@
 import { regexMatch, validateRegex } from "../guardrails/guardrails.js";
+import { fieldText, object, onlyKeys } from "../text-validation.js";
 import { S } from "../strings.js";
 
-export type CheckKind = "contains" | "notContains" | "regex" | "judge";
+export const CHECK_KINDS = ["contains", "notContains", "regex", "judge"] as const;
+export const MAX_TEST_RUNS = 50;
+export type CheckKind = typeof CHECK_KINDS[number];
 export interface TestCheck { kind: CheckKind; value: string; ignoreCase?: boolean }
 export interface AgentTestCase { id: string; name: string; prompt: string; checks: TestCheck[] }
 export interface CheckResult { check: TestCheck; passed: boolean; reason: string }
 export interface CaseResult { caseId: string; name: string; status: "passed" | "failed" | "flagged" | "skipped"; checks: CheckResult[]; answer: string; durationMs: number; sessionId?: string; tokensIn?: number; tokensOut?: number; error?: string; held?: true }
 export interface TestRun { id: string; startedAt: string; results: CaseResult[] }
 
+function validCheck(input: unknown): boolean {
+  const check = object(input);
+  onlyKeys(check, ["kind", "value", "ignoreCase"]);
+  if (!CHECK_KINDS.includes(check.kind as CheckKind)) return false;
+  fieldText(check.value, { kind: "multiline", maxLength: check.kind === "regex" ? 128 : 4000, required: true });
+  return (check.ignoreCase === undefined || typeof check.ignoreCase === "boolean")
+    && (check.kind !== "regex" || !validateRegex(check.value as string));
+}
 export function validTestCases(value: unknown): value is AgentTestCase[] {
   if (!Array.isArray(value) || value.length > 100) return false;
   const ids = new Set<string>();
-  return value.every((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
-    const c = item as Record<string, unknown>;
-    if (Object.keys(c).some((key) => !["id", "name", "prompt", "checks"].includes(key)) || typeof c.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/.test(c.id) || ids.has(c.id) || typeof c.name !== "string" || !c.name.trim() || c.name.length > 200 || typeof c.prompt !== "string" || !c.prompt.trim() || c.prompt.length > 20000 || !Array.isArray(c.checks) || !c.checks.length || c.checks.length > 50) return false;
-    ids.add(c.id);
-    return c.checks.every((item: unknown) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
-      const check = item as Record<string, unknown>;
-      return !Object.keys(check).some((key) => !["kind", "value", "ignoreCase"].includes(key)) && ["contains", "notContains", "regex", "judge"].includes(check.kind as string) && typeof check.value === "string" && !!check.value.trim() && check.value.length <= (check.kind === "regex" ? 128 : 4000) && (check.ignoreCase === undefined || typeof check.ignoreCase === "boolean") && (check.kind !== "regex" || !validateRegex(check.value));
+  try {
+    return value.every((input) => {
+      const item = object(input);
+      onlyKeys(item, ["id", "name", "prompt", "checks"]);
+      if (typeof item.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/.test(item.id) || ids.has(item.id)) return false;
+      ids.add(item.id);
+      fieldText(item.name, { kind: "text", maxLength: 200, required: true });
+      fieldText(item.prompt, { kind: "multiline", maxLength: 20000, required: true });
+      return Array.isArray(item.checks) && item.checks.length > 0 && item.checks.length <= 50 && item.checks.every(validCheck);
     });
-  });
+  } catch { return false; }
 }
 
 export function parseJudgeReply(reply: string): { passed: boolean; reason: string } {
@@ -38,7 +49,7 @@ export function parseJudgeReply(reply: string): { passed: boolean; reason: strin
 export function evaluateCheck(check: TestCheck, answer: string): CheckResult {
   if (check.kind === "judge") return { check, passed: false, reason: S.agentTests.judgeMissing };
   if (check.kind === "regex") {
-    const result = regexMatch(answer, check.value);
+    const result = regexMatch(answer, check.value, check.ignoreCase ?? false);
     return { check, passed: result === "match", reason: result === "incomplete" ? S.agentTests.regexIncomplete : result === "match" ? S.agentTests.matched : S.agentTests.notMatched };
   }
   const text = check.ignoreCase ? answer.toLocaleLowerCase() : answer;

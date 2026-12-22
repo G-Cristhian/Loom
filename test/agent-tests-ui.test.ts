@@ -16,6 +16,8 @@ it("shows the empty state, saves a case, and confirms the estimate before runnin
   await user.click(screen.getByRole("button", { name: S.agentTests.add }));
   fireEvent.change(screen.getByLabelText(S.agentTests.name), { target: { value: "Greeting" } });
   fireEvent.change(screen.getByLabelText(S.agentTests.prompt), { target: { value: "Hello?" } });
+  fireEvent.change(screen.getByLabelText(S.agentTests.kind), { target: { value: "regex" } });
+  expect(screen.getByLabelText(S.agentTests.ignoreCase)).toBeTruthy();
   fireEvent.change(screen.getByLabelText(S.agentTests.value), { target: { value: "hello" } });
   await user.click(screen.getByRole("button", { name: S.agentTests.save }));
   expect(await screen.findByText("Greeting")).toBeTruthy();

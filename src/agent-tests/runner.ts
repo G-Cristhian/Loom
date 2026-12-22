@@ -1,3 +1,6 @@
+import { sessionErrors } from "../agents/import-review.js";
+import { StorageError } from "../storage-result.js";
+import type { TraceStep } from "../sessions/session-trace.js";
 import { randomUUID } from "node:crypto";
 import type { AgentFileStore } from "../agent-files.js";
 import type { SessionFileStore } from "../session-files.js";
@@ -9,7 +12,7 @@ import { evaluateCheck, parseJudgeReply, type AgentTestCase, type CaseResult, ty
 
 export function createAgentTestRunner(options: {
   agents: Pick<AgentFileStore, "readTests" | "saveTestRun">;
-  sessions: Pick<SessionFileStore, "get" | "trace" | "writeTrace">;
+  sessions: Pick<SessionFileStore, "get" | "trace" | "writeTrace" | "deleteHidden">;
   runner: Pick<ReturnType<typeof createSessionRunner>, "send">;
   onProgress?: (agentId: string, run: TestRun, running: boolean, total: number) => void;
 }) {
@@ -19,19 +22,20 @@ export function createAgentTestRunner(options: {
     if (state) state.run = structuredClone(run);
     try { options.onProgress?.(id, structuredClone(run), running, state?.total ?? run.results.length); } catch { /* A closed window does not stop a run. */ }
   }
-  async function call(agentId: string, text: string, signal: AbortSignal): Promise<{ id?: string; message?: SessionMessage; error?: string }> {
+  async function call(agentId: string, text: string, signal: AbortSignal, grading = false): Promise<{ id?: string; message?: SessionMessage; error?: string }> {
     if (signal.aborted) return { error: S.agentTests.cancelled };
     let settle!: (event: SessionEvent) => void;
     const complete = new Promise<SessionEvent>((resolve) => { settle = resolve; });
     try {
-      const sent = await options.runner.send(null, { agentId, text }, (event) => { if (event.type === "done" || event.type === "error") settle(event); }, { signal, hidden: true, tools: true });
-      if ("error" in sent) return { error: sent.error === "importedReviewRequired" ? S.common.error : S.sessions.errors[sent.error] };
+      const sent = await options.runner.send(null, { agentId, text }, (event) => { if (event.type === "done" || event.type === "error") settle(event); }, { signal, hidden: true, tools: !grading, grading });
+      if ("error" in sent) return { error: sessionErrors[sent.error] };
       const event = await complete;
       if (signal.aborted) return { id: sent.sessionId, error: S.agentTests.cancelled };
-      return event.type === "done" ? { id: sent.sessionId, message: event.message } : { id: sent.sessionId, error: event.type === "error" ? event.code === "importedReviewRequired" ? S.common.error : S.sessions.errors[event.code] : S.common.error };
+      return event.type === "done" ? { id: sent.sessionId, message: event.message } : { id: sent.sessionId, error: event.type === "error" ? sessionErrors[event.code] : S.common.error };
     } catch { return { error: signal.aborted ? S.agentTests.cancelled : S.common.error }; }
   }
-  async function start(agentId: string, caseIds?: string[]): Promise<TestRun> {
+  async function start(agentId: string, caseIds?: unknown): Promise<TestRun> {
+    if (caseIds !== undefined && (!Array.isArray(caseIds) || !caseIds.every((id) => typeof id === "string"))) throw new StorageError("invalid");
     if (active.has(agentId)) throw new Error(S.agentTests.busy);
     const controller = new AbortController();
     active.set(agentId, { controller, total: 0 });
@@ -51,7 +55,8 @@ export function createAgentTestRunner(options: {
         run.results.push(result);
         publish(agentId, run, true);
       }
-      await options.agents.saveTestRun(agentId, run);
+      const evicted = await options.agents.saveTestRun(agentId, run);
+      for (const old of evicted) for (const result of old.results) if (result.sessionId) await options.sessions.deleteHidden(result.sessionId).catch(() => {});
       publish(agentId, run, false);
       return run;
     } finally { active.delete(agentId); }
@@ -66,6 +71,7 @@ export function createAgentTestRunner(options: {
       if (!id) return;
       const usage = (await options.sessions.get(id)).usage;
       if (usage) { result.tokensIn = (result.tokensIn ?? 0) + usage.tokensIn; result.tokensOut = (result.tokensOut ?? 0) + usage.tokensOut; }
+      return usage;
     }
     await addUsage(response.id);
     if (response.message?.role === "agent" && response.message.guardrail) {
@@ -76,26 +82,28 @@ export function createAgentTestRunner(options: {
     if (!response.error && response.message?.role !== "agent") result.error = S.agentTests.noAnswer;
     if (response.message?.failed && !result.error) result.error = S.common.error;
     if (!response.error && response.message?.role === "agent" && !response.message.failed && !response.message.guardrail?.held) {
+      const judgeSteps: TraceStep[] = [];
+      const judgeIds: string[] = [];
       for (const check of test.checks) {
         if (signal.aborted) { result.error = S.agentTests.cancelled; break; }
         if (check.kind !== "judge") { result.checks.push(evaluateCheck(check, answer)); continue; }
         const judgeStart = new Date().toISOString();
-        const judged = await call(agentId, S.agentTests.judgePrompt(check.value, answer.slice(0, 12000)), signal);
-        await addUsage(judged.id);
+        const judged = await call(agentId, S.agentTests.judgePrompt(check.value, answer.slice(0, 12000)), signal, true);
+        const usage = await addUsage(judged.id);
         const verdict = judged.error || judged.message?.role !== "agent" || judged.message.guardrail
           ? { passed: false, reason: judged.error ?? (judged.message?.role === "agent" ? S.agentTests.judgeGuardrail : S.agentTests.invalidJudge) }
           : parseJudgeReply(judged.message.text);
         result.checks.push({ check, ...verdict });
-        if (response.id) {
-          const trace = await options.sessions.trace(response.id);
-          if (trace && trace.steps.length < 10000) {
-            const usage = judged.id ? (await options.sessions.get(judged.id)).usage : undefined;
-            trace.steps.push({ kind: "judge", startedAt: judgeStart, endedAt: new Date().toISOString(), durationMs: Math.max(0, Date.now() - Date.parse(judgeStart)), passed: verdict.passed, reason: traceText(verdict.reason), ...(usage ? { tokensIn: usage.tokensIn, tokensOut: usage.tokensOut } : {}) });
-            await options.sessions.writeTrace(response.id, trace);
-          }
-        }
+        judgeSteps.push({ kind: "judge", startedAt: judgeStart, endedAt: new Date().toISOString(), durationMs: Math.max(0, Date.now() - Date.parse(judgeStart)), passed: verdict.passed, reason: traceText(verdict.reason), ...(usage ? { tokensIn: usage.tokensIn, tokensOut: usage.tokensOut } : {}) });
+        if (judged.id) judgeIds.push(judged.id);
       }
-      if (result.status !== "flagged" && !result.error && result.checks.length === test.checks.length && result.checks.every((check) => check.passed)) result.status = "passed";
+      if (response.id && judgeSteps.length) {
+        const trace = await options.sessions.trace(response.id);
+        if (trace) { trace.steps.push(...judgeSteps.slice(0, Math.max(0, 10000 - trace.steps.length))); await options.sessions.writeTrace(response.id, trace); }
+      }
+      for (const id of judgeIds) await options.sessions.deleteHidden(id).catch(() => {});
+      if (result.checks.length === test.checks.length && result.checks.every((check) => check.passed) && !signal.aborted) result.status = response.message.guardrail ? "flagged" : "passed";
+      else result.status = "failed";
     }
     result.durationMs = Date.now() - started;
     return result;

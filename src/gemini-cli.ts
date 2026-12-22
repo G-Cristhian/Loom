@@ -7,7 +7,7 @@ import { json, TEMP_PREFIX } from "./safe-directory.js";
 import type { CliResolution } from "./sessions/session-adapter.js";
 import { StorageError } from "./storage-result.js";
 
-const systemSettings = json({
+const systemSettingsObject = {
   general: { plan: { enabled: true }, checkpointing: { enabled: false } },
   security: { auth: { selectedType: "gemini-api-key", enforcedType: "gemini-api-key" }, folderTrust: { enabled: true } },
   admin: { secureModeEnabled: true, extensions: { enabled: false }, mcp: { enabled: false }, skills: { enabled: false } },
@@ -19,12 +19,14 @@ const systemSettings = json({
     "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID", "GOOGLE_CLOUD_LOCATION",
     "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_CLI_TRUST_WORKSPACE", "GEMINI_CLI_SYSTEM_SETTINGS_PATH", "GEMINI_CLI_HOME",
     "GEMINI_SYSTEM_MD", "DEBUG", "DEBUG_MODE"] },
-});
+};
+const systemSettings = json(systemSettingsObject);
+const gradingSettings = json({ ...systemSettingsObject, tools: { core: [], exclude: [...systemSettingsObject.tools.exclude, ...systemSettingsObject.tools.core] } });
 
 export interface GeminiCli {
   detected(): string | undefined;
   status(): Promise<{ installed: boolean; ready: boolean }>;
-  resolve(): Promise<CliResolution>;
+  resolve(noTools?: boolean): Promise<CliResolution>;
 }
 
 export function createGeminiCli(options: CliOptions & { key: Pick<GeminiKey, "key" | "status">; home: string }): GeminiCli {
@@ -33,6 +35,7 @@ export function createGeminiCli(options: CliOptions & { key: Pick<GeminiKey, "ke
     omitEnv: [/^(GEMINI_|GOOGLE_)/i, "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"],
   });
   const settingsPath = join(options.home, "loom-system-settings.json");
+  const gradingPath = join(options.home, "loom-grading-settings.json");
 
   async function prepareHome() {
     const temporary = join(options.home, `${TEMP_PREFIX}loom-system-settings-${randomUUID()}`);
@@ -42,6 +45,8 @@ export function createGeminiCli(options: CliOptions & { key: Pick<GeminiKey, "ke
       if (process.platform !== "win32") await fs.chmod(options.home, 0o700);
       await fs.writeFile(temporary, systemSettings, { flag: "wx", mode: 0o600 });
       await fs.rename(temporary, settingsPath);
+      await fs.writeFile(temporary, gradingSettings, { flag: "wx", mode: 0o600 });
+      await fs.rename(temporary, gradingPath);
     } finally { await fs.rm(temporary, { force: true }).catch(() => {}); }
   }
 
@@ -54,7 +59,7 @@ export function createGeminiCli(options: CliOptions & { key: Pick<GeminiKey, "ke
         return { installed, ready: status.keychainAvailable && status.connected };
       } catch { throw new StorageError("storage"); }
     },
-    async resolve() {
+    async resolve(noTools = false) {
       try {
         const key = await options.key.key();
         if (!key) return { error: "notConnected" };
@@ -62,7 +67,7 @@ export function createGeminiCli(options: CliOptions & { key: Pick<GeminiKey, "ke
         if (!resolved) return undefined;
         await prepareHome();
         return { command: resolved.command, env: { ...resolved.env, GEMINI_API_KEY: key, GEMINI_CLI_HOME: options.home,
-          GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath, GEMINI_CLI_TRUST_WORKSPACE: "false" } };
+          GEMINI_CLI_SYSTEM_SETTINGS_PATH: noTools ? gradingPath : settingsPath, GEMINI_CLI_TRUST_WORKSPACE: "false" } };
       } catch { throw new StorageError("storage"); }
     },
   };

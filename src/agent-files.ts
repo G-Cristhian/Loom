@@ -1,4 +1,5 @@
-import { validTestCases, type AgentTestCase, type TestRun } from "./agent-tests/agent-tests.js";
+const MAX_TEST_FILE_SIZE = 25 * 1024 * 1024;
+import { MAX_TEST_RUNS, validTestCases, type AgentTestCase, type TestRun } from "./agent-tests/agent-tests.js";
 import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
 import { parseKnowledgeIndex, type KnowledgeIndex } from "./agents/knowledge-index.js";
 import { KNOWLEDGE_DIMENSIONS, knowledgeVectorMetadata, parseKnowledgeVectorMetadata, type KnowledgeVectors } from "./agents/knowledge-vectors.js";
@@ -271,7 +272,9 @@ export class AgentFileStore extends SafeDirectory {
     return this.queued(async () => {
       if (!(await this.readAgent(id))) throw new StorageError("invalid");
       const path = join(this.folder(id), "tests.json");
-      if (!await this.stat(path)) return [];
+      const info = await this.stat(path);
+      if (!info) return [];
+      if (!info.isFile() || info.size > MAX_TEST_FILE_SIZE) throw new StorageError("storage");
       return this.readJson(path, (value) => { if (!validTestCases(value)) throw new StorageError("invalid"); return value; });
     });
   }
@@ -284,33 +287,31 @@ export class AgentFileStore extends SafeDirectory {
     });
   }
 
+  private async testRuns(id: string): Promise<TestRun[]> {
+    const path = join(this.folder(id), "test-runs.json");
+    const info = await this.stat(path);
+    if (!info) return [];
+    if (!info.isFile() || info.size > MAX_TEST_FILE_SIZE) throw new StorageError("storage");
+    return this.readJson(path, (value) => {
+      if (!Array.isArray(value) || value.length > MAX_TEST_RUNS || !value.every((run) =>
+        run && typeof run === "object" && typeof run.id === "string" && typeof run.startedAt === "string" && Array.isArray(run.results) && run.results.every((result: unknown) => result && typeof result === "object" && typeof (result as Record<string, unknown>).caseId === "string" && ((result as Record<string, unknown>).sessionId === undefined || typeof (result as Record<string, unknown>).sessionId === "string")))) throw new StorageError("invalid");
+      return value as TestRun[];
+    });
+  }
   readTestRuns(id: unknown): Promise<TestRun[]> {
     if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
       if (!(await this.readAgent(id))) throw new StorageError("invalid");
-      const path = join(this.folder(id), "test-runs.json");
-      const info = await this.stat(path);
-      if (!info) return [];
-      if (!info.isFile() || info.size > 25 * 1024 * 1024) throw new StorageError("storage");
-      return this.readJson(path, (value) => {
-        if (!Array.isArray(value) || value.length > 50) throw new StorageError("invalid");
-        return value as TestRun[];
-      });
+      return this.testRuns(id);
     });
   }
-
-  saveTestRun(id: unknown, run: TestRun): Promise<void> {
+  saveTestRun(id: unknown, run: TestRun): Promise<TestRun[]> {
     if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
       if (!(await this.readAgent(id))) throw new StorageError("invalid");
-      const path = join(this.folder(id), "test-runs.json");
-      const info = await this.stat(path);
-      if (info && (!info.isFile() || info.size > 25 * 1024 * 1024)) throw new StorageError("storage");
-      const runs = info ? await this.readJson(path, (value) => {
-        if (!Array.isArray(value) || value.length > 50) throw new StorageError("invalid");
-        return value as TestRun[];
-      }) : [];
-      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "test-runs.json": json([run, ...runs].slice(0, 50)) }, { "test-runs.json": undefined });
+      const runs = [run, ...await this.testRuns(id)];
+      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "test-runs.json": json(runs.slice(0, MAX_TEST_RUNS)) }, { "test-runs.json": undefined });
+      return runs.slice(MAX_TEST_RUNS);
     });
   }
 

@@ -13,11 +13,11 @@ export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): Session
       return { installed: status.installed, ready: status.signedIn };
     },
     resolve: () => cli.resolve(),
-    args: ({ prompt, model, cwd, cliSessionId }) => cliSessionId
+    args: ({ prompt, model, cwd, cliSessionId, noTools }) => cliSessionId
       ? ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="read-only"', "-m", model,
         "-c", developerInstructions(prompt), cliSessionId, "-"]
       : ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "-C", cwd, "-m", model,
-        "-c", developerInstructions(prompt), "-"],
+        ...(noTools ? ["-c", "features.shell_tool=false", "-c", "features.apply_patch_freeform=false", "-c", "web_search=\"disabled\""] : []), "-c", developerInstructions(prompt), "-"],
     input: (text) => text,
     parse(line) {
       const value = JSON.parse(line);
