@@ -39,7 +39,7 @@ export function AgentBuilder({ onExit, preset, template, onChangeTemplate, ...ac
         {text.startedHint(template.name, template.contextFileTypes)}
       </Hint>}
       <Tabs orientation="vertical" value={section} onValueChange={setSection} className="builder-layout">
-        <TabsList aria-label={S.builder.navigation} className="sticky top-[calc(var(--topbar-h)+24px)] w-full self-start gap-2">
+        <TabsList aria-label={S.builder.navigation} className="sticky top-6 w-full self-start gap-2">
           {SECTIONS.map(({ id, icon: Icon }) => <TabsTrigger key={id} value={id} className="gap-2 p-2">
             <Icon aria-hidden="true" />{S.builder.sections[id]}
           </TabsTrigger>)}

@@ -224,7 +224,7 @@
   width: 100%;
 }
 .rail-actions { margin-top: auto; padding-top: 8px; }
-.main-nav a, .rail-actions > a:not(.topbar-avatar) {
+.main-nav a, .rail-actions > a.rail-link {
   width: 100%;
   height: 45px;
   padding: 4px 0;
@@ -235,8 +235,8 @@
   font-size: 10px;
   line-height: 1.1;
 }
-.main-nav a svg, .rail-actions > a svg { width: 16px; height: 16px; }
-.main-nav a[aria-current="page"], .rail-actions > a[aria-current="page"] {
+.main-nav a svg, .rail-actions > a.rail-link svg { width: 16px; height: 16px; }
+.main-nav a[aria-current="page"], .rail-actions > a.rail-link[aria-current="page"] {
   background: var(--accent);
   color: var(--accent-foreground);
 }

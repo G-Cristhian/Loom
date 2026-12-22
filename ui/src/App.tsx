@@ -320,6 +320,8 @@ export function App() {
     const saved = await listAgents(); setAgents(saved); setLoadError(false);
   }}>{content}</ImportAgents>;
 
+  const isCurrent = (r: string) => router.route === r || router.route.startsWith(r + "/");
+
   return (
     <div className="app-shell">
       <aside className="app-sidebar">
@@ -328,7 +330,7 @@ export function App() {
           <nav className="main-nav">
             {sections.map(({ route, label, icon: Icon }) => (
               <Button key={route} asChild variant="ghost" size="sm">
-                <a href={route} title={label} aria-current={router.route === route || router.route.startsWith(route + "/") ? "page" : undefined}>
+                <a href={route} title={label} aria-current={isCurrent(route) ? "page" : undefined}>
                   <Icon aria-hidden="true" />
                   <span>{label}</span>
                 </a>
@@ -337,8 +339,8 @@ export function App() {
           </nav>
           <div className="rail-actions">
             <Button asChild variant="ghost" size="sm">
-              <a href="#/settings" aria-label={S.nav.settings} title={S.nav.settings}
-                aria-current={router.route === "#/settings" || router.route.startsWith("#/settings/") ? "page" : undefined}>
+              <a href="#/settings" className="rail-link" title={S.nav.settings}
+                aria-current={isCurrent("#/settings") ? "page" : undefined}>
                 <Settings aria-hidden="true" />
                 <span>{S.nav.settings}</span>
               </a>
