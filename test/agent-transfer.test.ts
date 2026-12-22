@@ -187,3 +187,10 @@ it("accepts 50 schedules per agent and refuses 51", () => {
   file.agents[0].schedules.push(file.agents[0].schedules[0]);
   expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.tooManySchedules(1)] });
 });
+
+it("exports helper references using portable ids", () => {
+  const f = transferFile(); f.agents[0].helpers = { agentIds: ["grace", "missing"], maxCalls: 7 };
+  const { file } = buildExport(f.agents, [], [], scheduleDate);
+  expect(file.agents[0].agent.helpers).toEqual({ agentIds: ["a2"], maxCalls: 7 });
+  expect(parseImport(JSON.stringify(file), "/fake-app-data").ok).toBe(true);
+});

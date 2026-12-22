@@ -9,6 +9,7 @@ export type Harness = Record<HarnessBlock, string>;
 
 export interface Agent {
   guardrails?: GuardrailRule[];
+  helpers?: { agentIds: string[]; maxCalls: number };
   imported?: true;
   id: string;
   identity: { name: string; role: string; color: AgentColor };
@@ -42,7 +43,7 @@ export interface SavedAgent extends Agent {
 
 export function agentDraft(agent: AgentDraft): AgentDraft {
   const { identity, backend, harness, skills, memory, tools } = agent;
-  return { identity, backend, harness, skills, memory, tools, ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }) };
+  return { identity, backend, harness, skills, memory, tools, ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }) };
 }
 
 export function createAgentDraft(): AgentDraft {

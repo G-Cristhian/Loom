@@ -186,7 +186,7 @@ export class SessionFileStore extends SafeDirectory {
       await this.replaceFiles(this.directory, folder, { "trace.json": data }, { "trace.json": undefined });
     });
   }
-  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom" | "hidden"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
+  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom" | "hidden" | "parentSessionId"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();
     const id = randomUUID();
     const text = sessionText(input.text);
@@ -194,14 +194,28 @@ export class SessionFileStore extends SafeDirectory {
     const session = normalizeSession({ ...input, id, title: (input.title ?? text).trim().replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").slice(0, 60), createdAt: now, updatedAt: now,
       messages: [...this.notices(notices, now), { id: randomUUID(), role: "user", text, createdAt: now }] });
     return this.queued(async () => {
+      const parent = session.parentSessionId ? await this.read(session.parentSessionId) : undefined;
       if (images.length) {
         await this.createUniqueFolder(this.directory, id, {});
         try { await this.writeImages(session, session.messages.at(-1)!, images); }
         catch (error) { await this.remove(join(this.directory, id)); throw error; }
       } else await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
+      if (parent) {
+        try { await this.write({ ...parent, childSessionIds: [...(parent.childSessionIds ?? []), id] }); }
+        catch (error) { await this.remove(join(this.directory, id)); throw error; }
+      }
       if (!session.hidden) this.summaries?.set(id, cacheSessionSummary(session));
       this.updateSearchCache(session);
       return session;
+    });
+  }
+  reserveHelperCall(id: string, cap: number): Promise<boolean> {
+    return this.queued(async () => {
+      const session = await this.read(sessionId(id));
+      const count = session.helperCallCount ?? 0;
+      if (count >= cap) return false;
+      await this.write({ ...session, helperCallCount: count + 1 });
+      return true;
     });
   }
   private notices(texts: string[], createdAt: string): SessionMessage[] {
@@ -236,6 +250,7 @@ export class SessionFileStore extends SafeDirectory {
       const session = { ...saved, updatedAt: new Date().toISOString(), messages: [...saved.messages, message],
         ...(cliId === undefined || cliId === saved.cliSessionId ? {} : { cliSessionId: cliId }), ...(usage ? { usage } : {}) };
       await this.write(session);
+      if (turn) await this.propagateUsage(session, turn);
       return session;
     });
   }
@@ -247,6 +262,7 @@ export class SessionFileStore extends SafeDirectory {
       const saved = await this.read(safeId);
       const usage = turn ? addUsage(saved.usage, turn) : undefined;
       if (saved.cliSessionId !== cliId || usage) await this.write({ ...saved, cliSessionId: cliId, ...(usage ? { usage } : {}) });
+      if (turn) await this.propagateUsage(saved, turn);
     });
   }
   recordUsage(id: unknown, input: SessionUsage): Promise<void> {
@@ -257,7 +273,19 @@ export class SessionFileStore extends SafeDirectory {
       const saved = await this.read(safeId);
       const usage = addUsage(saved.usage, turn);
       if (usage) await this.write({ ...saved, usage });
+      await this.propagateUsage(saved, turn);
     });
+  }
+  private async propagateUsage(session: Session, turn: SessionUsage): Promise<void> {
+    const seen = new Set([session.id]);
+    let parentId = session.parentSessionId;
+    while (parentId && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parent = await this.read(parentId);
+      const usage = addUsage(parent.usage, turn);
+      if (usage) await this.write({ ...parent, usage });
+      parentId = parent.parentSessionId;
+    }
   }
   setTags(id: unknown, input: unknown): Promise<Session> {
     const safeId = sessionId(id);

@@ -751,7 +751,7 @@ export const S = {
       changeDescription: "Returning to the template picker will discard your unsaved edits.",
       confirm: "Discard edits and choose a template",
     },
-    sections: { guardrails: "Guardrails", identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", preview: "Preview" },
+    sections: { guardrails: "Guardrails", identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", helpers: "Helpers", preview: "Preview" },
   },
   agentTemplates: {
     research: {
@@ -953,6 +953,17 @@ export const S = {
     categories: { decisions: "Decisions", corrections: "Corrections", preferences: "Preferences", domain: "Domain knowledge", history: "Task history" },
     seed: "Initial context", seedPlaceholder: "Add context your agent should start with.",
   },
+  helpers: {
+    hint: "Choose agents this agent can ask for help during a session.",
+    empty: "No other agents are available.", maxCalls: "Max helper calls per session",
+    unsupported: "This provider does not support helper calls in sessions.",
+    asked: (name: string) => `Asked ${name}`, open: "Open child session", task: "Task",
+    statuses: { running: "Running", ok: "Completed", failed: "Failed", refused: "Refused", held: "Held" },
+    prompt: (name: string, entries: string) => `\n\n# Helper agents\nTo ask a helper, use the loom-tool format with tool "${name}" and input containing a JSON string with agent (the helper ID) and task (the task text). Available helpers:\n${entries}`,
+    invalid: "Invalid helper request.", unavailable: "Helper is not available to this agent.", depth: "Helper depth limit reached.",
+    cycle: "A helper cannot call an agent already in the call chain.", cap: "The session helper call limit has been reached.",
+    held: "The helper answer was held by guardrails.", failed: "The helper could not complete the task.",
+  },
   tools: {
     hint: "Built-in permissions are saved for future use. Custom tools run during interactive sessions.",
     custom: {
@@ -994,7 +1005,7 @@ export const S = {
       location: (value: string) => `Location: ${value}\n`,
       prompt: {
         heading: "Tools",
-        intro: "Request a custom tool by writing a fenced block in this exact format and ending your turn. Loom runs calls in order and returns their results. Use only the tools listed below. At most 5 calls are allowed per user message.",
+        intro: "Request a custom tool by writing a fenced block in this exact format and ending your turn. Loom runs calls in order and returns their results. Use only the tools listed below. At most 5 custom tool calls are allowed per user message.",
         format: '```loom-tool\n{"tool": "<name>", "input": "<optional string>"}\n```',
         input: { http: "input: request body for POST, PUT or PATCH; ignored for GET and DELETE", script: "input: text sent to stdin", file: "input: ignored" },
         entry: (name: string, type: string, description: string, input: string) => `${name} (${type}): ${description}. ${input}.`,

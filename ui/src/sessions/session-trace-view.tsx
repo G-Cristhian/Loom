@@ -4,6 +4,7 @@ import { Bot, Search, Wrench, ChevronRight } from "lucide-react";
 import { S } from "../../../src/strings";
 import { traceSummary, traceEndText, type SessionTrace, type TraceStep } from "../../../src/sessions/session-trace";
 import { countFormat, formatDuration } from "../usage/usage-format";
+import { sessionPath } from "../lib/hash-router";
 import { request } from "../lib/bridge-request";
 
 const t = S.sessions.trace;
@@ -28,6 +29,7 @@ export function TraceTimeline({ trace }: { trace: SessionTrace | null }) {
       const label = traceStepLabel(step);
       return <details className="trace-step" key={index}><summary><ChevronRight className="trace-chevron" size={18} aria-hidden="true" /><Icon size={18} aria-hidden="true" /><strong>{label}</strong><span>{duration(step)}</span><span>{tokens(step)}</span></summary>
         <div className="trace-content"><p>{t.started}: {new Date(step.startedAt).toLocaleString()}{step.endedAt && <> · {t.finishedAt}: {new Date(step.endedAt).toLocaleString()}</>}</p>
+          {step.kind === "helper" && <><p>{S.helpers.statuses[step.status]}</p><Detail label={S.helpers.task} value={step.task} />{step.childSessionId && <a className="underline" href={sessionPath(step.childSessionId)}>{S.helpers.open}</a>}</>}
           {step.kind === "tool" && <><Detail label={t.input} value={step.input} /><Detail label={t.output} value={step.output} /></>}
           {step.kind === "knowledge" && <><p>{t.statuses[step.status]}</p><Detail label={t.query} value={step.query} />{step.passages.map((passage, i) => <Detail key={i} label={passage.source} value={passage.snippet} />)}</>}
         </div>

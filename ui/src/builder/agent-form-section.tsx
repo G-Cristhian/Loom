@@ -20,7 +20,7 @@ const connections: Record<CliBackendId, ComponentType> = {
   gemini: GeminiConnection,
 };
 
-export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools", "guardrails"] as const;
+export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools", "helpers", "guardrails"] as const;
 export type EditSection = typeof EDIT_SECTIONS[number];
 
 export function AgentFormSection({ id, form }: { id: EditSection; form: AgentForm }) {
@@ -81,6 +81,18 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
         <Textarea rows={6} value={draft.memory.seed} placeholder={S.memory.seedPlaceholder}
           onChange={(event) => patch("memory", { seed: event.target.value })} />
       </Field>
+    </>;
+    case "helpers": return <>
+      <Hint>{S.helpers.hint}</Hint>
+      {!(["claude", "codex", "gemini"] as string[]).includes(draft.backend.id) && <Hint>{S.helpers.unsupported}</Hint>}
+      <div className="toggle-list">{form.availableHelpers.map((agent) => <CheckRow key={agent.id} label={agent.identity.name}
+        checked={(draft.helpers?.agentIds ?? []).includes(agent.id)} onCheckedChange={(checked) => setDraft((current) => {
+          const helpers = current.helpers ?? { agentIds: [], maxCalls: 5 };
+          return { ...current, helpers: { ...helpers, agentIds: checked ? [...helpers.agentIds, agent.id] : helpers.agentIds.filter((id) => id !== agent.id) } };
+        })} />)}</div>
+      {!form.availableHelpers.length && <Hint>{S.helpers.empty}</Hint>}
+      <Field label={S.helpers.maxCalls}><Input type="number" min={1} max={20} value={draft.helpers?.maxCalls ?? 5}
+        onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 20) setDraft((current) => ({ ...current, helpers: { agentIds: current.helpers?.agentIds ?? [], maxCalls: value } })); }} /></Field>
     </>;
     case "guardrails": return <RuleEditor rules={draft.guardrails ?? []} onChange={(guardrails) => setDraft((current) => ({ ...current, guardrails }))} />;
     case "tools": return <ToolsEditor tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />;

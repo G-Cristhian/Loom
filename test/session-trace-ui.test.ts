@@ -30,3 +30,13 @@ it("explains truncated traces and displays the end reason", () => {
   expect(screen.getByText("Later steps were not recorded because this session is very long.")).toBeTruthy();
   expect(screen.getByText("Limit reached: Time limit")).toBeTruthy();
 });
+
+it("shows helper details and links to the child session", async () => {
+  const stamp = "2026-01-01T00:00:00.000Z";
+  render(createElement(TraceTimeline, { trace: { version: 1, sessionId: "parent", startedAt: stamp, end: { reason: "finished" }, steps: [
+    { kind: "helper", name: "Researcher", task: "Find sources", status: "ok", childSessionId: "child", startedAt: stamp, endedAt: stamp, durationMs: 42 },
+  ] } }));
+  await userEvent.setup().click(screen.getByText(S.helpers.asked("Researcher")));
+  expect(screen.getByText("Find sources")).toBeTruthy();
+  expect(screen.getByRole("link", { name: S.helpers.open }).getAttribute("href")).toContain("child");
+});

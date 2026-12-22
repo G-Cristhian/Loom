@@ -1,3 +1,4 @@
+import { agentDraft } from "./agents/agent.js";
 import type { AgentFileStore } from "./agent-files.js";
 import type { ScheduleFileStore } from "./schedule-files.js";
 import type { WorkflowFileStore } from "./workflow-files.js";
@@ -58,14 +59,21 @@ export async function importAgents(text: string, rawChoices: unknown, stores: Tr
     const workflowNames = new Set((await stores.workflows.list()).map((item) => nameKey(item.name)));
     result.skippedAgents = plan.agents.length - operations.length;
     const ids = new Map<string, string>();
+    const imported = new Map<string, Awaited<ReturnType<TransferStores["agents"]["save"]>>>();
     for (const { entry, previous, name } of operations) {
-      const draft = { ...entry.agent, identity: { ...entry.agent.identity, name } };
+      const draft = { ...entry.agent, ...(entry.agent.helpers ? { helpers: { ...entry.agent.helpers, agentIds: [] } } : {}), identity: { ...entry.agent.identity, name } };
       const saved = await stores.agents.save(previous ? { ...draft, id: previous.id, createdAt: previous.createdAt, hasApiKey: previous.hasApiKey } : draft,
         undefined, { imported: true, contextFiles: entry.contextFiles });
       if (entry.tests !== undefined && stores.agents.saveTests) await stores.agents.saveTests(saved.id, entry.tests);
       ids.set(entry.ref, saved.id);
+      imported.set(entry.ref, saved);
       result.agents++;
       result.savedAgentNames.push(saved.identity.name);
+    }
+    for (const { entry } of operations) {
+      const saved = imported.get(entry.ref)!;
+      const helperIds = entry.agent.helpers?.agentIds.flatMap((ref) => ids.has(ref) && ids.get(ref) !== saved.id ? [ids.get(ref)!] : []) ?? [];
+      if (helperIds.length) await stores.agents.save({ ...agentDraft(saved), helpers: { ...entry.agent.helpers!, agentIds: helperIds }, id: saved.id, createdAt: saved.createdAt, hasApiKey: saved.hasApiKey }, undefined, { imported: true, contextFiles: entry.contextFiles });
     }
     for (const { entry } of operations) for (const schedule of entry.schedules) {
       const name = importedName(schedule.name, scheduleNames, MAX_SCHEDULE_NAME);

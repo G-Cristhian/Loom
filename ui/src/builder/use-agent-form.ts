@@ -4,9 +4,11 @@ import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type Harness
 import { configToHarness, harnessToConfig } from "../../../src/agents/harness-config.js";
 import type { EditSection } from "./agent-form-section";
 import { validGuardrailRules } from "../../../src/guardrails/guardrails.js";
+import type { SavedAgent } from "../../../src/agents/agent.js";
 import { StorageError } from "../../../src/storage-result.js";
 
 export interface AgentFormProps {
+  availableAgents?: SavedAgent[];
   onSave: (agent: AgentDraft, apiKey?: string) => Promise<void>;
   onExit: () => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -18,9 +20,10 @@ interface UseAgentFormProps extends AgentFormProps {
   onInvalid: (section: EditSection) => void;
 }
 
-export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, onInvalid }: UseAgentFormProps) {
+export function useAgentForm({ initial, preset, availableAgents = [], onSave, onExit, onDirtyChange, onInvalid }: UseAgentFormProps) {
   const [initialDraft] = useState(() => initial ? agentDraft(initial) : preset ?? createAgentDraft());
   const [draft, setDraft] = useState(initialDraft);
+  const availableHelpers = availableAgents.filter((agent) => agent.id !== initial?.id);
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const initialRaw = useMemo(() => harnessToConfig(initialDraft.harness), [initialDraft]);
@@ -113,7 +116,7 @@ export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, o
   }
 
   return {
-    draft, setDraft, apiKey, setApiKey, saving, dirty, hasApiKey: initial?.hasApiKey ?? false,
+    draft, setDraft, availableHelpers, apiKey, setApiKey, saving, dirty, hasApiKey: initial?.hasApiKey ?? false,
     raw, rawMode, setRawMode, rawError, nameError, directoryError,
     saveError, attachInput, patch, changeHarness, changeRaw, save,
   };

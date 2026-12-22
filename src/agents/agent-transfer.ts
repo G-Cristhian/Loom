@@ -30,6 +30,7 @@ function portableAgent(value: unknown): unknown {
   const draft = record(project(value, createAgentDraft()));
   const rawAgent = record(value);
   if (Object.hasOwn(rawAgent, "guardrails")) draft.guardrails = rawAgent.guardrails;
+  if (Object.hasOwn(rawAgent, "helpers")) draft.helpers = rawAgent.helpers;
   if (Object.hasOwn(draft, "backend")) draft.backend = pick(draft.backend, ["id", "model", "authMethod"]);
   const tools = record(draft.tools);
   if (Array.isArray(tools.custom)) tools.custom = tools.custom.map((value) => {
@@ -67,7 +68,7 @@ export function buildExport(agents: readonly SavedAgent[], schedules: readonly S
   const included = workflows.filter((workflow) => workflow.steps.every((step) => refs.has(step.agentId)));
   return {
     file: { format: "loom-agents", version: 1, exportedAt,
-      agents: agents.map((agent) => ({ ref: refs.get(agent.id)!, agent: agentDraft(portableAgent(agent) as SavedAgent),
+      agents: agents.map((agent) => ({ ref: refs.get(agent.id)!, agent: agentDraft(portableAgent({ ...agent, ...(agent.helpers ? { helpers: { ...agent.helpers, agentIds: agent.helpers.agentIds.flatMap((id) => refs.has(id) ? [refs.get(id)!] : []) } } : {}) }) as SavedAgent),
         contextFiles: [...agent.contextFiles], schedules: schedules.filter((schedule) => schedule.agentId === agent.id).map(portableSchedule),
         ...(tests.has(agent.id) ? { tests: tests.get(agent.id)! } : {}) })),
       workflows: included.map((workflow) => {

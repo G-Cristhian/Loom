@@ -23,6 +23,13 @@ function fields<T extends Record<string, string | boolean>>(value: unknown, defa
   return result;
 }
 
+export function validHelpers(value: unknown): value is NonNullable<Agent["helpers"]> {
+  const h = record(value);
+  return Array.isArray(h.agentIds) && h.agentIds.length <= 200 && h.agentIds.every(validSlugId)
+    && new Set(h.agentIds).size === h.agentIds.length && Number.isInteger(h.maxCalls) && (h.maxCalls as number) >= 1 && (h.maxCalls as number) <= 20
+    && Object.keys(h).every((key) => key === "agentIds" || key === "maxCalls");
+}
+
 export function recoverAgent(value: unknown): Agent | null {
   const saved = record(value);
   const identity = record(saved.identity);
@@ -39,6 +46,7 @@ export function recoverAgent(value: unknown): Agent | null {
   const terminal = record(tools.terminal);
   return {
     ...draft,
+    ...(validHelpers(saved.helpers) ? { helpers: saved.helpers } : {}),
     ...(validGuardrailRules(saved.guardrails) ? { guardrails: saved.guardrails } : {}),
     ...(saved.imported === true ? { imported: true as const } : {}),
     id: saved.id,
@@ -73,6 +81,7 @@ export function validAgentInput(value: unknown): value is AgentInput {
   const saved = record(value);
   const updating = Object.hasOwn(saved, "id");
   if (updating && !validSlugId(saved.id)) return false;
+  if (saved.helpers !== undefined && (!validHelpers(saved.helpers) || (updating && saved.helpers.agentIds.includes(saved.id as string)))) return false;
   const recovered = recoverAgent(updating ? saved : {
     ...saved, id: "agent", createdAt: new Date(0).toISOString(), hasApiKey: false,
   });

@@ -44,9 +44,9 @@ function createdAt(identity: unknown): string {
 function needsReview(metadata: unknown): boolean {
   return metadata === null || typeof metadata !== "object" || Array.isArray(metadata) || record(metadata).imported === true;
 }
-type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported" | "guardrails">;
+type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported" | "guardrails" | "helpers">;
 function agentMetadata(agent: AgentMetadata): string {
-  return json({ contextFiles: agent.contextFiles, ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
+  return json({ contextFiles: agent.contextFiles, ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }), ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
     ...(agent.imported ? { imported: true } : {}) });
 }
 
@@ -225,7 +225,7 @@ export class AgentFileStore extends SafeDirectory {
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
       createdAt: createdAt(identity), hasApiKey: keyReference(backend),
-      imported: needsReview(metadata), guardrails: record(metadata).guardrails,
+      imported: needsReview(metadata), guardrails: record(metadata).guardrails, helpers: record(metadata).helpers,
     });
     if (!agent) return null;
     let updatedAt = agent.createdAt;
@@ -432,6 +432,7 @@ export class AgentFileStore extends SafeDirectory {
       id = slug;
       for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
     }
+    if (input.helpers?.agentIds.includes(id)) throw new StorageError("invalid");
     const hadKey = keyReference(parseJson(current["backend.json"]));
     const metadata = parseJson(current["agent.json"]);
     const reviewing = !transfer && !restore && updating && needsReview(metadata);

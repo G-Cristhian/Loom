@@ -9,7 +9,7 @@ import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Textarea } from "../components/ui/textarea";
 import { AgentLabel, Hint, RetryHint } from "../shared";
-import { agentPath } from "../lib/hash-router";
+import { agentPath, sessionPath } from "../lib/hash-router";
 import { request } from "../lib/bridge-request";
 import { GEMINI_INSTALL_URL } from "../../../src/gemini-bridge";
 import type { SessionTurn } from "./use-session-events";
@@ -128,6 +128,10 @@ export const Reply = memo(function Reply({ message, name, source }: { message: S
 });
 const Message = memo(function Message({ message, name, source, sessionId }: { message: SessionMessage; name: string; source: boolean; sessionId: string }) {
   if (message.role === "notice") return <p className="text-muted-foreground text-sm truncate" title={message.text}>{message.text}</p>;
+  if (message.role === "tool" && message.tool.helper) return <div className="rounded-md border px-3 py-2 text-sm">
+    <strong>{S.helpers.asked(message.tool.helper.name)}</strong>{" · "}{S.tools.custom.statuses[message.tool.status]}
+    {message.tool.helper.childSessionId && <> {" · "}<a className="underline" href={sessionPath(message.tool.helper.childSessionId)}>{S.helpers.open}</a></>}
+  </div>;
   if (message.role === "tool") return <details className="rounded-md border p-3" aria-label={S.tools.custom.row(message.tool.name)}>
     <summary className="cursor-pointer break-words">
       <strong>{message.tool.name}</strong>{hasToolType(message.tool.detail) && <> {"· "}{S.tools.custom.types[message.tool.type]}</>}{" · "}

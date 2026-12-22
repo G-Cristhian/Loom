@@ -282,3 +282,10 @@ it.each([false, true, undefined])("drops imported schedule file output while ret
   expect(saved.output?.file).toBeUndefined(); expect(!!saved.output?.notify).toBe(!!notify);
   expect((await f.schedules.list())[0].output?.file).toBeUndefined();
 });
+
+it("remaps imported helper references and drops missing references", async () => {
+  const f = await transferStores(root); const { file } = transferFile();
+  file.agents[0].agent.helpers = { agentIds: ["a2", "a999"], maxCalls: 8 };
+  expect((await importAgents(JSON.stringify(file), {}, f)).errors).toEqual([]);
+  expect((await f.agents.get("ada"))?.helpers).toEqual({ agentIds: ["grace"], maxCalls: 8 });
+});

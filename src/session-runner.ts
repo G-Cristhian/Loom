@@ -42,7 +42,7 @@ export type SessionSpawn = (command: string, args: string[], options: SpawnOptio
 type Emit = (event: SessionEvent) => void;
 type HiddenResult = { text: string } | { code: SessionErrorCode };
 interface ToolChain {
-  session: Session; agent: SavedAgent; project?: SavedProject; count: number; lastFollowup: boolean;
+  session: Session; agent: SavedAgent; project?: SavedProject; count: number; helperCount: number; lastFollowup: boolean;
   timeoutMs: number; stopped: boolean; controller?: AbortController; lastMessage?: SessionMessage;
   knowledge?: KnowledgeMatch[]; limit?: string;
 }
@@ -175,6 +175,55 @@ export function createSessionRunner(options: {
   function release(turn: Turn) {
     if (active.get(turn.id) === turn) active.delete(turn.id);
   }
+  function helperToolName(agent: SavedAgent) {
+    let name = "ask_helper";
+    while (agent.tools.custom.some((tool) => tool.name === name)) name = `_${name}`;
+    return name;
+  }
+  let sendChild: (id: unknown, input: unknown, callback: Emit, call: { tools: boolean; hidden: boolean; signal: AbortSignal; parentSessionId: string }) => Promise<SessionSendResult>;
+  async function helperCall(turn: Turn, call: ToolCall, signal: AbortSignal) {
+    const chain = turn.chain!;
+    let request: { agent?: unknown; task?: unknown } = {};
+    try { const parsed: unknown = JSON.parse(call.input ?? ""); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) request = parsed as typeof request; } catch { /* Invalid requests are returned to the model. */ }
+    const target = typeof request.agent === "string" ? request.agent : "";
+    const task = typeof request.task === "string" ? request.task : "";
+    const agents = await options.agents.list();
+    const helper = agents.find((agent) => agent.id === target);
+    const startedAt = new Date().toISOString();
+    const step = openStep(turn, { kind: "helper", startedAt, name: traceText(helper?.identity.name ?? target), task: traceText(task), status: "running" } as Extract<TraceStep, { kind: "helper" }>);
+    const refuse = (detail: string) => { closeStep(turn, step, { status: "refused" }); return { status: "refused" as const, output: detail, detail, durationMs: step.durationMs ?? 0, helper: { name: helper?.identity.name ?? target } }; };
+    let ancestor = await options.sessions.get(turn.id);
+    let depth = 0;
+    const ancestry = [ancestor.agentId];
+    const seen = new Set([ancestor.id]);
+    while (ancestor.parentSessionId) {
+      if (seen.has(ancestor.parentSessionId) || depth >= 2) return refuse(S.helpers.depth);
+      ancestor = await options.sessions.get(ancestor.parentSessionId); seen.add(ancestor.id); ancestry.push(ancestor.agentId); depth++;
+    }
+    const rootAgent = agents.find((agent) => agent.id === ancestor.agentId);
+    if (!await options.sessions.reserveHelperCall(ancestor.id, rootAgent?.helpers?.maxCalls ?? 5)) return refuse(S.helpers.cap);
+    if (call.invalid || !task.trim() || task.length > 20000 || !target) return refuse(S.helpers.invalid);
+    if (!helper || !chain.agent.helpers?.agentIds.includes(target)) return refuse(S.helpers.unavailable);
+    if (ancestry.includes(target)) return refuse(S.helpers.cycle);
+    if (depth >= 2) return refuse(S.helpers.depth);
+    if (signal.aborted) return refuse(S.helpers.failed);
+    let complete!: (event: SessionEvent) => void;
+    const finished = new Promise<SessionEvent>((resolve) => { complete = resolve; });
+    try {
+      const sent = await sendChild(null, { agentId: target, text: task, ...(chain.session.projectId ? { projectId: chain.session.projectId } : {}) }, (event) => {
+        if (event.type === "done" || event.type === "error") complete(event);
+      }, { tools: true, hidden: true, signal, parentSessionId: turn.id });
+      if ("error" in sent) { closeStep(turn, step, { status: "failed" }); return { status: "failed" as const, output: S.helpers.failed, durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name } }; }
+      step.childSessionId = sent.sessionId; saveTrace(turn);
+      const event = await finished;
+      const child = await options.sessions.get(sent.sessionId);
+      const held = event.type === "done" && event.message.role === "agent" && !!event.message.guardrail?.held;
+      const ok = event.type === "done" && event.message.role === "agent" && !event.message.failed && !held;
+      const output = held ? S.helpers.held : ok ? event.message.text : S.helpers.failed;
+      closeStep(turn, step, { status: held ? "held" : ok ? "ok" : "failed", ...(child.usage ? { tokensIn: child.usage.tokensIn, tokensOut: child.usage.tokensOut, ...(child.usage.estimatedCost === undefined ? {} : { estimatedCost: child.usage.estimatedCost }) } : {}) });
+      return { status: ok ? "ok" as const : "failed" as const, output: Buffer.from(output).subarray(0, 60000).toString("utf8"), durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name, childSessionId: sent.sessionId } };
+    } catch { closeStep(turn, step, { status: "failed" }); return { status: "failed" as const, output: S.helpers.failed, durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name } }; }
+  }
   async function runTools(turn: Turn, calls: ToolCall[]) {
     const chain = turn.chain!;
     const rows: Extract<SessionMessage, { role: "tool" }>[] = [];
@@ -186,27 +235,29 @@ export function createSessionRunner(options: {
         }
         // Reserve space for a follow-up reply and the next user message.
         if (chain.session.messages.length + 1 > MAX_SESSION_MESSAGES - 2) { chain.limit = S.sessions.trace.messageLimit; end(turn, "failed"); return; }
+        const isHelper = call.name === helperToolName(chain.agent) && !!chain.agent.helpers?.agentIds.length;
         const tool = chain.agent.tools.custom.find((tool) => tool.name === call.name);
-        const skipped = chain.count >= MAX_TOOL_CALLS;
+        const skipped = isHelper ? chain.helperCount >= 21 : chain.count >= MAX_TOOL_CALLS;
         if (skipped) chain.limit = S.sessions.trace.toolLimit;
-        const detail = skipped ? S.tools.custom.details.skipped(calls.length - index) : call.invalid;
+        const detail = skipped ? S.tools.custom.details.skipped(calls.length - index) : isHelper ? undefined : call.invalid;
         // Every request consumes a slot, including malformed or unknown calls,
         // so a provider repeating refusals cannot keep the chain alive forever.
-        if (chain.count < MAX_TOOL_CALLS) chain.count++;
+        if (isHelper) chain.helperCount++; else if (chain.count < MAX_TOOL_CALLS) chain.count++;
         const startedAt = new Date().toISOString();
         const traceTool: Extract<TraceStep, { kind: "tool" }> = { kind: "tool", startedAt, name: traceText(call.name), input: traceText(call.input), output: "" };
-        openStep(turn, traceTool);
+        if (!isHelper) openStep(turn, traceTool);
         chain.controller = new AbortController();
         const result = detail ? { status: "refused" as const, detail, output: "", durationMs: 0 }
-          : await execute(tool, call.input, chain.controller.signal, { projectPath: chain.project?.localPath });
+          : isHelper ? await helperCall(turn, call, chain.controller.signal) : await execute(tool, call.input, chain.controller.signal, { projectPath: chain.project?.localPath });
         chain.controller = undefined;
-        closeStep(turn, traceTool, { output: traceText(result.output) });
+        if (!isHelper) closeStep(turn, traceTool, { output: traceText(result.output) });
         const message: Extract<SessionMessage, { role: "tool" }> = {
           id: randomUUID(), role: "tool", createdAt: new Date().toISOString(), text: result.output,
           // Unknown and malformed requests have no configured type. File is the
           // inert display fallback; the refusal detail explains why nothing ran.
           tool: { name: call.name, type: tool?.type ?? "file", ...(call.input === undefined ? {} : { input: call.input }),
-            status: result.status, detail: result.detail, durationMs: result.durationMs },
+            status: result.status, detail: "detail" in result ? result.detail : undefined, durationMs: result.durationMs,
+            ...("helper" in result ? { helper: result.helper } : {}) },
         };
         chain.session = await options.sessions.appendMessage(turn.id, message);
         rows.push(message); chain.lastMessage = message;
@@ -219,7 +270,7 @@ export function createSessionRunner(options: {
       const cliId = turn.cliId ?? chain.session.cliSessionId;
       if (!cliId) { end(turn, "failed"); return; }
       chain.session = { ...chain.session, cliSessionId: cliId };
-      chain.lastFollowup = chain.count >= MAX_TOOL_CALLS;
+      chain.lastFollowup = chain.helperCount >= 21 || !!chain.limit || (chain.count >= MAX_TOOL_CALLS && !chain.agent.helpers?.agentIds.length);
       const next: Turn = { id: turn.id, emit: turn.emit, text: "", ended: false, chain, trace: turn.trace, traceState: turn.traceState, rules: turn.rules };
       active.set(turn.id, next);
       emit(next, { sessionId: turn.id, type: "started" });
@@ -350,7 +401,9 @@ export function createSessionRunner(options: {
     child.stdout?.on("error", failed);
   }
   async function context(session: Session, agent: SavedAgent, matches: Promise<KnowledgeMatch[]>, project?: SavedProject, enabled = false, hidden = false): Promise<TurnConfig> {
-    const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled);
+    const helpers = enabled && agent.helpers?.agentIds.length ? (await options.agents.list()).filter((item) => agent.helpers!.agentIds.includes(item.id)) : [];
+    const helperPrompt = helpers.length ? S.helpers.prompt(helperToolName(agent), helpers.map((item) => `${item.id}: ${item.identity.name} — ${item.identity.role}`).join("\n")) + "\n" + S.tools.custom.prompt.format : "";
+    const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled) + helperPrompt;
     const platform = options.platform ?? process.platform;
     const argument = agent.backend.id === "codex" ? developerInstructions : undefined;
     const previous = hidden ? undefined : session.continuedFrom;
@@ -457,7 +510,7 @@ export function createSessionRunner(options: {
       await finish(turn, error instanceof StorageError && error.code === "continuationTooLarge" ? error.code : "failed");
     }
   }
-  return {
+  const runner = {
     busy: () => active.size > 0,
     async updateMemory(id: unknown): Promise<MemoryUpdateResult> {
       const safeId = sessionId(id);
@@ -493,7 +546,7 @@ export function createSessionRunner(options: {
       } catch (error) { throw error instanceof StorageError ? error : new StorageError("storage"); }
       finally { active.delete(safeId); }
     },
-    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; hidden?: boolean; grading?: boolean; signal?: AbortSignal } = {}): Promise<SessionSendResult> {
+    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; hidden?: boolean; grading?: boolean; signal?: AbortSignal; parentSessionId?: string } = {}): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
       if (existingId && request.continueFrom !== undefined) throw new StorageError("invalid");
@@ -508,7 +561,7 @@ export function createSessionRunner(options: {
         if (event.type === "done" || event.type === "error") cleanup();
         callback(event);
       }, text: "", ended: false, grading: call.grading };
-      const abort = () => stopTurn(turn);
+      const abort = () => stopTurn(active.get(turn.id) ?? turn);
       active.set(turn.id, turn);
       call.signal?.addEventListener("abort", abort, { once: true });
       try {
@@ -541,7 +594,7 @@ export function createSessionRunner(options: {
         if (session) {
           session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices, request.images);
         } else {
-          session = await options.sessions.create({ ...request, title: call.title, ...(call.hidden ? { hidden: true as const } : {}), agentName: agent.identity.name, agentBackend: backend,
+          session = await options.sessions.create({ ...request, title: call.title, ...(call.hidden ? { hidden: true as const } : {}), ...(call.parentSessionId ? { parentSessionId: call.parentSessionId } : {}), agentName: agent.identity.name, agentBackend: backend,
             ...(continuedFrom ? { continuedFrom } : {}) }, contextFiles.notices);
           release(turn); turn.id = session.id; active.set(turn.id, turn);
         }
@@ -553,7 +606,7 @@ export function createSessionRunner(options: {
           turn.traceState = { dirty: false, protectedSteps: turn.trace.steps.length };
           turn.trace.end = { reason: "unknown" }; saveTrace(turn);
         }
-        if (!call.grading && call.tools && agent.tools.custom.length) turn.chain = { session, agent, project, count: 0, lastFollowup: false, stopped: false,
+        if (!call.grading && call.tools && (agent.tools.custom.length || agent.helpers?.agentIds.length)) turn.chain = { session, agent, project, count: 0, helperCount: 0, lastFollowup: false, stopped: false,
           timeoutMs: call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000 };
         emit(turn, { sessionId: turn.id, type: "started" });
         if (turn.ended) return { sessionId: session.id };
@@ -568,6 +621,8 @@ export function createSessionRunner(options: {
       for (const child of children) kill(child);
     },
   };
+  sendChild = runner.send;
+  return runner;
   function stopTurn(turn: Turn) {
     turn.cancelled = true;
     if (turn.chain) { turn.chain.stopped = true; turn.chain.controller?.abort(); }
