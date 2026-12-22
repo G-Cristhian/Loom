@@ -58,7 +58,7 @@ interface Turn {
   search?: AbortController;
   nativeTools?: Map<string, Extract<TraceStep, { kind: "tool" }>>;
   traceSearch?: Extract<TraceStep, { kind: "knowledge" }>;
-  trace?: SessionTrace; traceWrite?: Promise<void>; traceStep?: Extract<TraceStep, { kind: "model" }>; cancelled?: boolean;
+  trace?: SessionTrace; traceState?: { dirty: boolean; protectedSteps: number; timer?: ReturnType<typeof setTimeout>; write?: Promise<void> }; traceStep?: Extract<TraceStep, { kind: "model" }>; cancelled?: boolean;
 }
 
 function notice(text: string): SessionMessage {
@@ -102,7 +102,7 @@ export function createSessionRunner(options: {
   sessions: SessionFileStore; workspace: string; spawn?: SessionSpawn; timeoutMs?: number;
   platform?: NodeJS.Platform; kill?: typeof process.kill;
   executeTool?: typeof executeTool;
-  knowledgeBudgetMs?: number;
+  knowledgeBudgetMs?: number; traceFlushMs?: number;
   knowledge?: { search(agentId: string, prompt: string, signal?: AbortSignal): Promise<KnowledgeMatch[]>; check(agentId: string): unknown };
 }) {
   const start = options.spawn ?? spawn;
@@ -129,17 +129,43 @@ export function createSessionRunner(options: {
     if (turn.pending) emit(turn, { sessionId: turn.id, type: "delta", ...turn.pending });
     turn.pending = undefined;
   }
-  function saveTrace(turn: Turn) {
-    if (!turn.trace) return;
-    const snapshot = JSON.parse(JSON.stringify(turn.trace)) as SessionTrace;
-    turn.traceWrite = options.sessions.writeTrace(turn.id, snapshot).catch(() => {});
+  function flushTrace(turn: Turn): Promise<void> {
+    const state = turn.traceState;
+    if (!state || !turn.trace) return Promise.resolve();
+    clearTimeout(state.timer); state.timer = undefined;
+    if (state.dirty) {
+      state.dirty = false;
+      try { state.write = options.sessions.writeTrace(turn.id, turn.trace, state.protectedSteps).catch(() => {}); } catch { /* Trace storage is optional. */ }
+    }
+    return state.write ?? Promise.resolve();
   }
-  function traceEnd(turn: Turn, end: TraceEnd) {
-    if (turn.trace) { turn.trace.end = end; saveTrace(turn); }
+  function saveTrace(turn: Turn) {
+    if (!turn.trace || !turn.traceState) return;
+    turn.traceState.dirty = true;
+    turn.traceState.timer ??= setTimeout(() => { void flushTrace(turn); }, options.traceFlushMs ?? 500);
+  }
+  function openStep<T extends TraceStep>(turn: Turn, step: T): T {
+    if (turn.trace) {
+      if (!turn.trace.truncated && turn.trace.steps.length < 10000) turn.trace.steps.push(step);
+      else turn.trace.truncated = true;
+      saveTrace(turn);
+    }
+    return step;
+  }
+  function closeStep(turn: Turn, step: TraceStep, extra: object = {}) {
+    Object.assign(step, { endedAt: new Date().toISOString(), durationMs: Math.max(0, Date.now() - Date.parse(step.startedAt)) }, extra);
+    saveTrace(turn);
+  }
+  function endReason(turn: Turn, code?: SessionErrorCode): TraceEnd {
+    if (turn.cancelled || turn.chain?.stopped) return { reason: "cancelled" };
+    if (turn.chain?.limit) return { reason: "limit", limit: turn.chain.limit };
+    if (code === "timeout") return { reason: "limit", limit: S.sessions.trace.timeLimit };
+    if (code) return { reason: "error", message: traceText(code === "importedReviewRequired" ? S.common.error : S.sessions.errors[code]) };
+    return { reason: "finished" };
   }
   async function end(turn: Turn, code?: SessionErrorCode, message?: SessionMessage) {
-    traceEnd(turn, turn.cancelled || turn.chain?.stopped ? { reason: "cancelled" } : turn.chain?.limit ? { reason: "limit", limit: turn.chain.limit } : code === "timeout" ? { reason: "limit", limit: S.sessions.trace.timeLimit } : code ? { reason: "error", message: traceText(code === "importedReviewRequired" ? S.common.error : S.sessions.errors[code]) } : { reason: "finished" });
-    await turn.traceWrite;
+    if (turn.trace) { turn.trace.end = endReason(turn, code); saveTrace(turn); }
+    await flushTrace(turn);
     release(turn);
     if (code) emit(turn, { sessionId: turn.id, type: "error", code });
     else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
@@ -166,15 +192,13 @@ export function createSessionRunner(options: {
         // so a provider repeating refusals cannot keep the chain alive forever.
         if (chain.count < MAX_TOOL_CALLS) chain.count++;
         const startedAt = new Date().toISOString();
-        const started = Date.now();
         const traceTool: Extract<TraceStep, { kind: "tool" }> = { kind: "tool", startedAt, name: traceText(call.name), input: traceText(call.input), output: "" };
-        turn.trace?.steps.push(traceTool); saveTrace(turn);
+        openStep(turn, traceTool);
         chain.controller = new AbortController();
         const result = detail ? { status: "refused" as const, detail, output: "", durationMs: 0 }
           : await execute(tool, call.input, chain.controller.signal, { projectPath: chain.project?.localPath });
         chain.controller = undefined;
-        Object.assign(traceTool, { endedAt: new Date().toISOString(), durationMs: Date.now() - started, output: traceText(result.output) });
-        saveTrace(turn);
+        closeStep(turn, traceTool, { output: traceText(result.output) });
         const message: Extract<SessionMessage, { role: "tool" }> = {
           id: randomUUID(), role: "tool", createdAt: new Date().toISOString(), text: result.output,
           // Unknown and malformed requests have no configured type. File is the
@@ -194,7 +218,7 @@ export function createSessionRunner(options: {
       if (!cliId) { end(turn, "failed"); return; }
       chain.session = { ...chain.session, cliSessionId: cliId };
       chain.lastFollowup = chain.count >= MAX_TOOL_CALLS;
-      const next: Turn = { id: turn.id, emit: turn.emit, text: "", ended: false, chain, trace: turn.trace };
+      const next: Turn = { id: turn.id, emit: turn.emit, text: "", ended: false, chain, trace: turn.trace, traceState: turn.traceState };
       active.set(turn.id, next);
       emit(next, { sessionId: turn.id, type: "started" });
       // The synchronous started callback can call stopAll, which finishes next.
@@ -207,22 +231,16 @@ export function createSessionRunner(options: {
     if (!turn.trace) return;
     turn.trace.end = { reason: "unknown" };
     turn.traceStep = { kind: "model", startedAt: new Date().toISOString() };
-    turn.trace.steps.push(turn.traceStep); saveTrace(turn);
+    openStep(turn, turn.traceStep);
   }
   async function finish(turn: Turn, code?: SessionErrorCode, finalText?: string) {
     if (turn.ended) return;
     turn.ended = true;
     if (turn.traceStep) {
-      turn.traceStep.endedAt = new Date().toISOString();
-      turn.traceStep.durationMs = Math.max(0, Date.now() - Date.parse(turn.traceStep.startedAt));
-      if (turn.usage) { turn.traceStep.tokensIn = turn.usage.tokensIn; turn.traceStep.tokensOut = turn.usage.tokensOut; }
-      saveTrace(turn);
+      closeStep(turn, turn.traceStep, turn.usage ? { tokensIn: turn.usage.tokensIn, tokensOut: turn.usage.tokensOut } : {});
     }
     if (turn.traceSearch && !turn.traceSearch.endedAt) {
-      turn.traceSearch.endedAt = new Date().toISOString();
-      turn.traceSearch.durationMs = Math.max(0, Date.now() - Date.parse(turn.traceSearch.startedAt));
-      turn.traceSearch.status = code === "timeout" ? "timedOut" : "skipped";
-      saveTrace(turn);
+      closeStep(turn, turn.traceSearch, { status: code === "timeout" ? "timedOut" : "skipped" });
     }
     turn.search?.abort();
     turn.images = undefined;
@@ -289,44 +307,20 @@ export function createSessionRunner(options: {
     turn.pending = replace ? { text: next, replace } : { ...turn.pending, text: (turn.pending?.text ?? "") + next };
     turn.deltaTimer ??= setTimeout(() => flushDelta(turn), 50);
   }
-  function nativeToolEvents(turn: Turn, raw: string) {
-    if (!turn.trace) return;
-    try {
-      const value = JSON.parse(raw);
-      const begin = (id: unknown, name: unknown, input: unknown) => {
-        if (typeof id !== "string" || typeof name !== "string") return;
-        turn.nativeTools ??= new Map();
-        if (turn.nativeTools.has(id)) return;
-        const step: Extract<TraceStep, { kind: "tool" }> = { kind: "tool", startedAt: new Date().toISOString(), name: traceText(name), input: traceText(input), output: "" };
-        turn.nativeTools.set(id, step); turn.trace!.steps.push(step); saveTrace(turn);
-      };
-      const complete = (id: unknown, output: unknown) => {
-        if (typeof id !== "string") return;
-        const step = turn.nativeTools?.get(id); if (!step || step.endedAt) return;
-        step.endedAt = new Date().toISOString(); step.durationMs = Math.max(0, Date.now() - Date.parse(step.startedAt)); step.output = traceText(output); saveTrace(turn);
-      };
-      if (value.type === "assistant" && Array.isArray(value.message?.content)) {
-        for (const block of value.message.content) if (block?.type === "tool_use") begin(block.id, block.name, block.input);
-      }
-      if (value.type === "user" && Array.isArray(value.message?.content)) {
-        for (const block of value.message.content) if (block?.type === "tool_result") complete(block.tool_use_id, block.content);
-      }
-      if (value.type === "tool_use") begin(value.tool_id, value.tool_name, value.parameters);
-      if (value.type === "tool_result") complete(value.tool_id, value.output);
-      if ((value.type === "item.started" || value.type === "item.completed") && ["command_execution", "mcp_tool_call", "web_search", "file_change"].includes(value.item?.type)) {
-        const item = value.item;
-        begin(item.id, item.tool ?? item.type, item.command ?? item.arguments ?? item.query ?? item.changes);
-        if (value.type === "item.completed") complete(item.id, item.aggregated_output ?? item.result ?? item.error ?? item.changes);
-      }
-    } catch { /* Provider output is untrusted. */ }
-  }
   function line(turn: Turn, raw: string) {
     if (turn.ended) return;
-    nativeToolEvents(turn, raw);
     try {
       for (const event of turn.adapter!.parse(raw)) {
         if (turn.ended) break;
-        if (event.type === "cliId") {
+        if (event.type === "toolStart") {
+          if (typeof event.id !== "string" || typeof event.name !== "string") continue;
+          turn.nativeTools ??= new Map();
+          if (!turn.nativeTools.has(event.id)) turn.nativeTools.set(event.id, openStep(turn, { kind: "tool", startedAt: new Date().toISOString(), name: traceText(event.name), input: traceText(event.input), output: "" }));
+        } else if (event.type === "toolEnd") {
+          if (typeof event.id !== "string") continue;
+          const step = turn.nativeTools?.get(event.id);
+          if (step && !step.endedAt) closeStep(turn, step, { output: traceText(event.output) });
+        } else if (event.type === "cliId") {
           try { turn.cliId = cliSessionId(event.id); } catch { /* Ignore invalid CLI IDs. */ }
         } else if (event.type === "delta") delta(turn, event.text, event.replace);
         else if (event.type === "usage") {
@@ -378,13 +372,13 @@ export function createSessionRunner(options: {
       turn.cliId = turn.savedCliId = session.cliSessionId;
       const retrieve = async (): Promise<KnowledgeMatch[]> => {
         if (turn.hidden || turn.ended || stopped) return [];
-        const startedAt = new Date().toISOString(); const started = Date.now();
+        const startedAt = new Date().toISOString();
         if (!options.knowledge || !agent.knowledgeBase || session.cliSessionId) {
-          turn.trace?.steps.push({ kind: "knowledge", startedAt, endedAt: new Date().toISOString(), durationMs: Date.now() - started, query: traceText(userText), passages: [], status: "skipped" });
-          saveTrace(turn); return [];
+          const step = openStep(turn, { kind: "knowledge", startedAt, query: traceText(userText), passages: [], status: "skipped" });
+          closeStep(turn, step); return [];
         }
         turn.traceSearch = { kind: "knowledge", startedAt, query: traceText(userText), passages: [], status: "skipped" };
-        turn.trace?.steps.push(turn.traceSearch); saveTrace(turn);
+        openStep(turn, turn.traceSearch);
         // The change check is independent of the search budget and never delays launch.
         try { void Promise.resolve(options.knowledge.check(agent.id)).catch(() => {}); } catch { /* Search is optional. */ }
         turn.search = new AbortController();
@@ -395,9 +389,7 @@ export function createSessionRunner(options: {
             return options.knowledge!.search(agent.id, userText, signal);
           }, turn.search.signal, options.knowledgeBudgetMs);
           if (!turn.ended && turn.traceSearch) {
-            Object.assign(turn.traceSearch, { endedAt: new Date().toISOString(), durationMs: Date.now() - started,
-              passages: knowledge.map((item) => ({ source: traceText(item.file), snippet: traceText(item.text, 500) })), status: timedOut ? "timedOut" : "returned" });
-            saveTrace(turn);
+            closeStep(turn, turn.traceSearch, { passages: knowledge.map((item) => ({ source: traceText(item.file), snippet: traceText(item.text, 500) })), status: timedOut ? "timedOut" : "returned" });
           }
           return knowledge;
         } finally { turn.search = undefined; }
@@ -544,8 +536,13 @@ export function createSessionRunner(options: {
           release(turn); turn.id = session.id; active.set(turn.id, turn);
         }
         if (stopped || turn.ended) { cleanup(); release(turn); return { sessionId: session.id }; }
-        turn.trace = await options.sessions.trace(session.id) ?? { version: 1, sessionId: session.id, startedAt: new Date().toISOString(), end: { reason: "unknown" }, steps: [] };
-        turn.trace.end = { reason: "unknown" }; saveTrace(turn);
+        const savedTrace = await options.sessions.traceForRecording(session.id);
+        if (stopped || turn.ended || call.signal?.aborted) { cleanup(); release(turn); return { sessionId: session.id }; }
+        if (savedTrace !== undefined) {
+          turn.trace = savedTrace ?? { version: 1, sessionId: session.id, startedAt: new Date().toISOString(), end: { reason: "unknown" }, steps: [] };
+          turn.traceState = { dirty: false, protectedSteps: turn.trace.steps.length };
+          turn.trace.end = { reason: "unknown" }; saveTrace(turn);
+        }
         if (call.tools && agent.tools.custom.length) turn.chain = { session, agent, project, count: 0, lastFollowup: false, stopped: false,
           timeoutMs: call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000 };
         emit(turn, { sessionId: turn.id, type: "started" });

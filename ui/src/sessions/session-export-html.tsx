@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { sessionExportParts, sessionShareParts, SESSION_SHARE_CSP } from "../../../src/sessions/session-export";
 import { S } from "../../../src/strings";
-import type { SessionTrace } from "../../../src/sessions/session-trace";
+import { traceExportLines, type SessionTrace } from "../../../src/sessions/session-trace";
 import type { Session } from "../../../src/sessions/session";
 import { MarkdownReply } from "./markdown-reply";
 
@@ -49,7 +49,7 @@ export function sessionHtml(session: Session, now: Date, trace?: SessionTrace | 
       : <section key={index}><h2>{message.heading}</h2>
         {message.role === "agent" ? <MarkdownReply text={message.text} /> : <p className="plain">{message.text}</p>}
       </section>)}
-    {trace && <section><h2>{S.sessions.trace.label}</h2><pre>{JSON.stringify(trace, null, 2)}</pre></section>}
+    {trace && <section><h2>{S.sessions.trace.label}</h2>{traceExportLines(trace).map((line, index) => <p key={index}>{line}</p>)}</section>}
   </>);
 }
 

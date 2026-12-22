@@ -1,5 +1,5 @@
 import { S } from "../strings.js";
-import type { SessionTrace } from "./session-trace.js";
+import { traceExportLines, type SessionTrace } from "./session-trace.js";
 import type { Session } from "./session.js";
 
 export type SessionExportFormat = "md" | "html" | "pdf";
@@ -63,6 +63,6 @@ export function sessionMarkdown(session: Session, now: Date, trace?: SessionTrac
     "---",
     ...parts.messages.map((message) => message.role === "notice" ? `*${message.text}*`
       : message.role === "tool" ? message.text : `## ${message.heading}\n\n${message.text}`),
-    ...(trace ? [`## ${S.sessions.trace.label}\n\n${JSON.stringify(trace, null, 2).split("\n").map((line) => "    " + line).join("\n")}`] : []),
+    ...(trace ? [`## ${S.sessions.trace.label}\n\n${traceExportLines(trace).map((line) => "- " + line.replace(/\n/g, " ")).join("\n")}`] : []),
   ].join("\n\n") + "\n";
 }

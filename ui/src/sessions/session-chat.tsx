@@ -1,3 +1,4 @@
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { lazy, memo, Suspense, useEffect, useId, useRef, useState } from "react";
 import { hasToolType } from "../../../src/tools/custom-tool";
 import { S } from "../../../src/strings";
@@ -196,7 +197,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
         <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource((value) => !value)}>
           {source ? S.sessions.viewFormatted : S.sessions.viewSource}
         </Button>
-        <Button size="sm" variant="ghost" aria-pressed={showTrace} onClick={() => setShowTrace((value) => !value)}>{showTrace ? S.sessions.trace.conversation : S.sessions.trace.label}</Button>
+        <Tabs value={showTrace ? "trace" : "conversation"} onValueChange={(value) => setShowTrace(value === "trace")}><TabsList aria-label={S.sessions.trace.label}><TabsTrigger value="conversation">{S.sessions.trace.conversation}</TabsTrigger><TabsTrigger value="trace">{S.sessions.trace.label}</TabsTrigger></TabsList></Tabs>
         <SessionShareControl session={session} disabled={sending || !!turn?.running} />
         <SessionExportControl session={session} disabled={sending || !!turn?.running} />
         <Button size="sm" variant="ghost" disabled={sending || !!turn?.running || !session.messages.some((message) => message.role === "agent")}

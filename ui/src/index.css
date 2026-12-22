@@ -759,3 +759,8 @@ input:focus-visible {
 .trace-content { padding: 0 16px 16px; overflow-wrap: anywhere; }
 .trace-detail { margin-top: 12px; font-size: 0.875rem; }
 .trace-detail pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--muted); padding: 12px; border-radius: var(--radius); }
+
+.trace-step summary { list-style: none; }
+.trace-step summary::-webkit-details-marker { display: none; }
+.trace-step[open] .trace-chevron { transform: rotate(90deg); }
+.trace-chevron { flex-shrink: 0; }

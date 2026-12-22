@@ -67,7 +67,7 @@ it.each(["claude", "gemini"] as const)("continues an image session with only its
   expect(saved.continuedFrom).toEqual({ sessionId: original.id, title: original.title, context: `${S.sessions.continue.user}\nEarlier prompt` });
   expect(saved.messages).toHaveLength(1);
   expect(saved.messages[0]).not.toHaveProperty("attachments");
-  expect(await fs.readdir(join(root, "sessions", saved.id))).toEqual(["session.json", "trace.json"]);
+  expect((await fs.readdir(join(root, "sessions", saved.id))).filter((name) => name !== "trace.json")).toEqual(["session.json"]);
   expect(await f.sessions.get(original.id)).toEqual(original);
   await f.spawned();
   const input = (f.children[0].stdin as PassThrough).read().toString();

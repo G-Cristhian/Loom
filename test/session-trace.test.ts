@@ -23,3 +23,7 @@ it("loads absent or corrupt traces without affecting the session", async () => {
     expect(() => normalizeTrace({ version: 1, sessionId: session.id, startedAt: new Date().toISOString(), end: { reason: 'finished' }, steps: [{ kind: 'bad' }] })).toThrow();
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+it("redacts JSON keys and query tokens", () => {
+  expect(traceText('{"api_key": "x"} token=abc')).toBe('{"api_key": "[redacted]"} token=[redacted]');
+});
