@@ -1,3 +1,4 @@
+import { validTestCases, type AgentTestCase, type TestRun } from "./agent-tests/agent-tests.js";
 import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
 import { parseKnowledgeIndex, type KnowledgeIndex } from "./agents/knowledge-index.js";
 import { KNOWLEDGE_DIMENSIONS, knowledgeVectorMetadata, parseKnowledgeVectorMetadata, type KnowledgeVectors } from "./agents/knowledge-vectors.js";
@@ -263,6 +264,54 @@ export class AgentFileStore extends SafeDirectory {
     try {
       return (await this.readAgent(id)) !== null;
     } catch { return false; }
+  }
+
+  readTests(id: unknown): Promise<AgentTestCase[]> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.readAgent(id))) throw new StorageError("invalid");
+      const path = join(this.folder(id), "tests.json");
+      if (!await this.stat(path)) return [];
+      return this.readJson(path, (value) => { if (!validTestCases(value)) throw new StorageError("invalid"); return value; });
+    });
+  }
+
+  saveTests(id: unknown, tests: unknown): Promise<void> {
+    if (!validSlugId(id) || !validTestCases(tests)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.readAgent(id))) throw new StorageError("invalid");
+      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "tests.json": json(tests) }, { "tests.json": undefined });
+    });
+  }
+
+  readTestRuns(id: unknown): Promise<TestRun[]> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.readAgent(id))) throw new StorageError("invalid");
+      const path = join(this.folder(id), "test-runs.json");
+      const info = await this.stat(path);
+      if (!info) return [];
+      if (!info.isFile() || info.size > 25 * 1024 * 1024) throw new StorageError("storage");
+      return this.readJson(path, (value) => {
+        if (!Array.isArray(value) || value.length > 50) throw new StorageError("invalid");
+        return value as TestRun[];
+      });
+    });
+  }
+
+  saveTestRun(id: unknown, run: TestRun): Promise<void> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.readAgent(id))) throw new StorageError("invalid");
+      const path = join(this.folder(id), "test-runs.json");
+      const info = await this.stat(path);
+      if (info && (!info.isFile() || info.size > 25 * 1024 * 1024)) throw new StorageError("storage");
+      const runs = info ? await this.readJson(path, (value) => {
+        if (!Array.isArray(value) || value.length > 50) throw new StorageError("invalid");
+        return value as TestRun[];
+      }) : [];
+      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "test-runs.json": json([run, ...runs].slice(0, 50)) }, { "test-runs.json": undefined });
+    });
   }
 
   private async memorySnapshot(id: string): Promise<AgentMemory> {

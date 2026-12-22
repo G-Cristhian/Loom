@@ -111,7 +111,7 @@ function hasContact(text: string): boolean {
 }
 
 const regexCache = new Map<string, { error?: string; repeated: boolean; regex?: RegExp }>();
-function regexMatch(text: string, pattern: string): "match" | "none" | "incomplete" {
+export function regexMatch(text: string, pattern: string): "match" | "none" | "incomplete" {
   let compiled = regexCache.get(pattern);
   if (!compiled) {
     const analysis = analyzeRegex(pattern);

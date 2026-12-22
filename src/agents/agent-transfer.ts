@@ -1,3 +1,4 @@
+import { validTestCases, type AgentTestCase } from "../agent-tests/agent-tests.js";
 import { resolve } from "node:path";
 import { inside } from "../project-path.js";
 import { agentDraft, createAgentDraft, type SavedAgent } from "./agent.js";
@@ -61,13 +62,14 @@ function portableWorkflow(value: unknown) {
 
 /** Only exported records are traversed. Context paths are never opened. */
 export function buildExport(agents: readonly SavedAgent[], schedules: readonly SavedSchedule[], workflows: readonly SavedWorkflow[],
-  exportedAt: string): { file: AgentTransfer; skippedWorkflows: number } {
+  exportedAt: string, tests: ReadonlyMap<string, AgentTestCase[]> = new Map()): { file: AgentTransfer; skippedWorkflows: number } {
   const refs = new Map(agents.map((agent, index) => [agent.id, `a${index + 1}`]));
   const included = workflows.filter((workflow) => workflow.steps.every((step) => refs.has(step.agentId)));
   return {
     file: { format: "loom-agents", version: 1, exportedAt,
       agents: agents.map((agent) => ({ ref: refs.get(agent.id)!, agent: agentDraft(portableAgent(agent) as SavedAgent),
-        contextFiles: [...agent.contextFiles], schedules: schedules.filter((schedule) => schedule.agentId === agent.id).map(portableSchedule) })),
+        contextFiles: [...agent.contextFiles], schedules: schedules.filter((schedule) => schedule.agentId === agent.id).map(portableSchedule),
+        ...(tests.has(agent.id) ? { tests: tests.get(agent.id)! } : {}) })),
       workflows: included.map((workflow) => {
         const stepRefs = new Map(workflow.steps.map((step, index) => [step.id, `s${index + 1}`]));
         const target = (id: string) => id === "end" ? id : stepRefs.get(id)!;
@@ -129,7 +131,8 @@ export function parseImport(text: string, root: string): ImportPlan {
       }
       catch { errors.push(S.transfer.badSchedule(label, scheduleIndex + 1)); }
     }
-    plan.agents.push({ ref: entry.ref, agent, contextFiles, schedules });
+    if (entry.tests !== undefined && !validTestCases(entry.tests)) { errors.push(S.transfer.badAgent(label)); continue; }
+    plan.agents.push({ ref: entry.ref, agent, contextFiles, schedules, ...(entry.tests === undefined ? {} : { tests: entry.tests }) });
   }
   for (const [index, value] of (raw.workflows as unknown[]).entries()) {
     try {

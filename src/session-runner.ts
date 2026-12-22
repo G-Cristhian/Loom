@@ -493,7 +493,7 @@ export function createSessionRunner(options: {
       } catch (error) { throw error instanceof StorageError ? error : new StorageError("storage"); }
       finally { active.delete(safeId); }
     },
-    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; signal?: AbortSignal } = {}): Promise<SessionSendResult> {
+    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; hidden?: boolean; signal?: AbortSignal } = {}): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
       if (existingId && request.continueFrom !== undefined) throw new StorageError("invalid");
@@ -541,7 +541,7 @@ export function createSessionRunner(options: {
         if (session) {
           session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices, request.images);
         } else {
-          session = await options.sessions.create({ ...request, title: call.title, agentName: agent.identity.name, agentBackend: backend,
+          session = await options.sessions.create({ ...request, title: call.title, ...(call.hidden ? { hidden: true as const } : {}), agentName: agent.identity.name, agentBackend: backend,
             ...(continuedFrom ? { continuedFrom } : {}) }, contextFiles.notices);
           release(turn); turn.id = session.id; active.set(turn.id, turn);
         }

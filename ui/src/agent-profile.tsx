@@ -1,3 +1,5 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { TestsPanel } from "./agent-tests/tests-panel";
 import { useLayoutEffect, useRef, useState } from "react";
 import { S } from "../../src/strings";
 import type { SavedAgent } from "../../src/agents/agent.js";
@@ -79,7 +81,8 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
     <ImportedBanner imported={agent.imported} contextFiles={agent.contextFiles} />
     <ExportAgents agentId={agent.id} />
     <AgentVersionHistory key={agent.id} agent={agent} onSaved={onSaved} />
-    <div className="profile-grid">
+    <Tabs defaultValue="overview"><TabsList aria-label={S.agentTests.navigation}><TabsTrigger value="overview">{S.agentTests.overview}</TabsTrigger><TabsTrigger value="tests">{S.agentTests.title}</TabsTrigger></TabsList>
+    <TabsContent value="overview"><div className="profile-grid">
       <ProfileCard title={S.builder.sections.harness}><PromptPreview prompt={prompt} /></ProfileCard>
       <ProfileCard title={S.builder.sections.memory}>
         <CheckRow label={S.memory.enabled} checked={agent.memory.enabled} disabled />
@@ -113,6 +116,6 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
       <ProfileCard title={S.profile.assignedTo} wide>
         <AssignedProjects projects={assignedProjects} loading={projectsLoading} loadError={projectsLoadError} />
       </ProfileCard>
-    </div>
+    </div></TabsContent><TabsContent value="tests"><TestsPanel key={agent.id} agent={agent} /></TabsContent></Tabs>
   </div>;
 }

@@ -1,3 +1,5 @@
+import { createAgentTestRunner } from "./agent-tests/runner.js";
+import { registerAgentTestsHandlers } from "./agent-tests/ipc.js";
 import { KnowledgeJobs } from "./knowledge-jobs.js";
 import { createWorkerEmbedder } from "./knowledge-embed.js";
 import { KnowledgeSearch } from "./knowledge-search.js";
@@ -105,6 +107,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
       workspace: await sessions.ensureWorkspace(), settings,
       knowledge: search });
+    const testRunner = createAgentTestRunner({ agents: store, sessions, runner: sessionRunner, onProgress: (agentId, run, running, total) => send("agentTests:progress", { agentId, run, running, total }) });
     const share = createSessionShareServer({ onChanged: (status) => send("share:changed", status) });
     const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state, held,
       appendOutput: createScheduleOutput(root, projects),
@@ -172,6 +175,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       },
     });
     const page = new URL("./ui/index.html", import.meta.url);
+    registerAgentTestsHandlers(ipcMain, window.webContents, store, testRunner);
     registerGuardrailHandlers(ipcMain, window.webContents, store, held, scheduler.deliverHeld);
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog }, knowledge);
     registerAgentTransferHandlers(ipcMain, window.webContents, { agents: store, schedules, workflows, root, window, dialog });

@@ -282,7 +282,16 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     approve: vi.fn((id: string) => invoke<{ ok: true } | { ok: false; error: string }>("guardrails:approve", id)),
     discard: vi.fn((id: string) => invoke<void>("guardrails:discard", id)),
   };
-  window.loom = { guardrails, share, links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
+  const agentTests: import("../src/agent-tests/bridge.js").AgentTestsBridge = {
+    list: async (id) => ({ ok: true, value: await store.readTests(id) }),
+    save: async (id, cases) => { await store.saveTests(id, cases); return { ok: true, value: undefined }; },
+    history: async (id) => ({ ok: true, value: await store.readTestRuns(id) }),
+    run: async () => ({ ok: false, code: "storage" }),
+    status: async () => ({ ok: true, value: null }),
+    cancel: async () => ({ ok: true, value: undefined }),
+    onProgress: () => () => {},
+  };
+  window.loom = { agentTests, guardrails, share, links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
   await loadTheme();
   return { ...bridge, guardrails, held, emitKnowledgeBaseChanged, share, emitShareChanged, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }

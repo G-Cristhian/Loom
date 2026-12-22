@@ -4,6 +4,7 @@ export type TraceEnd = { reason: "finished" | "cancelled" | "unknown" } | { reas
 type Timed = { startedAt: string; endedAt?: string; durationMs?: number; tokensIn?: number; tokensOut?: number };
 export type TraceStep =
   | (Timed & { kind: "guardrail"; rules: string[]; action: "flag" | "hold"; outcome: "flagged" | "held" | "approved" | "discarded" })
+  | (Timed & { kind: "judge"; passed: boolean; reason: string })
   | (Timed & { kind: "model" })
   | (Timed & { kind: "tool"; name: string; input: string; output: string })
   | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut" });
@@ -55,6 +56,8 @@ export function normalizeTrace(value: unknown): SessionTrace {
     } else if (step.kind === "guardrail") {
       if (!Array.isArray(step.rules) || !step.rules.length || step.rules.length > 200 || !step.rules.every((name) => typeof name === "string" && name.length <= 4096)) fail();
       if (!["flag", "hold"].includes(step.action) || !["flagged", "held", "approved", "discarded"].includes(step.outcome)) fail();
+    } else if (step.kind === "judge") {
+      if (typeof step.passed !== "boolean" || typeof step.reason !== "string") fail();
     } else if (step.kind !== "model") fail();
   }
   return trace;
@@ -74,7 +77,7 @@ export function traceEndText(end: TraceEnd): string {
 }
 export function traceStepLabel(step: TraceStep): string {
   const t = S.sessions.trace;
-  return step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${t.guardrailOutcomes[step.outcome]} — ${step.rules.join(", ")}` : t.knowledge;
+  return step.kind === "judge" ? `${S.agentTests.judge}: ${step.passed ? S.agentTests.passed : S.agentTests.failed} — ${step.reason}` : step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${t.guardrailOutcomes[step.outcome]} — ${step.rules.join(", ")}` : t.knowledge;
 }
 export function traceExportLines(trace: SessionTrace): string[] {
   const t = S.sessions.trace, summary = traceSummary(trace);
