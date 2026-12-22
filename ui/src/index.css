@@ -29,6 +29,7 @@
   --default-transition-timing-function: ease;
   --font-sans: "Geist", system-ui, sans-serif;
   --font-mono: "Geist Mono", "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
 }
 @theme inline {
   --color-background: var(--background);
@@ -60,8 +61,6 @@
 :root {
   color-scheme: light;
   --sidebar: #fafafa;
-  --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
-  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --background: #ffffff;
   --foreground: #0a0a0a;
   --card: #ffffff;
@@ -355,7 +354,7 @@
   padding: 14px;
   gap: 12px;
   border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-xs);
   min-width: 0;
 }
 .hint {
@@ -479,7 +478,7 @@ input:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-xs);
 }
 .skill-body {
   display: flex;
@@ -511,8 +510,6 @@ input:focus-visible {
   max-width: 512px;
   max-height: 90dvh;
   overflow: auto;
-  background: color-mix(in srgb, var(--popover) 92%, transparent);
-  color: var(--popover-foreground);
   gap: 16px;
 }
 .sidebar-library h2 {
@@ -526,7 +523,7 @@ input:focus-visible {
   padding: 12px;
   gap: 6px;
   border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-xs);
   overflow-wrap: anywhere;
 }
 .library-card h3 {
