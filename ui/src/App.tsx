@@ -5,7 +5,6 @@ import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Badge } from "./components/ui/badge";
 import { ReviewPage } from "./guardrails/review-page";
-import { request } from "./lib/bridge-request";
 import { useHeldItems } from "./guardrails/use-held-items";
 import { NewAgent } from "./new-agent";
 import { AgentEdit } from "./agent-edit";

@@ -9,6 +9,15 @@ export function useHeldItems() {
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => {
+    const onRouteChange = () => { if (window.location.hash === "#/review") reload(); };
+    window.addEventListener("hashchange", onRouteChange);
+    window.addEventListener("focus", reload);
+    return () => {
+      window.removeEventListener("hashchange", onRouteChange);
+      window.removeEventListener("focus", reload);
+    };
+  }, [reload]);
+  useEffect(() => {
     let active = true;
     const bridge = window.loom.guardrails;
     if (!bridge) { setLoading(false); return; }

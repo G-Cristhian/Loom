@@ -97,3 +97,16 @@ it("refreshes the rail when held items change without polling", async () => {
   await bridge.held.discard(held.id);
   await waitFor(() => expect(screen.getByRole("link", { name: "Review" })).toBeTruthy());
 });
+
+it("refreshes missed held changes on Review navigation and window focus", async () => {
+  const bridge = await installFakeBridge();
+  history.replaceState(null, "", "#/"); render(createElement(App));
+  await waitFor(() => expect(bridge.guardrails.listHeld).toHaveBeenCalled());
+  bridge.guardrails.listHeld.mockResolvedValue({ ok: true, value: [item] });
+  history.replaceState(null, "", "#/review"); fireEvent(window, new HashChangeEvent("hashchange"));
+  await waitFor(() => expect(screen.getByRole("link", { name: /Review 1/ })).toBeTruthy());
+  bridge.guardrails.listHeld.mockResolvedValue({ ok: true, value: [] });
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.getByRole("link", { name: "Review" })).toBeTruthy());
+  history.replaceState(null, "", "#/");
+});
