@@ -26,6 +26,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "electron": "^45.1.0",
+    "geist": "^1.10.0",
     "jsdom": "^26.1.0",
     "lucide-react": "^1.71.0",
     "@monaco-editor/react": "^4.7.0",
