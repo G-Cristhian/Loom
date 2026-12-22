@@ -37,16 +37,14 @@ export function createGeminiCli(options: CliOptions & { key: Pick<GeminiKey, "ke
   const settingsPath = join(options.home, "loom-system-settings.json");
   const gradingPath = join(options.home, "loom-grading-settings.json");
 
-  async function prepareHome() {
+  async function prepareHome(noTools: boolean) {
     const temporary = join(options.home, `${TEMP_PREFIX}loom-system-settings-${randomUUID()}`);
     try {
       await fs.mkdir(options.home, { recursive: true, mode: 0o700 });
       if (!(await fs.lstat(options.home)).isDirectory()) throw new StorageError("storage");
       if (process.platform !== "win32") await fs.chmod(options.home, 0o700);
-      await fs.writeFile(temporary, systemSettings, { flag: "wx", mode: 0o600 });
-      await fs.rename(temporary, settingsPath);
-      await fs.writeFile(temporary, gradingSettings, { flag: "wx", mode: 0o600 });
-      await fs.rename(temporary, gradingPath);
+      await fs.writeFile(temporary, noTools ? gradingSettings : systemSettings, { flag: "wx", mode: 0o600 });
+      await fs.rename(temporary, noTools ? gradingPath : settingsPath);
     } finally { await fs.rm(temporary, { force: true }).catch(() => {}); }
   }
 
@@ -65,7 +63,7 @@ export function createGeminiCli(options: CliOptions & { key: Pick<GeminiKey, "ke
         if (!key) return { error: "notConnected" };
         const resolved = runner.resolve();
         if (!resolved) return undefined;
-        await prepareHome();
+        await prepareHome(noTools);
         return { command: resolved.command, env: { ...resolved.env, GEMINI_API_KEY: key, GEMINI_CLI_HOME: options.home,
           GEMINI_CLI_SYSTEM_SETTINGS_PATH: noTools ? gradingPath : settingsPath, GEMINI_CLI_TRUST_WORKSPACE: "false" } };
       } catch { throw new StorageError("storage"); }

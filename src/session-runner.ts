@@ -533,7 +533,7 @@ export function createSessionRunner(options: {
         }
         turn.images = request.images;
         const backend = session?.agentBackend ?? agent.backend.id;
-        if (!isSessionBackend(backend)) { cleanup(); release(turn); return { error: "unsupported" }; }
+        if (!isSessionBackend(backend) || (call.grading && backend === "codex")) { cleanup(); release(turn); return { error: "unsupported" }; }
         const project = request.projectId ? (await options.projects.list()).find((item) => item.id === request.projectId) : undefined;
         const contextFiles = call.grading || session?.cliSessionId ? { prefix: "", notices: [] }
           : await readContextFiles([...(project?.contextFiles ?? []), ...agent.contextFiles]);

@@ -294,7 +294,14 @@ export class AgentFileStore extends SafeDirectory {
     if (!info.isFile() || info.size > MAX_TEST_FILE_SIZE) throw new StorageError("storage");
     return this.readJson(path, (value) => {
       if (!Array.isArray(value) || value.length > MAX_TEST_RUNS || !value.every((run) =>
-        run && typeof run === "object" && typeof run.id === "string" && typeof run.startedAt === "string" && Array.isArray(run.results) && run.results.every((result: unknown) => result && typeof result === "object" && typeof (result as Record<string, unknown>).caseId === "string" && ((result as Record<string, unknown>).sessionId === undefined || typeof (result as Record<string, unknown>).sessionId === "string")))) throw new StorageError("invalid");
+        run && typeof run === "object" && typeof run.id === "string" && typeof run.startedAt === "string" && Array.isArray(run.results) && run.results.every((result: unknown) => {
+          if (!result || typeof result !== "object" || Array.isArray(result)) return false;
+          const item = result as Record<string, unknown>;
+          return typeof item.caseId === "string" && typeof item.name === "string" && ["passed", "failed", "flagged", "skipped"].includes(item.status as string)
+            && typeof item.answer === "string" && typeof item.durationMs === "number" && Array.isArray(item.checks)
+            && item.checks.every((check: unknown) => !!check && typeof check === "object" && typeof (check as Record<string, unknown>).passed === "boolean" && typeof (check as Record<string, unknown>).reason === "string" && validTestCases([{ id: "check", name: "check", prompt: "check", checks: [(check as Record<string, unknown>).check] }]))
+            && (item.sessionId === undefined || typeof item.sessionId === "string");
+        }))) throw new StorageError("invalid");
       return value as TestRun[];
     });
   }

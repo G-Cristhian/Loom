@@ -130,3 +130,13 @@ it("deletes hidden case sessions when their run is evicted", async () => {
   await createAgentTestRunner({ agents, sessions, runner: { send: send as any } }).start(agent.id);
   await expect(sessions.get(old.id)).rejects.toThrow();
 });
+
+it("rejects malformed run entries and oversized test files", async () => {
+  const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
+  const folder = join(root, "agents", agent.id);
+  await fs.writeFile(join(folder, "test-runs.json"), JSON.stringify([{ id: "run", startedAt: "today", results: [{ caseId: "case" }] }]));
+  await expect(agents.readTestRuns(agent.id)).rejects.toThrow();
+  await expect(agents.saveTestRun(agent.id, { id: "new", startedAt: new Date().toISOString(), results: [] })).rejects.toThrow();
+  await fs.writeFile(join(folder, "tests.json"), Buffer.alloc(25 * 1024 * 1024 + 1));
+  await expect(agents.readTests(agent.id)).rejects.toThrow();
+});
