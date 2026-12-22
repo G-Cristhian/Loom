@@ -72,9 +72,13 @@ export function traceEndText(end: TraceEnd): string {
   const label = S.sessions.trace.reasons[end.reason];
   return end.reason === "error" ? `${label}: ${end.message}` : end.reason === "limit" ? `${label}: ${end.limit}` : label;
 }
+export function traceStepLabel(step: TraceStep): string {
+  const t = S.sessions.trace;
+  return step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${t.guardrailOutcomes[step.outcome]} — ${step.rules.join(", ")}` : t.knowledge;
+}
 export function traceExportLines(trace: SessionTrace): string[] {
   const t = S.sessions.trace, summary = traceSummary(trace);
   return [`${t.duration}: ${t.milliseconds(summary.durationMs)} · ${t.tokens}: ${summary.tokens?.toLocaleString() ?? "—"} · ${t.steps}: ${summary.steps} · ${t.ended}: ${traceEndText(summary.end)}`,
     ...(trace.truncated ? [t.truncated] : []),
-    ...trace.steps.map((step) => `${step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${step.rules.join(", ")} (${t.guardrailOutcomes[step.outcome]})` : t.knowledge} · ${step.durationMs === undefined ? "—" : t.milliseconds(step.durationMs)} · ${step.tokensIn === undefined || step.tokensOut === undefined ? "—" : t.tokenCount(step.tokensIn + step.tokensOut)}`)];
+    ...trace.steps.map((step) => `${traceStepLabel(step)} · ${step.durationMs === undefined ? "—" : t.milliseconds(step.durationMs)} · ${step.tokensIn === undefined || step.tokensOut === undefined ? "—" : t.tokenCount(step.tokensIn + step.tokensOut)}`)];
 }

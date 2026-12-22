@@ -1,3 +1,5 @@
+import { StorageError } from "../storage-result.js";
+import { object, onlyKeys } from "../text-validation.js";
 import { S } from "../strings.js";
 
 /** Output rules are kept independent of delivery so every output path can use the same checks. */
@@ -11,6 +13,15 @@ export interface GuardrailRule {
   action: GuardrailAction;
   enabled: boolean;
 }
+export interface GuardrailSummary { rules: string[]; held: boolean; incomplete?: true }
+export function normalizeGuardrailSummary(raw: unknown): GuardrailSummary {
+  const check = object(raw);
+  onlyKeys(check, ["rules", "held", "incomplete"]);
+  if (!Array.isArray(check.rules) || !check.rules.length || check.rules.length > 200
+    || !check.rules.every((name) => typeof name === "string" && name.length <= 200)
+    || typeof check.held !== "boolean" || (check.incomplete !== undefined && check.incomplete !== true)) throw new StorageError("invalid");
+  return { rules: check.rules as string[], held: check.held, ...(check.incomplete ? { incomplete: true } : {}) };
+}
 export interface GuardrailHit { ruleId: string; ruleName: string; action: GuardrailAction; excerpt: string; incomplete?: true }
 
 const MAX_PATTERN = 128;
@@ -22,34 +33,41 @@ const MAX_REPEATED_REGEX_TEXT = 8192;
  * so a length limit on its own does not prevent catastrophic backtracking. Disallow
  * groups, alternatives, backreferences and more than one repetition operator.
  */
-export function validateRegex(pattern: string): string | undefined {
-  if (!pattern || pattern.length > MAX_PATTERN) return S.guardrails.regexLength;
-  let escaped = false, inClass = false, repetitions = 0, atom = false;
-  for (let i = 0; i < pattern.length; i++) {
-    const char = pattern[i];
-    if (escaped) {
-      if (!inClass && /[1-9k]/.test(char)) return S.guardrails.regexBackreference;
-      escaped = false; atom = true; continue;
-    }
-    if (char === "\\") { escaped = true; continue; }
-    if (inClass) { if (char === "]") { inClass = false; atom = true; } continue; }
-    if (char === "[") { inClass = true; continue; }
-    if ("()|".includes(char)) return S.guardrails.regexGroups;
-    if ("*+?{".includes(char)) {
-      if (!atom || ++repetitions > 1) return S.guardrails.regexRepetition;
-      if (char === "{") {
-        const quantifier = pattern.slice(i).match(/^\{(\d+)(?:,(\d*))?\}/);
-        if (!quantifier || Number(quantifier[1]) > 100 || (quantifier[2] && Number(quantifier[2]) > 100)) return S.guardrails.regexRepetitionLimit;
-        i += quantifier[0].length - 1;
+function analyzeRegex(pattern: string): { error?: string; repeated: boolean } {
+  let repeated = false;
+  function regexError(): string | undefined {
+    if (!pattern || pattern.length > MAX_PATTERN) return S.guardrails.regexLength;
+    let escaped = false, inClass = false, repetitions = 0, atom = false;
+    for (let i = 0; i < pattern.length; i++) {
+      const char = pattern[i];
+      if (escaped) {
+        if (!inClass && /[1-9k]/.test(char)) return S.guardrails.regexBackreference;
+        escaped = false; atom = true; continue;
       }
-      atom = false; continue;
+      if (char === "\\") { escaped = true; continue; }
+      if (inClass) { if (char === "]") { inClass = false; atom = true; } continue; }
+      if (char === "[") { inClass = true; continue; }
+      if ("()|".includes(char)) return S.guardrails.regexGroups;
+      if ("*+?{".includes(char)) {
+        if (!atom || ++repetitions > 1) return S.guardrails.regexRepetition;
+        if (char === "{") {
+          const quantifier = pattern.slice(i).match(/^\{(\d+)(?:,(\d*))?\}/);
+          if (!quantifier || Number(quantifier[1]) > 100 || (quantifier[2] && Number(quantifier[2]) > 100)) return S.guardrails.regexRepetitionLimit;
+          i += quantifier[0].length - 1;
+        }
+        atom = false; continue;
+      }
+      if (char === "}") return S.guardrails.regexInvalid;
+      atom = char !== "^" && char !== "$";
     }
-    if (char === "}") return S.guardrails.regexInvalid;
-    atom = char !== "^" && char !== "$";
+    try { new RegExp(pattern, "iu"); } catch { return S.guardrails.regexInvalid; }
+    repeated = repetitions > 0;
+    return undefined;
   }
-  try { new RegExp(pattern, "iu"); } catch { return S.guardrails.regexInvalid; }
-  return undefined;
+  const error = regexError();
+  return { error, repeated };
 }
+export function validateRegex(pattern: string): string | undefined { return analyzeRegex(pattern).error; }
 
 const word = (char: string | undefined) => !!char && /[\p{L}\p{N}_]/u.test(char);
 function phraseMatch(text: string, phrase: string): boolean {
@@ -69,28 +87,40 @@ function phraseMatch(text: string, phrase: string): boolean {
 
 const secrets = /(?:\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[a-z0-9_-]{12,}\b|\bAKIA[A-Z0-9]{16}\b|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|\b(?:api[_-]?key|access[_-]?token)\s*[:=]\s*["']?[a-z0-9_\-/.+]{12,})/i;
 const email = /\b[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+\b/i;
-const phone = /(?:^|[^\p{L}\p{N}])\+?\d[\d ().-]{7,}\d(?![\p{L}\p{N}])/gu;
+const emailWindow = 320;
 function hasContact(text: string): boolean {
-  if (email.test(text)) return true;
-  for (const match of text.matchAll(phone)) if ((match[0].match(/\d/g)?.length ?? 0) >= 9) return true;
+  // Each @ is examined in a fixed-size window, avoiding unbounded failed scans.
+  for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
+    if (email.test(text.slice(Math.max(0, at - emailWindow), at + emailWindow))) return true;
+  }
+  // Scan maximal runs once; a phone candidate starts at a digit after a non-word boundary.
+  const chars = Array.from(text);
+  const digit = (c: string) => c >= "0" && c <= "9";
+  const allowed = (c: string) => digit(c) || " ().-".includes(c);
+  const alnum = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
+  for (let i = 0; i < chars.length;) {
+    if (!digit(chars[i]) || (i > 0 && alnum(chars[i - 1]))) { i++; continue; }
+    let j = i, digits = 0;
+    while (j < chars.length && allowed(chars[j])) {
+      if (digit(chars[j]) && ++digits >= 9 && j - i >= 8 && !alnum(chars[j + 1])) return true;
+      j++;
+    }
+    i = Math.max(i + 1, j);
+  }
   return false;
 }
 
-/** The accepted regex subset has one repeat, but a failed unanchored repeat can
- * still take quadratic time. Limit input before testing the original text. */
+const regexCache = new Map<string, { error?: string; repeated: boolean; regex?: RegExp }>();
 function regexMatch(text: string, pattern: string): "match" | "none" | "incomplete" {
-  // A repeat can cause quadratic backtracking on a failed unanchored match.
-  // Escaped characters and character classes do not introduce repetitions.
-  let escaped = false, inClass = false, repeated = false;
-  for (const char of pattern) {
-    if (escaped) { escaped = false; continue; }
-    if (char === "\\") { escaped = true; continue; }
-    if (char === "[") { inClass = true; continue; }
-    if (char === "]" && inClass) { inClass = false; continue; }
-    if (!inClass && "*+?{".includes(char)) repeated = true;
+  let compiled = regexCache.get(pattern);
+  if (!compiled) {
+    const analysis = analyzeRegex(pattern);
+    compiled = { ...analysis, ...(!analysis.error ? { regex: new RegExp(pattern, "iu") } : {}) };
+    if (regexCache.size >= 1000) regexCache.clear();
+    regexCache.set(pattern, compiled);
   }
-  if (text.length > MAX_REGEX_TEXT || (repeated && text.length > MAX_REPEATED_REGEX_TEXT)) return "incomplete";
-  return new RegExp(pattern, "iu").test(text) ? "match" : "none";
+  if (compiled.error || text.length > MAX_REGEX_TEXT || (compiled.repeated && text.length > MAX_REPEATED_REGEX_TEXT)) return "incomplete";
+  return compiled.regex!.test(text) ? "match" : "none";
 }
 
 /** Excerpts never include matched text: even phrase or regex matches may contain secrets. */
@@ -101,7 +131,7 @@ export function checkOutput(text: string, rules: readonly GuardrailRule[]): Guar
     let result: "match" | "none" | "incomplete" = "none";
     switch (rule.type) {
       case "phrase": result = phraseMatch(text, rule.pattern ?? "") ? "match" : "none"; break;
-      case "regex": result = validateRegex(rule.pattern ?? "") ? "incomplete" : regexMatch(text, rule.pattern!); break;
+      case "regex": result = regexMatch(text, rule.pattern ?? ""); break;
       case "secrets": result = secrets.test(text) ? "match" : "none"; break;
       case "contact": result = hasContact(text) ? "match" : "none"; break;
     }

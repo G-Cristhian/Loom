@@ -1,3 +1,4 @@
+import { GuardrailNote } from "../guardrails/guardrail-note";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SavedWorkflow, WorkflowInput, WorkflowRun } from "../../../src/workflows/workflow.js";
 import { S } from "../../../src/strings.js";
@@ -34,8 +35,7 @@ function RunSteps({ run, resources, reviewControls }: { run: WorkflowRun; resour
           {step.guardrail && !step.guardrail.held && <Badge>{S.guardrails.flaggedStatus}</Badge>}
           <Badge className={step.status === "failed" ? "text-destructive" : undefined}>{text.status[step.status]}</Badge>
         </div>
-        {step.guardrail && <p>{S.guardrails.hits(step.guardrail.rules.join(", "))}</p>}
-        {step.status === "held" && <a href="#/review">{S.guardrails.openReview}</a>}
+        {step.guardrail && <GuardrailNote guardrail={step.guardrail} />}
         {step.condition && <ConditionLabel condition={step.condition} index={index} stepIds={run.steps.map((item) => item.stepId)} />}
         {step.route && <Hint>{step.route === "match" ? text.condition.matched : text.condition.notMatched}</Hint>}
         {step.error && <p className="error">{step.error}</p>}

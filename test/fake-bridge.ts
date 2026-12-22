@@ -96,7 +96,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const geminiFake = geminiFixture(() => settingsStore.loadFailed ? null : settingsStore.current.geminiPath, keychain);
   const sessionStore = new SessionFileStore(root);
   await sessionStore.initialize();
-  const held = new HeldStore(root, sessionStore); await held.initialize();
+  const heldListeners = new Set<() => void>();
+  const held = new HeldStore(root, sessionStore, () => heldListeners.forEach((callback) => callback())); await held.initialize();
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
     claudeCli: claudeFake.cli, codexCli: codexFake.cli, geminiCli: geminiFake.cli, workspace: await sessionStore.ensureWorkspace(), settings: settingsStore, spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
@@ -274,6 +275,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   } satisfies EditorBridge;
   const links = { open: vi.fn((url: string) => invoke<void>("links:open", url)) };
   const guardrails = {
+    onHeldChanged: vi.fn((callback: () => void) => { heldListeners.add(callback); return () => { heldListeners.delete(callback); }; }),
     validateRegex: vi.fn((pattern: string) => invoke<string | undefined>("guardrails:validateRegex", pattern)),
     saveAgentRules: vi.fn((id: string, rules: import("../src/guardrails/guardrails.js").GuardrailRule[]) => invoke<import("../src/agents/agent.js").SavedAgent>("guardrails:saveAgentRules", id, rules)),
     listHeld: vi.fn(() => invoke<import("../src/guardrails/held-store.js").HeldItem[]>("guardrails:listHeld")),

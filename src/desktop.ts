@@ -95,10 +95,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const schedules = new ScheduleFileStore(root, { projects, keychain });
     const sessions = new SessionFileStore(root);
     const state = new SchedulerStateStore(root);
-    const held = new HeldStore(root, sessions);
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
     };
+    const held = new HeldStore(root, sessions, () => send("guardrails:heldChanged", undefined));
     const embedder = createWorkerEmbedder(join(root, "models"));
     const knowledge = new KnowledgeJobs(store, embedder, (event) => send("agents:knowledgeBaseChanged", event));
     const search = new KnowledgeSearch(store, embedder, { check: (id) => knowledge.check(id) });

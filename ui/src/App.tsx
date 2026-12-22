@@ -6,7 +6,7 @@ import { Card } from "./components/ui/card";
 import { Badge } from "./components/ui/badge";
 import { ReviewPage } from "./guardrails/review-page";
 import { request } from "./lib/bridge-request";
-import type { HeldItem } from "../../src/guardrails/held-store";
+import { useHeldItems } from "./guardrails/use-held-items";
 import { NewAgent } from "./new-agent";
 import { AgentEdit } from "./agent-edit";
 import { AgentProfile } from "./agent-profile";
@@ -88,18 +88,7 @@ function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: 
 
 export function App() {
   const router = useHashRouter();
-  const [heldItems, setHeldItems] = useState<HeldItem[]>([]);
-  const [heldLoading, setHeldLoading] = useState(true);
-  const [heldError, setHeldError] = useState(false);
-  const [heldRevision, setHeldRevision] = useState(0);
-  useEffect(() => {
-    let active = true;
-    const load = () => { if (!window.loom.guardrails) { if (active) setHeldLoading(false); return; }
-      void request(() => window.loom.guardrails.listHeld()).then((items) => { if (active) { setHeldItems(items); setHeldError(false); } })
-        .catch(() => { if (active) setHeldError(true); }).finally(() => { if (active) setHeldLoading(false); }); };
-    load(); const timer = setInterval(load, 5000);
-    return () => { active = false; clearInterval(timer); };
-  }, [heldRevision, router.route]);
+  const { items: heldItems, loading: heldLoading, error: heldError, reload: reloadHeld } = useHeldItems();
   const [profile, setProfile] = useState<SavedProfile>();
   useEffect(() => {
     let canceled = false;
@@ -228,7 +217,7 @@ export function App() {
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
   if (router.route === "#/review") {
-    content = <ReviewPage items={heldItems} loading={heldLoading} error={heldError} reload={() => setHeldRevision((value) => value + 1)} />;
+    content = <ReviewPage items={heldItems} loading={heldLoading} error={heldError} reload={reloadHeld} />;
   } else if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
   } else if (router.route === "#/profile") {
@@ -348,10 +337,11 @@ export function App() {
           <nav className="main-nav">
             {sections.map(({ route, label, icon: Icon }) => (
               <Button key={route} asChild variant="ghost" size="sm">
-                <a href={route} title={label} aria-current={isCurrent(route) ? "page" : undefined}>
-                  <Icon aria-hidden="true" />
+                <a href={route} title={label} aria-label={route === "#/review" && heldItems.length ? `${label} ${heldItems.length}` : label} aria-current={isCurrent(route) ? "page" : undefined}>
+                  <span className="rail-icon"><Icon aria-hidden="true" />
+                    {route === "#/review" && heldItems.length > 0 && <span className="rail-count">{heldItems.length}</span>}
+                  </span>
                   <span>{label}</span>
-                  {route === "#/review" && heldItems.length > 0 && <Badge>{heldItems.length}</Badge>}
                 </a>
               </Button>
             ))}

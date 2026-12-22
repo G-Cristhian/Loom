@@ -130,3 +130,11 @@ it("does not retry a delivery whose outcome is unknown", async () => {
   expect(await store.approve(item.id, retry)).toEqual({ ok: false, error: S.guardrails.deliveryUnknown });
   expect(retry).not.toHaveBeenCalled();
 });
+
+it("notifies listeners after held items are added, approved, and discarded", async () => {
+  const changed = vi.fn(); const held = new HeldStore(root, undefined, changed); await held.initialize();
+  const input = { agentId: "ada", agentName: "Ada", source: "Workflow", createdAt: scheduleDate, response: "private", rules: ["Private"] };
+  const first = await held.add(input); expect(changed).toHaveBeenCalledTimes(1);
+  await held.approve(first.id, async () => undefined); expect(changed).toHaveBeenCalledTimes(2);
+  const second = await held.add(input); await held.discard(second.id); expect(changed).toHaveBeenCalledTimes(4);
+});

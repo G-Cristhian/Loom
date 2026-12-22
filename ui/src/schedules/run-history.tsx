@@ -1,3 +1,4 @@
+import { GuardrailNote } from "../guardrails/guardrail-note";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ScheduleRun } from "../../../src/schedules/schedule.js";
 import { pathName } from "../../../src/schedules/watch-pattern.js";
@@ -79,7 +80,7 @@ export function RunHistory({ id }: { id: string }) {
         </>}>
           {run.outputError && <div><h3>{text.outputError}</h3><Hint>{run.outputError}</Hint></div>}
           {run.webhookError && <div><h3>{text.webhookError()}</h3><Hint>{run.webhookError}</Hint></div>}
-          {run.guardrail && <p>{S.guardrails.hits(run.guardrail.rules.join(", "))} {run.guardrail.held && <a href="#/review">{S.guardrails.openReview}</a>}</p>}
+          {run.guardrail && <GuardrailNote guardrail={run.guardrail} />}
           {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
           <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
           <div><h3>{status.heading}</h3><pre>{run[status.field]}</pre></div>

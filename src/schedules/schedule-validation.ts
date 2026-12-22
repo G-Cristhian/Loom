@@ -1,3 +1,4 @@
+import { normalizeGuardrailSummary } from "../guardrails/guardrails.js";
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, onlyKeys, slugId } from "../text-validation.js";
 import { MAX_REPLY_TEXT, sessionId, sessionText } from "../sessions/session.js";
@@ -100,14 +101,7 @@ export function normalizeScheduleRun(input: unknown): ScheduleRun {
     }
     return { [key]: fieldText(raw[key], { kind: "multiline", required: key === requiredKey, maxLength: MAX_SCHEDULE_PROMPT }) };
   };
-  let guardrail: ScheduleRun["guardrail"];
-  if (raw.guardrail !== undefined) {
-    const check = object(raw.guardrail);
-    if (!Array.isArray(check.rules) || !check.rules.length || check.rules.length > 200
-      || !check.rules.every((name) => typeof name === "string" && name.length <= 200)
-      || typeof check.held !== "boolean" || (check.incomplete !== undefined && check.incomplete !== true)) throw new StorageError("invalid");
-    guardrail = { rules: check.rules as string[], held: check.held, ...(check.incomplete ? { incomplete: true } : {}) };
-  }
+  const guardrail = raw.guardrail === undefined ? undefined : normalizeGuardrailSummary(raw.guardrail);
   return {
     ...(guardrail ? { guardrail } : {}),
     id: scheduleId(raw.id), startedAt: normalizeCreatedAt(raw.startedAt),

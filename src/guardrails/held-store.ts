@@ -18,11 +18,16 @@ export interface HeldItem {
 export type HeldInput = Omit<HeldItem, "id" | "deliveries">;
 export type HeldDelivery = (item: HeldItem, kind: DeliveryKind) => Promise<string | undefined>;
 
+export async function heldAgentName(agents: { get(id: string): Promise<{ identity: { name: string } } | undefined | null> }, id: string): Promise<string> {
+  return (await agents.get(id))?.identity.name ?? id;
+}
+
 /** An in-flight delivery is recorded before the side effect. After an interruption
  * its result is unknown, so it is never sent a second time automatically. */
 export class HeldStore extends SafeDirectory {
   private readonly directory = join(this.root, "held");
-  constructor(root: string, private readonly sessions?: Pick<SessionFileStore, "trace" | "writeTrace">) { super(root); }
+  constructor(root: string, private readonly sessions?: Pick<SessionFileStore, "trace" | "writeTrace">, private readonly onChanged?: () => void) { super(root); }
+  private changed() { try { this.onChanged?.(); } catch { /* Notifications must not undo storage changes. */ } }
   async initialize(): Promise<void> { await this.initializeDirectory(this.directory); }
   private async get(id: unknown): Promise<HeldItem> {
     if (!validSlugId(id)) throw new StorageError("invalid");
@@ -45,6 +50,7 @@ export class HeldStore extends SafeDirectory {
         ...(output?.webhook ? { webhook: "pending" } : {}), ...(output?.notify ? { notification: "pending" } : {}) };
       const item: HeldItem = { ...input, id, deliveries };
       await this.createFolder(this.directory, id, { "held.json": json(item) });
+      this.changed();
       return item;
     });
   }
@@ -84,6 +90,7 @@ export class HeldStore extends SafeDirectory {
       }
       await this.trace(item, "approved");
       await this.removeFolder(this.directory, item.id);
+      this.changed();
       return { ok: true };
     });
   }
@@ -92,6 +99,7 @@ export class HeldStore extends SafeDirectory {
       const item = await this.get(id);
       await this.trace(item, "discarded");
       await this.removeFolder(this.directory, item.id);
+      this.changed();
     });
   }
 }

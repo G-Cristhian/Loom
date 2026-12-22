@@ -1,3 +1,5 @@
+import { heldAgentName } from "./guardrails/held-store.js";
+import type { GuardrailSummary } from "./guardrails/guardrails.js";
 import type { HeldStore } from "./guardrails/held-store.js";
 import { randomUUID } from "node:crypto";
 import vm from "node:vm";
@@ -15,7 +17,7 @@ import { runReasons } from "./agents/import-review.js";
 const errors = S.workflows.runErrors;
 const conditionTest = new vm.Script('new RegExp(pattern, ignoreCase ? "i" : "").test(previous)');
 const conditionContext = vm.createContext({ pattern: "", ignoreCase: false, previous: "" });
-type Outcome = { response: string; guardrail?: { rules: string[]; held: boolean; incomplete?: true } } | { error: string };
+type Outcome = { response: string; guardrail?: GuardrailSummary } | { error: string };
 
 function abortedPromise(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -204,8 +206,7 @@ export function createWorkflowRunner(options: {
         if (holds.length && !stopped) {
           for (const { outcome, member } of holds) {
             if (!options.held) throw new Error();
-            const agent = await options.agents.get(member.agentId);
-            await options.held.add({ agentId: member.agentId, agentName: agent?.identity.name ?? member.agentId,
+            await options.held.add({ agentId: member.agentId, agentName: await heldAgentName(options.agents, member.agentId),
               source: workflow.name, createdAt: new Date(now()).toISOString(), response: outcome.response,
               rules: outcome.guardrail!.rules, ...(member.sessionId ? { sessionId: member.sessionId } : {}) });
             member.status = "held";

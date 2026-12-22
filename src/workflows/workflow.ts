@@ -1,3 +1,4 @@
+import type { GuardrailSummary } from "../guardrails/guardrails.js";
 import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT } from "../schedules/schedule.js";
 
 export const MAX_WORKFLOW_NAME = MAX_SCHEDULE_NAME;
@@ -35,7 +36,7 @@ export interface WorkflowRunStep {
   condition?: WorkflowCondition;
   sessionId?: string;
   response?: string;
-  guardrail?: { rules: string[]; held: boolean; incomplete?: true };
+  guardrail?: GuardrailSummary;
   error?: string;
 }
 export interface WorkflowRun {

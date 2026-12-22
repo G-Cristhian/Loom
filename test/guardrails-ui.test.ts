@@ -66,7 +66,7 @@ it("uses the rule editor in Settings and saves global rules", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: S.guardrails.pattern }), { target: { value: "private" } });
   await user.click(screen.getByRole("button", { name: S.guardrails.save }));
   await waitFor(() => expect(bridge.settings.setGuardrails).toHaveBeenCalledOnce());
-  expect(bridge.settingsStore.current.guardrails?.[0].name).toBe("Private");
+  await waitFor(() => expect(bridge.settingsStore.current.guardrails?.[0].name).toBe("Private"));
   history.replaceState(null, "", "#/");
 });
 it("shows the waiting count in the rail", async () => {
@@ -86,4 +86,14 @@ it("shows held and flagged schedule run statuses with a link to Review", async (
   expect(await screen.findByText(S.schedules.history.status.held)).toBeTruthy();
   expect(screen.getByText(S.guardrails.flaggedStatus)).toBeTruthy();
   expect(screen.getByRole("link", { name: S.guardrails.openReview }).getAttribute("href")).toBe("#/review");
+});
+
+it("refreshes the rail when held items change without polling", async () => {
+  const bridge = await installFakeBridge();
+  history.replaceState(null, "", "#/"); render(createElement(App));
+  await waitFor(() => expect(bridge.guardrails.onHeldChanged).toHaveBeenCalled());
+  const held = await bridge.held.add({ agentId: "ada", agentName: "Ada", source: "Workflow", createdAt: item.createdAt, response: "Private", rules: ["Private"] });
+  await waitFor(() => expect(screen.getByRole("link", { name: /Review 1/ })).toBeTruthy());
+  await bridge.held.discard(held.id);
+  await waitFor(() => expect(screen.getByRole("link", { name: "Review" })).toBeTruthy());
 });

@@ -45,3 +45,16 @@ describe("output guardrails", () => {
     expect(checkOutput("version 123-456 and me@localhost", [rule({ type: "contact" })])).toEqual([]);
   });
 });
+
+it("scans adversarial 200k replies quickly for contact and secrets", () => {
+  const contact = rule({ type: "contact" }), secret = rule({ type: "secrets" });
+  // Deterministic base64-like text exercises long words without depending on random timing.
+  let state = 1, base64 = "";
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (let i = 0; i < 200_000; i++) { state = (state * 1664525 + 1013904223) >>> 0; base64 += alphabet[state >>> 26]; }
+  for (const text of ["a.".repeat(100_000), base64, "1".repeat(199_999) + "a", "@".repeat(200_000)]) {
+    const start = performance.now();
+    checkOutput(text, [contact, secret]);
+    expect(performance.now() - start).toBeLessThan(200);
+  }
+});

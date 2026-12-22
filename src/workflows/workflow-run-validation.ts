@@ -1,3 +1,4 @@
+import { normalizeGuardrailSummary } from "../guardrails/guardrails.js";
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, onlyKeys, slugId } from "../text-validation.js";
 import { MAX_MESSAGE_TEXT, MAX_REPLY_TEXT, sessionId } from "../sessions/session.js";
@@ -27,14 +28,7 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
     if (step.status === "cancelled" && step.sessionId !== undefined && step.error === undefined) throw new StorageError("invalid");
     if (step.status !== "done" && step.response !== undefined) throw new StorageError("invalid");
     if (step.status !== "failed" && step.status !== "cancelled" && step.error !== undefined) throw new StorageError("invalid");
-    let guardrail: WorkflowRunStep["guardrail"];
-    if (step.guardrail !== undefined) {
-      const check = object(step.guardrail);
-      onlyKeys(check, ["rules", "held", "incomplete"]);
-      if (!Array.isArray(check.rules) || !check.rules.length || check.rules.length > 200 || !check.rules.every((name) => typeof name === "string" && name.length <= 200)
-        || typeof check.held !== "boolean" || (check.incomplete !== undefined && check.incomplete !== true)) throw new StorageError("invalid");
-      guardrail = { rules: check.rules as string[], held: check.held, ...(check.incomplete ? { incomplete: true } : {}) };
-    }
+    const guardrail = step.guardrail === undefined ? undefined : normalizeGuardrailSummary(step.guardrail);
     return {
       ...(guardrail ? { guardrail } : {}),
       stepId: slugId(step.stepId), agentId: slugId(step.agentId), prompt: step.prompt, status: step.status,

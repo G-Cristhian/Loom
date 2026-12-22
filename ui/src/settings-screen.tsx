@@ -75,6 +75,16 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
       setData((current) => current && { ...current, info });
     } catch { setInfoError(true); }
   }
+  async function saveRules() {
+    if (!rules || rulesBusy) return;
+    setRulesBusy(true); setRulesMessage("");
+    try {
+      const saved = await request(() => window.loom.settings.setGuardrails(rules));
+      setData((current) => current && { ...current, settings: saved });
+      setRules(undefined); setRulesMessage(S.guardrails.saved);
+    } catch { setRulesMessage(S.guardrails.saveError); }
+    finally { setRulesBusy(false); }
+  }
   async function clear() {
     if (sessionBusy || clearing) return;
     setClearing(true); setClearError(undefined); setCleared(false);
@@ -97,10 +107,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
     <ProfileCard title={S.guardrails.title}>
       <Hint>{S.guardrails.globalHint}</Hint>
       <RuleEditor rules={rules ?? settings.guardrails ?? []} onChange={(next) => { setRules(next); setRulesMessage(""); }} />
-      <Button className="self-start" disabled={!rules || rulesBusy || !validGuardrailRules(rules)} onClick={() => {
-        if (!rules) return; setRulesBusy(true); setRulesMessage("");
-        void request(() => window.loom.settings.setGuardrails(rules)).then((saved) => { setData((current) => current && { ...current, settings: saved }); setRules(undefined); setRulesMessage(S.guardrails.saved); }).catch(() => setRulesMessage(S.guardrails.saveError)).finally(() => setRulesBusy(false));
-      }}>{S.guardrails.save}</Button>
+      <Button className="self-start" disabled={!rules || rulesBusy || !validGuardrailRules(rules)} onClick={() => { void saveRules(); }}>{S.guardrails.save}</Button>
       {rulesMessage && <Hint>{rulesMessage}</Hint>}
     </ProfileCard>
     <ProfileCard title={text.storage}>

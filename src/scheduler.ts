@@ -1,3 +1,4 @@
+import { heldAgentName } from "./guardrails/held-store.js";
 import type { HeldStore, HeldItem, DeliveryKind } from "./guardrails/held-store.js";
 import { randomUUID } from "node:crypto";
 import type { AgentFileStore } from "./agent-files.js";
@@ -217,14 +218,15 @@ export function createScheduler(options: {
         await options.appendOutput(schedule, reply);
       } catch { return S.schedules.output.writeError(schedule.output?.file ?? ""); }
     } else if (kind === "webhook") {
-      // A held item must not be sent to a destination edited after its run.
-      if (approval) {
-        const current = await options.schedules.get(schedule.id);
-        if (!current || current.createdAt !== schedule.createdAt || JSON.stringify(current.output?.webhook) !== JSON.stringify(schedule.output?.webhook)) return S.schedules.webhook.missing;
-      }
-      try { return await sendScheduleWebhook(schedule, reply, {
-        agents: options.agents, schedules: options.schedules, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,
-      }); } catch { return S.schedules.webhook.network; }
+      try {
+        // A held item must not be sent to a destination edited after its run.
+        if (approval) {
+          const current = await options.schedules.get(schedule.id);
+          if (!current || current.createdAt !== schedule.createdAt || JSON.stringify(current.output?.webhook) !== JSON.stringify(schedule.output?.webhook)) return S.schedules.webhook.missing;
+        }
+        return await sendScheduleWebhook(schedule, reply, {
+          agents: options.agents, schedules: options.schedules, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,
+        }); } catch { return S.schedules.webhook.network; }
     } else {
       try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody({ status: "ran", response: item.response }) }); }
       catch { return S.guardrails.deliveryUnknown; }
@@ -271,9 +273,8 @@ export function createScheduler(options: {
         if (result.status === "ran" && guardrail?.held) {
           try {
             if (!options.held) throw new Error();
-            const agent = await options.agents.get(schedule.agentId);
             const project = schedule.projectId ? await options.projects.get(schedule.projectId) : undefined;
-            await options.held.add({ ...heldItem, agentName: agent?.identity.name ?? schedule.agentId,
+            await options.held.add({ ...heldItem, agentName: await heldAgentName(options.agents, schedule.agentId),
               ...(project?.localPath ? { projectPath: project.localPath } : {}) });
             result = { ...result, status: "held" };
           } catch { result = { status: "failed", error: S.guardrails.holdError }; }

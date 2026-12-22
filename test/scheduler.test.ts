@@ -780,3 +780,19 @@ it("approves a held webhook after renaming or pausing, but rejects a changed tar
   expect(await f.engine.deliverHeld(item, "webhook")).toBe(S.schedules.webhook.missing);
   expect(f.fetch).toHaveBeenCalledOnce();
 });
+
+it("retries a held webhook when the schedule lookup fails before sending", async () => {
+  const { HeldStore } = await import("../src/guardrails/held-store.js");
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  const schedule = (await f.schedules.get(f.saved.id))!;
+  const held = new HeldStore(root); await held.initialize();
+  const item = await held.add({ agentId: schedule.agentId, agentName: "Ada", source: schedule.name,
+    createdAt: scheduleDate, response: "private", rules: ["Private"], schedule });
+  const lookup = vi.spyOn(f.schedules, "get").mockRejectedValueOnce(new Error("unavailable"));
+  expect(await held.approve(item.id, f.engine.deliverHeld)).toEqual({ ok: false, error: S.schedules.webhook.network });
+  expect((await held.list())[0].deliveries.webhook).toBe("pending");
+  expect(f.fetch).not.toHaveBeenCalled();
+  lookup.mockRestore();
+  expect(await held.approve(item.id, f.engine.deliverHeld)).toEqual({ ok: true });
+  expect(f.fetch).toHaveBeenCalledOnce();
+});

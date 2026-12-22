@@ -42,6 +42,11 @@ const bridge: LoomBridge = {
   guardrails: {
     validateRegex: (pattern) => ipcRenderer.invoke("guardrails:validateRegex", pattern),
     saveAgentRules: (id, rules) => ipcRenderer.invoke("guardrails:saveAgentRules", id, rules),
+    onHeldChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on("guardrails:heldChanged", listener);
+      return () => { ipcRenderer.removeListener("guardrails:heldChanged", listener); };
+    },
     listHeld: () => ipcRenderer.invoke("guardrails:listHeld"),
     approve: (id) => ipcRenderer.invoke("guardrails:approve", id),
     discard: (id) => ipcRenderer.invoke("guardrails:discard", id),
