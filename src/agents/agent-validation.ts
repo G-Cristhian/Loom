@@ -6,7 +6,7 @@ import { isAbsolute } from "node:path";
 import { recoverCustomTools } from "../tools/custom-tool.js";
 export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, backendFor, RETIRED_MODELS, SKILLS, type BackendId } from "./agent-data.js";
-import { agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
+import { MAX_HELPER_CALLS, agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
 
 export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -26,7 +26,7 @@ function fields<T extends Record<string, string | boolean>>(value: unknown, defa
 export function validHelpers(value: unknown): value is NonNullable<Agent["helpers"]> {
   const h = record(value);
   return Array.isArray(h.agentIds) && h.agentIds.length <= 200 && h.agentIds.every(validSlugId)
-    && new Set(h.agentIds).size === h.agentIds.length && Number.isInteger(h.maxCalls) && (h.maxCalls as number) >= 1 && (h.maxCalls as number) <= 20
+    && new Set(h.agentIds).size === h.agentIds.length && Number.isInteger(h.maxCalls) && (h.maxCalls as number) >= 1 && (h.maxCalls as number) <= MAX_HELPER_CALLS
     && Object.keys(h).every((key) => key === "agentIds" || key === "maxCalls");
 }
 

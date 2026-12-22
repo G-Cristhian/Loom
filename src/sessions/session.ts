@@ -1,3 +1,4 @@
+import { MAX_HELPER_CALLS } from "../agents/agent.js";
 import { normalizeGuardrailSummary, type GuardrailSummary } from "../guardrails/guardrails.js";
 import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../turn-timeouts.js";
 import { StorageError } from "../storage-result.js";
@@ -110,7 +111,7 @@ export function normalizeSession(input: unknown): Session {
   if (raw.hidden !== undefined && raw.hidden !== true) throw new StorageError("invalid");
   const tags = raw.tags === undefined ? [] : normalizeSessionTags(raw.tags);
   if (raw.childSessionIds !== undefined && (!Array.isArray(raw.childSessionIds) || raw.childSessionIds.length > 1000 || new Set(raw.childSessionIds).size !== raw.childSessionIds.length)) throw new StorageError("invalid");
-  if (raw.helperCallCount !== undefined && (!Number.isSafeInteger(raw.helperCallCount) || (raw.helperCallCount as number) < 0 || (raw.helperCallCount as number) > 20)) throw new StorageError("invalid");
+  if (raw.helperCallCount !== undefined && (!Number.isSafeInteger(raw.helperCallCount) || (raw.helperCallCount as number) < 0 || (raw.helperCallCount as number) > MAX_HELPER_CALLS)) throw new StorageError("invalid");
   return { id: sessionId(raw.id), agentId: sessionId(raw.agentId), agentName: fieldText(raw.agentName, { kind: "text", maxLength: 200, required: true }),
     agentBackend: raw.agentBackend, title: fieldText(raw.title, { kind: "text", maxLength: 60, required: true }),
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,

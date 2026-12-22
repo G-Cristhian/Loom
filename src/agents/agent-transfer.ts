@@ -61,6 +61,13 @@ function portableWorkflow(value: unknown) {
   return normalizeWorkflow(raw);
 }
 
+export function mapHelperIds(ids: readonly string[], refs: ReadonlyMap<string, string>, exclude?: string): string[] {
+  return ids.flatMap((id) => {
+    const mapped = refs.get(id);
+    return mapped && mapped !== exclude ? [mapped] : [];
+  });
+}
+
 /** Only exported records are traversed. Context paths are never opened. */
 export function buildExport(agents: readonly SavedAgent[], schedules: readonly SavedSchedule[], workflows: readonly SavedWorkflow[],
   exportedAt: string, tests: ReadonlyMap<string, AgentTestCase[]> = new Map()): { file: AgentTransfer; skippedWorkflows: number } {
@@ -68,9 +75,13 @@ export function buildExport(agents: readonly SavedAgent[], schedules: readonly S
   const included = workflows.filter((workflow) => workflow.steps.every((step) => refs.has(step.agentId)));
   return {
     file: { format: "loom-agents", version: 1, exportedAt,
-      agents: agents.map((agent) => ({ ref: refs.get(agent.id)!, agent: agentDraft(portableAgent({ ...agent, ...(agent.helpers ? { helpers: { ...agent.helpers, agentIds: agent.helpers.agentIds.flatMap((id) => refs.has(id) ? [refs.get(id)!] : []) } } : {}) }) as SavedAgent),
-        contextFiles: [...agent.contextFiles], schedules: schedules.filter((schedule) => schedule.agentId === agent.id).map(portableSchedule),
-        ...(tests.has(agent.id) ? { tests: tests.get(agent.id)! } : {}) })),
+      agents: agents.map((agent) => {
+        const helpers = agent.helpers && { ...agent.helpers, agentIds: mapHelperIds(agent.helpers.agentIds, refs) };
+        const portable = portableAgent({ ...agent, ...(helpers ? { helpers } : {}) });
+        return { ref: refs.get(agent.id)!, agent: agentDraft(portable as SavedAgent),
+          contextFiles: [...agent.contextFiles], schedules: schedules.filter((schedule) => schedule.agentId === agent.id).map(portableSchedule),
+          ...(tests.has(agent.id) ? { tests: tests.get(agent.id)! } : {}) };
+      }),
       workflows: included.map((workflow) => {
         const stepRefs = new Map(workflow.steps.map((step, index) => [step.id, `s${index + 1}`]));
         const target = (id: string) => id === "end" ? id : stepRefs.get(id)!;

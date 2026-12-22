@@ -101,3 +101,28 @@ it.each(["claude", "codex", "gemini"] as const)("%s exposes and completes a help
   f.finish(0, ask("one")); await f.wait(2); f.finish(1, "Answer"); await f.wait(3); f.finish(2, "Done"); await f.done();
   expect((await f.sessions.get(id)).messages.find((m) => m.role === "tool")?.text).toBe("Answer");
 });
+
+it("does not consume the root cap for a refused call", async () => {
+  const f = await fixture();
+  f.agents[0].helpers!.maxCalls = 1;
+  const id = await f.send(); await f.wait(1);
+  f.finish(0, ask("missing")); await f.wait(2);
+  expect((await f.sessions.get(id)).helperCallCount ?? 0).toBe(0);
+  f.finish(1, ask("one")); await f.wait(3);
+  expect((await f.sessions.get(id)).helperCallCount).toBe(1);
+  f.finish(2, "Answer"); await f.wait(4);
+  f.finish(3, "Done"); await f.done();
+  expect((await f.sessions.get(id)).messages.filter((m) => m.role === "tool").map((m) => m.text)).toEqual([S.helpers.unavailable, "Answer"]);
+});
+
+it("deletes a hidden session's descendants while preserving unrelated sessions", async () => {
+  const f = await fixture();
+  const base = { agentId: "lead", agentName: "Lead", agentBackend: "claude" as const, text: "Question" };
+  const parent = await f.sessions.create({ ...base, hidden: true });
+  const child = await f.sessions.create({ ...base, hidden: true, parentSessionId: parent.id });
+  const grandchild = await f.sessions.create({ ...base, hidden: true, parentSessionId: child.id });
+  const other = await f.sessions.create({ ...base, hidden: true });
+  await f.sessions.deleteHidden(parent.id);
+  for (const session of [parent, child, grandchild]) await expect(f.sessions.get(session.id)).rejects.toThrow();
+  expect((await f.sessions.get(other.id)).id).toBe(other.id);
+});

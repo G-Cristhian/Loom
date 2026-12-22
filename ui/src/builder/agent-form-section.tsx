@@ -1,6 +1,7 @@
 import { RuleEditor } from "../guardrails/rule-editor";
 import type { ComponentType } from "react";
 import { ToggleGroup } from "radix-ui";
+import { DEFAULT_HELPER_CALLS, MAX_HELPER_CALLS } from "../../../src/agents/agent.js";
 import { S } from "../../../src/strings";
 import { AGENT_COLORS, BACKENDS, backendFor, MEMORY_CATEGORIES, type BackendId, type CliBackendId } from "../../../src/agents/agent-data.js";
 import { Input } from "../components/ui/input";
@@ -84,15 +85,12 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
     </>;
     case "helpers": return <>
       <Hint>{S.helpers.hint}</Hint>
-      {!(["claude", "codex", "gemini"] as string[]).includes(draft.backend.id) && <Hint>{S.helpers.unsupported}</Hint>}
+      {!("authMethod" in BACKENDS[draft.backend.id]) && <Hint>{S.helpers.unsupported}</Hint>}
       <div className="toggle-list">{form.availableHelpers.map((agent) => <CheckRow key={agent.id} label={agent.identity.name}
-        checked={(draft.helpers?.agentIds ?? []).includes(agent.id)} onCheckedChange={(checked) => setDraft((current) => {
-          const helpers = current.helpers ?? { agentIds: [], maxCalls: 5 };
-          return { ...current, helpers: { ...helpers, agentIds: checked ? [...helpers.agentIds, agent.id] : helpers.agentIds.filter((id) => id !== agent.id) } };
-        })} />)}</div>
+        checked={(draft.helpers?.agentIds ?? []).includes(agent.id)} onCheckedChange={(checked) => form.toggleHelper(agent.id, checked)} />)}</div>
       {!form.availableHelpers.length && <Hint>{S.helpers.empty}</Hint>}
-      <Field label={S.helpers.maxCalls}><Input type="number" min={1} max={20} value={draft.helpers?.maxCalls ?? 5}
-        onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 20) setDraft((current) => ({ ...current, helpers: { agentIds: current.helpers?.agentIds ?? [], maxCalls: value } })); }} /></Field>
+      <Field label={S.helpers.maxCalls}><Input type="number" min={1} max={MAX_HELPER_CALLS} value={draft.helpers?.maxCalls ?? DEFAULT_HELPER_CALLS}
+        onChange={(event) => form.setHelperMaxCalls(event.target.valueAsNumber)} /></Field>
     </>;
     case "guardrails": return <RuleEditor rules={draft.guardrails ?? []} onChange={(guardrails) => setDraft((current) => ({ ...current, guardrails }))} />;
     case "tools": return <ToolsEditor tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />;

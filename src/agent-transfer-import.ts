@@ -2,7 +2,7 @@ import { agentDraft } from "./agents/agent.js";
 import type { AgentFileStore } from "./agent-files.js";
 import type { ScheduleFileStore } from "./schedule-files.js";
 import type { WorkflowFileStore } from "./workflow-files.js";
-import { parseImport } from "./agents/agent-transfer.js";
+import { mapHelperIds, parseImport } from "./agents/agent-transfer.js";
 import { importedName, importConflicts, nameKey, importNames } from "./agents/transfer-names.js";
 import type { AgentImportResult, ImportChoices, ImportPreview } from "./agents/transfer-types.js";
 import { record } from "./agents/agent-validation.js";
@@ -72,8 +72,12 @@ export async function importAgents(text: string, rawChoices: unknown, stores: Tr
     }
     for (const { entry } of operations) {
       const saved = imported.get(entry.ref)!;
-      const helperIds = entry.agent.helpers?.agentIds.flatMap((ref) => ids.has(ref) && ids.get(ref) !== saved.id ? [ids.get(ref)!] : []) ?? [];
-      if (helperIds.length) await stores.agents.save({ ...agentDraft(saved), helpers: { ...entry.agent.helpers!, agentIds: helperIds }, id: saved.id, createdAt: saved.createdAt, hasApiKey: saved.hasApiKey }, undefined, { imported: true, contextFiles: entry.contextFiles });
+      const helperIds = mapHelperIds(entry.agent.helpers?.agentIds ?? [], ids, saved.id);
+      if (helperIds.length) {
+        const draft = { ...agentDraft(saved), helpers: { ...entry.agent.helpers!, agentIds: helperIds },
+          id: saved.id, createdAt: saved.createdAt, hasApiKey: saved.hasApiKey };
+        await stores.agents.save(draft, undefined, { imported: true, contextFiles: entry.contextFiles });
+      }
     }
     for (const { entry } of operations) for (const schedule of entry.schedules) {
       const name = importedName(schedule.name, scheduleNames, MAX_SCHEDULE_NAME);

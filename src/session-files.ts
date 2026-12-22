@@ -139,7 +139,20 @@ export class SessionFileStore extends SafeDirectory {
     return this.queued(async () => {
       const session = await this.read(safeId);
       if (!session.hidden) throw new StorageError("invalid");
-      await this.removeFolder(this.directory, safeId);
+      const sessions = await this.listJsonFolders(this.directory, "session.json", normalizeSession);
+      const pending = [safeId];
+      const removed = new Set<string>();
+      while (pending.length) {
+        const parent = pending.pop()!;
+        if (removed.has(parent)) continue;
+        removed.add(parent);
+        pending.push(...sessions.filter((child) => child.parentSessionId === parent).map((child) => child.id));
+      }
+      for (const childId of removed) {
+        await this.removeFolder(this.directory, childId);
+        this.summaries?.delete(childId);
+        this.searchCache?.delete(childId);
+      }
     });
   }
   private async read(id: string): Promise<Session> {

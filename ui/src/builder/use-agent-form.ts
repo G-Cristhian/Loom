@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { S } from "../../../src/strings";
-import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type Harness } from "../../../src/agents/agent.js";
+import { DEFAULT_HELPER_CALLS, MAX_HELPER_CALLS, agentDraft, createAgentDraft, type Agent, type AgentDraft, type Harness } from "../../../src/agents/agent.js";
 import { configToHarness, harnessToConfig } from "../../../src/agents/harness-config.js";
 import type { EditSection } from "./agent-form-section";
 import { validGuardrailRules } from "../../../src/guardrails/guardrails.js";
@@ -23,7 +23,7 @@ interface UseAgentFormProps extends AgentFormProps {
 export function useAgentForm({ initial, preset, availableAgents = [], onSave, onExit, onDirtyChange, onInvalid }: UseAgentFormProps) {
   const [initialDraft] = useState(() => initial ? agentDraft(initial) : preset ?? createAgentDraft());
   const [draft, setDraft] = useState(initialDraft);
-  const availableHelpers = availableAgents.filter((agent) => agent.id !== initial?.id);
+  const availableHelpers = useMemo(() => availableAgents.filter((agent) => agent.id !== initial?.id), [availableAgents, initial?.id]);
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const initialRaw = useMemo(() => harnessToConfig(initialDraft.harness), [initialDraft]);
@@ -65,6 +65,16 @@ export function useAgentForm({ initial, preset, availableAgents = [], onSave, on
     setDraft((current) => ({ ...current,
       [section]: section === "backend" && "id" in partial ? partial : { ...current[section], ...partial },
     }));
+  }
+  function toggleHelper(id: string, checked: boolean) {
+    setDraft((current) => {
+      const helpers = current.helpers ?? { agentIds: [], maxCalls: DEFAULT_HELPER_CALLS };
+      return { ...current, helpers: { ...helpers, agentIds: checked ? [...helpers.agentIds, id] : helpers.agentIds.filter((item) => item !== id) } };
+    });
+  }
+  function setHelperMaxCalls(value: number) {
+    if (Number.isInteger(value) && value >= 1 && value <= MAX_HELPER_CALLS)
+      setDraft((current) => ({ ...current, helpers: { agentIds: current.helpers?.agentIds ?? [], maxCalls: value } }));
   }
   function changeHarness(harness: Harness) {
     patch("harness", harness);
@@ -118,7 +128,7 @@ export function useAgentForm({ initial, preset, availableAgents = [], onSave, on
   return {
     draft, setDraft, availableHelpers, apiKey, setApiKey, saving, dirty, hasApiKey: initial?.hasApiKey ?? false,
     raw, rawMode, setRawMode, rawError, nameError, directoryError,
-    saveError, attachInput, patch, changeHarness, changeRaw, save,
+    saveError, attachInput, patch, toggleHelper, setHelperMaxCalls, changeHarness, changeRaw, save,
   };
 }
 

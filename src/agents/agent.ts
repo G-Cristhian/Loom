@@ -1,3 +1,6 @@
+export const MAX_HELPER_CALLS = 20;
+export const DEFAULT_HELPER_CALLS = 5;
+
 import { S } from "../strings.js";
 import type { GuardrailRule } from "../guardrails/guardrails.js";
 import type { CustomTool } from "../tools/custom-tool.js";
