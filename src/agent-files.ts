@@ -1,3 +1,4 @@
+import { DEFAULT_KNOWLEDGE_SEARCH } from "./agents/agent.js";
 const MAX_TEST_FILE_SIZE = 25 * 1024 * 1024;
 import { MAX_TEST_RUNS, validTestCases, type AgentTestCase, type TestRun } from "./agent-tests/agent-tests.js";
 import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
@@ -46,7 +47,7 @@ function needsReview(metadata: unknown): boolean {
 }
 type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "knowledgeSearch" | "imported" | "guardrails" | "helpers">;
 function agentMetadata(agent: AgentMetadata): string {
-  return json({ contextFiles: agent.contextFiles, ...(agent.knowledgeSearch && agent.knowledgeSearch !== "every" ? { knowledgeSearch: agent.knowledgeSearch } : {}), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }), ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
+  return json({ contextFiles: agent.contextFiles, ...(agent.knowledgeSearch && agent.knowledgeSearch !== DEFAULT_KNOWLEDGE_SEARCH ? { knowledgeSearch: agent.knowledgeSearch } : {}), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }), ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
     ...(agent.imported ? { imported: true } : {}) });
 }
 

@@ -117,7 +117,7 @@ for (const backend of ["claude", "codex"] as const) {
     f.knowledge.search.mockResolvedValue(matches);
     const argument = backend === "codex" ? developerInstructions : (value: string) => value;
     const id = await f.send(); await f.waitSpawn();
-    expect(f.start.mock.calls[0][1].join(" ")).toContain("Highest scoring chunk");
+    expect(f.input(0)).toContain("Highest scoring chunk");
     if (refit) {
       const base = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
       f.agent.harness.does += "h".repeat(promptLimit("linux") - promptSize(knowledgeBlock(matches.slice(0, 1)) + base, "linux", argument));
@@ -127,7 +127,10 @@ for (const backend of ["claude", "codex"] as const) {
     const prompt = backend === "claude" ? args[args.indexOf("--system-prompt") + 1]
       : JSON.parse(args.find((arg) => arg.startsWith("developer_instructions="))!.slice("developer_instructions=".length));
     expect(prompt).not.toContain("<knowledge>");
-    if (refit) expect(prompt).not.toContain("Lower scoring chunk");
+    const followup = f.input(1);
+    expect(followup).toContain("Highest scoring chunk");
+    if (refit) expect(followup).not.toContain("Lower scoring chunk");
+    else expect(followup).toContain("Lower scoring chunk");
     expect(promptSize(prompt, "linux", argument)).toBeLessThanOrEqual(promptLimit("linux"));
     expect(args).toContain("same-thread");
     expect(f.knowledge.search).toHaveBeenCalledOnce(); expect(f.knowledge.check).toHaveBeenCalledOnce();
@@ -149,7 +152,7 @@ it.each([2, 3, 4])("preserves the chain reservation with %i slots before a retry
   const messages = Array.from({ length: MAX_SESSION_MESSAGES - slots }, (_, index) => ({ ...original.messages[0], id: `old-${index}` }));
   await fs.writeFile(join(root, "sessions", original.id, "session.json"), JSON.stringify({ ...original, messages }));
   await f.send(original.id); await f.waitSpawn();
-  expect(f.start.mock.calls[0][1].join(" ")).toContain("<knowledge>");
+  expect(f.input(0)).toContain("<knowledge>");
   const notices = slots === 4 ? 1 : 0;
   expect((await f.sessions.get(original.id)).messages.filter((message) => message.role === "notice")).toHaveLength(notices);
   f.finish("Final answer"); await f.done();
@@ -347,4 +350,28 @@ it.each(["failed", "stopped"])("strips tool blocks from a %s follow-up's stored 
   await f.done();
   expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "agent", text: "Partial answer", failed: true });
   expect(f.execute).toHaveBeenCalledOnce(); expect(f.start).toHaveBeenCalledTimes(2);
+});
+
+it.each(["claude", "codex", "gemini"] as const)("%s retains retrieved knowledge throughout a tool chain and records it only on success", async (backend) => {
+  const f = await fixture(backend);
+  f.agent.knowledgeBase = { folder: root };
+  f.knowledge.search.mockResolvedValue([{ file: "guide.txt", text: "Retained passage", score: 1 }]);
+  const id = await f.send(); await f.waitSpawn();
+  expect(f.input(0)).toContain("Retained passage");
+  expect((await f.sessions.get(id)).knowledgeKeys ?? []).toEqual([]);
+  f.finish(block()); await f.waitSpawn(2);
+  expect(f.input(1)).toContain("Retained passage");
+  expect(f.knowledge.search).toHaveBeenCalledTimes(1);
+  expect((await f.sessions.get(id)).knowledgeKeys ?? []).toEqual([]);
+  f.finish("Done"); await f.done();
+  expect((await f.sessions.get(id)).knowledgeKeys).toHaveLength(1);
+});
+
+it.each(["claude", "codex", "gemini"] as const)("%s does not record knowledge when a tool follow-up fails", async (backend) => {
+  const f = await fixture(backend);
+  f.agent.knowledgeBase = { folder: root };
+  f.knowledge.search.mockResolvedValue([{ file: "guide.txt", text: "Retained passage", score: 1 }]);
+  const id = await f.send(); await f.waitSpawn(); f.finish(block()); await f.waitSpawn(2);
+  f.finish("Failure", true); await f.done();
+  expect((await f.sessions.get(id)).knowledgeKeys ?? []).toEqual([]);
 });

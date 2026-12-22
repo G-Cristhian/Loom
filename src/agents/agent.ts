@@ -8,10 +8,14 @@ import type { KnowledgeBase } from "./knowledge-base.js";
 export type { CustomTool } from "../tools/custom-tool.js";
 import { BACKENDS, backendFor, type AgentColor, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data.js";
 
+export const KNOWLEDGE_SEARCH_MODES = ["every", "first", "off"] as const;
+export type KnowledgeSearchMode = typeof KNOWLEDGE_SEARCH_MODES[number];
+export const DEFAULT_KNOWLEDGE_SEARCH: KnowledgeSearchMode = "every";
+
 export type Harness = Record<HarnessBlock, string>;
 
 export interface Agent {
-  knowledgeSearch?: "first" | "every" | "off";
+  knowledgeSearch?: KnowledgeSearchMode;
   guardrails?: GuardrailRule[];
   helpers?: { agentIds: string[]; maxCalls: number };
   imported?: true;
@@ -47,12 +51,12 @@ export interface SavedAgent extends Agent {
 
 export function agentDraft(agent: AgentDraft): AgentDraft {
   const { identity, backend, harness, skills, memory, tools } = agent;
-  return { identity, backend, harness, skills, memory, tools, knowledgeSearch: agent.knowledgeSearch ?? "every", ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }) };
+  return { identity, backend, harness, skills, memory, tools, knowledgeSearch: agent.knowledgeSearch ?? DEFAULT_KNOWLEDGE_SEARCH, ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }) };
 }
 
 export function createAgentDraft(): AgentDraft {
   return {
-    knowledgeSearch: "every",
+    knowledgeSearch: DEFAULT_KNOWLEDGE_SEARCH,
     identity: { name: "", role: "", color: "blue" },
     backend: backendFor("claude", BACKENDS.claude.models[0].id),
     harness: { ...S.harness.templateText.blank },

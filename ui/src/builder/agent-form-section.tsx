@@ -1,7 +1,7 @@
 import { RuleEditor } from "../guardrails/rule-editor";
 import type { ComponentType } from "react";
 import { ToggleGroup } from "radix-ui";
-import { DEFAULT_HELPER_CALLS, MAX_HELPER_CALLS } from "../../../src/agents/agent.js";
+import { DEFAULT_HELPER_CALLS, MAX_HELPER_CALLS, KNOWLEDGE_SEARCH_MODES, type KnowledgeSearchMode } from "../../../src/agents/agent.js";
 import { S } from "../../../src/strings";
 import { AGENT_COLORS, BACKENDS, backendFor, MEMORY_CATEGORIES, type BackendId, type CliBackendId } from "../../../src/agents/agent-data.js";
 import { Input } from "../components/ui/input";
@@ -84,8 +84,8 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
       </Field>
     </>;
     case "knowledge": return <Field label={S.knowledgeBase.searchLabel} hint={S.knowledgeBase.searchHint}>
-      <NativeSelect value={draft.knowledgeSearch ?? "every"} onChange={(event) => setDraft((current) => ({ ...current, knowledgeSearch: event.target.value as "first" | "every" | "off" }))}>
-        {(["every", "first", "off"] as const).map((value) => <option key={value} value={value}>{S.knowledgeBase.searchOptions[value]}</option>)}
+      <NativeSelect value={draft.knowledgeSearch} onChange={(event) => setDraft((current) => ({ ...current, knowledgeSearch: event.target.value as KnowledgeSearchMode }))}>
+        {KNOWLEDGE_SEARCH_MODES.map((value) => <option key={value} value={value}>{S.knowledgeBase.searchOptions[value]}</option>)}
       </NativeSelect>
     </Field>;
     case "helpers": return <>

@@ -8,6 +8,7 @@ import { MAX_TOOL_INPUT, MAX_TOOL_OUTPUT, type CustomTool, type ToolStatus } fro
 import { normalizeSessionTags } from "./session-tags.js";
 import { imageInputs, messageAttachments, type SessionAttachment, type SessionImageInput } from "./session-images.js";
 
+export const MAX_KNOWLEDGE_KEYS = 500;
 export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
 export const MAX_SESSION_MESSAGES = 1_000;
@@ -101,7 +102,7 @@ export function normalizeSession(input: unknown): Session {
   if (!Array.isArray(raw.messages) || raw.messages.length > MAX_SESSION_MESSAGES) throw new StorageError("invalid");
   const messages = raw.messages.map(normalizeMessage);
   if (new Set(messages.map((message) => message.id)).size !== messages.length) throw new StorageError("invalid");
-  if (raw.knowledgeKeys !== undefined && (!Array.isArray(raw.knowledgeKeys) || raw.knowledgeKeys.length > 500 || !raw.knowledgeKeys.every((key) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)))) throw new StorageError("invalid");
+  if (raw.knowledgeKeys !== undefined && (!Array.isArray(raw.knowledgeKeys) || raw.knowledgeKeys.length > MAX_KNOWLEDGE_KEYS || !raw.knowledgeKeys.every((key) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)))) throw new StorageError("invalid");
   const usage = normalizeUsage(raw.usage);
   let continuedFrom: Session["continuedFrom"];
   if (raw.continuedFrom !== undefined) {

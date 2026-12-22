@@ -6,7 +6,7 @@ import { isAbsolute } from "node:path";
 import { recoverCustomTools } from "../tools/custom-tool.js";
 export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, backendFor, RETIRED_MODELS, SKILLS, type BackendId } from "./agent-data.js";
-import { MAX_HELPER_CALLS, agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
+import { DEFAULT_KNOWLEDGE_SEARCH, KNOWLEDGE_SEARCH_MODES, MAX_HELPER_CALLS, agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
 
 export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -46,7 +46,7 @@ export function recoverAgent(value: unknown): Agent | null {
   const terminal = record(tools.terminal);
   return {
     ...draft,
-    knowledgeSearch: choice(saved.knowledgeSearch, ["first", "every", "off"] as const, "every"),
+    knowledgeSearch: choice(saved.knowledgeSearch, KNOWLEDGE_SEARCH_MODES, DEFAULT_KNOWLEDGE_SEARCH),
     ...(validHelpers(saved.helpers) ? { helpers: saved.helpers } : {}),
     ...(validGuardrailRules(saved.guardrails) ? { guardrails: saved.guardrails } : {}),
     ...(saved.imported === true ? { imported: true as const } : {}),
@@ -87,8 +87,8 @@ export function validAgentInput(value: unknown): value is AgentInput {
     ...saved, id: "agent", createdAt: new Date(0).toISOString(), hasApiKey: false,
   });
   if (!recovered || (recovered.tools.files.enabled && !recovered.tools.files.directory.trim())) return false;
-  if (updating) return sameShape({ ...saved, knowledgeSearch: saved.knowledgeSearch ?? "every" }, recovered);
-  return sameShape({ ...saved, knowledgeSearch: saved.knowledgeSearch ?? "every" }, agentDraft(recovered));
+  const normalized = { ...saved, knowledgeSearch: saved.knowledgeSearch ?? DEFAULT_KNOWLEDGE_SEARCH };
+  return sameShape(normalized, updating ? recovered : agentDraft(recovered));
 }
 
 export function validApiKey(value: unknown): value is string | undefined {

@@ -10,7 +10,7 @@ import { foldSessionSearchText, matchSessionSearch, SESSION_SEARCH_LIMIT, sessio
   type SessionSearchDocument, type SessionSearchResponse } from "./sessions/session-search.js";
 import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { normalizeSessionTags } from "./sessions/session-tags.js";
-import { cacheSessionSummary, cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, readSessionSummary, sessionAtLimit, sessionId, sessionText,
+import { cacheSessionSummary, cliSessionId, MAX_KNOWLEDGE_KEYS, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, readSessionSummary, sessionAtLimit, sessionId, sessionText,
   type CachedSessionSummary, type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
 
 export const SESSION_SEARCH_CACHE_CHARACTERS = 32 * 1024 * 1024;
@@ -225,7 +225,7 @@ export class SessionFileStore extends SafeDirectory {
   recordKnowledge(id: string, keys: string[]): Promise<Session> {
     return this.queued(async () => {
       const saved = await this.read(sessionId(id));
-      const knowledgeKeys = [...new Set([...(saved.knowledgeKeys ?? []), ...keys])].slice(-500);
+      const knowledgeKeys = [...new Set([...(saved.knowledgeKeys ?? []), ...keys])].slice(-MAX_KNOWLEDGE_KEYS);
       const next = { ...saved, knowledgeKeys };
       await this.write(next);
       return next;

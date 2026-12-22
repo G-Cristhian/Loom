@@ -26,7 +26,7 @@ it("escapes closing tags and harness headings and keeps source paths on a single
 
 it("omits the entire block for an empty list", () => {
   expect(knowledgeBlock([])).toBe("");
-  expect(fitKnowledgeBlock([], "Harness", "linux")).toEqual({ block: "", count: 0 });
+  expect(fitKnowledgeBlock([], "Harness", "linux")).toEqual({ block: "", kept: [] });
 });
 
 for (const platform of ["linux", "win32"]) {
@@ -34,14 +34,14 @@ for (const platform of ["linux", "win32"]) {
     const argument = backend === "codex" ? developerInstructions : (value: string) => value;
     it(`keeps all five chunks for ${backend} on ${platform}, capped at the top five`, () => {
       const input = [...matches].reverse().concat({ file: "six.txt", text: "Sixth", score: -1 });
-      expect(fitKnowledgeBlock(input, "Harness", platform, argument)).toEqual({ block: knowledgeBlock(matches), count: 5 });
+      expect(fitKnowledgeBlock(input, "Harness", platform, argument)).toEqual({ block: knowledgeBlock(matches), kept: matches });
     });
 
     it(`drops only the lowest scores and keeps whole chunks at the ${backend} ${platform} limit`, () => {
       const block = knowledgeBlock(matches.slice(0, 3));
       const base = "h".repeat(promptLimit(platform) - promptSize(block, platform, argument));
       const fitted = fitKnowledgeBlock([...matches].reverse(), base, platform, argument);
-      expect(fitted).toEqual({ block, count: 3 });
+      expect(fitted).toEqual({ block, kept: matches.slice(0, 3) });
       expect(promptSize(fitted.block + base, platform, argument)).toBe(promptLimit(platform));
       expect(promptSize(knowledgeBlock(matches.slice(0, 4)) + base, platform, argument)).toBeGreaterThan(promptLimit(platform));
       for (const match of matches.slice(0, 3)) expect(fitted.block).toContain(match.text);
@@ -50,7 +50,7 @@ for (const platform of ["linux", "win32"]) {
 
     it(`omits every chunk when none fits for ${backend} on ${platform}`, () => {
       const base = "h".repeat(promptLimit(platform) - promptSize("", platform, argument));
-      expect(fitKnowledgeBlock(matches, base, platform, argument)).toEqual({ block: "", count: 0 });
+      expect(fitKnowledgeBlock(matches, base, platform, argument)).toEqual({ block: "", kept: [] });
     });
   }
 
@@ -59,7 +59,7 @@ for (const platform of ["linux", "win32"]) {
     const block = knowledgeBlock(input);
     const base = "h".repeat(promptLimit(platform) - promptSize(block, platform, developerInstructions) + 1);
     expect(promptSize(block + base, platform)).toBeLessThan(promptLimit(platform));
-    expect(fitKnowledgeBlock(input, base, platform, developerInstructions)).toEqual({ block: "", count: 0 });
+    expect(fitKnowledgeBlock(input, base, platform, developerInstructions)).toEqual({ block: "", kept: [] });
   });
 
   it(`truncates older memory while retaining all chunks on ${platform}`, () => {
@@ -80,7 +80,7 @@ it("counts Unicode bytes on Linux and UTF-16 characters on Windows", () => {
   const input = [{ file: "unicode.txt", text: "界".repeat(10_000), score: 1 }];
   const base = "h".repeat(75_000);
   expect((knowledgeBlock(input) + base).length).toBeLessThan(100_000);
-  expect(fitKnowledgeBlock(input, base, "linux")).toEqual({ block: "", count: 0 });
-  expect(fitKnowledgeBlock(input, "", "win32").count).toBe(1);
+  expect(fitKnowledgeBlock(input, base, "linux")).toEqual({ block: "", kept: [] });
+  expect(fitKnowledgeBlock(input, "", "win32").kept).toHaveLength(1);
   expect(Buffer.byteLength(knowledgeBlock(input))).toBeGreaterThan(24_000);
 });

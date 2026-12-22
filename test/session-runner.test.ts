@@ -991,19 +991,18 @@ for (const count of [1, 3, 5]) {
     expect(f.knowledge.search).toHaveBeenCalledExactlyOnceWith("ada", "User question", expect.any(AbortSignal));
     const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
     const config = vi.mocked(adapter.args).mock.calls[0][0];
-    expect(config.knowledgeCount).toBe(count);
-    expect(config.prompt).toBe(knowledgeBlock(matches) + harnessToConfig(f.agent.harness));
+    expect(config.prompt).toBe(harnessToConfig(f.agent.harness));
     const saved = await f.sessions.get(sessionId);
     expect(saved.messages.map((message) => message.role)).toEqual(["user", "notice"]);
     expect(saved.messages[1].text).toBe(`Knowledge base: ${count} ${count === 1 ? "chunk" : "chunks"} retrieved.`);
     expect(f.events).toEqual([{ sessionId, type: "started" }, { sessionId, type: "message", message: saved.messages[1] }]);
     expect(append.mock.invocationCallOrder[0]).toBeLessThan(f.start.mock.invocationCallOrder[0]);
-    expect(adapter.input).toHaveBeenCalledExactlyOnceWith("Pinned context\nUser question", config);
+    expect(adapter.input).toHaveBeenCalledExactlyOnceWith(knowledgeBlock(matches) + "Pinned context\nUser question", config);
     const input = (f.children[0].stdin as PassThrough).read()?.toString();
     if (backend === "claude") expect(f.start.mock.calls[0][1]).toContain(config.prompt);
     if (backend === "codex") expect(f.start.mock.calls[0][1]).toContain(developerInstructions(config.prompt));
-    expect(input).toBe(backend === "claude" ? JSON.stringify({ type: "user", message: { role: "user", content: "Pinned context\nUser question" } }) + "\n"
-      : backend === "codex" ? "Pinned context\nUser question" : `<agent_instructions>\n${config.prompt}\n</agent_instructions>\n\nPinned context\nUser question`);
+    expect(input).toBe(backend === "claude" ? JSON.stringify({ type: "user", message: { role: "user", content: knowledgeBlock(matches) + "Pinned context\nUser question" } }) + "\n"
+      : backend === "codex" ? knowledgeBlock(matches) + "Pinned context\nUser question" : `<agent_instructions>\n${config.prompt}\n</agent_instructions>\n\n${knowledgeBlock(matches)}Pinned context\nUser question`);
     knowledgeReply(f); await f.done();
     await f.send(sessionId, "Next question"); await f.spawned(2);
     expect(f.knowledge.search).toHaveBeenCalledTimes(2); expect(f.knowledge.check).toHaveBeenCalledTimes(2);
@@ -1156,18 +1155,13 @@ for (const backend of ["claude", "codex", "gemini"] as const) {
       await f.spawned();
       const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
       const config = vi.mocked(adapter.args).mock.calls[0][0];
-      expect(config.knowledgeCount ?? 0).toBe(count);
-      expect(config.prompt.endsWith(kept + previous + base)).toBe(true);
+      const rawInput = (f.children[0].stdin as PassThrough).read()?.toString() ?? "";
+      const input = backend === "claude" ? JSON.parse(rawInput).message.content as string : rawInput;
+      expect(input).toContain(kept);
+      expect(config.prompt.endsWith(previous + base)).toBe(true);
       expect(promptSize(config.prompt, platform, argument)).toBeLessThanOrEqual(promptLimit(platform));
-      if (count) {
-        expect(config.prompt.startsWith("<memory>")).toBe(true);
-        expect(config.prompt).toContain(S.memory.leftOut);
-        expect(config.prompt).toContain("Newest memory");
-        expect(config.prompt.indexOf("<memory>")).toBeLessThan(config.prompt.indexOf("<knowledge>"));
-        expect(config.prompt.indexOf("<knowledge>")).toBeLessThan(config.prompt.indexOf("<previous-session>"));
-        for (const match of matches.slice(0, count)) expect(config.prompt).toContain(match.text);
-      } else expect(config.prompt).toBe(previous + base);
-      for (const match of matches.slice(count)) expect(config.prompt).not.toContain(`Start chunk ${matches.indexOf(match)}`);
+      for (const match of matches.slice(0, count)) expect(input).toContain(match.text);
+      for (const match of matches.slice(count)) expect(input).not.toContain(`Start chunk ${matches.indexOf(match)}`);
       const notices = (await f.sessions.get(sent.sessionId)).messages.filter((message) => message.role === "notice");
       expect(notices.map((message) => message.text)).toEqual(count ? [S.knowledgePrompt.retrieved(count)] : []);
       expect(f.events.filter((event) => event.type === "message")).toHaveLength(count ? 1 : 0);
@@ -1430,14 +1424,49 @@ it("records a timed-out search and still sends the message", async () => {
   expect(f.events.at(-1)?.type).toBe("done");
 });
 
-it("carries passage keys into a session continued from history", async () => {
+it("retrieves passages again in a session continued from history", async () => {
   const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
   f.knowledge.search.mockResolvedValue([{ file: "guide.md", text: "Previously used", score: 1 }]);
   const { sessionId } = await f.send(); await f.spawned(); knowledgeReply(f); await f.done();
   const result = await f.runner.send(null, { agentId: f.agent.id, text: "Continue", continueFrom: sessionId }, f.emit);
   if (!("sessionId" in result)) throw new Error("Unsupported fixture agent");
-  await f.spawned(2); knowledgeReply(f); await f.done(2);
+  await f.spawned(2);
+  expect((await f.sessions.get(result.sessionId)).knowledgeKeys ?? []).toEqual([]);
+  expect((f.children[1].stdin as PassThrough).read()?.toString()).toContain("Previously used");
+  knowledgeReply(f); await f.done(2);
   const trace = await f.sessions.trace(result.sessionId);
-  expect(trace?.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "knowledge", alreadyInConversation: 1, passages: [] })]));
+  expect(trace?.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "knowledge", passages: [{ source: "guide.md", snippet: "Previously used" }] })]));
   expect((await f.sessions.get(result.sessionId)).knowledgeKeys).toEqual((await f.sessions.get(sessionId)).knowledgeKeys);
+});
+
+it.each(["claude", "codex", "gemini"] as const)("%s retries knowledge after a failed turn", async (backend) => {
+  const f = await fixture(backend); f.agent.knowledgeBase = { folder: root };
+  f.knowledge.search.mockResolvedValue([{ file: "a.txt", text: "Retry passage", score: 1 }]);
+  const { sessionId } = await f.send(); await f.spawned();
+  if (backend === "claude") f.line({ type: "result", subtype: "error", is_error: true, session_id: "thread" });
+  else if (backend === "codex") f.line({ type: "turn.failed" });
+  else f.line({ type: "result", status: "error" });
+  await f.done(); expect((await f.sessions.get(sessionId)).knowledgeKeys ?? []).toEqual([]);
+  await f.send(sessionId); await f.spawned(2);
+  expect((f.children[1].stdin as PassThrough).read()?.toString()).toContain("Retry passage");
+  knowledgeReply(f); await f.done(2);
+  expect((await f.sessions.get(sessionId)).knowledgeKeys).toHaveLength(1);
+});
+
+it("does not record knowledge when a turn is stopped", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: root };
+  f.knowledge.search.mockResolvedValue([{ file: "a.txt", text: "Stopped passage", score: 1 }]);
+  const { sessionId } = await f.send(); await f.spawned(); f.runner.stopAll(); await f.done();
+  expect((await f.sessions.get(sessionId)).knowledgeKeys ?? []).toEqual([]);
+});
+
+it("does not record knowledge when the provider gives no resumable session", async () => {
+  const f = await fixture("codex"); f.agent.knowledgeBase = { folder: root };
+  f.knowledge.search.mockResolvedValue([{ file: "a.txt", text: "Unresumable passage", score: 1 }]);
+  const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } }); f.line({ type: "turn.completed" });
+  await f.done(); expect((await f.sessions.get(sessionId)).knowledgeKeys ?? []).toEqual([]);
+  await f.send(sessionId); await f.spawned(2);
+  expect((f.children[1].stdin as PassThrough).read()?.toString()).toContain("Unresumable passage");
+  knowledgeReply(f); await f.done(2);
 });
