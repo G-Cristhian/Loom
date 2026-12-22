@@ -21,7 +21,16 @@ const systemSettingsObject = {
     "GEMINI_SYSTEM_MD", "DEBUG", "DEBUG_MODE"] },
 };
 const systemSettings = json(systemSettingsObject);
-const gradingSettings = json({ ...systemSettingsObject, tools: { core: [], exclude: [...systemSettingsObject.tools.exclude, ...systemSettingsObject.tools.core] } });
+// Keep in sync with Gemini CLI's ALL_BUILTIN_TOOL_NAMES, including older names.
+const gradingExcludedTools = [
+  "glob", "grep_search", "search_file_content", "list_directory", "read_file", "read_many_files",
+  "run_shell_command", "write_file", "replace", "google_web_search", "web_fetch", "save_memory",
+  "write_todos", "get_internal_docs", "activate_skill", "ask_user", "enter_plan_mode", "exit_plan_mode",
+  "update_topic", "complete_task", "invoke_agent", "read_mcp_resource", "list_mcp_resources",
+  "tracker_create_task", "tracker_update_task", "tracker_get_task", "tracker_list_tasks",
+  "tracker_add_dependency", "tracker_visualize",
+];
+const gradingSettings = json({ ...systemSettingsObject, tools: { core: [], exclude: gradingExcludedTools } });
 
 export interface GeminiCli {
   detected(): string | undefined;
