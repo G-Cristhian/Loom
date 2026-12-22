@@ -27,6 +27,8 @@ function project(value: unknown, shape: unknown): unknown {
 }
 function portableAgent(value: unknown): unknown {
   const draft = record(project(value, createAgentDraft()));
+  const rawAgent = record(value);
+  if (Object.hasOwn(rawAgent, "guardrails")) draft.guardrails = rawAgent.guardrails;
   if (Object.hasOwn(draft, "backend")) draft.backend = pick(draft.backend, ["id", "model", "authMethod"]);
   const tools = record(draft.tools);
   if (Array.isArray(tools.custom)) tools.custom = tools.custom.map((value) => {

@@ -23,6 +23,7 @@ export function registerSettingsHandlers(ipcMain: Pick<IpcMain, "handle">, conte
   const { settings } = options;
   const handle = storageHandler(ipcMain, contents);
   handle("settings:get", 0, () => settings.get());
+  handle("settings:setGuardrails", 1, (rules) => settings.setGuardrails(rules));
   handle("settings:setTheme", 1, (theme) => settings.setTheme(theme));
   handle("settings:chooseCliPath", 1, async (input) => {
     const backend = cliBackend(input);

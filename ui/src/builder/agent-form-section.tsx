@@ -1,3 +1,4 @@
+import { RuleEditor } from "../guardrails/rule-editor";
 import type { ComponentType } from "react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../../src/strings";
@@ -19,7 +20,7 @@ const connections: Record<CliBackendId, ComponentType> = {
   gemini: GeminiConnection,
 };
 
-export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools"] as const;
+export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools", "guardrails"] as const;
 export type EditSection = typeof EDIT_SECTIONS[number];
 
 export function AgentFormSection({ id, form }: { id: EditSection; form: AgentForm }) {
@@ -81,6 +82,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
           onChange={(event) => patch("memory", { seed: event.target.value })} />
       </Field>
     </>;
+    case "guardrails": return <RuleEditor rules={draft.guardrails ?? []} onChange={(guardrails) => setDraft((current) => ({ ...current, guardrails }))} />;
     case "tools": return <ToolsEditor tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />;
   }
 }

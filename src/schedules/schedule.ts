@@ -1,3 +1,4 @@
+import type { GuardrailSummary } from "../guardrails/guardrails.js";
 import { MAX_TEMPLATE_NAME, MAX_TEMPLATE_TEXT } from "../templates/template.js";
 
 export const MAX_SCHEDULE_NAME = MAX_TEMPLATE_NAME;
@@ -28,7 +29,8 @@ export type RunNowResult = { ok: true } | { ok: false; reason: "notFound" | "alr
 export type SkipNextResult = { ok: true; slot: string } | { ok: false; reason: "notFound" | "disabled" | "noUpcomingSlot" | "alreadySkipped" | "slotChanged" | "notRunning" };
 export interface ScheduleStatus { running: boolean; nextRun?: string; skippedRun?: string; watchError?: string }
 export interface ScheduleRun {
-  id: string; startedAt: string; finishedAt?: string; status: "ran" | "skipped" | "failed";
+  id: string; startedAt: string; finishedAt?: string; status: "ran" | "skipped" | "failed" | "held";
   prompt: string; sessionId?: string; response?: string; error?: string; reason?: string;
+  guardrail?: GuardrailSummary;
   file?: string; trigger?: "manual"; outputError?: string; webhookError?: string;
 }

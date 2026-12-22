@@ -1,3 +1,4 @@
+import { GuardrailNote } from "../guardrails/guardrail-note";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ScheduleRun } from "../../../src/schedules/schedule.js";
 import { pathName } from "../../../src/schedules/watch-pattern.js";
@@ -10,6 +11,7 @@ import { listScheduleRuns, onScheduleRunsChanged } from "../lib/schedule-store";
 const text = S.schedules.history;
 const RUN_PREVIEW_MAX_LENGTH = 160;
 const statuses = {
+  held: { label: text.status.held, className: "text-amber-700 dark:text-amber-400", field: "response", heading: text.response },
   ran: { label: text.status.ran, className: "text-green-700 dark:text-green-400", field: "response", heading: text.response },
   skipped: { label: text.status.skipped, className: "text-amber-700 dark:text-amber-400", field: "reason", heading: text.reason },
   failed: { label: text.status.failed, className: "text-destructive", field: "error", heading: text.error },
@@ -69,6 +71,7 @@ export function RunHistory({ id }: { id: string }) {
         const status = statuses[run.status];
         return <RunHistoryRow key={run.id} startedAt={run.startedAt} contentClassName="form profile-disclosure-content" summary={<>
           <Badge className={status.className}>{status.label}</Badge>
+          {run.guardrail && !run.guardrail.held && <Badge>{S.guardrails.flaggedStatus}</Badge>}
           {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
           {run.file && <span className="break-all" title={run.file}>{pathName(run.file)}</span>}
           <span className="schedule-run-preview">{preview}</span>
@@ -77,6 +80,7 @@ export function RunHistory({ id }: { id: string }) {
         </>}>
           {run.outputError && <div><h3>{text.outputError}</h3><Hint>{run.outputError}</Hint></div>}
           {run.webhookError && <div><h3>{text.webhookError()}</h3><Hint>{run.webhookError}</Hint></div>}
+          {run.guardrail && <GuardrailNote guardrail={run.guardrail} />}
           {run.sessionId && <a href={sessionPath(run.sessionId)}>{text.openSession}</a>}
           <div><h3>{text.prompt}</h3><pre>{run.prompt}</pre></div>
           <div><h3>{status.heading}</h3><pre>{run[status.field]}</pre></div>

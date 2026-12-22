@@ -1,3 +1,4 @@
+import type { GuardrailSummary } from "../guardrails/guardrails.js";
 import { MAX_SCHEDULE_NAME, MAX_SCHEDULE_PROMPT } from "../schedules/schedule.js";
 
 export const MAX_WORKFLOW_NAME = MAX_SCHEDULE_NAME;
@@ -30,18 +31,19 @@ export interface WorkflowRunStep {
   prompt: string;
   pauseForReview?: true;
   parallel?: true;
-  status: "pending" | "running" | "done" | "failed" | "cancelled" | "skipped";
+  status: "pending" | "running" | "done" | "failed" | "cancelled" | "skipped" | "held";
   route?: "match" | "noMatch";
   condition?: WorkflowCondition;
   sessionId?: string;
   response?: string;
+  guardrail?: GuardrailSummary;
   error?: string;
 }
 export interface WorkflowRun {
   id: string;
   startedAt: string;
   finishedAt?: string;
-  status: "running" | "paused" | "done" | "failed" | "stopped";
+  status: "running" | "paused" | "done" | "failed" | "stopped" | "held";
   steps: WorkflowRunStep[];
 }
 export type WorkflowRunFailure = { ok: false; reason: "notFound" | "alreadyRunning" | "limit" | "notRunning" | "notPaused" };

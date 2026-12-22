@@ -1,3 +1,4 @@
+import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
 import { join } from "node:path";
 import { SafeDirectory, json } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
@@ -27,6 +28,12 @@ export class SettingsFileStore extends SafeDirectory {
 
   get(): Promise<SavedSettings> {
     return this.queued(async () => ({ ...this.saved, ...(this.failed ? { loadFailed: true as const } : {}) }));
+  }
+
+  async setGuardrails(rules: unknown): Promise<SavedSettings> {
+    this.assertWritable();
+    if (!validGuardrailRules(rules)) throw new StorageError("invalid", undefined, "invalid", guardrailRulesError(rules));
+    return this.write({ guardrails: structuredClone(rules) });
   }
 
   async setTheme(theme: unknown): Promise<SavedSettings> {

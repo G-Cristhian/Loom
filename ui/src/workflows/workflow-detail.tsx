@@ -1,3 +1,4 @@
+import { GuardrailNote } from "../guardrails/guardrail-note";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SavedWorkflow, WorkflowInput, WorkflowRun } from "../../../src/workflows/workflow.js";
 import { S } from "../../../src/strings.js";
@@ -31,8 +32,10 @@ function RunSteps({ run, resources, reviewControls }: { run: WorkflowRun; resour
         <div className="button-row"><strong>{text.step(index + 1)}</strong>
           <span>{resources.agents.find((agent) => agent.id === step.agentId)?.identity.name
             ?? (resources.agentsLoading ? S.schedules.agentLoading : resources.agentsError ? S.schedules.agentUnknown : text.missingAgent(step.agentId))}</span>
+          {step.guardrail && !step.guardrail.held && <Badge>{S.guardrails.flaggedStatus}</Badge>}
           <Badge className={step.status === "failed" ? "text-destructive" : undefined}>{text.status[step.status]}</Badge>
         </div>
+        {step.guardrail && <GuardrailNote guardrail={step.guardrail} />}
         {step.condition && <ConditionLabel condition={step.condition} index={index} stepIds={run.steps.map((item) => item.stepId)} />}
         {step.route && <Hint>{step.route === "match" ? text.condition.matched : text.condition.notMatched}</Hint>}
         {step.error && <p className="error">{step.error}</p>}
@@ -135,7 +138,8 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       {runError && <Hint error>{runError}</Hint>}
       <p role="status" aria-label={text.progress} aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
       {latest && <ProfileCard title={text.latestRun}>
-        {(paused || latest.status === "stopped") && <Badge>{text.status[latest.status]}</Badge>}
+        {(paused || latest.status === "stopped" || latest.status === "held") && <Badge>{text.status[latest.status]}</Badge>}
+        {latest.status === "held" && <a href="#/review">{S.guardrails.openReview}</a>}
         <RunSteps run={latest} resources={resources} reviewControls={<div className="button-row">
           <Button type="button" disabled={reviewing} onClick={() => { void review(true); }}>{text.continue}</Button>
           <Button type="button" variant="outline" disabled={reviewing} onClick={() => { void review(false); }}>{text.stop}</Button>

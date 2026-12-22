@@ -6,10 +6,10 @@ export type StorageErrorField = "trigger.folder" | "trigger.pattern" | "output.f
   | `steps.${number}.${"parallel" | "pauseForReview"}`
   | `steps.${number}.condition` | `steps.${number}.condition.${"pattern" | "onMatch" | "onNoMatch"}`;
 export class StorageError extends Error {
-  constructor(public readonly code: StorageErrorCode, public readonly field?: StorageErrorField, message: string = code) {
+  constructor(public readonly code: StorageErrorCode, public readonly field?: StorageErrorField, message: string = code, public readonly userMessage?: string) {
     super(message);
     this.name = "StorageError";
   }
 }
 
-export type StorageResult<T> = { ok: true; value: T } | { ok: false; code: StorageErrorCode; field?: StorageErrorField };
+export type StorageResult<T> = { ok: true; value: T } | { ok: false; code: StorageErrorCode; field?: StorageErrorField; message?: string };

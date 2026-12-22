@@ -1,3 +1,4 @@
+import type { GuardrailsBridge } from "./guardrails/bridge.js";
 import type { WorkflowBridge } from "./workflows/bridge.js";
 import type { TemplateBridge } from "./templates/bridge.js";
 import type { ProfileBridge } from "./profile/bridge.js";
@@ -14,4 +15,4 @@ import type { EditorBridge } from "./projects/editor.js";
 import type { GeminiBridge } from "./gemini-bridge.js";
 import type { LinksBridge } from "./links-bridge.js";
 
-export interface LoomBridge { share: SessionShareBridge; links: LinksBridge; workflows: WorkflowBridge; schedules: ScheduleBridge; editor: EditorBridge; profile: ProfileBridge; templates: TemplateBridge; contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge; gemini: GeminiBridge }
+export interface LoomBridge { guardrails: GuardrailsBridge; share: SessionShareBridge; links: LinksBridge; workflows: WorkflowBridge; schedules: ScheduleBridge; editor: EditorBridge; profile: ProfileBridge; templates: TemplateBridge; contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge; gemini: GeminiBridge }

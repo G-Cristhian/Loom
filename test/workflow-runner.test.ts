@@ -22,7 +22,7 @@ afterEach(async () => {
   vi.useRealTimers(); vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true });
   for (const runs of producedRuns.splice(0)) for (const run of runs) expect(normalizeWorkflowRun(run)).toEqual(run);
 });
-function fixture() {
+function fixture(held?: Parameters<typeof createWorkflowRunner>[0]["held"]) {
   const saved: SavedWorkflow = { ...workflowInput({ steps: [
     workflowStep({ prompt: "Start {{output}} and {{output}}" }),
     workflowStep({ id: "two", prompt: "{{output}} then {{output}}" }),
@@ -46,7 +46,7 @@ function fixture() {
   const agents = { get: vi.fn(async () => savedAgent()) };
   const projects = { get: vi.fn(async () => ({ id: "app", name: "App", type: "code" as const, localPath: root, additionalContext: "", contextFiles: [], agents: [], createdAt: workflowDate })) };
   const onRunChanged = vi.fn(); const onSessionEvent = vi.fn();
-  const engine = createWorkflowRunner({ workflows, runner: { send }, agents, projects, now: () => Date.now(), onRunChanged, onSessionEvent }); engines.push(engine);
+  const engine = createWorkflowRunner({ workflows, runner: { send }, agents, projects, held, now: () => Date.now(), onRunChanged, onSessionEvent }); engines.push(engine);
   const latest = () => writes.at(-1)!;
   const waitSend = async (count: number) => { await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(count), { interval: 1 }); };
   const waitEnd = async () => { await vi.waitFor(() => expect(engine.isRunning(saved.id)).toBe(false), { interval: 1 }); };
@@ -742,4 +742,16 @@ it("records an aborted setup that throws failed as cancelled without a session i
   ] });
   expect(f.latest().steps[0].sessionId).toBeUndefined();
   expect(f.latest().steps.some((step) => step.status === "running" || step.response !== undefined)).toBe(false);
+});
+
+
+it("stops at a held step without passing its reply to the next step", async () => {
+  const held = { add: vi.fn(async (input: import("../src/guardrails/held-store.js").HeldInput) => ({ ...input, id: "hold-one", deliveries: {} })) };
+  const f = fixture(held); await f.engine.run(f.saved.id); await f.waitSend(1);
+  f.callbacks[0]({ type: "done", sessionId: "session-1", message: { id: "reply", role: "agent", text: "private", createdAt: workflowDate, guardrail: { rules: ["Secret"], held: true } } });
+  await f.waitEnd();
+  expect(f.send).toHaveBeenCalledTimes(1);
+  expect(f.latest()).toMatchObject({ status: "held", steps: [{ status: "held", sessionId: "session-1" }, { status: "cancelled" }, { status: "cancelled" }] });
+  expect(f.latest().steps[0].response).toBeUndefined();
+  expect(held.add).toHaveBeenCalledWith(expect.objectContaining({ source: f.saved.name, response: "private", rules: ["Secret"] }));
 });

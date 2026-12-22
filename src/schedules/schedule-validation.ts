@@ -1,3 +1,4 @@
+import { normalizeGuardrailSummary } from "../guardrails/guardrails.js";
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, onlyKeys, slugId } from "../text-validation.js";
 import { MAX_REPLY_TEXT, sessionId, sessionText } from "../sessions/session.js";
@@ -86,11 +87,11 @@ export function normalizeSavedSchedule(input: unknown): Schedule {
 }
 export function normalizeScheduleRun(input: unknown): ScheduleRun {
   const raw = object(input);
-  onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason", "sessionId", "trigger", "outputError", "webhookError", "file"]);
+  onlyKeys(raw, ["id", "startedAt", "finishedAt", "status", "prompt", "response", "error", "reason", "sessionId", "trigger", "outputError", "webhookError", "file", "guardrail"]);
   if (raw.file !== undefined && !validWatchPath(raw.file)) throw new StorageError("invalid");
   if (raw.trigger !== undefined && raw.trigger !== "manual") throw new StorageError("invalid");
-  if (raw.status !== "ran" && raw.status !== "skipped" && raw.status !== "failed") throw new StorageError("invalid");
-  const requiredKey = { ran: "response", failed: "error", skipped: "reason" }[raw.status];
+  if (raw.status !== "ran" && raw.status !== "skipped" && raw.status !== "failed" && raw.status !== "held") throw new StorageError("invalid");
+  const requiredKey = { ran: "response", held: "response", failed: "error", skipped: "reason" }[raw.status];
   const optionalText = (key: "response" | "error" | "reason") => {
     if (raw[key] === undefined && key !== requiredKey) return {};
     if (key === "response") {
@@ -100,7 +101,9 @@ export function normalizeScheduleRun(input: unknown): ScheduleRun {
     }
     return { [key]: fieldText(raw[key], { kind: "multiline", required: key === requiredKey, maxLength: MAX_SCHEDULE_PROMPT }) };
   };
+  const guardrail = raw.guardrail === undefined ? undefined : normalizeGuardrailSummary(raw.guardrail);
   return {
+    ...(guardrail ? { guardrail } : {}),
     id: scheduleId(raw.id), startedAt: normalizeCreatedAt(raw.startedAt),
     ...(raw.finishedAt === undefined ? {} : { finishedAt: normalizeCreatedAt(raw.finishedAt) }),
     ...(raw.sessionId === undefined ? {} : { sessionId: sessionId(raw.sessionId) }),

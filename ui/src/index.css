@@ -764,3 +764,6 @@ input:focus-visible {
 .trace-step summary::-webkit-details-marker { display: none; }
 .trace-step[open] .trace-chevron { transform: rotate(90deg); }
 .trace-chevron { flex-shrink: 0; }
+
+.rail-icon { position: relative; display: inline-flex; }
+.rail-count { position: absolute; top: -7px; right: -10px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 9999px; background: var(--primary); color: var(--primary-foreground); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }

@@ -27,7 +27,7 @@ function sessionMessageParts(session: Session) {
   return session.messages.map((message) => {
     if (message.role === "tool") return { role: message.role, text: text.tool(message.tool.name.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "), message.tool.status) };
     if (message.role === "notice") return { role: message.role, text: message.text };
-    return { role: message.role, heading: message.role === "user" ? text.you : session.agentName + (message.failed ? text.failed : ""), text: message.text };
+    return { role: message.role, heading: message.role === "user" ? text.you : session.agentName + (message.failed ? text.failed : ""), text: message.role === "agent" && message.guardrail?.held ? S.guardrails.held(message.guardrail.rules.join(", ")) : message.text };
   });
 }
 

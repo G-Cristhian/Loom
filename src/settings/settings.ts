@@ -1,8 +1,9 @@
+import { validGuardrailRules, type GuardrailRule } from "../guardrails/guardrails.js";
 import { hasControlCharacters } from "../text-validation.js";
 
 export type Theme = "auto" | "light" | "dark";
 export type CliBackend = "claude" | "codex" | "gemini";
-export interface SavedSettings { theme?: Theme; claudePath?: string; codexPath?: string; geminiPath?: string; loadFailed?: true }
+export interface SavedSettings { guardrails?: GuardrailRule[]; theme?: Theme; claudePath?: string; codexPath?: string; geminiPath?: string; loadFailed?: true }
 export interface CliPathInfo { override?: string; overrideValid?: boolean; detected?: string }
 export interface SettingsInfo {
   version: string; dataFolder: string; platform: string;
@@ -15,6 +16,7 @@ export const validPathString = (value: unknown): value is string =>
 export function normalizeSettings(raw: unknown): SavedSettings {
   const value = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   return {
+    ...(validGuardrailRules(value.guardrails) ? { guardrails: value.guardrails } : {}),
     ...(isTheme(value.theme) ? { theme: value.theme } : {}),
     ...(validPathString(value.claudePath) && value.claudePath ? { claudePath: value.claudePath } : {}),
     ...(validPathString(value.codexPath) && value.codexPath ? { codexPath: value.codexPath } : {}),

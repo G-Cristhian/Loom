@@ -1,3 +1,4 @@
+import { traceStepLabel } from "../../../src/sessions/session-trace";
 import { useEffect, useState } from "react";
 import { Bot, Search, Wrench, ChevronRight } from "lucide-react";
 import { S } from "../../../src/strings";
@@ -24,7 +25,7 @@ export function TraceTimeline({ trace }: { trace: SessionTrace | null }) {
     {trace.truncated && <p>{t.truncated}</p>}
     <div className="trace-steps">{trace.steps.map((step, index) => {
       const Icon = step.kind === "model" ? Bot : step.kind === "tool" ? Wrench : Search;
-      const label = step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : t.knowledge;
+      const label = traceStepLabel(step);
       return <details className="trace-step" key={index}><summary><ChevronRight className="trace-chevron" size={18} aria-hidden="true" /><Icon size={18} aria-hidden="true" /><strong>{label}</strong><span>{duration(step)}</span><span>{tokens(step)}</span></summary>
         <div className="trace-content"><p>{t.started}: {new Date(step.startedAt).toLocaleString()}{step.endedAt && <> · {t.finishedAt}: {new Date(step.endedAt).toLocaleString()}</>}</p>
           {step.kind === "tool" && <><Detail label={t.input} value={step.input} /><Detail label={t.output} value={step.output} /></>}

@@ -1,3 +1,6 @@
+import { HeldStore } from "../src/guardrails/held-store.js";
+import { registerGuardrailHandlers } from "../src/guardrails/guardrails-ipc.js";
+import type { WebContents } from "electron";
 import type { KnowledgeBaseEvent, KnowledgeBaseStatus } from "../src/agents/knowledge-index.js";
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import type { AgentMemory, MemoryUpdateResult } from "../src/agents/agent-memory.js";
@@ -93,13 +96,16 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const geminiFake = geminiFixture(() => settingsStore.loadFailed ? null : settingsStore.current.geminiPath, keychain);
   const sessionStore = new SessionFileStore(root);
   await sessionStore.initialize();
+  const heldListeners = new Set<() => void>();
+  const held = new HeldStore(root, sessionStore, () => heldListeners.forEach((callback) => callback())); await held.initialize();
   const sessionSpawn = sessionSpawnFixture();
   const sessionRunner = createSessionRunner({ agents: store, projects: projectStore, sessions: sessionStore,
-    claudeCli: claudeFake.cli, codexCli: codexFake.cli, geminiCli: geminiFake.cli, workspace: await sessionStore.ensureWorkspace(), spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
-  const { invoke, external, contents, dialog } = ipcFixture({ links: true, gemini: geminiFake.key, profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, schedules: scheduleStore, workflows: workflowStore, claude: claudeFake.cli, codex: codexFake.cli,
+    claudeCli: claudeFake.cli, codexCli: codexFake.cli, geminiCli: geminiFake.cli, workspace: await sessionStore.ensureWorkspace(), settings: settingsStore, spawn: sessionSpawn.start, kill: vi.fn<typeof process.kill>(() => true) });
+  const { invoke, external, contents, dialog, ipcMain } = ipcFixture({ links: true, gemini: geminiFake.key, profile: { profile: profileStore, root }, store, templates: templateStore, projects: projectStore, teams: teamStore, schedules: scheduleStore, workflows: workflowStore, claude: claudeFake.cli, codex: codexFake.cli,
     transfer: { agents: store, schedules: scheduleStore, workflows: workflowStore, root },
     sessions: sessionStore, sessionRunner, settings: { settings: settingsStore,
       root, version: "0.1.0", platform: process.platform, claude: claudeFake.cli, codex: codexFake.cli, gemini: geminiFake.cli } });
+  registerGuardrailHandlers(ipcMain, contents as unknown as WebContents, store, held, async () => undefined);
   const knowledgeListeners = new Set<(event: KnowledgeBaseEvent) => void>();
   const emitKnowledgeBaseChanged = (event: KnowledgeBaseEvent) => knowledgeListeners.forEach((callback) => callback(event));
   const listeners = new Set<(event: SessionEvent) => void>();
@@ -125,6 +131,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   } satisfies ProfileBridge;
   const settings = {
     get: vi.fn(() => invoke<SavedSettings>("settings:get")),
+    setGuardrails: vi.fn((rules: import("../src/guardrails/guardrails.js").GuardrailRule[]) => invoke<SavedSettings>("settings:setGuardrails", rules)),
     setTheme: vi.fn((theme: Theme) => invoke<SavedSettings>("settings:setTheme", theme)),
     chooseCliPath: vi.fn((backend: CliBackend) => invoke<SavedSettings>("settings:chooseCliPath", backend)),
     resetCliPath: vi.fn((backend: CliBackend) => invoke<SavedSettings>("settings:resetCliPath", backend)),
@@ -267,9 +274,17 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     write: vi.fn((id: string, path: string, content: string, version: string, force = false) => invoke<EditorWrite>("editor:write", id, path, content, version, force)),
   } satisfies EditorBridge;
   const links = { open: vi.fn((url: string) => invoke<void>("links:open", url)) };
-  window.loom = { share, links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
+  const guardrails = {
+    onHeldChanged: vi.fn((callback: () => void) => { heldListeners.add(callback); return () => { heldListeners.delete(callback); }; }),
+    validateRegex: vi.fn((pattern: string) => invoke<string | undefined>("guardrails:validateRegex", pattern)),
+    saveAgentRules: vi.fn((id: string, rules: import("../src/guardrails/guardrails.js").GuardrailRule[]) => invoke<import("../src/agents/agent.js").SavedAgent>("guardrails:saveAgentRules", id, rules)),
+    listHeld: vi.fn(() => invoke<import("../src/guardrails/held-store.js").HeldItem[]>("guardrails:listHeld")),
+    approve: vi.fn((id: string) => invoke<{ ok: true } | { ok: false; error: string }>("guardrails:approve", id)),
+    discard: vi.fn((id: string) => invoke<void>("guardrails:discard", id)),
+  };
+  window.loom = { guardrails, share, links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
   await loadTheme();
-  return { ...bridge, emitKnowledgeBaseChanged, share, emitShareChanged, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
+  return { ...bridge, guardrails, held, emitKnowledgeBaseChanged, share, emitShareChanged, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }
 
 export function section(name: keyof typeof S.builder.sections) {

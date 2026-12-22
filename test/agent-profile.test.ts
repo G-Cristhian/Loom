@@ -187,7 +187,7 @@ it("loads saved values into every section of the single-page edit form, with an 
   expect(location.hash).toBe("#/agents/ada/edit");
   expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
     S.builder.sections.identity, S.builder.sections.backend, S.builder.sections.harness,
-    S.builder.sections.skills, S.builder.sections.memory, S.builder.sections.tools,
+    S.builder.sections.skills, S.builder.sections.memory, S.builder.sections.tools, S.builder.sections.guardrails,
   ]);
   expect(main().queryByRole("tablist")).toBeNull();
   expect(main().queryByRole("heading", { name: S.builder.sections.preview })).toBeNull();

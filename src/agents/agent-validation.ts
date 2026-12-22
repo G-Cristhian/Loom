@@ -1,3 +1,4 @@
+import { validGuardrailRules } from "../guardrails/guardrails.js";
 import { versionEqual as sameShape } from "./agent-versions.js";
 export { versionEqual as sameShape } from "./agent-versions.js";
 import { hasControlCharacters, nameSlug, validSlugId } from "../text-validation.js";
@@ -38,6 +39,7 @@ export function recoverAgent(value: unknown): Agent | null {
   const terminal = record(tools.terminal);
   return {
     ...draft,
+    ...(validGuardrailRules(saved.guardrails) ? { guardrails: saved.guardrails } : {}),
     ...(saved.imported === true ? { imported: true as const } : {}),
     id: saved.id,
     hasApiKey: saved.hasApiKey === true,

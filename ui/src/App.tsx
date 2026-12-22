@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Calendar, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
+import { BookOpen, Calendar, ShieldCheck, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Badge } from "./components/ui/badge";
+import { ReviewPage } from "./guardrails/review-page";
+import { useHeldItems } from "./guardrails/use-held-items";
 import { NewAgent } from "./new-agent";
 import { AgentEdit } from "./agent-edit";
 import { AgentProfile } from "./agent-profile";
@@ -60,6 +62,7 @@ const sections = [
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
   { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
+  { route: "#/review", label: S.guardrails.review, icon: ShieldCheck },
   { route: "#/schedules", label: S.nav.schedules, icon: Calendar },
   { route: "#/workflows", label: S.nav.workflows, icon: Workflow },
   { route: "#/usage", label: S.nav.usage, icon: ChartColumn },
@@ -84,6 +87,7 @@ function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: 
 
 export function App() {
   const router = useHashRouter();
+  const { items: heldItems, loading: heldLoading, error: heldError, reload: reloadHeld } = useHeldItems();
   const [profile, setProfile] = useState<SavedProfile>();
   useEffect(() => {
     let canceled = false;
@@ -211,7 +215,9 @@ export function App() {
   let content: ReactNode;
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
-  if (router.route === "#/settings") {
+  if (router.route === "#/review") {
+    content = <ReviewPage items={heldItems} loading={heldLoading} error={heldError} reload={reloadHeld} />;
+  } else if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
   } else if (router.route === "#/profile") {
     content = <ProfilePage profile={profile} agents={agents} projects={projects} resourcesUnavailable={loading || projectLoading || loadError || projectLoadError}
@@ -330,8 +336,10 @@ export function App() {
           <nav className="main-nav">
             {sections.map(({ route, label, icon: Icon }) => (
               <Button key={route} asChild variant="ghost" size="sm">
-                <a href={route} title={label} aria-current={isCurrent(route) ? "page" : undefined}>
-                  <Icon aria-hidden="true" />
+                <a href={route} title={label} aria-label={route === "#/review" && heldItems.length ? `${label} ${heldItems.length}` : label} aria-current={isCurrent(route) ? "page" : undefined}>
+                  <span className="rail-icon"><Icon aria-hidden="true" />
+                    {route === "#/review" && heldItems.length > 0 && <span className="rail-count">{heldItems.length}</span>}
+                  </span>
                   <span>{label}</span>
                 </a>
               </Button>
