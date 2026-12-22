@@ -243,6 +243,7 @@ it.each([false, true])("uses the normal session runner and files with fake CLI p
       for (const [index, step] of run.steps.entries()) {
         const session = await sessions.get(step.sessionId!);
         expect(session.title).toContain(`step ${index + 1} of 3`);
+        expect(await sessions.trace(step.sessionId!)).toMatchObject({ sessionId: step.sessionId, end: { reason: "finished" }, steps: expect.arrayContaining([expect.objectContaining({ kind: "model" })]) });
         expect(session.messages.map((message) => message.text)).toEqual([index ? `Review Reply ${index}` : "Review ", `Reply ${index + 1}`]);
       }
     }

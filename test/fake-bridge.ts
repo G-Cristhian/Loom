@@ -154,6 +154,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     list: vi.fn(() => invoke<SessionSummary[]>("sessions:list")),
     search: vi.fn((query: string) => invoke<SessionSearchResponse>("sessions:search", query)),
     get: vi.fn((id: string) => invoke<Session>("sessions:get", id)),
+    trace: vi.fn<SessionBridge["trace"]>(async () => ({ ok: true, value: null })),
     export: vi.fn<SessionBridge["export"]>(async () => ({ ok: true, value: { canceled: true } })),
     setTags: vi.fn((id: string, tags: string[]) => invoke<Session>("sessions:setTags", id, tags)),
     attachment: vi.fn((id: string, file: string) => invoke<string>("sessions:attachment", id, file)),

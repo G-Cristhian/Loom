@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { normalizeTrace, type SessionTrace } from "./sessions/session-trace.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { missing, SafeDirectory } from "./safe-directory.js";
@@ -136,6 +137,36 @@ export class SessionFileStore extends SafeDirectory {
     const saved = await this.readJson(join(this.directory, id, "session.json"), normalizeSession);
     if (saved.id !== id) throw new StorageError("invalid");
     return saved;
+  }
+  trace(id: unknown): Promise<SessionTrace | null> {
+    const safeId = sessionId(id);
+    return this.queued(async () => {
+      try {
+        const path = join(this.directory, safeId, "trace.json");
+        const info = await this.stat(path);
+        if (!info?.isFile() || info.size > 20 * 1024 * 1024) return null;
+        const trace = await this.readJson(path, normalizeTrace);
+        return trace.sessionId === safeId ? trace : null;
+      } catch { return null; }
+    });
+  }
+  writeTrace(id: unknown, trace: SessionTrace): Promise<void> {
+    const safeId = sessionId(id);
+    return this.queued(async () => {
+      normalizeTrace(trace);
+      if (trace.sessionId !== safeId) throw new StorageError("invalid");
+      const folder = join(this.directory, safeId);
+      if (!(await this.stat(folder))?.isDirectory()) throw new StorageError("storage");
+      const path = join(folder, "trace.json");
+      const existing = await this.stat(path);
+      if (existing && !existing.isFile()) throw new StorageError("storage");
+      const temporary = join(this.directory, `.tmp-${randomUUID()}`);
+      try {
+        const file = await fs.open(temporary, "wx", 0o600);
+        try { await file.writeFile(JSON.stringify(trace), "utf8"); } finally { await file.close(); }
+        await fs.rename(temporary, path);
+      } finally { await fs.rm(temporary, { force: true }); }
+    });
   }
   create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();

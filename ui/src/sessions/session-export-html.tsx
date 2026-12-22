@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { sessionExportParts, sessionShareParts, SESSION_SHARE_CSP } from "../../../src/sessions/session-export";
+import { S } from "../../../src/strings";
+import type { SessionTrace } from "../../../src/sessions/session-trace";
 import type { Session } from "../../../src/sessions/session";
 import { MarkdownReply } from "./markdown-reply";
 
@@ -37,7 +39,7 @@ function documentHtml(title: string, body: ReactNode, csp = "default-src 'none';
   </head><body>{body}</body></html>);
 }
 
-export function sessionHtml(session: Session, now: Date): string {
+export function sessionHtml(session: Session, now: Date, trace?: SessionTrace | null): string {
   const parts = sessionExportParts(session, now);
   return documentHtml(parts.title, <><h1>{parts.title}</h1>
     <div className="metadata">{parts.metadata.map(({ label, value }) => <p key={label}><strong>{label}:</strong> {value}</p>)}</div>
@@ -47,6 +49,7 @@ export function sessionHtml(session: Session, now: Date): string {
       : <section key={index}><h2>{message.heading}</h2>
         {message.role === "agent" ? <MarkdownReply text={message.text} /> : <p className="plain">{message.text}</p>}
       </section>)}
+    {trace && <section><h2>{S.sessions.trace.label}</h2><pre>{JSON.stringify(trace, null, 2)}</pre></section>}
   </>);
 }
 

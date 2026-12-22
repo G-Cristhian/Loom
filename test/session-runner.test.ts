@@ -1278,3 +1278,35 @@ it.each([2, 3])("preserves the reply slot when a first-turn retry has %i message
   expect(sessionAtLimit(session)).toBe(true);
   expect(session.messages.filter((message) => message.role === "notice")).toHaveLength(slots - 2);
 });
+it("records model usage, retrieval, and a finished trace", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
+  f.knowledge.search.mockResolvedValue([{ file: "guide.md", text: "A useful passage", score: 0.8 }]);
+  const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "result", subtype: "success", is_error: false, result: "Done", session_id: "thread", usage: { input_tokens: 12, output_tokens: 5 } });
+  await f.done();
+  const trace = await f.sessions.trace(sessionId);
+  expect(trace?.end).toEqual({ reason: "finished" });
+  expect(trace?.steps).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: "knowledge", query: "Hello", status: "returned", passages: [{ source: "guide.md", snippet: "A useful passage" }] }),
+    expect.objectContaining({ kind: "model", tokensIn: 12, tokensOut: 5, durationMs: expect.any(Number) }),
+  ]));
+});
+it("records cancellation and failed turns", async () => {
+  const f = await fixture(); const controller = new AbortController();
+  const sent = await f.runner.send(null, { agentId: f.agent.id, text: "Hello" }, f.emit, { signal: controller.signal });
+  if (!("sessionId" in sent)) throw new Error("No session");
+  await f.spawned(); controller.abort(); await f.done();
+  expect((await f.sessions.trace(sent.sessionId))?.end).toEqual({ reason: "cancelled" });
+  const second = await f.send(); await f.spawned(2); f.line({ type: "result", subtype: "error", is_error: true }); await f.done(2);
+  expect((await f.sessions.trace(second.sessionId))?.end).toEqual({ reason: "error", message: S.sessions.errors.failed });
+});
+
+it("records native provider tool input and output with redaction", async () => {
+  const f = await fixture(); const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Read", input: { api_key: "private key" } }] } });
+  f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "Bearer secret-value" }] } });
+  f.result(); await f.done();
+  const step = (await f.sessions.trace(sessionId))?.steps.find((item) => item.kind === "tool");
+  expect(step).toMatchObject({ kind: "tool", name: "Read", durationMs: expect.any(Number) });
+  expect(JSON.stringify(step)).not.toContain("private key"); expect(JSON.stringify(step)).not.toContain("secret-value");
+});

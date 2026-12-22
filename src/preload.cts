@@ -187,6 +187,7 @@ const bridge: LoomBridge = {
     list: () => ipcRenderer.invoke("sessions:list"),
     search: (query) => ipcRenderer.invoke("sessions:search", query),
     get: (id) => ipcRenderer.invoke("sessions:get", id),
+    trace: (id) => ipcRenderer.invoke("sessions:trace", id),
     export: (input) => ipcRenderer.invoke("sessions:export", input),
     setTags: (id, tags) => ipcRenderer.invoke("sessions:setTags", id, tags),
     attachment: (id, file) => ipcRenderer.invoke("sessions:attachment", id, file),

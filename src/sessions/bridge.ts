@@ -1,3 +1,4 @@
+import type { SessionTrace } from "./session-trace.js";
 import type { StorageResult } from "../storage-result.js";
 import type { SessionShareRequest, SessionShareResult, SessionShareStatus } from "./session-share.js";
 import type { SessionExportRequest, SessionExportResult } from "./session-export.js";
@@ -16,6 +17,7 @@ export interface SessionBridge {
   clear(): Promise<StorageResult<void>>;
   list(): Promise<StorageResult<SessionSummary[]>>;
   search(query: string): Promise<StorageResult<SessionSearchResponse>>;
+  trace(id: string): Promise<StorageResult<SessionTrace | null>>;
   get(id: string): Promise<StorageResult<Session>>;
   export(input: SessionExportRequest): Promise<StorageResult<SessionExportResult>>;
   updateMemory(id: string): Promise<StorageResult<MemoryUpdateResult>>;

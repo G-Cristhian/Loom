@@ -16,8 +16,9 @@ export function SessionExportControl({ session, disabled }: { session: Session; 
     pending.current = true; setBusy(true); setStatus("");
     try {
       const now = new Date();
-      const content = format === "md" ? sessionMarkdown(session, now)
-        : (await import("./session-export-html")).sessionHtml(session, now);
+      const trace = window.loom.sessions.trace ? await request(() => window.loom.sessions.trace(session.id)) : null;
+      const content = format === "md" ? sessionMarkdown(session, now, trace)
+        : (await import("./session-export-html")).sessionHtml(session, now, trace);
       if (new Blob([content]).size > MAX_EXPORT_BYTES) { setStatus(S.sessions.export.tooLarge); return; }
       const result = await request(() => window.loom.sessions.export({ format, sessionId: session.id, content }));
       if (!result.canceled) setStatus(S.sessions.export.success);
