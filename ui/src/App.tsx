@@ -322,52 +322,55 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <header className="app-topbar">
-        <span className="wordmark">{S.app.name}</span>
-        <div className="topbar-actions">
-          <Button asChild variant="ghost" size="icon-sm">
-            <a href="#/settings" aria-label={S.nav.settings} title={S.nav.settings}
-              aria-current={router.route === "#/settings" || router.route.startsWith("#/settings/") ? "page" : undefined}>
-              <Settings size={18} className="size-[18px]" aria-hidden="true" />
-            </a>
-          </Button>
-          <TopbarAvatar name={profile?.displayName} active={router.route === "#/profile"} />
-        </div>
-      </header>
       <aside className="app-sidebar">
-        <nav className="main-nav">
-          {sections.map(({ route, label, icon: Icon }) => (
-            <Button key={route} asChild variant="ghost" size="sm">
-              <a href={route} aria-current={router.route === route || router.route.startsWith(route + "/") ? "page" : undefined}>
-                <Icon aria-hidden="true" />
-                <span>{label}</span>
+        <div className="app-rail">
+          <span className="wordmark">{S.app.name}</span>
+          <nav className="main-nav">
+            {sections.map(({ route, label, icon: Icon }) => (
+              <Button key={route} asChild variant="ghost" size="sm">
+                <a href={route} title={label} aria-current={router.route === route || router.route.startsWith(route + "/") ? "page" : undefined}>
+                  <Icon aria-hidden="true" />
+                  <span>{label}</span>
+                </a>
+              </Button>
+            ))}
+          </nav>
+          <div className="rail-actions">
+            <Button asChild variant="ghost" size="sm">
+              <a href="#/settings" aria-label={S.nav.settings} title={S.nav.settings}
+                aria-current={router.route === "#/settings" || router.route.startsWith("#/settings/") ? "page" : undefined}>
+                <Settings aria-hidden="true" />
+                <span>{S.nav.settings}</span>
               </a>
             </Button>
-          ))}
-        </nav>
-        {agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
-          <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
-          <ul className="library-list">
-            {agents.map((agent) => <li key={agent.id}>
-              <LibraryLink href={agentPath(agent.id)} active={activeAgent?.id === agent.id}>
-                <Card className="library-card">
-                  <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
-                  <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
-                  <Badge>{modelLabel(agent.backend)}</Badge>
-                  {agent.imported && <Badge>{S.transfer.imported}</Badge>}
-                </Card>
-              </LibraryLink>
-            </li>)}
-          </ul>
-        </section>}
-        {projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
-          <h2 id="sidebar-projects-title">{S.nav.projects}</h2>
-          <TypedItemList items={projects} href={projectPath} activeId={activeProject?.id} />
-        </section>}
-        {teams.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-teams-title">
-          <h2 id="sidebar-teams-title">{S.nav.teams}</h2>
-          <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
-        </section>}
+            <TopbarAvatar name={profile?.displayName} active={router.route === "#/profile"} />
+          </div>
+        </div>
+        {(agents.length > 0 || projects.length > 0 || teams.length > 0) && <div className="sidebar-lists">
+          {agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
+            <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
+            <ul className="library-list">
+              {agents.map((agent) => <li key={agent.id}>
+                <LibraryLink href={agentPath(agent.id)} active={activeAgent?.id === agent.id}>
+                  <Card className="library-card">
+                    <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
+                    <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
+                    <Badge>{modelLabel(agent.backend)}</Badge>
+                    {agent.imported && <Badge>{S.transfer.imported}</Badge>}
+                  </Card>
+                </LibraryLink>
+              </li>)}
+            </ul>
+          </section>}
+          {projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
+            <h2 id="sidebar-projects-title">{S.nav.projects}</h2>
+            <TypedItemList items={projects} href={projectPath} activeId={activeProject?.id} />
+          </section>}
+          {teams.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-teams-title">
+            <h2 id="sidebar-teams-title">{S.nav.teams}</h2>
+            <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
+          </section>}
+        </div>}
       </aside>
       <main className={`page-content${sessionRoute || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
         <SessionShareBanner />

@@ -96,8 +96,8 @@ it("accepts a file anywhere on Agents, displays and clears the drag outline, and
   const f = await show(); const file = dropFile(JSON.stringify(transferFile().file));
   fireEvent.dragEnter(document.body, { dataTransfer: file.dataTransfer });
   expect(main().getByText(text.dropHint).parentElement?.className).toContain("outline-dashed");
-  fireEvent.dragEnter(screen.getByRole("banner"), { dataTransfer: file.dataTransfer });
-  fireEvent.dragLeave(screen.getByRole("banner"), { dataTransfer: file.dataTransfer });
+  fireEvent.dragEnter(screen.getByRole("complementary"), { dataTransfer: file.dataTransfer });
+  fireEvent.dragLeave(screen.getByRole("complementary"), { dataTransfer: file.dataTransfer });
   expect(main().getByText(text.dropHint)).toBeTruthy();
   expect(fireEvent.dragOver(document.body, { dataTransfer: file.dataTransfer })).toBe(false);
   fireEvent.drop(document.body, { dataTransfer: file.dataTransfer });
