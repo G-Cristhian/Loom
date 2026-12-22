@@ -1,3 +1,4 @@
+import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
 import { parseKnowledgeIndex, type KnowledgeIndex } from "./agents/knowledge-index.js";
 import { KNOWLEDGE_DIMENSIONS, knowledgeVectorMetadata, parseKnowledgeVectorMetadata, type KnowledgeVectors } from "./agents/knowledge-vectors.js";
 import { S } from "./strings.js";
@@ -41,9 +42,9 @@ function createdAt(identity: unknown): string {
 function needsReview(metadata: unknown): boolean {
   return metadata === null || typeof metadata !== "object" || Array.isArray(metadata) || record(metadata).imported === true;
 }
-type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported">;
+type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported" | "guardrails">;
 function agentMetadata(agent: AgentMetadata): string {
-  return json({ contextFiles: agent.contextFiles, ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
+  return json({ contextFiles: agent.contextFiles, ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
     ...(agent.imported ? { imported: true } : {}) });
 }
 
@@ -222,7 +223,7 @@ export class AgentFileStore extends SafeDirectory {
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
       createdAt: createdAt(identity), hasApiKey: keyReference(backend),
-      imported: needsReview(metadata),
+      imported: needsReview(metadata), guardrails: record(metadata).guardrails,
     });
     if (!agent) return null;
     let updatedAt = agent.createdAt;
@@ -336,9 +337,18 @@ export class AgentFileStore extends SafeDirectory {
     // Context paths are owned by the main-process picker, including on updates.
     const { contextFiles: _ignored, imported: _imported, knowledgeBase: _knowledgeBase, ...editable } = object(rawInput);
     const input: unknown = editable;
-    if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid");
+    if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid", undefined, "invalid", guardrailRulesError(record(input).guardrails));
     const importedPaths = transfer ? validateContextFiles(transfer.contextFiles) : undefined;
     return this.queued(() => this.saveQueued(input, apiKey, transfer ? { contextFiles: importedPaths!, imported: true } : undefined));
+  }
+
+  updateGuardrails(id: unknown, rules: unknown): Promise<SavedAgent> {
+    if (!validSlugId(id) || !validGuardrailRules(rules)) throw new StorageError("invalid", undefined, "invalid", guardrailRulesError(rules));
+    return this.queued(async () => {
+      const current = await this.readAgent(id);
+      if (!current || current.imported) throw new StorageError("invalid");
+      return this.saveQueued({ ...agentDraft(current), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey, guardrails: structuredClone(rules) });
+    });
   }
 
   // Restore calls this within the same queue, avoiding nested queued() calls.

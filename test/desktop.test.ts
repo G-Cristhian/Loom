@@ -145,12 +145,13 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(S.app.name).toBe(manifest.productName);
   expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
   expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
-  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "scheduler.json", "schedules", "session-workspace", "sessions", "teams", "templates", "workflows"]);
+  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "held", "projects", "scheduler.json", "schedules", "session-workspace", "sessions", "teams", "templates", "workflows"]);
   expect(await fs.readdir(join(root, "Loom", "projects"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "teams"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "schedules"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "templates"))).toEqual([]);
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
+    "guardrails:validateRegex", "guardrails:saveAgentRules", "guardrails:listHeld", "guardrails:approve", "guardrails:discard",
     "agents:versions", "agents:version", "agents:restore", "agents:list", "agents:save", "agents:delete", "agents:readMemory", "agents:saveMemory", "agents:addContextFiles", "agents:removeContextFile",
     "agents:chooseKnowledgeBase", "agents:removeKnowledgeBase", "agents:knowledgeBaseFiles", "agents:knowledgeBaseStatus", "agents:checkKnowledgeBase", "agents:reindexKnowledgeBase", "agents:export", "agents:pickImport", "agents:previewImport", "agents:import", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete", "projects:addContextFiles", "projects:removeContextFile", "editor:list", "editor:read", "editor:write", "contextFiles:status",
     "templates:list", "templates:save", "templates:delete",
@@ -164,7 +165,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:trace", "sessions:attachment", "sessions:updateMemory", "sessions:send", "sessions:setTags", "sessions:export",
     "share:start", "share:stop", "share:status",
     "links:open",
-    "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
+    "settings:get", "settings:setGuardrails", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   const openLink = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "links:open")![1];
@@ -411,8 +412,8 @@ it.each(["before-quit", "SIGINT", "SIGTERM"] as const)("exits immediately on %s 
   expect(scheduler.stop).toHaveBeenCalledOnce();
 });
 
-function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status" | "scheduleChanged" | "idle"> {
-  return { idle: vi.fn(async () => {}), scheduleChanged: vi.fn(async () => {}), runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
+function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status" | "scheduleChanged" | "idle" | "deliverHeld"> {
+  return { deliverHeld: vi.fn(async () => undefined), idle: vi.fn(async () => {}), scheduleChanged: vi.fn(async () => {}), runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
 }
 
 it.each([false, true])("notification clicks restore the window and route to history, deleted: %s", async (deleted) => {

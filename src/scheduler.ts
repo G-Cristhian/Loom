@@ -1,3 +1,4 @@
+import type { HeldStore, HeldItem, DeliveryKind } from "./guardrails/held-store.js";
 import { randomUUID } from "node:crypto";
 import type { AgentFileStore } from "./agent-files.js";
 import type { ProjectFileStore } from "./project-files.js";
@@ -22,6 +23,7 @@ export function createScheduler(options: {
   runner: Pick<ReturnType<typeof createSessionRunner>, "send">;
   agents: Pick<AgentFileStore, "get">; projects: Pick<ProjectFileStore, "get">;
   state: Pick<SchedulerStateStore, "get" | "set">;
+  held?: Pick<HeldStore, "add">;
   appendOutput?: (schedule: SavedSchedule, reply: ScheduleReply) => Promise<void>;
   notify?: (notification: ScheduleNotification) => void;
   fetch?: typeof fetch;
@@ -201,6 +203,34 @@ export function createScheduler(options: {
     await skipped(schedule, slots.first!, reasons.missed(slots.count, slots.capped, cause,
       scheduleDateTime(slots.first!), scheduleDateTime(slots.capped ? through : slots.last!)));
   }
+  async function deliver(item: HeldItem, kind: DeliveryKind, approval = false): Promise<string | undefined> {
+    const schedule = item.schedule;
+    if (!schedule) return undefined;
+    const reply = { finishedAt: item.createdAt, response: item.response };
+    if (kind === "file") {
+      try {
+        if (stopped || !options.appendOutput) throw new Error();
+        if (approval) {
+          const project = schedule.projectId ? await options.projects.get(schedule.projectId) : undefined;
+          if (!item.projectPath || project?.localPath !== item.projectPath) throw new Error();
+        }
+        await options.appendOutput(schedule, reply);
+      } catch { return S.schedules.output.writeError(schedule.output?.file ?? ""); }
+    } else if (kind === "webhook") {
+      // A held item must not be sent to a destination edited after its run.
+      if (approval) {
+        const current = await options.schedules.get(schedule.id);
+        if (!current || current.createdAt !== schedule.createdAt || current.updatedAt !== schedule.updatedAt) return S.schedules.webhook.missing;
+      }
+      try { return await sendScheduleWebhook(schedule, reply, {
+        agents: options.agents, schedules: options.schedules, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,
+      }); } catch { return S.schedules.webhook.network; }
+    } else {
+      try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody({ status: "ran", response: item.response }) }); }
+      catch { return S.guardrails.deliveryUnknown; }
+    }
+    return undefined;
+  }
   async function fire(schedule: SavedSchedule, at: number, manual = false, file?: string) {
     if (!running) return;
     if (active.has(schedule.id)) { await skipped(schedule, at, reasons.stillRunning); return; }
@@ -218,6 +248,7 @@ export function createScheduler(options: {
       return true;
     }
     let sessionId: string | undefined;
+    let guardrail: ScheduleRun["guardrail"];
     let sending = true;
     let outcome: Pick<ScheduleRun, "status" | "error" | "reason" | "response" | "outputError"> | undefined;
     let ended = false;
@@ -233,25 +264,32 @@ export function createScheduler(options: {
       if (stopped && result.status === "failed") result = { status: "failed", error: reasons.closedDuringRun };
       try {
         const finishedAt = new Date(now()).toISOString();
-        if (result.status === "ran" && schedule.output?.file) {
-          try {
-            if (stopped || !options.appendOutput) throw new Error();
-            await options.appendOutput(schedule, { finishedAt, response: result.response! });
-          } catch { result = { ...result, outputError }; }
-        }
-        if (!stopped && schedule.output?.notify && result.status !== "skipped") {
-          try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody(result) }); }
-          catch { /* Notification failures must not change the saved run. */ }
-        }
+        const heldItem: HeldItem = { id: run.id, agentId: schedule.agentId, agentName: "", source: schedule.name,
+          createdAt: finishedAt, response: result.response ?? "", rules: guardrail?.rules ?? [], schedule: { ...schedule, prompt: run.prompt }, deliveries: {},
+          ...(sessionId ? { sessionId } : {}) };
         let webhookError: string | undefined;
-        if (result.status === "ran" && schedule.output?.webhook) {
+        if (result.status === "ran" && guardrail?.held) {
           try {
-            webhookError = await sendScheduleWebhook({ ...schedule, prompt: run.prompt }, { finishedAt, response: result.response! }, {
-              agents: options.agents, schedules: options.schedules, fetch: options.fetch, signal: webhookStop.signal, setTimer, clearTimer,
-            });
-          } catch { webhookError = S.schedules.webhook.network; }
+            if (!options.held) throw new Error();
+            const agent = await options.agents.get(schedule.agentId);
+            const project = schedule.projectId ? await options.projects.get(schedule.projectId) : undefined;
+            await options.held.add({ ...heldItem, agentName: agent?.identity.name ?? schedule.agentId,
+              ...(project?.localPath ? { projectPath: project.localPath } : {}) });
+            result = { ...result, status: "held" };
+          } catch { result = { status: "failed", error: S.guardrails.holdError }; }
+        } else {
+          if (result.status === "ran" && schedule.output?.file) {
+            const error = await deliver(heldItem, "file");
+            if (error) result = { ...result, outputError: error };
+          }
+          if (!stopped && schedule.output?.notify && result.status !== "skipped") {
+            // Notifications for failed runs preserve their existing error text.
+            if (result.status === "ran") await deliver(heldItem, "notification");
+            else try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody(result) }); } catch { /* Optional notification. */ }
+          }
+          if (result.status === "ran" && schedule.output?.webhook) webhookError = await deliver(heldItem, "webhook");
         }
-        await write(schedule, { ...run, ...result, finishedAt, ...(sessionId ? { sessionId } : {}), ...(webhookError ? { webhookError } : {}) });
+        await write(schedule, { ...run, ...result, finishedAt, ...(sessionId ? { sessionId } : {}), ...(webhookError ? { webhookError } : {}), ...(guardrail ? { guardrail } : {}) });
       } finally { release(); }
     };
     try {
@@ -293,6 +331,7 @@ export function createScheduler(options: {
       const result = await options.runner.send(null, { agentId: schedule.agentId, projectId: schedule.projectId, text: run.prompt }, (event) => {
         try { options.onSessionEvent?.(event); } catch { /* A renderer failure must not lose the run result. */ }
         if (event.type === "done") {
+          if (event.message.role === "agent") guardrail = event.message.guardrail;
           outcome = { status: "ran", response: event.message.text.slice(0, MAX_REPLY_TEXT) };
         } else if (event.type === "error") {
           outcome = { status: "failed", error: event.code === "busy" ? reasons.failed : reasons[event.code] };
@@ -361,6 +400,7 @@ export function createScheduler(options: {
     timer = setTimer(() => { arm(); void runTick(); }, MINUTE - (now() % MINUTE) + 250);
   }
   return {
+    deliverHeld: (item: HeldItem, kind: DeliveryKind) => deliver(item, kind, true),
     async scheduleChanged(id: string) {
       if (!running) return;
       await serialized(async () => {

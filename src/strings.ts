@@ -33,6 +33,17 @@ const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(u
 
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  guardrails: {
+    holdError: "The output could not be saved for review.",
+    deliveryUnknown: "Delivery could not be confirmed. Check the destination before trying again.",
+    regexLength: "Enter a pattern of 1 to 128 characters.",
+    regexBackreference: "Backreferences are not supported.",
+    regexGroups: "Groups and alternatives are not supported.",
+    regexRepetition: "Use at most one repetition in a pattern.",
+    regexRepetitionLimit: "Use a repetition of at most 100.",
+    regexInvalid: "Enter a valid regular expression.",
+    redacted: "[redacted]",
+  },
   agents: {
     versions: {
       title: "Version history", count: (count: number) => `Version history (${count})`,
@@ -168,7 +179,7 @@ export const S = {
       resource: (reason: string, id: string) => `${reason} (${id}).`,
     },
     sessionTitle: (name: string, step: number, count: number, date: string) => `${name}, step ${step} of ${count}, ${date}`,
-    status: { pending: "Pending", running: "Running", paused: "Paused for review", done: "Done", failed: "Failed", stopped: "Stopped (manual)", cancelled: "Cancelled", skipped: "Skipped" },
+    status: { held: "Held for review", pending: "Pending", running: "Running", paused: "Paused for review", done: "Done", failed: "Failed", stopped: "Stopped (manual)", cancelled: "Cancelled", skipped: "Skipped" },
     pausedAnnouncement: (step: number) => `Workflow paused for review after step ${step}.`,
     continuedAnnouncement: "Workflow continued.", stoppedAnnouncement: "Workflow stopped.",
     announcement: (step: number, status: string) => `Step ${step}: ${status}.`,
@@ -336,7 +347,7 @@ export const S = {
       title: "Run history", count: (count: number) => `Run history (${count})`, prompt: "Prompt", response: "Response",
       reason: "Skip reason", error: "Error", empty: "No runs yet. This schedule hasn't fired, or was just created.",
       loading: "Loading run history...", loadError: "Run history could not be loaded.",
-      status: { ran: "Ran", skipped: "Skipped", failed: "Failed" },
+      status: { held: "Held for review", ran: "Ran", skipped: "Skipped", failed: "Failed" },
       justNow: "Just now", minutesAgo: (count: number) => `${count} ${count === 1 ? "minute" : "minutes"} ago`,
       hoursAgo: (count: number) => `${count} ${count === 1 ? "hour" : "hours"} ago`,
       daysAgo: (count: number) => `${count} ${count === 1 ? "day" : "days"} ago`,
@@ -458,6 +469,7 @@ export const S = {
   sessions: {
     trace: {
       label: "Trace", conversation: "Conversation", empty: "No trace for this session. Traces are recorded for sessions run after this update.",
+      guardrail: "Output check", guardrailOutcomes: { flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },
       model: "Model turn", tool: "Tool used", toolLimit: "Tool call limit", timeLimit: "Time limit", messageLimit: "Session message limit", knowledge: "Searched knowledge base", duration: "Duration", tokens: "Tokens", steps: "Steps",
       ended: "Ended", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
       statuses: { returned: "Search complete", skipped: "Skipped", timedOut: "Timed out" },

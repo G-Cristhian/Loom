@@ -1,4 +1,5 @@
 import { S } from "../strings.js";
+import type { GuardrailRule } from "../guardrails/guardrails.js";
 import type { CustomTool } from "../tools/custom-tool.js";
 import type { KnowledgeBase } from "./knowledge-base.js";
 export type { CustomTool } from "../tools/custom-tool.js";
@@ -7,6 +8,7 @@ import { BACKENDS, backendFor, type AgentColor, type BackendId, type HarnessBloc
 export type Harness = Record<HarnessBlock, string>;
 
 export interface Agent {
+  guardrails?: GuardrailRule[];
   imported?: true;
   id: string;
   identity: { name: string; role: string; color: AgentColor };
@@ -40,7 +42,7 @@ export interface SavedAgent extends Agent {
 
 export function agentDraft(agent: AgentDraft): AgentDraft {
   const { identity, backend, harness, skills, memory, tools } = agent;
-  return { identity, backend, harness, skills, memory, tools };
+  return { identity, backend, harness, skills, memory, tools, ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }) };
 }
 
 export function createAgentDraft(): AgentDraft {

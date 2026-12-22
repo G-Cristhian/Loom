@@ -39,6 +39,13 @@ function validKnowledgeEvent(value: unknown): value is import("./agents/knowledg
     && typeof e.updatedAt === "string" && Number.isFinite(Date.parse(e.updatedAt)) && typeof e.truncated === "boolean";
 }
 const bridge: LoomBridge = {
+  guardrails: {
+    validateRegex: (pattern) => ipcRenderer.invoke("guardrails:validateRegex", pattern),
+    saveAgentRules: (id, rules) => ipcRenderer.invoke("guardrails:saveAgentRules", id, rules),
+    listHeld: () => ipcRenderer.invoke("guardrails:listHeld"),
+    approve: (id) => ipcRenderer.invoke("guardrails:approve", id),
+    discard: (id) => ipcRenderer.invoke("guardrails:discard", id),
+  },
   links: { open: (url) => ipcRenderer.invoke("links:open", url) },
   editor: {
     list: (id, dir) => ipcRenderer.invoke("editor:list", id, dir),
@@ -53,6 +60,7 @@ const bridge: LoomBridge = {
   },
   settings: {
     get: () => ipcRenderer.invoke("settings:get"),
+    setGuardrails: (rules) => ipcRenderer.invoke("settings:setGuardrails", rules),
     setTheme: (theme) => ipcRenderer.invoke("settings:setTheme", theme),
     chooseCliPath: (backend) => ipcRenderer.invoke("settings:chooseCliPath", backend),
     resetCliPath: (backend) => ipcRenderer.invoke("settings:resetCliPath", backend),

@@ -30,7 +30,7 @@ export interface WorkflowRunStep {
   prompt: string;
   pauseForReview?: true;
   parallel?: true;
-  status: "pending" | "running" | "done" | "failed" | "cancelled" | "skipped";
+  status: "pending" | "running" | "done" | "failed" | "cancelled" | "skipped" | "held";
   route?: "match" | "noMatch";
   condition?: WorkflowCondition;
   sessionId?: string;
@@ -41,7 +41,7 @@ export interface WorkflowRun {
   id: string;
   startedAt: string;
   finishedAt?: string;
-  status: "running" | "paused" | "done" | "failed" | "stopped";
+  status: "running" | "paused" | "done" | "failed" | "stopped" | "held";
   steps: WorkflowRunStep[];
 }
 export type WorkflowRunFailure = { ok: false; reason: "notFound" | "alreadyRunning" | "limit" | "notRunning" | "notPaused" };

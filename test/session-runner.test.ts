@@ -1360,3 +1360,15 @@ it("coalesces step updates and flushes on turn completion", async () => {
   expect(writes).toHaveBeenCalledTimes(1);
   expect((await f.sessions.trace(sessionId))?.steps.filter((step) => step.kind === "tool")).toHaveLength(20);
 });
+
+
+it.each(["flag", "hold"] as const)("records %s checks on saved replies, events and traces without streaming the unchecked reply", async (action) => {
+  const f = await fixture();
+  f.agent.guardrails = [{ id: "private", name: "Private phrase", type: "phrase", pattern: "sensitive", action, enabled: true }];
+  const { sessionId } = await f.send(); await f.spawned();
+  f.delta("sensitive"); f.result("sensitive output"); await f.done();
+  expect(f.events.some((event) => event.type === "delta")).toBe(false);
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { text: "sensitive output", guardrail: { rules: ["Private phrase"], held: action === "hold" } } });
+  expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ guardrail: { rules: ["Private phrase"], held: action === "hold" } });
+  expect((await f.sessions.trace(sessionId))?.steps).toContainEqual(expect.objectContaining({ kind: "guardrail", rules: ["Private phrase"], action, outcome: action === "hold" ? "held" : "flagged" }));
+});

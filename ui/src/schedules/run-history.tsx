@@ -10,6 +10,7 @@ import { listScheduleRuns, onScheduleRunsChanged } from "../lib/schedule-store";
 const text = S.schedules.history;
 const RUN_PREVIEW_MAX_LENGTH = 160;
 const statuses = {
+  held: { label: text.status.held, className: "text-amber-700 dark:text-amber-400", field: "response", heading: text.response },
   ran: { label: text.status.ran, className: "text-green-700 dark:text-green-400", field: "response", heading: text.response },
   skipped: { label: text.status.skipped, className: "text-amber-700 dark:text-amber-400", field: "reason", heading: text.reason },
   failed: { label: text.status.failed, className: "text-destructive", field: "error", heading: text.error },

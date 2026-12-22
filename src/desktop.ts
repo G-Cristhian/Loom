@@ -5,6 +5,8 @@ import { createWorkflowRunner } from "./workflow-runner.js";
 import { WorkflowFileStore } from "./workflow-files.js";
 import { registerWorkflowHandlers } from "./workflow-ipc.js";
 import { createScheduleOutput } from "./schedule-output.js";
+import { HeldStore } from "./guardrails/held-store.js";
+import { registerGuardrailHandlers } from "./guardrails/guardrails-ipc.js";
 import { createScheduler } from "./scheduler.js";
 import { SchedulerStateStore } from "./scheduler-state.js";
 import { TemplateFileStore } from "./template-files.js";
@@ -93,6 +95,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const schedules = new ScheduleFileStore(root, { projects, keychain });
     const sessions = new SessionFileStore(root);
     const state = new SchedulerStateStore(root);
+    const held = new HeldStore(root, sessions);
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
     };
@@ -100,10 +103,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const knowledge = new KnowledgeJobs(store, embedder, (event) => send("agents:knowledgeBaseChanged", event));
     const search = new KnowledgeSearch(store, embedder, { check: (id) => knowledge.check(id) });
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
-      workspace: await sessions.ensureWorkspace(),
+      workspace: await sessions.ensureWorkspace(), settings,
       knowledge: search });
     const share = createSessionShareServer({ onChanged: (status) => send("share:changed", status) });
-    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
+    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state, held,
       appendOutput: createScheduleOutput(root, projects),
       notify: ({ scheduleId, title, body }) => {
         if (!Notification.isSupported()) return;
@@ -126,7 +129,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       onRunsChanged: (id) => send("schedules:runsChanged", id),
       onStatusChanged: (id) => send("schedules:statusChanged", id),
     });
-    const workflowRunner = createWorkflowRunner({ workflows, runner: sessionRunner, agents: store, projects,
+    const workflowRunner = createWorkflowRunner({ workflows, runner: sessionRunner, agents: store, projects, held,
       onRunChanged: (change) => send("workflows:run-changed", change),
       onSessionEvent: (event) => send("sessions:event", event),
     });
@@ -151,7 +154,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       const quit = () => { clearInterval(idleTimer); clearTimeout(timer); readyToQuit = true; app.quit(); };
       void Promise.race([stopped, timeout]).then(quit, quit);
     });
-    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), workflows.initialize(), schedules.initialize(), sessions.initialize(), state.initialize()]);
+    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), workflows.initialize(), schedules.initialize(), sessions.initialize(), state.initialize(), held.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -169,6 +172,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       },
     });
     const page = new URL("./ui/index.html", import.meta.url);
+    registerGuardrailHandlers(ipcMain, window.webContents, store, held, scheduler.deliverHeld);
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog }, knowledge);
     registerAgentTransferHandlers(ipcMain, window.webContents, { agents: store, schedules, workflows, root, window, dialog });
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });

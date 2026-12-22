@@ -3,6 +3,7 @@ import { S } from "../strings.js";
 export type TraceEnd = { reason: "finished" | "cancelled" | "unknown" } | { reason: "error"; message: string } | { reason: "limit"; limit: string };
 type Timed = { startedAt: string; endedAt?: string; durationMs?: number; tokensIn?: number; tokensOut?: number };
 export type TraceStep =
+  | (Timed & { kind: "guardrail"; rules: string[]; action: "flag" | "hold"; outcome: "flagged" | "held" | "approved" | "discarded" })
   | (Timed & { kind: "model" })
   | (Timed & { kind: "tool"; name: string; input: string; output: string })
   | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut" });
@@ -51,6 +52,9 @@ export function normalizeTrace(value: unknown): SessionTrace {
       if (!["returned", "skipped", "timedOut"].includes(step.status)) fail();
       if (!Array.isArray(step.passages)) fail();
       if (!step.passages.every((p) => p && typeof p.source === "string" && typeof p.snippet === "string")) fail();
+    } else if (step.kind === "guardrail") {
+      if (!Array.isArray(step.rules) || !step.rules.length || step.rules.length > 200 || !step.rules.every((name) => typeof name === "string" && name.length <= 4096)) fail();
+      if (!["flag", "hold"].includes(step.action) || !["flagged", "held", "approved", "discarded"].includes(step.outcome)) fail();
     } else if (step.kind !== "model") fail();
   }
   return trace;
@@ -72,5 +76,5 @@ export function traceExportLines(trace: SessionTrace): string[] {
   const t = S.sessions.trace, summary = traceSummary(trace);
   return [`${t.duration}: ${t.milliseconds(summary.durationMs)} · ${t.tokens}: ${summary.tokens?.toLocaleString() ?? "—"} · ${t.steps}: ${summary.steps} · ${t.ended}: ${traceEndText(summary.end)}`,
     ...(trace.truncated ? [t.truncated] : []),
-    ...trace.steps.map((step) => `${step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : t.knowledge} · ${step.durationMs === undefined ? "—" : t.milliseconds(step.durationMs)} · ${step.tokensIn === undefined || step.tokensOut === undefined ? "—" : t.tokenCount(step.tokensIn + step.tokensOut)}`)];
+    ...trace.steps.map((step) => `${step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${step.rules.join(", ")} (${t.guardrailOutcomes[step.outcome]})` : t.knowledge} · ${step.durationMs === undefined ? "—" : t.milliseconds(step.durationMs)} · ${step.tokensIn === undefined || step.tokensOut === undefined ? "—" : t.tokenCount(step.tokensIn + step.tokensOut)}`)];
 }

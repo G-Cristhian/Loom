@@ -1,3 +1,4 @@
+import { checkOutput, effectiveRules, type GuardrailRule } from "./guardrails/guardrails.js";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { traceText, type SessionTrace, type TraceStep, type TraceEnd } from "./sessions/session-trace.js";
 import { randomUUID } from "node:crypto";
@@ -46,7 +47,7 @@ interface ToolChain {
   knowledge?: KnowledgeMatch[]; limit?: string;
 }
 interface Turn {
-  id: string; emit: Emit; text: string; ended: boolean;
+  id: string; emit: Emit; text: string; ended: boolean; rules?: GuardrailRule[];
   timer?: ReturnType<typeof setTimeout>; child?: SessionChild; adapter?: SessionAdapter;
   cliId?: string; savedCliId?: string;
   model?: string; usage?: SessionUsage;
@@ -103,6 +104,7 @@ export function createSessionRunner(options: {
   platform?: NodeJS.Platform; kill?: typeof process.kill;
   executeTool?: typeof executeTool;
   knowledgeBudgetMs?: number; traceFlushMs?: number;
+  settings?: { current: { guardrails?: GuardrailRule[] } };
   knowledge?: { search(agentId: string, prompt: string, signal?: AbortSignal): Promise<KnowledgeMatch[]>; check(agentId: string): unknown };
 }) {
   const start = options.spawn ?? spawn;
@@ -218,7 +220,7 @@ export function createSessionRunner(options: {
       if (!cliId) { end(turn, "failed"); return; }
       chain.session = { ...chain.session, cliSessionId: cliId };
       chain.lastFollowup = chain.count >= MAX_TOOL_CALLS;
-      const next: Turn = { id: turn.id, emit: turn.emit, text: "", ended: false, chain, trace: turn.trace, traceState: turn.traceState };
+      const next: Turn = { id: turn.id, emit: turn.emit, text: "", ended: false, chain, trace: turn.trace, traceState: turn.traceState, rules: turn.rules };
       active.set(turn.id, next);
       emit(next, { sessionId: turn.id, type: "started" });
       // The synchronous started callback can call stopAll, which finishes next.
@@ -276,7 +278,14 @@ export function createSessionRunner(options: {
       calls = parsed.calls;
       const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
       if (text.trim()) {
-        message = { id: randomUUID(), role: "agent", text, createdAt: new Date().toISOString(), ...(code ? { failed: true as const } : {}) };
+        const hits = checkOutput(text, turn.rules ?? []);
+        const held = hits.some((hit) => hit.action === "hold");
+        for (const hit of hits) {
+          const step = openStep(turn, { kind: "guardrail", startedAt: new Date().toISOString(), rules: [traceText(hit.ruleName)], action: hit.action, outcome: hit.action === "hold" ? "held" : "flagged" });
+          closeStep(turn, step);
+        }
+        message = { id: randomUUID(), role: "agent", text, createdAt: new Date().toISOString(), ...(code ? { failed: true as const } : {}),
+          ...(hits.length ? { guardrail: { rules: hits.map((hit) => hit.ruleName), held, ...(hits.some((hit) => hit.incomplete) ? { incomplete: true as const } : {}) } } : {}) };
         const saved = await options.sessions.appendMessage(turn.id, message, newId, usage);
         if (turn.chain) turn.chain.session = saved;
       } else {
@@ -289,7 +298,7 @@ export function createSessionRunner(options: {
     } catch { code = "failed"; if (turn.child) kill(turn.child); }
     if (turn.chain?.stopped) code = "failed";
     if (calls.length && turn.chain?.lastFollowup) turn.chain.limit = S.sessions.trace.toolLimit;
-    if (!code && calls.length && turn.chain && !turn.chain.lastFollowup) {
+    if (!code && calls.length && turn.chain && !turn.chain.lastFollowup && !(message?.role === "agent" && message.guardrail?.held)) {
       if (message) {
         turn.chain.lastMessage = message;
         emit(turn, { sessionId: turn.id, type: "message", message });
@@ -302,7 +311,7 @@ export function createSessionRunner(options: {
   function delta(turn: Turn, text: string, replace?: true) {
     const next = text.slice(0, replace ? MAX_REPLY_TEXT : MAX_REPLY_TEXT - turn.text.length);
     turn.text = replace ? next : turn.text + next;
-    if (turn.hidden) return;
+    if (turn.hidden || turn.rules?.some((rule) => rule.enabled)) return;
     if (!next && !replace) return;
     turn.pending = replace ? { text: next, replace } : { ...turn.pending, text: (turn.pending?.text ?? "") + next };
     turn.deltaTimer ??= setTimeout(() => flushDelta(turn), 50);
@@ -517,6 +526,7 @@ export function createSessionRunner(options: {
         }
         const agent = (await options.agents.list()).find((item) => item.id === request.agentId);
         if (!agent) throw new StorageError("invalid");
+        turn.rules = effectiveRules(agent, options.settings?.current ?? {});
         if (agent.imported) { cleanup(); release(turn); return { error: "importedReviewRequired" }; }
         if (request.images?.length && !supportsImages(agent.backend.id, agent.backend.model)) {
           throw new StorageError("imagesUnsupported");

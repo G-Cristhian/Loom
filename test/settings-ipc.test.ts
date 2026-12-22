@@ -16,8 +16,8 @@ async function fixture() {
     claude: { detected: vi.fn(() => "/fake/claude") }, codex: { detected: vi.fn(() => undefined) }, gemini: { detected: vi.fn(() => "/fake/gemini") } };
   return { ...options, ...ipcFixture({ settings: options }) };
 }
-const channels = ["settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases"];
-const args = (channel: string) => channel === "settings:setTheme" ? ["dark"] : channel.endsWith("CliPath") ? ["claude"] : [];
+const channels = ["settings:get", "settings:setGuardrails", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases"];
+const args = (channel: string) => channel === "settings:setGuardrails" ? [[]] : channel === "settings:setTheme" ? ["dark"] : channel.endsWith("CliPath") ? ["claude"] : [];
 
 it("registers only the new channels and returns settings, version, platform and CLI info", async () => {
   const f = await fixture();
@@ -97,4 +97,12 @@ it("opens only the fixed data folder and releases URL, sanitizing failures", asy
   expect(await f.invoke("settings:openDataFolder")).toEqual({ ok: false, code: "storage" });
   f.external.openExternal.mockRejectedValueOnce(new Error("private error"));
   expect(await f.invoke("settings:openReleases")).toEqual({ ok: false, code: "storage" });
+});
+
+
+it("returns a plain regex validation error on save", async () => {
+  const f = await fixture();
+  expect(await f.invoke("settings:setGuardrails", [{ id: "one", name: "Bad", type: "regex", pattern: "(a+)+", action: "hold", enabled: true }]))
+    .toEqual({ ok: false, code: "invalid", message: expect.any(String) });
+  expect((await f.settings.get()).guardrails).toBeUndefined();
 });
