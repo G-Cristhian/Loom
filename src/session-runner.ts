@@ -501,7 +501,7 @@ export function createSessionRunner(options: {
         if (turn.ended || stopped) return;
       }
       turn.knowledgeKeys = knowledgeMatches.map((item) => item.key);
-      if (turn.chain && !retained) turn.chain.knowledgeKeys = turn.knowledgeKeys;
+      if (turn.chain) turn.chain.knowledgeKeys = [...new Set([...(turn.chain.knowledgeKeys ?? []), ...turn.knowledgeKeys])];
       startTraceTurn(turn);
       const child = start(resolved.command, args, { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", "ignore"] });
       turn.child = child;

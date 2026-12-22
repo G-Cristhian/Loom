@@ -375,3 +375,23 @@ it.each(["claude", "codex", "gemini"] as const)("%s does not record knowledge wh
   f.finish("Failure", true); await f.done();
   expect((await f.sessions.get(id)).knowledgeKeys ?? []).toEqual([]);
 });
+
+it("records passages newly fitted on a tool follow-up", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: root };
+  const matches = [{ file: "high.txt", text: "Highest scoring chunk", score: 1 },
+    { file: "low.txt", text: "Lower scoring chunk", score: 0.5 }];
+  f.knowledge.search.mockResolvedValue(matches);
+  const base = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
+  const original = f.agent.harness.does;
+  f.agent.harness.does += "h".repeat(promptLimit("linux") - promptSize(knowledgeBlock(matches.slice(0, 1)) + base, "linux"));
+  const id = await f.send(); await f.waitSpawn();
+  const initial = f.input(0);
+  expect(initial).toContain("Highest scoring chunk");
+  expect(initial).not.toContain("Lower scoring chunk");
+  f.agent.harness.does = original;
+  f.finish(block()); await f.waitSpawn(2);
+  expect(f.input(1)).toContain("Lower scoring chunk");
+  expect(f.knowledge.search).toHaveBeenCalledOnce();
+  f.finish("Done"); await f.done();
+  expect((await f.sessions.get(id)).knowledgeKeys).toHaveLength(2);
+});

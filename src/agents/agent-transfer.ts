@@ -1,7 +1,7 @@
 import { validTestCases, type AgentTestCase } from "../agent-tests/agent-tests.js";
 import { resolve } from "node:path";
 import { inside } from "../project-path.js";
-import { agentDraft, createAgentDraft, type SavedAgent } from "./agent.js";
+import { agentDraft, createAgentDraft, DEFAULT_KNOWLEDGE_SEARCH, KNOWLEDGE_SEARCH_MODES, type SavedAgent } from "./agent.js";
 import { record, validAgentInput } from "./agent-validation.js";
 import { validateContextFiles } from "../context-files.js";
 import { normalizeSchedule } from "../schedules/schedule-validation.js";
@@ -120,7 +120,8 @@ export function parseImport(text: string, root: string): ImportPlan {
       errors.push(S.transfer.badRef(label)); continue;
     }
     refs.add(entry.ref);
-    const agent = portableAgent(entry.agent);
+    const agent = record(portableAgent(entry.agent));
+    if (!KNOWLEDGE_SEARCH_MODES.includes(agent.knowledgeSearch as typeof KNOWLEDGE_SEARCH_MODES[number])) agent.knowledgeSearch = DEFAULT_KNOWLEDGE_SEARCH;
     if (!validAgentInput(agent)) { errors.push(S.transfer.badAgent(label)); continue; }
     let contextFiles: string[];
     try {
