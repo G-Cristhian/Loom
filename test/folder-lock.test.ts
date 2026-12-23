@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { createFolderLock, fullClaude, wrapClaude, FOLDER_LOCK_WARNING } from "../src/sessions/folder-lock.js";
+import { createFolderLock, fullClaude, wrapClaude, macClaudeArgs, FOLDER_LOCK_WARNING } from "../src/sessions/folder-lock.js";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -37,4 +37,24 @@ it("reports unlocked for a failed probe, a missing executable, and Windows", () 
   expect(createFolderLock("linux", { PATH: "" }).locked).toBe(false);
   expect(createFolderLock("win32", { PATH: root }).locked).toBe(false);
   expect(FOLDER_LOCK_WARNING).toContain("not locked");
+});
+
+it("uses the Mac sandbox and merges existing settings and permission arguments", () => {
+  const { cwd } = fixture();
+  expect(createFolderLock("darwin", { PATH: "" }).locked).toBe(true);
+  const existing = { permissions: { allow: ["Read"] }, sandbox: { network: { allowedDomains: ["example.com"] } }, model: "test" };
+  writeFileSync(join(cwd, "settings.json"), JSON.stringify(existing));
+  for (const settingsArgs of [["--settings", JSON.stringify(existing)], ["--settings=settings.json"]]) {
+    const args = macClaudeArgs(["--permission-mode", "dontAsk", ...settingsArgs], cwd);
+    expect(args.slice(0, 2)).toEqual(["--permission-mode", "dontAsk"]);
+    expect(args.filter((arg) => arg === "--settings")).toHaveLength(1);
+    expect(JSON.parse(args[args.length - 1])).toEqual({ ...existing,
+      permissions: { ...existing.permissions, blockWritesOutsideWorkingDirectories: true },
+      sandbox: { ...existing.sandbox, enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true },
+    });
+  }
+  expect(JSON.parse(macClaudeArgs([], cwd)[1])).toEqual({
+    permissions: { blockWritesOutsideWorkingDirectories: true },
+    sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true },
+  });
 });

@@ -27,7 +27,7 @@ import { S } from "./strings.js";
 import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
 import { fieldText } from "./text-validation.js";
-import { folderLock, fullClaude, wrapClaude, FOLDER_LOCK_WARNING } from "./sessions/folder-lock.js";
+import { folderLock, fullClaude, wrapClaude, macClaudeArgs, FOLDER_LOCK_WARNING } from "./sessions/folder-lock.js";
 import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession, codexFailure, developerInstructions } from "./sessions/codex-session.js";
 import { GeminiImagePathError, geminiSession } from "./sessions/gemini-session.js";
@@ -563,6 +563,7 @@ export function createSessionRunner(options: {
       let command = resolved.command;
       if (fullClaude(agent.backend.id, config)) {
         if (folderLock.bwrap) ({ command, args } = wrapClaude(command, args, config.cwd, resolved.env, folderLock.bwrap));
+        else if (folderLock.locked) args = macClaudeArgs(args, config.cwd);
         else if (!turn.hidden && session.messages.length < MAX_SESSION_MESSAGES - 2) {
           const message = notice(FOLDER_LOCK_WARNING);
           session = await options.sessions.appendMessage(turn.id, message);
