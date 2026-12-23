@@ -128,10 +128,10 @@ function Version() {
     {version && <p>{text.versionLabel}{" "}<span className="select-text">{version}</span></p>}
     {loading && <Hint>{text.versionLoading}</Hint>}
     {error && <RetryHint onRetry={load}>{text.versionError}</RetryHint>}
-    <Button variant="outline" className="self-start" onClick={() => {
+    {!window.loom?.isWebBrowser && <Button variant="outline" className="self-start" onClick={() => {
       setReleasesError(false);
       void request(() => window.loom.settings.openReleases()).catch(() => setReleasesError(true));
-    }}>{text.releasesLink}</Button>
+    }}>{text.releasesLink}</Button>}
     {releasesError && <Hint error>{text.releasesError}</Hint>}
   </Disclosure>;
 }

@@ -140,3 +140,12 @@ it.each(["rejected", "error"])("catches a %s open and allows retry", async (fail
   expect(screen.queryByRole("alert")).toBeNull();
   expect(open).toHaveBeenCalledTimes(2);
 });
+
+it("opens browser links in a new tab without the desktop bridge", () => {
+  vi.stubGlobal("loom", { isWebBrowser: true, links: { open } });
+  const browserOpen = vi.spyOn(window, "open").mockImplementation(() => null);
+  reply("[Documentation](https://example.com/docs)");
+  fireEvent.click(screen.getByRole("link"));
+  expect(browserOpen).toHaveBeenCalledWith("https://example.com/docs", "_blank", "noopener,noreferrer");
+  expect(open).not.toHaveBeenCalled();
+});

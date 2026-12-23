@@ -1,3 +1,4 @@
+import { requestError } from "./lib/bridge-request";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Calendar, ShieldCheck, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
@@ -152,8 +153,8 @@ export function App() {
       await pendingDelete.run();
       setDeleteOpen(false);
       router.leave(pendingDelete.returnTo ?? "#/");
-    } catch (error) { setDeleteError(error instanceof StorageError && error.code === "busy" && pendingDelete.busyErrorMessage
-      ? await pendingDelete.busyErrorMessage().catch(() => pendingDelete.errorMessage) : pendingDelete.errorMessage); }
+    } catch (error) { setDeleteError(requestError(error, error instanceof StorageError && error.code === "busy" && pendingDelete.busyErrorMessage
+      ? await pendingDelete.busyErrorMessage().catch(() => pendingDelete.errorMessage) : pendingDelete.errorMessage)); }
     finally { setDeleting(false); }
   }
 

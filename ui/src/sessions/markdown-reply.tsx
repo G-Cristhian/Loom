@@ -13,6 +13,7 @@ function MarkdownLink({ href, title, children }: ComponentProps<"a">) {
   function open(event: SyntheticEvent) {
     event.preventDefault();
     setFailed(false);
+    if (window.loom?.isWebBrowser) { window.open(href, "_blank", "noopener,noreferrer"); return; }
     void openLink(href!).catch(() => setFailed(true));
   }
   return <><a href={href} title={title} rel="noreferrer" onClick={open}

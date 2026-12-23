@@ -13,7 +13,7 @@ function setup() {
   const api = {
     get: vi.fn(async () => ({ ok: true as const, value: status })),
     set: vi.fn(async (value: Partial<typeof status>) => ({ ok: true as const, value: status = { ...status, ...value } })),
-    onChanged: vi.fn(() => () => {}),
+    onChanged: vi.fn((_callback: (value: typeof status) => void) => () => {}),
     createLink: vi.fn(async () => ({ ok: true as const, value: { link: "http://localhost:1234/#code=secret", expiresAt: Date.now() + 600000 } })),
     revealPasscode: vi.fn(async () => ({ ok: true as const, value: "123456" })),
     newPasscode: vi.fn(async () => ({ ok: true as const, value: status })),
@@ -74,7 +74,8 @@ it("disables the project folder field in a browser", async () => {
   Object.defineProperty(window, "loom", { configurable: true, value: { isWebBrowser: true } });
   const field = projectFields("code").find((item) => item.key === "localPath")!;
   render(createElement(ProjectFieldInput, { field, value: "", onChange: () => {} }));
-  expect((screen.getByLabelText(field.label) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText(field.label) as HTMLInputElement).readOnly).toBe(true);
+  expect(screen.getByText(text.desktopOnly)).toBeTruthy();
 });
 
 it("disables adding context files in a browser", async () => {
@@ -98,4 +99,15 @@ it("shows the desktop app message when a browser request needs it", async () => 
   render(createElement(Form));
   fireEvent.click(screen.getByText("Run"));
   expect((await screen.findByRole("alert")).textContent).toBe(text.desktopOnly);
+});
+
+it("clears a sign-in link on status address changes", async () => {
+  const api = setup();
+  fireEvent.click(await screen.findByRole("switch", { name: text.allow }));
+  fireEvent.click(await screen.findByText(text.createLink));
+  await screen.findByRole("img", { name: text.createLink });
+  const changed = api.onChanged.mock.calls[0][0] as (value: { enabled: boolean; network: "local"; port: number; urls: string[] }) => void;
+  act(() => changed({ enabled: true, network: "local", port: 1235, urls: ["http://localhost:1235"] }));
+  expect(screen.queryByRole("img", { name: text.createLink })).toBeNull();
+  expect(screen.queryByText("http://localhost:1234/#code=secret")).toBeNull();
 });

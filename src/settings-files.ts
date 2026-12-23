@@ -61,20 +61,18 @@ export class SettingsFileStore extends SafeDirectory {
       let secret: string | undefined;
       let available = false;
       try { available = await this.keychain.available(); } catch { /* Use the private file when the keychain is unavailable. */ }
-      try {
-        if (available) {
-          secret = await this.keychain.get("browser-access:passcode");
-          if (!secret && !legacy && !fallback) {
-            let agentExists = true;
-            try { await lstat(join(this.root, "agents", "browser-access-passcode")); }
-            catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") agentExists = false; else throw error; }
-            if (!agentExists) {
-              const old = await this.keychain.get("browser-access-passcode");
-              if (old) { await this.keychain.set("browser-access:passcode", old); await this.keychain.delete("browser-access-passcode"); secret = old; }
-            }
+      if (available) {
+        secret = await this.keychain.get("browser-access:passcode");
+        if (!secret && !legacy && !fallback) {
+          let agentExists = true;
+          try { await lstat(join(this.root, "agents", "browser-access-passcode")); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") agentExists = false; else throw error; }
+          if (!agentExists) {
+            const old = await this.keychain.get("browser-access-passcode");
+            if (old) { await this.keychain.set("browser-access:passcode", old); await this.keychain.delete("browser-access-passcode"); secret = old; }
           }
         }
-      } catch (error) { throw error; }
+      }
       this.passcode = legacy ?? fallback ?? secret;
       if (legacy || fallback) await this.setPasscode(this.passcode!);
       if (legacy && this.saved.browserAccess) {

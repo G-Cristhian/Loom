@@ -53,7 +53,7 @@ export function SessionError({ code, agentId, backend }: { code: SessionErrorCod
   if (backend === "gemini" && (code === "notInstalled" || code === "notConnected")) return <div>
     <Hint error>{S.sessions.gemini[code]}</Hint>
     {code === "notConnected" ? <a className="underline" href="#/settings">{S.sessions.gemini.settings}</a>
-      : <a className="underline" href={GEMINI_INSTALL_URL} onClick={(event) => {
+      : !window.loom?.isWebBrowser && <a className="underline" href={GEMINI_INSTALL_URL} onClick={(event) => {
         event.preventDefault(); setInstallError(false);
         void request(() => window.loom.gemini.openInstallGuide()).catch(() => setInstallError(true));
       }}>{S.sessions.gemini.install}</a>}

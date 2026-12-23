@@ -960,3 +960,17 @@ it("disables the secret field while keychain availability is pending but permits
   await act(async () => pending.resolve({ ok: true, value: true }));
   await waitFor(() => expect(secretField().disabled).toBe(false));
 });
+
+it("keeps desktop-only schedule fields read-only in a browser while other fields can be edited", async () => {
+  const f = await fixture();
+  Object.assign(window.loom, { isWebBrowser: true });
+  f.open(NEW_SCHEDULE_ROUTE);
+  await screen.findByRole("option", { name: "Ada" });
+  expect((screen.getByRole("tab", { name: text.watch.title }) as HTMLButtonElement).disabled).toBe(true);
+  expect(textbox(text.output.file).readOnly).toBe(true);
+  expect(textbox(text.webhook.url).readOnly).toBe(true);
+  expect(secretField().readOnly).toBe(true);
+  expect(screen.getAllByText(S.browserAccess.desktopOnly).length).toBeGreaterThanOrEqual(3);
+  await f.user.type(textbox(text.form.name), "Browser schedule");
+  expect(textbox(text.form.name).value).toBe("Browser schedule");
+});

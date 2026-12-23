@@ -11,7 +11,7 @@ import { GeminiConnection } from "./builder/gemini-connection";
 import { Button } from "./components/ui/button";
 import { ConfirmDialog } from "./delete-confirmation";
 import { Hint, ProfileCard } from "./shared";
-import { request } from "./lib/bridge-request";
+import { request, requestError } from "./lib/bridge-request";
 import { clearSessions } from "./lib/session-store";
 import { useFormSubmit } from "./lib/use-form-submit";
 
@@ -83,7 +83,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
       const saved = await request(() => window.loom.settings.setGuardrails(rules));
       setData((current) => current && { ...current, settings: saved });
       setRules(undefined); setRulesMessage(S.guardrails.saved);
-    } catch { setRulesMessage(S.guardrails.saveError); }
+    } catch (error) { setRulesMessage(requestError(error, S.guardrails.saveError)); }
     finally { setRulesBusy(false); }
   }
   async function clear() {
@@ -93,7 +93,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
       await clearSessions();
       setConfirm(false); setCleared(true);
     } catch (failure) {
-      setClearError(failure instanceof StorageError && failure.code === "busy" ? text.running : text.clearError);
+      setClearError(requestError(failure, failure instanceof StorageError && failure.code === "busy" ? text.running : text.clearError));
     } finally { setClearing(false); }
   }
 
