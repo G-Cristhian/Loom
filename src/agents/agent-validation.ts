@@ -66,8 +66,8 @@ export function recoverAgent(value: unknown): Agent | null {
       web: fields(tools.web, draft.tools.web),
       terminal: {
         ...fields(terminal, draft.tools.terminal),
-        // Previously disabled terminals remain off when reading the old shape.
-        permission: terminal.enabled === false ? "none" : choice(terminal.permission, ["none", "allowed", "full"], draft.tools.terminal.permission),
+        // Missing or previously disabled saved terminals remain read-only.
+        permission: terminal.enabled === false ? "none" : choice(terminal.permission, ["none", "allowed", "full"], "none"),
       },
     },
   };

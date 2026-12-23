@@ -26,7 +26,7 @@ it.each(AGENT_TEMPLATES)("$id passes save validation with the recommended first 
   expect(Object.values(draft.memory.categories).every((enabled) => !enabled)).toBe(true);
   expect(draft.tools).toEqual(createAgentDraft().tools);
   for (const tool of ["github", "canvas", "files", "web"] as const) expect(draft.tools[tool].enabled).toBe(false);
-  expect(draft.tools.terminal).toEqual({ permission: "none", allowedCommands: "" });
+  expect(draft.tools.terminal).toEqual({ permission: "allowed", allowedCommands: "" });
 });
 
 it.each(AGENT_TEMPLATES)("$id has non-empty wording and text file suggestions", (template) => {

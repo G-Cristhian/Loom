@@ -95,8 +95,8 @@ it.each(["claude", "codex", "gemini"] as const)("%s stores ordered messages live
   expect(results).toContain(S.tools.custom.results.heading); expect(results).toContain("Fixture result");
   if (backend === "gemini") expect(results).not.toContain("<agent_instructions>");
   if (backend === "claude") {
-    expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep"]));
-  } else if (backend === "codex") expect(f.start.mock.calls[1][1]).toContain('sandbox_mode="read-only"');
+    expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Write,Edit"]));
+  } else if (backend === "codex") expect(f.start.mock.calls[1][1]).toContain('sandbox_mode="workspace-write"');
   else expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--approval-mode", "plan", "--extensions", "none"]));
   f.finish("Final answer"); await f.done();
   const saved = await f.sessions.get(id);
