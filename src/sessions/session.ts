@@ -22,6 +22,7 @@ export interface Session {
   id: string; agentId: string; agentName: string; agentBackend: "claude" | "codex" | "gemini";
   projectId?: string; title: string; createdAt: string; updatedAt: string; cliSessionId?: string;
   messages: SessionMessage[];
+  restartAfterStop?: true;
   knowledgeKeys?: string[];
   usage?: SessionUsage;
   /** Immutable conversation snapshot, bounded in UTF-16 code units like message text. */
@@ -111,6 +112,7 @@ export function normalizeSession(input: unknown): Session {
     continuedFrom = { sessionId: sessionId(previous.sessionId),
       title: fieldText(previous.title, { kind: "text", maxLength: 60, required: true }), context: previous.context };
   }
+  if (raw.restartAfterStop !== undefined && raw.restartAfterStop !== true) throw new StorageError("invalid");
   if (raw.hidden !== undefined && raw.hidden !== true) throw new StorageError("invalid");
   const tags = raw.tags === undefined ? [] : normalizeSessionTags(raw.tags);
   if (raw.childSessionIds !== undefined && (!Array.isArray(raw.childSessionIds) || raw.childSessionIds.length > 1000 || new Set(raw.childSessionIds).size !== raw.childSessionIds.length)) throw new StorageError("invalid");
@@ -120,6 +122,7 @@ export function normalizeSession(input: unknown): Session {
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,
     ...(usage === undefined ? {} : { usage }),
     ...(raw.knowledgeKeys === undefined ? {} : { knowledgeKeys: raw.knowledgeKeys as string[] }),
+    ...(raw.restartAfterStop ? { restartAfterStop: true as const } : {}),
     ...(raw.hidden ? { hidden: true as const } : {}),
     ...(raw.parentSessionId === undefined ? {} : { parentSessionId: sessionId(raw.parentSessionId) }),
     ...(raw.childSessionIds === undefined ? {} : { childSessionIds: (raw.childSessionIds as unknown[]).map(sessionId) }),

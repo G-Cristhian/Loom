@@ -19,11 +19,14 @@ function validSessionEvent(input: unknown): input is import("./sessions/session.
   if (e.type === "error") return sessionErrorCodes.includes(e.code as SessionErrorCode);
   if ((e.type !== "done" && e.type !== "message") || !e.message || typeof e.message !== "object") return false;
   const m = e.message as Record<string, unknown>;
-  if (e.type === "message") return validId(m.id) && m.role === "notice" && typeof m.text === "string" && !!m.text.trim() && m.text.length <= 1000
-    && typeof m.createdAt === "string" && Number.isFinite(Date.parse(m.createdAt));
-  return validId(m.id) && m.role === "agent" && typeof m.text === "string" && !!m.text.trim() && m.text.length <= 200_000
-    && typeof m.createdAt === "string" && Number.isFinite(Date.parse(m.createdAt))
-    && (m.failed === undefined || m.failed === true);
+  if (!validId(m.id) || typeof m.text !== "string" || typeof m.createdAt !== "string" || !Number.isFinite(Date.parse(m.createdAt))) return false;
+  if (m.role === "notice") return !!m.text.trim() && m.text.length <= 1000;
+  if (m.role === "agent") return !!m.text.trim() && m.text.length <= 200_000 && (m.failed === undefined || m.failed === true);
+  if (e.type === "message" && m.role === "tool") {
+    const tool = m.tool as Record<string, unknown> | undefined;
+    return m.text.length <= 200_000 && !!tool && typeof tool === "object" && typeof tool.name === "string";
+  }
+  return false;
 }
 function validKnowledgeEvent(value: unknown): value is import("./agents/knowledge-index.js").KnowledgeBaseEvent {
   if (!value || typeof value !== "object") return false;
@@ -233,6 +236,7 @@ const bridge: LoomBridge = {
     attachment: (id, file) => ipcRenderer.invoke("sessions:attachment", id, file),
     updateMemory: (id) => ipcRenderer.invoke("sessions:updateMemory", id),
     send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),
+    stop: (id) => ipcRenderer.invoke("sessions:stop", id),
     onEvent: (callback) => {
       const listener = (_event: unknown, value: unknown) => { if (validSessionEvent(value)) callback(value); };
       ipcRenderer.on("sessions:event", listener);

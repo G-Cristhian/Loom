@@ -1,5 +1,5 @@
 import { checkOutput, effectiveRules, type GuardrailRule, type GuardrailHit } from "./guardrails/guardrails.js";
-import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { spawn, execFileSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { traceText, type SessionTrace, type TraceStep, type TraceEnd } from "./sessions/session-trace.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -48,7 +48,7 @@ interface HelperContext { rootId: string; ancestry: string[]; depth: number; max
 interface ToolChain {
   helpers: HelperContext;
   session: Session; agent: SavedAgent; project?: SavedProject; count: number; helperCount: number; lastFollowup: boolean;
-  timeoutMs: number; stopped: boolean; controller?: AbortController; lastMessage?: SessionMessage;
+  timeoutMs: number; stopped: boolean; userStopped?: boolean; controller?: AbortController; lastMessage?: SessionMessage;
   knowledge?: KeyedKnowledgeMatch[]; knowledgeKeys?: string[]; limit?: string;
 }
 interface Turn {
@@ -66,7 +66,7 @@ interface Turn {
   toolHits?: GuardrailHit[];
   nativeTools?: Map<string, Extract<TraceStep, { kind: "tool" }>>;
   traceSearch?: Extract<TraceStep, { kind: "knowledge" }>;
-  trace?: SessionTrace; traceState?: { dirty: boolean; protectedSteps: number; timer?: ReturnType<typeof setTimeout>; write?: Promise<void> }; traceStep?: Extract<TraceStep, { kind: "model" }>; cancelled?: boolean;
+  userStopped?: boolean; stoppedText?: string; trace?: SessionTrace; traceState?: { dirty: boolean; protectedSteps: number; timer?: ReturnType<typeof setTimeout>; write?: Promise<void> }; traceStep?: Extract<TraceStep, { kind: "model" }>; cancelled?: boolean;
 }
 
 function usageFields(usage?: SessionUsage) {
@@ -131,6 +131,28 @@ export function createSessionRunner(options: {
   };
   function kill(child: SessionChild) {
     children.delete(child);
+    if (!detached && child.pid && !options.kill) {
+      try { execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { timeout: 2000, stdio: "ignore" }); return; }
+      catch { /* Fall back to the child process if taskkill is unavailable. */ }
+    }
+    // Some CLI tools start new process groups of their own. Snapshot their
+    // descendants before killing the leader, while parent links still exist.
+    if (detached && child.pid && !options.kill) {
+      try {
+        const listing = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8", timeout: 2000, maxBuffer: 4 * 1024 * 1024 });
+        const parents = new Map<number, number[]>();
+        for (const line of listing.split("\n")) {
+          const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+          if (!match) continue;
+          const pid = Number(match[1]), parent = Number(match[2]);
+          const siblings = parents.get(parent) ?? []; siblings.push(pid); parents.set(parent, siblings);
+        }
+        const descendants: number[] = [], seen = new Set([child.pid]);
+        const visit = (pid: number) => { for (const next of parents.get(pid) ?? []) if (!seen.has(next)) { seen.add(next); visit(next); descendants.push(next); } };
+        visit(child.pid);
+        for (const pid of descendants) try { killGroup(pid, "SIGKILL"); } catch { /* Already exited. */ }
+      } catch { /* Still kill the process group if process enumeration fails. */ }
+    }
     if (detached && child.pid) {
       try { killGroup(-child.pid, "SIGKILL"); return; } catch { /* Fall back if the process group is already gone. */ }
     }
@@ -179,9 +201,16 @@ export function createSessionRunner(options: {
   async function end(turn: Turn, code?: SessionErrorCode, message?: SessionMessage) {
     if (turn.trace) { turn.trace.end = endReason(turn, code); saveTrace(turn); }
     await flushTrace(turn);
-    release(turn);
-    if (code) emit(turn, { sessionId: turn.id, type: "error", code, ...(turn.failureReason ? { reason: turn.failureReason } : {}) });
+    if (turn.userStopped || turn.chain?.userStopped) {
+      try {
+        await options.sessions.resetAfterStop(turn.id);
+        const stoppedMessage = notice(S.sessions.stopped);
+        await options.sessions.appendMessage(turn.id, stoppedMessage);
+        emit(turn, { sessionId: turn.id, type: "done", message: stoppedMessage });
+      } catch { emit(turn, { sessionId: turn.id, type: "error", code: "failed" }); }
+    } else if (code) emit(turn, { sessionId: turn.id, type: "error", code, ...(turn.failureReason ? { reason: turn.failureReason } : {}) });
     else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
+    release(turn);
   }
   function release(turn: Turn) {
     if (active.get(turn.id) === turn) active.delete(turn.id);
@@ -234,8 +263,8 @@ export function createSessionRunner(options: {
         if ((await options.agents.list()).find((agent) => agent.id === chain.agent.id)?.imported) {
           end(turn, "importedReviewRequired"); return;
         }
-        // Reserve space for a follow-up reply and the next user message.
-        if (chain.session.messages.length + 1 > MAX_SESSION_MESSAGES - 2) { chain.limit = S.sessions.trace.messageLimit; end(turn, "failed"); return; }
+        // Reserve space for the next user message, reply and stop notice.
+        if (chain.session.messages.length + 1 > MAX_SESSION_MESSAGES - 3) { chain.limit = S.sessions.trace.messageLimit; end(turn, "failed"); return; }
         const isHelper = call.name === helperToolName(chain.agent) && !!chain.agent.helpers?.agentIds.length;
         const tool = chain.agent.tools.custom.find((tool) => tool.name === call.name);
         const skipped = isHelper ? chain.helperCount >= MAX_HELPER_ATTEMPTS : chain.count >= MAX_TOOL_CALLS;
@@ -266,7 +295,7 @@ export function createSessionRunner(options: {
         if (skipped) break;
       }
       if (chain.stopped) { end(turn, "failed"); return; }
-      if (chain.session.messages.length > MAX_SESSION_MESSAGES - 2) { chain.limit = S.sessions.trace.messageLimit; end(turn, "failed"); return; }
+      if (chain.session.messages.length > MAX_SESSION_MESSAGES - 3) { chain.limit = S.sessions.trace.messageLimit; end(turn, "failed"); return; }
       // A follow-up must resume the same provider session, never start a new one.
       const cliId = turn.cliId ?? chain.session.cliSessionId;
       if (!cliId) { end(turn, "failed"); return; }
@@ -325,10 +354,10 @@ export function createSessionRunner(options: {
     }
     let calls: ToolCall[] = [];
     try {
-      const parsed = parseToolCalls((code ? (turn.failureReason || turn.text) : finalText || turn.text).slice(0, MAX_REPLY_TEXT), !!turn.chain);
+      const parsed = parseToolCalls((turn.userStopped && turn.stoppedText ? turn.stoppedText : code ? (turn.failureReason || turn.text) : finalText || turn.text).slice(0, MAX_REPLY_TEXT), !!turn.chain);
       const text = parsed.text;
       calls = parsed.calls;
-      const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
+      const newId = !turn.userStopped && !turn.chain?.userStopped && turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
       if (text.trim()) {
         const hits = [...(turn.toolHits ?? []), ...checkOutput(text, turn.rules ?? [])].filter((hit, index, all) => all.findIndex((item) => item.ruleId === hit.ruleId && item.ruleName === hit.ruleName && item.action === hit.action) === index);
         const held = hits.some((hit) => hit.action === "hold");
@@ -336,10 +365,11 @@ export function createSessionRunner(options: {
           const step = openStep(turn, { kind: "guardrail", startedAt: new Date().toISOString(), rules: [traceText(hit.ruleName)], action: hit.action, outcome: hit.action === "hold" ? "held" : "flagged" });
           closeStep(turn, step);
         }
-        message = { id: randomUUID(), role: "agent", text, createdAt: new Date().toISOString(), ...(code ? { failed: true as const } : {}),
+        message = { id: randomUUID(), role: "agent", text, createdAt: new Date().toISOString(), ...(code && !turn.userStopped && !turn.chain?.userStopped ? { failed: true as const } : {}),
           ...(hits.length ? { guardrail: { rules: hits.map((hit) => hit.ruleName), held, ...(hits.some((hit) => hit.incomplete) ? { incomplete: true as const } : {}) } } : {}) };
         const saved = await options.sessions.appendMessage(turn.id, message, newId, usage);
         if (turn.chain) turn.chain.session = saved;
+        if (turn.userStopped || turn.chain?.userStopped) emit(turn, { sessionId: turn.id, type: "message", message });
       } else {
         if (newId) await options.sessions.setCliSessionId(turn.id, newId, usage);
         else if (usage) {
@@ -390,7 +420,13 @@ export function createSessionRunner(options: {
           if (step && !step.endedAt) closeStep(turn, step, { output: traceText(event.output) });
         } else if (event.type === "cliId") {
           try { turn.cliId = cliSessionId(event.id); } catch { /* Ignore invalid CLI IDs. */ }
-        } else if (event.type === "delta") delta(turn, event.text, event.replace);
+        } else if (event.type === "delta") {
+          // Codex emits distinct completed progress messages, while the live
+          // display normally replaces them with the latest answer. Keep all
+          // of them if the user interrupts before a final answer arrives.
+          if (turn.codex && event.replace && event.text) turn.stoppedText = [turn.stoppedText, event.text].filter(Boolean).join("\n\n").slice(0, MAX_REPLY_TEXT);
+          delta(turn, event.text, event.replace);
+        }
         else if (event.type === "usage") {
           let model = turn.model!;
           try { model = fieldText(event.model, { kind: "text", maxLength: 200, required: true }); } catch { /* Use the configured model. */ }
@@ -419,7 +455,9 @@ export function createSessionRunner(options: {
     const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled) + helperPrompt;
     const platform = options.platform ?? process.platform;
     const argument = agent.backend.id === "codex" ? developerInstructions : undefined;
-    const previous = hidden ? undefined : session.continuedFrom;
+    const previous = hidden ? undefined : session.restartAfterStop
+      ? { title: session.title, context: continuationContext({ ...session, messages: session.messages.slice(0, -1) }) }
+      : session.continuedFrom;
     const continuationPrompt = previous ? fitContinuationBlock(previous.context, previous.title, base, platform, argument) : "";
     // Never dispatch a continuation after silently dropping all of its background.
     if (previous && !continuationPrompt) throw new StorageError("continuationTooLarge");
@@ -506,9 +544,10 @@ export function createSessionRunner(options: {
         const savedModel = agent.codexSavedModel ?? agent.backend.model;
         if (savedModel !== "auto" && !list.models.some((item) => item.id === savedModel)) {
           try {
-            if (await options.agents.claimCodexModelNotice(agent.id, savedModel)) {
+            if (session.messages.length < MAX_SESSION_MESSAGES - 2 && await options.agents.claimCodexModelNotice(agent.id, savedModel)) {
               const message = notice(S.backend.codex.modelNotice(savedModel, config.model));
-              await options.sessions.appendMessage(turn.id, message);
+              session = await options.sessions.appendMessage(turn.id, message);
+              if (turn.chain) turn.chain.session = session;
               emit(turn, { sessionId: turn.id, type: "message", message });
               if (turn.trace) {
                 turn.trace.steps.push({ kind: "notice", startedAt: new Date().toISOString(), text: traceText(message.text) });
@@ -520,8 +559,8 @@ export function createSessionRunner(options: {
       }
       config.terminal = agent.tools.terminal;
       const args = adapter.args(config);
-      // Preserve the chain's reservation, or one reply slot for a normal retry.
-      if (!retained && knowledgeMatches.length && session.messages.length < MAX_SESSION_MESSAGES - (turn.chain ? 2 : 1)) {
+      // Preserve the chain's reservation, or reply and stop slots for a normal retry.
+      if (!retained && knowledgeMatches.length && session.messages.length < MAX_SESSION_MESSAGES - (turn.chain ? 3 : 2)) {
         const message = notice(S.knowledgePrompt.retrieved(knowledgeMatches.length));
         try {
           if (turn.ended || stopped) return;
@@ -622,7 +661,7 @@ export function createSessionRunner(options: {
         }
         if (existingId) {
           session = await options.sessions.get(existingId);
-          if (request.agentId !== session.agentId || request.projectId !== session.projectId || sessionAtLimit(session)) throw new StorageError("invalid");
+          if (request.agentId !== session.agentId || request.projectId !== session.projectId || sessionAtLimit(session, 1)) throw new StorageError("invalid");
         }
         const agents = call.helperContext?.agents ?? await options.agents.list();
         const agent = agents.find((item) => item.id === request.agentId);
@@ -679,6 +718,10 @@ export function createSessionRunner(options: {
         return { sessionId: session.id };
       } catch (error) { cleanup(); release(turn); throw error instanceof StorageError ? error : new StorageError("storage"); }
     },
+    stop(id: unknown) {
+      const turn = active.get(sessionId(id));
+      if (turn && !turn.cancelled && !turn.hidden) stopTurn(turn, true);
+    },
     stopAll() {
       stopped = true;
       for (const turn of active.values()) stopTurn(turn);
@@ -687,9 +730,10 @@ export function createSessionRunner(options: {
   };
   sendChild = runner.send;
   return runner;
-  function stopTurn(turn: Turn) {
+  function stopTurn(turn: Turn, user = false) {
     turn.cancelled = true;
-    if (turn.chain) { turn.chain.stopped = true; turn.chain.controller?.abort(); }
+    if (user) turn.userStopped = true;
+    if (turn.chain) { if (user) turn.chain.userStopped = true; turn.chain.stopped = true; turn.chain.controller?.abort(); }
     if (turn.ended && turn.child) kill(turn.child);
     void finish(turn, "failed");
   }

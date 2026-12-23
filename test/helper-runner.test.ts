@@ -126,3 +126,13 @@ it("deletes a hidden session's descendants while preserving unrelated sessions",
   for (const session of [parent, child, grandchild]) await expect(f.sessions.get(session.id)).rejects.toThrow();
   expect((await f.sessions.get(other.id)).id).toBe(other.id);
 });
+
+it("stopping the lead aborts a running helper and records the stopped trace", async () => {
+  const f = await fixture(); const id = await f.send(); await f.wait(1);
+  f.finish(0, ask("one")); await f.wait(2);
+  f.runner.stop(id); f.runner.stop(id); await f.done();
+  await vi.waitFor(() => expect(f.runner.busy()).toBe(false));
+  expect(f.kill).toHaveBeenCalledWith(-10001, "SIGKILL");
+  expect((await f.sessions.trace(id))?.end).toEqual({ reason: "cancelled" });
+  expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "notice", text: S.sessions.stopped });
+});

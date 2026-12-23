@@ -154,7 +154,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await bridge.settings.openReleases();
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
     external.openExternal.mockClear();
-    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "trace", "export", "setTags", "attachment", "updateMemory", "send", "onEvent"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "trace", "export", "setTags", "attachment", "updateMemory", "send", "stop", "onEvent"]);
     expect(await bridge.sessions.attachment("../bad", "../bad")).toEqual({ ok: false, code: "invalid" });
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const onEvent = vi.fn();
@@ -451,7 +451,8 @@ it("keeps the sandbox preload error codes, stored IDs and reply caps in sync", a
     const hint = { id: "notice", role: "notice", text: "Model changed", createdAt: saved.createdAt };
     expect(validSessionEvent({ sessionId: saved.id, type: "message", message: hint })).toBe(true);
     expect(validSessionEvent({ sessionId: saved.id, type: "message", message: { ...hint, text: "x".repeat(1001) } })).toBe(false);
-    expect(validSessionEvent({ sessionId: saved.id, type: "message", message: { ...hint, role: "agent" } })).toBe(false);
+    expect(validSessionEvent({ sessionId: saved.id, type: "message", message: { ...hint, role: "agent" } })).toBe(true);
+    expect(validSessionEvent({ sessionId: saved.id, type: "done", message: hint })).toBe(true);
     for (const length of [MAX_REPLY_TEXT, MAX_REPLY_TEXT + 1]) {
       const text = "x".repeat(length);
       expect(validSessionEvent({ sessionId: saved.id, type: "delta", text, replace: true })).toBe(length <= MAX_REPLY_TEXT);

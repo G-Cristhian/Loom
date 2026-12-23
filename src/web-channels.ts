@@ -114,6 +114,7 @@ export const WEB_CHANNELS: Readonly<Record<string, ChannelPolicy>> = {
   "sessions:attachment": { sanitize: common },
   "sessions:updateMemory": { sanitize: common },
   "sessions:send": { sanitize: common },
+  "sessions:stop": { sanitize: common },
   "sessions:setTags": { sanitize: common },
   "claude:status": { sanitize: claudeStatus },
   "codex:models": { sanitize: common },

@@ -124,7 +124,7 @@ export function ipcFixture({ knowledge, store, transfer, projects, templates, te
 }
 
 export function fakeSessionRunner(sessions?: Pick<SessionFileStore, "create">) {
-  return { busy: vi.fn(() => false), updateMemory: vi.fn<Parameters<typeof registerSessionHandlers>[3]["updateMemory"]>(async (id) => {
+  return { stop: vi.fn(), busy: vi.fn(() => false), updateMemory: vi.fn<Parameters<typeof registerSessionHandlers>[3]["updateMemory"]>(async (id) => {
     sessionInput({ agentId: id, text: "Memory" });
     return { outcome: "nothing" };
   }), send: vi.fn<Parameters<typeof registerSessionHandlers>[3]["send"]>(async (_id, input, emit) => {

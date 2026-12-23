@@ -1,4 +1,5 @@
 import type { PassThrough } from "node:stream";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -504,19 +505,21 @@ it("reloads files on a retry without a CLI id and bounds notices for very long p
   f.result(); await f.done(2);
 });
 
-it("omits notices when needed to save the user message and reserve room for a reply", async () => {
+it("reserves room for partial text and a stop notice at the message limit", async () => {
   const f = await fixture();
   const saved = await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "First" });
-  const messages = Array.from({ length: MAX_SESSION_MESSAGES - 2 }, (_, i) => ({ ...saved.messages[0], id: `message-${i}`, role: "notice" as const, text: "Notice" }));
+  const messages = Array.from({ length: MAX_SESSION_MESSAGES - 3 }, (_, i) => ({ ...saved.messages[0], id: `message-${i}`, role: "notice" as const, text: "Notice" }));
   const file = join(root, "sessions", saved.id, "session.json");
   await fs.writeFile(file, JSON.stringify({ ...saved, messages }));
   f.agent.contextFiles = [join(root, "missing-one"), join(root, "missing-two")];
   await f.send(saved.id); await f.spawned();
   const pending = await f.sessions.get(saved.id);
   expect(pending.messages).toEqual([...messages, expect.objectContaining({ role: "user", text: "Hello" })]);
-  expect(sessionAtLimit(pending)).toBe(true);
-  f.result(); await f.done();
-  expect((await f.sessions.get(saved.id)).messages).toHaveLength(MAX_SESSION_MESSAGES);
+  expect(sessionAtLimit(pending, 1)).toBe(true);
+  f.delta("Partial at the limit"); f.runner.stop(saved.id); await f.done();
+  const stopped = await f.sessions.get(saved.id);
+  expect(stopped.messages).toHaveLength(MAX_SESSION_MESSAGES);
+  expect(stopped.messages.slice(-2)).toEqual([expect.objectContaining({ role: "agent", text: "Partial at the limit" }), expect.objectContaining({ role: "notice", text: S.sessions.stopped })]);
   await expect(f.send(saved.id)).rejects.toMatchObject({ code: "invalid" });
 });
 
@@ -1265,7 +1268,7 @@ it("starts the cwd check while memory and retrieval are still pending", async ()
   knowledgeReply(f); await f.done();
 });
 
-it.each([2, 3])("preserves the reply slot when a first-turn retry has %i message slots left", async (slots) => {
+it.each([3, 4])("preserves the reply and stop slots when a first-turn retry has %i message slots left", async (slots) => {
   const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
   f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
   const original = await f.sessions.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Earlier attempt" });
@@ -1274,10 +1277,10 @@ it.each([2, 3])("preserves the reply slot when a first-turn retry has %i message
   await f.send(original.id); await f.spawned(); knowledgeReply(f); await f.done();
   expect(f.events.at(-1)?.type).toBe("done");
   const session = await f.sessions.get(original.id);
-  expect(session.messages).toHaveLength(MAX_SESSION_MESSAGES);
+  expect(session.messages).toHaveLength(MAX_SESSION_MESSAGES - 1);
   expect(session.messages.at(-1)).toMatchObject({ role: "agent", text: "Answer" });
-  expect(sessionAtLimit(session)).toBe(true);
-  expect(session.messages.filter((message) => message.role === "notice")).toHaveLength(slots - 2);
+  expect(sessionAtLimit(session, 1)).toBe(true);
+  expect(session.messages.filter((message) => message.role === "notice")).toHaveLength(slots - 3);
 });
 it("records model usage, retrieval, and a finished trace", async () => {
   const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
@@ -1521,4 +1524,60 @@ it("resolves Codex models at launch and records a rejected model notice only onc
   expect((await f.sessions.trace(sessionId))?.steps).toContainEqual(expect.objectContaining({ kind: "notice", text: hint }));
   await f.send(sessionId); await f.spawned(4); f.line({ type: "turn.completed" }); await f.done(4);
   expect((await f.sessions.get(sessionId)).messages.filter((m) => m.text === hint)).toHaveLength(1);
+});
+
+it.each(["claude", "codex", "gemini"] as const)("stops %s, keeps partial text, and starts a fresh continuation", async (backend) => {
+  const f = await fixture(backend);
+  const { sessionId } = await f.send(); await f.spawned();
+  if (backend === "claude") {
+    f.line({ type: "system", subtype: "init", session_id: "old-thread" });
+    f.delta("Partial answer");
+  } else if (backend === "codex") {
+    f.line({ type: "thread.started", thread_id: "old-thread" });
+    f.line({ type: "item.completed", item: { id: "earlier", type: "agent_message", text: "Earlier progress" } });
+    f.line({ type: "item.completed", item: { id: "item", type: "agent_message", text: "Partial answer" } });
+  } else {
+    f.line({ type: "init", session_id: "old-thread" });
+    f.line({ type: "message", role: "assistant", content: "Partial answer", delta: true });
+  }
+  f.runner.stop(sessionId); f.runner.stop(sessionId); await f.done();
+  expect(f.kill).toHaveBeenCalledExactlyOnceWith(-f.children[0].pid!, "SIGKILL");
+  const saved = await f.sessions.get(sessionId);
+  expect(saved.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "agent", text: backend === "codex" ? "Earlier progress\n\nPartial answer" : "Partial answer" }), expect.objectContaining({ role: "notice", text: S.sessions.stopped })]));
+  expect(saved.cliSessionId).toBeUndefined();
+  expect((await f.sessions.trace(sessionId))?.end).toEqual({ reason: "cancelled" });
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { text: S.sessions.stopped } });
+  f.runner.stop(sessionId);
+  await f.send(sessionId, "Follow up"); await f.spawned(2);
+  expect(f.start.mock.calls[1][1].join(" ")).not.toContain("old-thread");
+  const continuationInput = f.start.mock.calls[1][1].join(" ") + ((f.children[1].stdin as PassThrough).read()?.toString() ?? "");
+  expect(continuationInput).toContain("Partial answer");
+  if (backend === "claude") f.result("Four");
+  else if (backend === "codex") { f.line({ type: "thread.started", thread_id: "new-thread" }); f.line({ type: "item.completed", item: { id: "two", type: "agent_message", text: "Four" } }); f.line({ type: "turn.completed" }); }
+  else { f.line({ type: "message", role: "assistant", content: "Four", delta: true }); f.line({ type: "result", status: "success" }); }
+  await f.done(2);
+});
+
+
+it.skipIf(process.platform !== "linux")("kills descendants that start a separate process group", async () => {
+  const f = await fixture();
+  const pidFile = join(root, "descendant.pid");
+  const script = `const { spawn } = require("node:child_process"); const fs = require("node:fs");
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+    fs.writeFileSync(${JSON.stringify(pidFile)}, String(child.pid)); setInterval(() => {}, 1000);`;
+  const runner = createSessionRunner({ claudeCli: f.claude.cli, codexCli: f.codex.cli, geminiCli: f.gemini.cli,
+    agents: f.agents, projects: f.projects, sessions: f.sessions, workspace: f.workspace,
+    spawn: (_command, _args, options) => spawn(process.execPath, ["-e", script], options) });
+  runners.push(runner);
+  const events: SessionEvent[] = [];
+  const result = await runner.send(null, { agentId: "ada", text: "Start" }, (event) => events.push(event));
+  if (!("sessionId" in result)) throw Error("No session");
+  let pid = 0;
+  await vi.waitFor(async () => { pid = Number(await fs.readFile(pidFile, "utf8")); expect(pid).toBeGreaterThan(0); });
+  runner.stop(result.sessionId);
+  await vi.waitFor(() => expect(events.some((event) => event.type === "done")).toBe(true));
+  await vi.waitFor(async () => {
+    const stat = await fs.readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
+    expect(!stat || /\) Z /.test(stat)).toBe(true);
+  });
 });

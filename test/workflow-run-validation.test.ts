@@ -35,7 +35,7 @@ it.each([
   if (kind === "unknown-step-key") Object.assign(run.steps[0], { other: true });
   expect(() => normalizeWorkflowRun(run)).toThrow();
 });
-it.each(["no-finished", "pending", "running", "failed", "no-done", "no-cancelled", "out-of-order"])("rejects invalid stopped runs: %s", (kind) => {
+it.each(["no-finished", "pending", "running", "failed", "no-cancelled", "out-of-order"])("rejects invalid stopped runs: %s", (kind) => {
   const run = pausedWorkflowRun(); run.status = "stopped"; run.finishedAt = workflowDate;
   for (const step of run.steps.slice(1)) step.status = "cancelled";
   if (kind === "no-finished") delete run.finishedAt;

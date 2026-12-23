@@ -58,8 +58,9 @@ export function normalizeWorkflowRun(input: unknown): WorkflowRun {
       && remaining.every((step) => step.status === "cancelled" && step.error === undefined && step.sessionId === undefined)
     : raw.status === "paused" ? first > 0 && completed.filter((step) => step.status === "done").at(-1)?.pauseForReview === true
       && groups.slice(first).flat().every((step) => step.status === "pending")
-    : raw.status === "stopped" ? first > 0
-      && groups.slice(first).flat().every((step) => (step.status === "cancelled" || step.status === "skipped") && step.error === undefined && step.sessionId === undefined)
+    : raw.status === "stopped" ? first >= 0
+      && current.every((step) => step.status === "cancelled" || step.status === "done" || step.status === "skipped")
+      && remaining.every((step) => (step.status === "cancelled" || step.status === "skipped") && step.error === undefined && step.sessionId === undefined)
     : (current?.every((step) => step.status === "pending")
       || (current?.some((step) => step.status === "running") && current.every((step) => step.status === "running" || step.status === "done")))
       && remaining.every((step) => step.status === "pending");

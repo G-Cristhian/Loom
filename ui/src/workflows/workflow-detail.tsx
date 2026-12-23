@@ -121,7 +121,7 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
     finally { setStarting(false); }
   }
   async function review(resume: boolean) {
-    if (!id || !paused || reviewPending.current) return;
+    if (!id || (!paused && (resume || !running)) || reviewPending.current) return;
     reviewPending.current = true; setReviewing(true); setRunError(undefined);
     try {
       const result = await (resume ? continueWorkflow : stopWorkflow)(id, latest.id);
@@ -141,6 +141,7 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       {latest && <ProfileCard title={text.latestRun}>
         {(paused || latest.status === "stopped" || latest.status === "held") && <Badge>{text.status[latest.status]}</Badge>}
         {latest.status === "held" && <a href="#/review">{S.guardrails.openReview}</a>}
+        {running && <Button type="button" variant="outline" disabled={reviewing} onClick={() => { void review(false); }}>{text.stop}</Button>}
         <RunSteps run={latest} resources={resources} reviewControls={<div className="button-row">
           <Button type="button" disabled={reviewing} onClick={() => { void review(true); }}>{text.continue}</Button>
           <Button type="button" variant="outline" disabled={reviewing} onClick={() => { void review(false); }}>{text.stop}</Button>

@@ -64,9 +64,9 @@ export function SessionError({ code, agentId, backend }: { code: SessionErrorCod
     {(code === "notInstalled" || code === "notConnected") && <a className="underline" href={agentPath(agentId, true)}>{S.sessions.backend}</a>}
   </div>;
 }
-export function Composer({ disabled, canSend = true, onSend, value, onChange, imagesSupported = false }: {
+export function Composer({ disabled, canSend = true, onSend, onStop, value, onChange, imagesSupported = false }: {
   disabled: boolean; canSend?: boolean; onSend: (text: string, images?: SessionImageInput[]) => Promise<boolean>;
-  value?: string; onChange?: (text: string) => void;
+  onStop?: () => void; value?: string; onChange?: (text: string) => void;
   imagesSupported?: boolean;
 }) {
   const [draft, setDraft] = useState("");
@@ -99,7 +99,7 @@ export function Composer({ disabled, canSend = true, onSend, value, onChange, im
     <ImageAttachments images={images} onChange={setImages} supported={imagesSupported} disabled={disabled || sending} hintId={hintId} reading={reading} onReading={setReading} messageField={messageField}>
       <DictationButton dictation={dictation} />
     </ImageAttachments>
-    <Button type="submit" disabled={disabled || sending || reading || blocked || !canSend || !text.trim()}
+    {onStop && <Button type="button" onClick={onStop}>{S.sessions.stop}</Button>}<Button type="submit" disabled={disabled || sending || reading || blocked || !canSend || !text.trim()}
       aria-describedby={blocked ? hintId : undefined}>{S.sessions.send}</Button>
   </form>;
 }
@@ -127,7 +127,7 @@ export const Reply = memo(function Reply({ message, name, source }: { message: S
   </article>;
 });
 const Message = memo(function Message({ message, name, source, sessionId }: { message: SessionMessage; name: string; source: boolean; sessionId: string }) {
-  if (message.role === "notice") return <p className={`text-muted-foreground text-sm ${message.text.startsWith(S.backend.codex.modelNoticePrefix) ? "break-words" : "truncate"}`} title={message.text}>{message.text}</p>;
+  if (message.role === "notice") return <p className={`text-muted-foreground text-sm shrink-0 ${message.text.startsWith(S.backend.codex.modelNoticePrefix) ? "break-words" : "truncate"}`} title={message.text}>{message.text}</p>;
   if (message.role === "tool" && message.tool.helper) return <div className="rounded-md border px-3 py-2 text-sm">
     <strong>{S.helpers.asked(message.tool.helper.name)}</strong>{" · "}{S.tools.custom.statuses[message.tool.status]}
     {message.tool.helper.childSessionId && <> {" · "}<a className="underline" href={sessionPath(message.tool.helper.childSessionId)}>{S.helpers.open}</a></>}
@@ -145,9 +145,9 @@ const Message = memo(function Message({ message, name, source, sessionId }: { me
     <p className="profile-text">{message.text}</p>
   </div> : <Reply message={message} name={name} source={source} />;
 });
-export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare, onContinue, sessions = [], onTagsSaved, sendError }: {
+export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, onStop, error, onReload, onCompare, onContinue, sessions = [], onTagsSaved, sendError }: {
   session: Session; agent?: SavedAgent; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
-  onSend: (text: string, images?: SessionImageInput[]) => Promise<boolean>; error: boolean;
+  onSend: (text: string, images?: SessionImageInput[]) => Promise<boolean>; onStop?: () => void; error: boolean;
   onReload?: (session: Session) => void;
   onCompare?: (button: HTMLButtonElement) => void;
   onContinue?: () => void;
@@ -198,7 +198,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
     scroll();
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, []);
-  const atLimit = sessionAtLimit(session);
+  const atLimit = sessionAtLimit(session, 1);
   const isGemini = session.agentBackend === "gemini";
   const gemini = useGeminiConnection(isGemini, turn?.error);
   const connectionError = gemini.error ?? (isGemini && turn?.error === "notConnected" ? undefined : turn?.error);
@@ -245,7 +245,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
       {gemini.error === "failed" ? <RetryHint onRetry={gemini.retry}>{S.settings.geminiKey.loadError}</RetryHint>
         : connectionError && (turn?.reason ? <Hint error>{turn.reason}</Hint> : <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />)}
       {error && <Hint error>{sendError ?? S.sessions.errors.failed}</Hint>}
-      <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || updatingMemory || atLimit || gemini.checking || !!gemini.error
+      <Composer onStop={turn?.running ? onStop : undefined} disabled={!agent || !agentsReady || !!turn?.running || sending || updatingMemory || atLimit || gemini.checking || !!gemini.error
         || (isGemini && connectionError === "notInstalled")} imagesSupported={!!agent && supportsImages(agent.backend.id, agent.backend.model)} onSend={(text, images) => {
           setMemoryStatus(""); setMemoryError(undefined);
           return images?.length ? onSend(text, images) : onSend(text);

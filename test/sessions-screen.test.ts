@@ -103,6 +103,21 @@ it("creates a session, moves to chat, streams with a pulse, labels the agent and
   await user.click(button(S.sessions.copy)); expect(copy).toHaveBeenCalledWith("A complete reply");
   expect(button(S.sessions.copied)).toBeTruthy(); expect(textbox(S.sessions.message).disabled).toBe(false);
 });
+it("lets the user stop a running chat with the keyboard and keeps its partial reply", async () => {
+  const f = await fixture(); f.open(NEW_SESSION_ROUTE); const user = userEvent.setup();
+  await screen.findByRole("combobox", { name: S.sessions.agent });
+  await user.selectOptions(select(S.sessions.agent), "ada");
+  await user.type(textbox(S.sessions.message), "Work"); await user.click(button(S.sessions.send));
+  await screen.findByRole("heading", { name: "Work" });
+  await waitFor(() => expect(f.sessionSpawn.start).toHaveBeenCalledOnce());
+  await act(async () => f.sessionSpawn.line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Partial work" } } }));
+  const stop = button(S.sessions.stop); stop.focus(); await user.keyboard("{Enter}");
+  await waitFor(() => expect(f.sessions.stop).toHaveBeenCalledOnce());
+  expect(await screen.findByText(S.sessions.stopped)).toBeTruthy();
+  expect(screen.getByText("Partial work")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: S.sessions.stop })).toBeNull();
+  expect(textbox(S.sessions.message).disabled).toBe(false);
+});
 it("keeps early terminal events when the send response arrives after the event", async () => {
   const f = await fixture(); f.open(NEW_SESSION_ROUTE);
   const user = userEvent.setup(); await screen.findByRole("combobox", { name: S.sessions.agent });
@@ -282,6 +297,7 @@ it("renders saved notices as muted single lines without agent labels or Copy but
   const line = await feed.findByText(notice);
   expect(line.tagName).toBe("P");
   expect(line.classList.contains("text-muted-foreground")).toBe(true);
+  expect(line.classList.contains("shrink-0")).toBe(true);
   expect(line.classList.contains("text-sm")).toBe(true);
   expect(line.classList.contains("truncate")).toBe(true);
   expect(feed.queryByText("Ada")).toBeNull();
