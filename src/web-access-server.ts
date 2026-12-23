@@ -1,17 +1,4 @@
-/* Browser allowlist: agentTests:list,save,history,run,status,cancel; guardrails:validateRegex,saveAgentRules,listHeld,approve,discard;
- * agents:versions,version,list,save,delete,readMemory,saveMemory,removeContextFile,removeKnowledgeBase,knowledgeBaseFiles,knowledgeBaseStatus,checkKnowledgeBase,reindexKnowledgeBase;
- * projects:list,create,update,setAgents,delete,removeContextFile; editor:list,read,write; contextFiles:status;
- * templates:list,save,delete; workflows:list,create,update,delete,run,continue,stop,listRuns;
- * schedules:notificationsSupported,keychainAvailable,list,create,update,setEnabled,delete,listRuns,runNow,skipNext,status;
- * teams:list,create,update,delete; profile:get,save,storage; settings:get,setGuardrails,setTheme,info;
- * sessions:clear,list,search,get,trace,attachment,updateMemory,send,setTags; claude:status; codex:status; gemini:status.
- * Denied: agents:export,pickImport,addContextFiles,chooseKnowledgeBase,restore,previewImport,import; projects:addContextFiles;
- * profile:export; sessions:export; schedules:chooseFolder; links:open;
- * settings:chooseCliPath,resetCliPath,openDataFolder,openReleases;
- * claude:login,cancelLogin,saveToken,removeToken,openInstallGuide;
- * codex:login,cancelLogin,logout,openInstallGuide; gemini:save,remove,openKeyPage,openInstallGuide;
- * share:start,stop,status; browserAccess:get,set,newPasscode; and every unlisted channel.
- */
+/* Browser channel policy is defined in web-channels.ts. */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { networkInterfaces } from "node:os";
@@ -19,18 +6,12 @@ import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { MAX_TRANSFER_BYTES } from "./agents/transfer-types.js";
 import { MAX_EDITOR_BYTES } from "./projects/editor.js";
+import { record } from "./record.js";
+import { WEB_CHANNELS, sanitizeAgentResponse, sanitizeScheduleResponse } from "./web-channels.js";
+import { StorageError } from "./storage-result.js";
 import { invokeStorageAction, type RegisteredAction } from "./storage-ipc.js";
 
-const groups: Record<string, string> = {
-  agentTests: "list save history run status cancel", guardrails: "validateRegex saveAgentRules listHeld approve discard",
-  agents: "versions version list save delete readMemory saveMemory removeContextFile removeKnowledgeBase knowledgeBaseFiles knowledgeBaseStatus checkKnowledgeBase reindexKnowledgeBase",
-  projects: "list create update setAgents delete removeContextFile", editor: "list read write", contextFiles: "status",
-  templates: "list save delete", workflows: "list create update delete run continue stop listRuns",
-  schedules: "notificationsSupported keychainAvailable list create update setEnabled delete listRuns runNow skipNext status",
-  teams: "list create update delete", profile: "get save storage", settings: "get setGuardrails setTheme info",
-  sessions: "clear list search get trace attachment updateMemory send setTags", claude: "status", codex: "status", gemini: "status",
-};
-export const BROWSER_CHANNELS = new Set(Object.entries(groups).flatMap(([scope, methods]) => methods.split(" ").map((method) => `${scope}:${method}`)));
+export const BROWSER_CHANNELS = new Set(Object.keys(WEB_CHANNELS));
 const EVENTS = new Set(["agentTests:progress", "guardrails:heldChanged", "agents:knowledgeBaseChanged", "workflows:run-changed", "schedules:open", "schedules:statusChanged", "schedules:runsChanged", "sessions:event", "share:changed"]);
 const FIVE_MINUTES = 300_000, SESSION_LIFETIME = 12 * 60 * 60 * 1000;
 const BODY_LIMIT = 1024 * 1024, IMAGE_LIMIT = 17 * 1024 * 1024;
@@ -62,35 +43,6 @@ async function body(req: IncomingMessage, limit = MAX_BODY): Promise<{ value: un
     req.on("error", reject);
     req.on("aborted", () => reject(new Error("aborted")));
   });
-}
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-function sanitizeSettings(value: unknown): unknown {
-  const v = record(value); if (!v) return value;
-  const { browserAccess: _browserAccess, claudePath: _claudePath, codexPath: _codexPath, geminiPath: _geminiPath, ...safe } = v;
-  return safe;
-}
-const HEADER_MASK = "••••";
-// Versions include serialized custom tools in their change descriptions as well as the snapshot.
-function sanitizeAgentResponse(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sanitizeAgentResponse);
-  const obj = record(value); if (!obj) return value;
-  if (typeof obj.field === "string" && obj.field.startsWith("custom.")) {
-    const clean = (v: unknown) => { if (typeof v !== "string" || !v) return v; try { return JSON.stringify(sanitizeAgentResponse(JSON.parse(v)), null, 2); } catch { return ""; } };
-    const { diff: _diff, ...rest } = obj;
-    return { ...rest, before: clean(obj.before), after: clean(obj.after) };
-  }
-  return Object.fromEntries(Object.entries(obj).map(([key, item]) => [key,
-    key === "headers" && obj.type === "http" && Array.isArray(item)
-      ? item.map((header) => { const h = record(header); return h ? { ...h, value: HEADER_MASK } : header; })
-      : sanitizeAgentResponse(item)]));
-}
-function sanitizeScheduleResponse(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sanitizeScheduleResponse);
-  const obj = record(value); if (!obj) return value;
-  return Object.fromEntries(Object.entries(obj).map(([key, item]) => [key,
-    key === "webhook" && record(item) ? { ...sanitizeScheduleResponse(item) as Record<string, unknown>, url: "https://masked.invalid/", ...(Object.hasOwn(record(item)!, "secret") ? { secret: HEADER_MASK } : {}) } : sanitizeScheduleResponse(item)]));
 }
 export function createWebAccessServer(options: { registry: ReadonlyMap<string, RegisteredAction>; uiDirectory: string; now?: () => number }) {
   let server: Server | undefined, port = 0, passcode = "", network: "local" | "lan" = "local";
@@ -172,7 +124,7 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
         const limit = channel === "sessions:send" ? IMAGE_LIMIT : channel === "editor:write" ? EDITOR_LIMIT
           : channel === "agents:previewImport" || channel === "agents:import" ? TRANSFER_LIMIT : BODY_LIMIT;
         if (parsed.size > limit) { json(res, 413, {}); return; }
-        if (typeof channel !== "string" || !BROWSER_CHANNELS.has(channel)) { json(res, 200, { ok: false, code: "desktopOnly" }); return; }
+        if (typeof channel !== "string" || !Object.hasOwn(WEB_CHANNELS, channel)) { json(res, 200, { ok: false, code: "desktopOnly" }); return; }
         const entry = options.registry.get(channel);
         if (!entry || !Array.isArray(args)) { json(res, 200, { ok: false, code: "invalid" }); return; }
         const undefinedArgs = value?.undefinedArgs;
@@ -180,23 +132,12 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
           if (!Array.isArray(undefinedArgs) || undefinedArgs.some((index) => !Number.isInteger(index) || index < 0 || index >= args.length || args[index] !== null) || new Set(undefinedArgs).size !== undefinedArgs.length) { json(res, 200, { ok: false, code: "invalid" }); return; }
           for (const index of undefinedArgs) args[index] = undefined;
         }
-        if (["agents:save", "projects:create", "projects:update", "schedules:create", "schedules:update"].includes(channel) && !entry.browserAction) {
-          const counts = typeof entry.argumentCount === "number" ? [entry.argumentCount] : entry.argumentCount;
-          json(res, 200, { ok: false, code: counts.includes(args.length) ? "desktopOnly" : "invalid" }); return;
-        }
-        const result = await invokeStorageAction(entry.browserAction ? { ...entry, action: entry.browserAction } : entry, args);
-        if (result.ok) result.value = sanitizeScheduleResponse(sanitizeAgentResponse(result.value));
-        if (result.ok && ["claude:status", "codex:status", "gemini:status"].includes(channel)) {
-          const status = record(result.value) ?? {};
-          const fields = channel === "claude:status" ? ["installed", "signedIn", "tokenSaved"]
-            : channel === "codex:status" ? ["installed", "signedIn", "method"] : ["keychainAvailable", "connected"];
-          result.value = Object.fromEntries(fields.filter((field) => Object.hasOwn(status, field)).map((field) => [field, status[field]]));
-        }
-        if (result.ok && channel.startsWith("settings:")) {
-          if (channel === "settings:info") {
-            const v = record(result.value); result.value = v ? { version: v.version, platform: v.platform, dataFolder: "", cli: { claude: {}, codex: {}, gemini: {} } } : {};
-          } else result.value = sanitizeSettings(result.value);
-        }
+        const policy = WEB_CHANNELS[channel];
+        const action = policy.browserAction
+          ? entry.browserAction ?? (async () => { throw new StorageError("desktopOnly"); })
+          : entry.browserAction ?? entry.action;
+        const result = await invokeStorageAction({ ...entry, action }, args);
+        if (result.ok && "sanitize" in policy) result.value = policy.sanitize(result.value);
         json(res, 200, result); return;
       }
       json(res, 404, {}); return;

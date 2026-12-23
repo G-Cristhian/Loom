@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 const HEADER_MASK = "••••";
-function record(value: unknown): Record<string, unknown> | undefined { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined; }
+import { record } from "./record.js";
 function protectedTools(agent: Record<string, unknown> | undefined) {
   const tools = record(agent?.tools), custom = tools?.custom;
   return {
