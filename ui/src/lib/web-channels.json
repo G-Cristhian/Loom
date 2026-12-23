@@ -1,0 +1,154 @@
+{
+  "browserAccess": {
+    "get": "browserAccess:get",
+    "set": "browserAccess:set",
+    "newPasscode": "browserAccess:newPasscode"
+  },
+  "agentTests": {
+    "list": "agentTests:list",
+    "save": "agentTests:save",
+    "history": "agentTests:history",
+    "run": "agentTests:run",
+    "status": "agentTests:status",
+    "cancel": "agentTests:cancel"
+  },
+  "guardrails": {
+    "validateRegex": "guardrails:validateRegex",
+    "saveAgentRules": "guardrails:saveAgentRules",
+    "listHeld": "guardrails:listHeld",
+    "approve": "guardrails:approve",
+    "discard": "guardrails:discard"
+  },
+  "editor": {
+    "list": "editor:list",
+    "read": "editor:read",
+    "write": "editor:write"
+  },
+  "profile": {
+    "get": "profile:get",
+    "save": "profile:save",
+    "storage": "profile:storage",
+    "export": "profile:export"
+  },
+  "settings": {
+    "get": "settings:get",
+    "setGuardrails": "settings:setGuardrails",
+    "setTheme": "settings:setTheme",
+    "chooseCliPath": "settings:chooseCliPath",
+    "resetCliPath": "settings:resetCliPath",
+    "info": "settings:info",
+    "openDataFolder": "settings:openDataFolder",
+    "openReleases": "settings:openReleases"
+  },
+  "agents": {
+    "versions": "agents:versions",
+    "version": "agents:version",
+    "restore": "agents:restore",
+    "export": "agents:export",
+    "pickImport": "agents:pickImport",
+    "previewImport": "agents:previewImport",
+    "import": "agents:import",
+    "list": "agents:list",
+    "save": "agents:save",
+    "delete": "agents:delete",
+    "readMemory": "agents:readMemory",
+    "saveMemory": "agents:saveMemory",
+    "addContextFiles": "agents:addContextFiles",
+    "removeContextFile": "agents:removeContextFile",
+    "chooseKnowledgeBase": "agents:chooseKnowledgeBase",
+    "removeKnowledgeBase": "agents:removeKnowledgeBase",
+    "knowledgeBaseFiles": "agents:knowledgeBaseFiles",
+    "knowledgeBaseStatus": "agents:knowledgeBaseStatus",
+    "checkKnowledgeBase": "agents:checkKnowledgeBase",
+    "reindexKnowledgeBase": "agents:reindexKnowledgeBase"
+  },
+  "projects": {
+    "list": "projects:list",
+    "create": "projects:create",
+    "update": "projects:update",
+    "setAgents": "projects:setAgents",
+    "delete": "projects:delete",
+    "addContextFiles": "projects:addContextFiles",
+    "removeContextFile": "projects:removeContextFile"
+  },
+  "templates": {
+    "list": "templates:list",
+    "save": "templates:save",
+    "delete": "templates:delete"
+  },
+  "workflows": {
+    "list": "workflows:list",
+    "create": "workflows:create",
+    "update": "workflows:update",
+    "delete": "workflows:delete",
+    "run": "workflows:run",
+    "continueRun": "workflows:continue",
+    "stopRun": "workflows:stop",
+    "listRuns": "workflows:listRuns"
+  },
+  "schedules": {
+    "chooseFolder": "schedules:chooseFolder",
+    "notificationsSupported": "schedules:notificationsSupported",
+    "keychainAvailable": "schedules:keychainAvailable",
+    "list": "schedules:list",
+    "create": "schedules:create",
+    "update": "schedules:update",
+    "setEnabled": "schedules:setEnabled",
+    "delete": "schedules:delete",
+    "listRuns": "schedules:listRuns",
+    "runNow": "schedules:runNow",
+    "skipNext": "schedules:skipNext",
+    "status": "schedules:status"
+  },
+  "teams": {
+    "list": "teams:list",
+    "create": "teams:create",
+    "update": "teams:update",
+    "delete": "teams:delete"
+  },
+  "claude": {
+    "status": "claude:status",
+    "login": "claude:login",
+    "cancelLogin": "claude:cancelLogin",
+    "saveToken": "claude:saveToken",
+    "removeToken": "claude:removeToken",
+    "openInstallGuide": "claude:openInstallGuide"
+  },
+  "share": {
+    "start": "share:start",
+    "stop": "share:stop",
+    "status": "share:status"
+  },
+  "sessions": {
+    "clear": "sessions:clear",
+    "list": "sessions:list",
+    "search": "sessions:search",
+    "get": "sessions:get",
+    "trace": "sessions:trace",
+    "export": "sessions:export",
+    "setTags": "sessions:setTags",
+    "attachment": "sessions:attachment",
+    "updateMemory": "sessions:updateMemory",
+    "send": "sessions:send"
+  },
+  "codex": {
+    "status": "codex:status",
+    "login": "codex:login",
+    "cancelLogin": "codex:cancelLogin",
+    "logout": "codex:logout",
+    "openInstallGuide": "codex:openInstallGuide"
+  },
+  "gemini": {
+    "status": "gemini:status",
+    "save": "gemini:save",
+    "remove": "gemini:remove",
+    "openKeyPage": "gemini:openKeyPage",
+    "openInstallGuide": "gemini:openInstallGuide"
+  },
+  "links": {
+    "open": "links:open"
+  },
+  "contextFiles": {
+    "status": "contextFiles:status"
+  }
+}

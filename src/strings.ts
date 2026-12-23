@@ -33,6 +33,11 @@ const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(u
 
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  browserAccess: {
+    loginTitle: "Open Loom", loginDescription: "Enter the passcode shown in Loom desktop settings.",
+    passcode: "Passcode", signIn: "Sign in", loginFailed: "Could not sign in. Check the passcode and try again.",
+    notRunning: "Loom desktop is not running", openDesktop: "Open the Loom desktop app to reconnect. You may need to enter the passcode again.",
+  },
   agentTests: {
     title: "Tests", overview: "Overview", navigation: "Agent sections", description: "Try your agent with saved prompts and check its answers. Tests use the agent's provider and settings.",
     loading: "Loading tests...",

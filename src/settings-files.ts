@@ -3,7 +3,14 @@ import { join } from "node:path";
 import { SafeDirectory, json } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
 import { validExecutable } from "./command-path.js";
-import { isTheme, normalizeSettings, validPathString, type CliBackend, type SavedSettings } from "./settings/settings.js";
+import { isTheme, normalizeSettings, validPathString, type BrowserAccessSettings, type CliBackend, type SavedSettings } from "./settings/settings.js";
+
+function publicSettings(saved: Readonly<SavedSettings>): SavedSettings {
+  const { browserAccess, ...rest } = saved;
+  if (!browserAccess) return { ...rest };
+  const { passcode: _passcode, ...publicBrowserAccess } = browserAccess;
+  return { ...rest, browserAccess: publicBrowserAccess };
+}
 
 const TEMP_PREFIX = ".tmp-settings-";
 
@@ -27,7 +34,12 @@ export class SettingsFileStore extends SafeDirectory {
   }
 
   get(): Promise<SavedSettings> {
-    return this.queued(async () => ({ ...this.saved, ...(this.failed ? { loadFailed: true as const } : {}) }));
+    return this.queued(async () => ({ ...publicSettings(this.saved), ...(this.failed ? { loadFailed: true as const } : {}) }));
+  }
+
+  async setBrowserAccess(browserAccess: BrowserAccessSettings): Promise<void> {
+    this.assertWritable();
+    await this.write({ browserAccess });
   }
 
   async setGuardrails(rules: unknown): Promise<SavedSettings> {
@@ -64,7 +76,7 @@ export class SettingsFileStore extends SafeDirectory {
         const next = { ...this.saved, ...changes };
         await this.replaceFiles(this.root, this.root, { "settings.json": json(next) }, {}, TEMP_PREFIX);
         this.saved = Object.freeze(next);
-        return { ...next };
+        return publicSettings(next);
       } catch { throw new StorageError("storage"); }
     });
   }

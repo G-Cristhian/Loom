@@ -49,6 +49,9 @@ import { createGeminiKey } from "./gemini-key.js";
 import { createGeminiCli } from "./gemini-cli.js";
 import { registerGeminiHandlers } from "./gemini-ipc.js";
 import { S } from "./strings.js";
+import { createWebAccessServer } from "./web-access-server.js";
+import { registerBrowserAccessHandlers } from "./browser-access-ipc.js";
+import { storageRegistry } from "./storage-ipc.js";
 import { allowAudioPermission } from "./media-permission.js";
 
 type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell" | "Notification">;
@@ -97,8 +100,11 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const schedules = new ScheduleFileStore(root, { projects, keychain });
     const sessions = new SessionFileStore(root);
     const state = new SchedulerStateStore(root);
+    const web = createWebAccessServer({ registry: storageRegistry(ipcMain), uiDirectory: fileURLToPath(new URL("./ui/", import.meta.url)) });
+    let browserAccess: ReturnType<typeof registerBrowserAccessHandlers> | undefined;
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
+      web.broadcast(channel, payload);
     };
     const held = new HeldStore(root, sessions, () => send("guardrails:heldChanged", undefined));
     const embedder = createWorkerEmbedder(join(root, "models"));
@@ -142,7 +148,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       event.preventDefault();
       if (closing) { app.exit(0); return; }
       closing = true;
-      const servicesStopped = [scheduler.stop(), workflowRunner.stop(), share.stop(), knowledge.close(), embedder.close()];
+      const servicesStopped = [scheduler.stop(), workflowRunner.stop(), share.stop(), browserAccess?.stop() ?? web.stop(), knowledge.close(), embedder.close()];
       sessionRunner.stopAll();
       let idleTimer: ReturnType<typeof setInterval> | undefined;
       const sessionsStopped = new Promise<void>((resolve) => {
@@ -190,7 +196,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);
-    registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner);
+    registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner, send);
     registerSessionExportHandler(ipcMain, window.webContents, { sessions, window, dialog, BrowserWindow });
     registerSessionShareHandlers(ipcMain, window.webContents, { sessions, share,
       isClosing: () => closing || !window || window.isDestroyed() });
@@ -198,6 +204,8 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerLinksHandlers(ipcMain, window.webContents, shell);
     registerSettingsHandlers(ipcMain, window.webContents, { settings, window, dialog, root,
       version: app.getVersion(), platform: process.platform, claude, codex, gemini, shell });
+    browserAccess = registerBrowserAccessHandlers(ipcMain, window.webContents, settings, web);
+    await browserAccess.start();
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

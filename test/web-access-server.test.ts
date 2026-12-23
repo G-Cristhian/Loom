@@ -1,0 +1,154 @@
+import { request } from "node:http";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { BROWSER_CHANNELS, constantTimePasscode, createWebAccessServer } from "../src/web-access-server.js";
+import { storageHandler, storageRegistry } from "../src/storage-ipc.js";
+import { registerBrowserAccessHandlers } from "../src/browser-access-ipc.js";
+import { AgentFileStore } from "../src/agent-files.js";
+import { registerSessionHandlers } from "../src/session-ipc.js";
+import { registerAgentHandlers } from "../src/agent-ipc.js";
+import { agentInput, draft, fakeKeychain } from "./agent-fixtures.js";
+import { SettingsFileStore } from "../src/settings-files.js";
+import type { IpcMain, WebContents } from "electron";
+
+const roots: string[] = [], servers: ReturnType<typeof createWebAccessServer>[] = [];
+afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.stop())); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), "loom-web-test-")); roots.push(root); await writeFile(join(root, "index.html"), "hello");
+  let time = 1_000_000;
+  const handlers = new Map<string, (...args: any[]) => Promise<any>>();
+  const ipc = { handle: (channel: string, action: (...args: any[]) => Promise<any>) => { handlers.set(channel, action); } } as Pick<IpcMain, "handle">;
+  const frame = {}; const contents = { mainFrame: frame, isDestroyed: () => false, send: vi.fn() } as unknown as WebContents;
+  const handle = storageHandler(ipc, contents), save = vi.fn(async (...args: unknown[]) => args);
+  handle("agents:save", [1, 2], save);
+  handle("settings:get", 0, async () => ({ theme: "dark", claudePath: "/secret/path", browserAccess: { passcode: "SECRET" } }));
+  handle("settings:info", 0, async () => ({ version: "1", platform: "test", dataFolder: "/private", cli: { codex: { detected: "/secret/path" } } }));
+  for (const channel of ["claude:status", "codex:status", "gemini:status"]) handle(channel, 0, async () => ({ connected: true, token: "SECRET", apiKey: "SECRET" }));
+  handle("agents:list", 0, async () => []);
+  handle("sessions:send", 2, async (id) => { server.broadcast("sessions:event", { type: "started", sessionId: id }); return "sent"; });
+  const server = createWebAccessServer({ registry: storageRegistry(ipc), uiDirectory: root, now: () => time }); servers.push(server);
+  const settings = new SettingsFileStore(root); await settings.initialize();
+  const manager = registerBrowserAccessHandlers(ipc, contents, settings, server);
+  const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!({ sender: contents, senderFrame: frame }, ...args);
+  async function start() { await server.start({ network: "local", port: 0, passcode: "secret" }); }
+  const call = (path: string, { method = "GET", data, cookie, host, origin, ip }: { method?: string; data?: unknown; cookie?: string; host?: string; origin?: string | null; ip?: string } = {}) => new Promise<{ status: number; body: any; headers: import("node:http").IncomingHttpHeaders }>((resolve, reject) => {
+    const port = server.port(); const payload = data === undefined ? undefined : JSON.stringify(data);
+    const headers: Record<string, string> = { host: host ?? `127.0.0.1:${port}` };
+    if (origin !== null && method !== "GET") headers.origin = origin ?? `http://127.0.0.1:${port}`;
+    if (cookie) headers.cookie = cookie;
+    if (payload) { headers["content-type"] = "application/json"; headers["content-length"] = String(Buffer.byteLength(payload)); }
+    const req = request({ hostname: "127.0.0.1", port, path, method, headers, localAddress: ip }, (res) => {
+      let text = ""; res.setEncoding("utf8"); res.on("data", (chunk) => { text += chunk; }); res.on("end", () => { let body: unknown; try { body = JSON.parse(text); } catch { body = text; } resolve({ status: res.statusCode!, body, headers: res.headers }); });
+    }); req.on("error", reject); req.end(payload);
+  });
+  async function login(passcode = "secret") { const result = await call("/api/login", { method: "POST", data: { passcode } }); return { ...result, cookie: result.headers["set-cookie"]?.[0].split(";")[0] }; }
+  return { root, server, manager, settings, contents, ipc, invoke, start, call, login, save, advance: (ms: number) => { time += ms; } };
+}
+
+it("defaults off, loads old settings and starts and stops through desktop IPC", async () => {
+  const f = await fixture(); await writeFile(join(f.root, "settings.json"), JSON.stringify({ theme: "dark" })); await f.settings.initialize();
+  expect(await f.invoke("browserAccess:get")).toMatchObject({ ok: true, value: { enabled: false, network: "local", urls: [] } });
+  const on = await f.invoke("browserAccess:set", { enabled: true }); expect(f.settings.current.browserAccess?.port).toBe(f.server.port()); expect(on.value.link).toMatch(/#k=[A-Za-z0-9_-]{43}$/);
+  const passcode = new URL(on.value.link).hash.slice(3); const login = await f.login(passcode); expect(login.status).toBe(200);
+  expect(JSON.stringify(await f.settings.get())).not.toContain(passcode);
+  expect((await f.invoke("browserAccess:newPasscode")).value.link).not.toBe(on.value.link);
+  expect((await f.call("/api/ping", { cookie: login.cookie })).status).toBe(401);
+  await f.invoke("browserAccess:set", { enabled: false }); expect(f.server.port()).toBe(0);
+  await expect(f.call("/api/ping", { cookie: login.cookie })).rejects.toThrow();
+  await f.invoke("browserAccess:set", { enabled: true });
+  expect((await f.call("/api/ping", { cookie: login.cookie })).status).toBe(401);
+});
+it("authenticates, expires, logs out, rotates passcodes and compares different lengths safely", async () => {
+  const f = await fixture(); await f.start();
+  expect(constantTimePasscode("abc", "abc")).toBe(true); expect(constantTimePasscode("abc", "abcd")).toBe(false); expect(constantTimePasscode("abc", "ab")).toBe(false);
+  expect((await f.login("wrong")).status).toBe(401);
+  const a = await f.login(); expect(a.status).toBe(200); expect(a.headers["set-cookie"]![0]).toMatch(/HttpOnly; SameSite=Strict; Path=\//);
+  expect(a.headers).toMatchObject({ "cache-control": "no-store", "x-frame-options": "DENY", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
+  expect(a.headers["content-security-policy"]).toContain("default-src 'self'");
+  f.advance(11 * 60 * 60 * 1000);
+  expect((await f.call("/api/ping", { cookie: a.cookie })).status).toBe(200);
+  f.advance(12 * 60 * 60 * 1000); expect((await f.call("/api/ping", { cookie: a.cookie })).status).toBe(401);
+  const b = await f.login(); await f.call("/api/logout", { method: "POST", cookie: b.cookie }); expect((await f.call("/api/ping", { cookie: b.cookie })).status).toBe(401);
+  const c = await f.login(); f.server.changePasscode("new"); expect((await f.call("/api/ping", { cookie: c.cookie })).status).toBe(401); expect((await f.login("new")).status).toBe(200);
+});
+it("limits failed attempts per address and globally, and resets after the window", async () => {
+  const f = await fixture(); await f.start();
+  for (let n = 0; n < 5; n++) expect((await f.login("bad")).status).toBe(401);
+  const blocked = await f.login("bad"); expect(blocked.status).toBe(429); expect(blocked.headers["retry-after"]).toBe("300");
+  f.advance(300_001); expect((await f.login()).status).toBe(200);
+  for (let n = 1; n <= 30; n++) {
+    if (n === 16) expect((await f.login()).status).toBe(200);
+    expect((await f.call("/api/login", { method: "POST", ip: `127.0.0.${n + 1}`, data: { passcode: "bad" } })).status).toBe(401);
+  }
+  expect((await f.call("/api/login", { method: "POST", ip: "127.0.0.40", data: { passcode: "secret" } })).status).toBe(429);
+  f.advance(300_001); expect((await f.login()).status).toBe(200);
+});
+it("applies the failure limit to simultaneous login requests", async () => {
+  const f = await fixture(); await f.start();
+  const results = await Promise.all(Array.from({ length: 10 }, () => f.login("wrong")));
+  expect(results.filter((result) => result.status === 401)).toHaveLength(5);
+  expect(results.filter((result) => result.status === 429)).toHaveLength(5);
+});
+it("enforces Host, Origin, session and security headers", async () => {
+  const f = await fixture(); await f.start();
+  expect((await f.call("/", { host: "evil.test" })).status).toBe(421);
+  for (const origin of [null, "http://evil.test"]) expect((await f.call("/api/login", { method: "POST", origin, data: { passcode: "secret" } })).status).toBe(403);
+  for (const path of ["/api/ping", "/api/events", "/api/unknown"]) expect((await f.call(path)).status).toBe(401);
+  expect((await f.call("/api/login", { method: "POST", data: { passcode: "x".repeat(1024 * 1024) } })).status).toBe(413);
+  const { cookie } = await f.login();
+  expect((await f.call("/api/invoke", { method: "POST", cookie, data: { channel: "settings:get", args: ["x".repeat(1024 * 1024)] } })).status).toBe(413);
+  const response = await f.call("/"); expect(response.status).toBe(200);
+  expect(response.headers).toMatchObject({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "cache-control": "no-store" });
+  expect(response.headers["content-security-policy"]).toContain("default-src 'self'"); expect(response.headers["access-control-allow-origin"]).toBeUndefined();
+});
+it("dispatches registered safe actions, blocks all other channels, and strips settings secrets", async () => {
+  const f = await fixture(); await f.start(); const { cookie } = await f.login();
+  const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", cookie, data: { channel, args } })).body;
+  const desktopResult = await f.invoke("agents:save", { name: "a" });
+  expect(await invoke("agents:save", [{ name: "a" }])).toEqual(desktopResult);
+  expect(await invoke("agents:save", [{}, "replacement"])).toEqual({ ok: false, code: "desktopOnly" }); expect(f.save).toHaveBeenCalledTimes(2);
+  expect(await invoke("agents:save", [])).toEqual({ ok: false, code: "invalid" });
+  expect(await invoke("agents:save", [{}, "secret", "extra"])).toEqual({ ok: false, code: "invalid" });
+  for (const channel of ["claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "codex:login", "codex:cancelLogin", "codex:logout", "gemini:save", "gemini:remove", "settings:chooseCliPath", "settings:resetCliPath", "agents:addContextFiles", "projects:addContextFiles", "profile:export", "agents:export", "sessions:export", "settings:openDataFolder", "settings:openReleases", "links:open", "claude:openInstallGuide", "codex:openInstallGuide", "gemini:openInstallGuide", "gemini:openKeyPage", "agents:pickImport", "agents:chooseKnowledgeBase", "schedules:chooseFolder", "share:start", "share:stop", "share:status", "browserAccess:get", "browserAccess:set", "browserAccess:newPasscode", "unknown:channel"]) {
+    expect(BROWSER_CHANNELS.has(channel)).toBe(false); expect(await invoke(channel, [])).toEqual({ ok: false, code: "desktopOnly" });
+  }
+  for (const channel of ["settings:get", "settings:info", "claude:status", "codex:status", "gemini:status", "agents:list"]) {
+    const result = await invoke(channel, []); expect(result.ok).toBe(true); expect(JSON.stringify(result)).not.toMatch(/SECRET|\/secret\/path|passcode|accessToken|apiKey|oauth/i);
+  }
+});
+
+it("preserves an existing key in the real agent store and never returns it", async () => {
+  const f = await fixture(), keychain = fakeKeychain(), store = new AgentFileStore(f.root, keychain);
+  await store.initialize(); const agent = await store.save(draft(), "existing-secret");
+  registerAgentHandlers(f.ipc, f.contents, store, { window: {} as never, dialog: {} as never });
+  await f.start(); const { cookie } = await f.login();
+  const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", cookie, data: { channel, args } })).body;
+  const update = agentInput(agent); update.identity.name = "Updated";
+  expect(await invoke("agents:save", [update, "replacement-secret"])).toEqual({ ok: false, code: "desktopOnly" });
+  expect((await invoke("agents:save", [update, null])).ok).toBe(true);
+  expect([...keychain.set.mock.calls].map((call) => call[1])).toEqual(["existing-secret"]);
+  const list = await invoke("agents:list", []); expect(list.ok).toBe(true);
+  expect(JSON.stringify(list)).not.toMatch(/existing-secret|replacement-secret/);
+  expect(list.value[0].hasApiKey).toBe(true);
+});
+it("streams authenticated broadcasts and events from browser session sends and removes disconnected clients", async () => {
+  const f = await fixture();
+  registerSessionHandlers(f.ipc, f.contents, {} as never, {
+    busy: () => false, updateMemory: async () => ({ outcome: "nothing" }),
+    send: async (id, _input, emit) => { emit({ type: "started", sessionId: id as string }); return { sessionId: id as string }; },
+  }, (channel, payload) => { f.contents.send(channel, payload); f.server.broadcast(channel, payload); });
+  await f.start(); const { cookie } = await f.login();
+  const port = f.server.port(); const req = request({ hostname: "127.0.0.1", port, path: "/api/events", headers: { cookie: cookie! } });
+  let streamData = "";
+  const data = new Promise<string>((resolve, reject) => { req.on("response", (res) => { let text = ""; res.setEncoding("utf8"); res.on("data", (chunk) => { text += chunk; streamData = text; if (text.includes("agentTests:progress") && text.includes("sessions:event")) resolve(text); }); }); req.on("error", reject); }); req.end();
+  await vi.waitFor(() => expect(f.server.streamCount()).toBe(1));
+  f.server.broadcast("agentTests:progress", { total: 1 });
+  expect((await f.call("/api/invoke", { method: "POST", cookie, data: { channel: "sessions:send", args: ["one", {}] } })).body.ok).toBe(true);
+  expect(await data).toContain('"sessionId":"one"');
+  await f.invoke("sessions:send", "desktop", {});
+  expect(f.contents.send).toHaveBeenCalledWith("sessions:event", { type: "started", sessionId: "desktop" });
+  await vi.waitFor(() => expect(streamData).toContain('"sessionId":"desktop"'));
+  req.destroy(); await vi.waitFor(() => expect(f.server.streamCount()).toBe(0));
+});
