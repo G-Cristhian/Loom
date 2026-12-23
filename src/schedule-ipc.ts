@@ -32,9 +32,13 @@ export function registerScheduleHandlers(
   handle("schedules:list", 0, async () => (await store.list()).map(scheduleView));
   handle("schedules:create", 1, async (input) => {
     const saved = await store.create(input); await syncSavedSchedule(saved.id); return scheduleView(saved);
+  }, async (input) => {
+    const saved = await store.create(input, true); await syncSavedSchedule(saved.id); return scheduleView(saved);
   });
   handle("schedules:update", 2, async (id, input) => {
     const saved = await store.update(id, input); await syncSavedSchedule(saved.id); return scheduleView(saved);
+  }, async (id, input) => {
+    const saved = await store.update(id, input, true); await syncSavedSchedule(saved.id); return scheduleView(saved);
   });
   handle("schedules:setEnabled", 2, async (id, enabled) => {
     const saved = await store.setEnabled(id, enabled); await syncSavedSchedule(saved.id); return scheduleView(saved);

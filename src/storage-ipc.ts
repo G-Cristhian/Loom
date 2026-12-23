@@ -1,7 +1,7 @@
 import type { IpcMain, WebContents } from "electron";
 import { StorageError, type StorageResult } from "./storage-result.js";
 
-export type RegisteredAction = { argumentCount: number | readonly number[]; action: (...args: unknown[]) => Promise<unknown> };
+export type RegisteredAction = { argumentCount: number | readonly number[]; action: (...args: unknown[]) => Promise<unknown>; browserAction?: (...args: unknown[]) => Promise<unknown> };
 const registries = new WeakMap<object, Map<string, RegisteredAction>>();
 
 /** The actions registered for one IPC instance; sender validation remains in the IPC handler. */
@@ -24,8 +24,8 @@ export async function invokeStorageAction(entry: RegisteredAction, args: unknown
 }
 
 export function storageHandler(ipcMain: Pick<IpcMain, "handle">, contents: WebContents) {
-  return (channel: string, argumentCount: number | readonly number[], action: (...args: unknown[]) => Promise<unknown>) => {
-    const entry = { argumentCount, action };
+  return (channel: string, argumentCount: number | readonly number[], action: (...args: unknown[]) => Promise<unknown>, browserAction?: (...args: unknown[]) => Promise<unknown>) => {
+    const entry = { argumentCount, action, browserAction };
     (storageRegistry(ipcMain) as Map<string, RegisteredAction>).set(channel, entry);
     ipcMain.handle(channel, async (event, ...args): Promise<StorageResult<unknown>> => {
       try {

@@ -1,6 +1,6 @@
 import { request } from "node:http";
 import { inflateRawSync } from "node:zlib";
-import { mkdtemp, rm, writeFile, readFile, stat } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile, stat, mkdir, symlink, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -15,6 +15,17 @@ import { SettingsFileStore } from "../src/settings-files.js";
 import { exportProfileData } from "../src/profile-data.js";
 import { TemplateFileStore } from "../src/template-files.js";
 import { registerTemplateHandlers } from "../src/template-ipc.js";
+import { ProjectFileStore } from "../src/project-files.js";
+import { ProjectEditorStore } from "../src/project-editor.js";
+import { registerProjectHandlers } from "../src/project-ipc.js";
+import { registerEditorHandlers } from "../src/project-editor-ipc.js";
+import { ScheduleFileStore } from "../src/schedule-files.js";
+import { registerScheduleHandlers } from "../src/schedule-ipc.js";
+import { SessionFileStore } from "../src/session-files.js";
+import { imageInput } from "./image-fixtures.js";
+import { scheduleInput } from "./schedule-fixtures.js";
+import { sessionInput } from "../src/sessions/session.js";
+import { StorageError } from "../src/storage-result.js";
 import type { IpcMain, WebContents } from "electron";
 
 const roots: string[] = [], servers: ReturnType<typeof createWebAccessServer>[] = [];
@@ -26,7 +37,7 @@ async function fixture() {
   const ipc = { handle: (channel: string, action: (...args: any[]) => Promise<any>) => { handlers.set(channel, action); } } as Pick<IpcMain, "handle">;
   const frame = {}; const contents = { mainFrame: frame, isDestroyed: () => false, send: vi.fn() } as unknown as WebContents;
   const handle = storageHandler(ipc, contents), save = vi.fn(async (...args: unknown[]) => args);
-  handle("agents:save", [1, 2], save);
+  handle("agents:save", [1, 2], save, async (...args) => { if (args[1]) throw new StorageError("desktopOnly"); return save(...args); });
   handle("settings:get", 0, async () => ({ theme: "dark", claudePath: "/secret/path", browserAccess: { passcode: "SECRET" } }));
   handle("settings:info", 0, async () => ({ version: "1", platform: "test", dataFolder: "/private", cli: { codex: { detected: "/secret/path" } } }));
   for (const channel of ["claude:status", "codex:status", "gemini:status"]) handle(channel, 0, async () => ({ connected: true, token: "SECRET", apiKey: "SECRET" }));
@@ -312,4 +323,96 @@ it("uses expiring single-use links and counts failed codes against the rate limi
   const expired = await getCode(); f.advance(600_000); expect((await exchange(expired)).status).toBe(401);
   const rotated = await getCode(); await f.invoke("browserAccess:newPasscode"); expect((await exchange(rotated)).status).toBe(401);
   expect((await exchange("bad")).status).toBe(401); expect((await exchange("bad")).status).toBe(401); expect((await exchange("bad")).status).toBe(401); expect((await exchange("bad")).status).toBe(429);
+});
+
+
+it("protects project paths over HTTP while desktop updates remain available", async () => {
+  const f = await fixture(), store = new ProjectFileStore(f.root, async () => true); await store.initialize();
+  const initial = { type: "code" as const, name: "App", localPath: "/original" };
+  const project = await store.create(initial);
+  await store.updateContextFiles(project.id, async () => ["/context"]);
+  registerProjectHandlers(f.ipc, f.contents, store, { window: {} as never, dialog: {} as never });
+  await f.start(); const { token } = await f.login();
+  const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
+  expect(await invoke("projects:create", [initial])).toEqual({ ok: false, code: "desktopOnly" });
+  for (const update of [{ ...initial, localPath: "/changed" }, { ...initial, contextFiles: ["/changed"] }]) {
+    expect(await invoke("projects:update", [project.id, update])).toEqual({ ok: false, code: "desktopOnly" });
+  }
+  expect((await store.get(project.id))?.localPath).toBe("/original");
+  expect(await invoke("projects:update", [project.id, { ...initial, name: "Renamed" }])).toMatchObject({ ok: true });
+  expect(await f.invoke("projects:update", project.id, { ...initial, localPath: "/desktop" })).toMatchObject({ ok: true });
+  expect((await store.get(project.id))?.localPath).toBe("/desktop");
+});
+
+it("protects schedule paths and webhook credentials over HTTP", async () => {
+  const f = await fixture(); const projects = new ProjectFileStore(f.root, async () => true); await projects.initialize();
+  const project = await projects.create({ type: "code", name: "Project", localPath: f.root });
+  const store = new ScheduleFileStore(f.root, { projects, keychain: fakeKeychain() }); await store.initialize();
+  const original = { ...scheduleInput(), projectId: project.id, trigger: { kind: "watch", folder: f.root }, output: { file: "out.txt", webhook: { url: "https://example.com/hook?token=private", secret: "private-secret" } } };
+  const saved = await store.create(original);
+  registerScheduleHandlers(f.ipc, f.contents, store, { runNow: async () => ({ ok: true }), skipNext: async () => ({ ok: true, slot: "x" }), status: async () => ({ running: false }) });
+  await f.start(); const { token } = await f.login();
+  const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
+  expect(await invoke("schedules:create", [original])).toEqual({ ok: false, code: "desktopOnly" });
+  const input = { ...original, output: { file: "out.txt", webhook: { url: "https://masked.invalid/" } } };
+  for (const changed of [ { ...input, trigger: { kind: "watch", folder: "/changed" } }, { ...input, output: { ...input.output, file: "changed.txt" } }, { ...input, output: { ...input.output, webhook: { url: "https://example.com/changed" } } }, { ...input, output: { ...input.output, webhook: { url: "https://masked.invalid/", secret: "changed" } } } ]) {
+    expect(await invoke("schedules:update", [saved.id, changed])).toEqual({ ok: false, code: "desktopOnly" });
+    expect(await store.get(saved.id)).toEqual(saved);
+  }
+  for (const response of [await invoke("schedules:list", []), await invoke("schedules:update", [saved.id, { ...input, name: "Renamed" }]), await invoke("schedules:setEnabled", [saved.id, false])]) {
+    expect(response.ok).toBe(true); expect(JSON.stringify(response)).not.toMatch(/private-secret|token=private/);
+  }
+  expect(await f.invoke("schedules:update", saved.id, { ...original, output: { file: "other.txt", webhook: { url: "https://example.com/new", secret: "desktop" } } })).toMatchObject({ ok: true });
+  expect((await store.get(saved.id))?.output?.file).toBe("other.txt");
+});
+
+it("blocks editor escapes over HTTP", async () => {
+  const f = await fixture(); const root = join(f.root, "project"); await mkdir(root); await writeFile(join(f.root, "outside"), "private"); await symlink(join(f.root, "outside"), join(root, "link"));
+  const projects = new ProjectFileStore(f.root, async () => true); await projects.initialize(); const project = await projects.create({ type: "code", name: "Project", localPath: root });
+  registerEditorHandlers(f.ipc, f.contents, new ProjectEditorStore(projects)); await f.start(); const { token } = await f.login();
+  const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
+  for (const path of ["../outside", "link"]) {
+    const read = await invoke("editor:read", [project.id, path]); expect(read.ok && read.value.kind === "text").toBe(false);
+    const write = await invoke("editor:write", [project.id, path, "changed", "0".repeat(64), true]); expect(write.ok && write.value.ok === true).toBe(false);
+  }
+  expect(await readFile(join(f.root, "outside"), "utf8")).toBe("private");
+});
+
+it("rejects disk paths as session images and unreferenced attachments over HTTP", async () => {
+  const f = await fixture(), sessions = new SessionFileStore(f.root); await sessions.initialize();
+  const base = { agentId: "ada", agentName: "Ada", agentBackend: "claude" as const, text: "Hi" };
+  const one = await sessions.create({ ...base, images: [imageInput()] }), two = await sessions.create(base);
+  const message = one.messages[0]; if (message.role !== "user" || !message.attachments) throw new Error("missing attachment");
+  const file = message.attachments[0].file; await mkdir(join(f.root, "sessions", two.id, "attachments")); await copyFile(join(f.root, "sessions", one.id, "attachments", file), join(f.root, "sessions", two.id, "attachments", file));
+  registerSessionHandlers(f.ipc, f.contents, sessions, { send: async (_id, input) => { sessionInput(input); return { sessionId: one.id }; }, busy: () => false, updateMemory: async () => ({ outcome: "nothing" }) });
+  await f.start(); const { token } = await f.login();
+  const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
+  expect(await invoke("sessions:send", [one.id, { agentId: "ada", text: "Hi", images: [{ name: "x", type: "image/png", data: "/etc/passwd" }] }])).toEqual({ ok: false, code: "invalid" });
+  expect(await invoke("sessions:attachment", [two.id, file])).toEqual({ ok: false, code: "invalid" });
+  expect((await invoke("sessions:attachment", [one.id, file])).ok).toBe(true);
+});
+
+
+it("rejects stale browser agent edits after a desktop path change", async () => {
+  const f = await fixture(), store = new AgentFileStore(f.root, fakeKeychain()); await store.initialize();
+  const original = draft(); original.tools.files = { enabled: true, directory: "/old" }; const saved = await store.save(original);
+  registerAgentHandlers(f.ipc, f.contents, store, { window: {} as never, dialog: {} as never });
+  await f.start(); const { token } = await f.login();
+  const desktop = agentInput(structuredClone(saved)); desktop.tools.files.directory = "/desktop";
+  await f.invoke("agents:save", desktop);
+  const stale = agentInput(saved); stale.identity.name = "Stale";
+  const response = await f.call("/api/invoke", { method: "POST", token, data: { channel: "agents:save", args: [stale] } });
+  expect(response.body).toEqual({ ok: false, code: "desktopOnly" });
+  expect((await store.get(saved.id))?.tools.files.directory).toBe("/desktop");
+});
+
+it("masks agent headers and schedule webhook URLs in other browser responses", async () => {
+  const f = await fixture(); const handle = storageHandler(f.ipc, f.contents);
+  handle("guardrails:saveAgentRules", 2, async () => ({ tools: { custom: [{ type: "http", headers: [{ name: "Authorization", value: "hidden-header" }] }] } }));
+  handle("guardrails:listHeld", 0, async () => [{ schedule: { output: { webhook: { url: "https://example.com/?token=hidden-query", secret: "hidden-secret" } } } }]);
+  await f.start(); const { token } = await f.login();
+  for (const [channel, args] of [["guardrails:saveAgentRules", ["ada", []]], ["guardrails:listHeld", []]] as const) {
+    const response = (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
+    expect(response.ok).toBe(true); expect(JSON.stringify(response)).not.toMatch(/hidden-header|hidden-query|hidden-secret/);
+  }
 });

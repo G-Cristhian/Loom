@@ -323,30 +323,33 @@ export class SessionFileStore extends SafeDirectory {
   async attachment(id: unknown, file: unknown): Promise<string> {
     const safeId = sessionId(id);
     const safeFile = attachmentFile(file);
-    // Published attachments are immutable. Reads need not hold the write queue.
-    try {
-      const path = join(this.directory, safeId, "attachments", safeFile);
-      const info = await this.stat(path);
-      if (!info?.isFile() || info.size > MAX_IMAGE_BYTES) throw new StorageError("invalid");
-      // Bound the read too, including when a file grows after stat.
-      const handle = await fs.open(path, "r");
+    return this.queued(async () => {
       try {
-        const bytes = Buffer.alloc(info.size + 1);
-        let length = 0;
-        while (length < bytes.length) {
-          const read = await handle.read(bytes, length, bytes.length - length, null);
-          if (!read.bytesRead) break;
-          length += read.bytesRead;
-        }
-        const data = bytes.subarray(0, length);
-        const type = detectImageType(data);
-        if (length !== info.size || !type) throw new StorageError("invalid");
-        return `data:${type};base64,${data.toString("base64")}`;
-      } finally { await handle.close(); }
-    } catch (error) {
-      if (error instanceof StorageError) throw error;
-      throw new StorageError(missing(error) ? "invalid" : "storage");
-    }
+        const session = await this.read(safeId);
+        if (!session.messages.some((message) => message.role === "user" && message.attachments?.some((attachment) => attachment.file === safeFile))) throw new StorageError("invalid");
+        const path = join(this.directory, safeId, "attachments", safeFile);
+        const info = await this.stat(path);
+        if (!info?.isFile() || info.size > MAX_IMAGE_BYTES) throw new StorageError("invalid");
+        // Bound the read too, including when a file grows after stat.
+        const handle = await fs.open(path, "r");
+        try {
+          const bytes = Buffer.alloc(info.size + 1);
+          let length = 0;
+          while (length < bytes.length) {
+            const read = await handle.read(bytes, length, bytes.length - length, null);
+            if (!read.bytesRead) break;
+            length += read.bytesRead;
+          }
+          const data = bytes.subarray(0, length);
+          const type = detectImageType(data);
+          if (length !== info.size || !type) throw new StorageError("invalid");
+          return `data:${type};base64,${data.toString("base64")}`;
+        } finally { await handle.close(); }
+      } catch (error) {
+        if (error instanceof StorageError) throw error;
+        throw new StorageError(missing(error) ? "invalid" : "storage");
+      }
+    });
   }
   /** Hold the store queue while staging images, then publish the message last. */
   private async writeImages(session: Session, message: SessionMessage, images: ReturnType<typeof decodeImages>): Promise<void> {
