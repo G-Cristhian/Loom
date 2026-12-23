@@ -71,7 +71,7 @@ export async function installWebBridge(): Promise<void> {
       bridge[scope][method] = (async (...args: unknown[]) => {
         if (channel === "editor:write" && args.length === 4) args.push(false);
         try {
-          const response = await fetch("/api/invoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel, args }) });
+          const response = await fetch("/api/invoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel, args, undefinedArgs: args.flatMap((value, index) => value === undefined ? [index] : []) }) });
           if (response.status === 401) { prompt(); return { ok: false, code: "storage" }; }
           if (!response.ok) return { ok: false, code: "storage" };
           return await response.json();

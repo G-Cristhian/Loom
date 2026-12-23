@@ -18,7 +18,7 @@ it("installs the invoke mapping and delivers SSE events", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(response(200)).mockResolvedValueOnce(response(200, { ok: true, value: ["agent"] })); vi.stubGlobal("fetch", fetcher);
   await installWebBridge();
   expect(await window.loom.agents.list()).toEqual({ ok: true, value: ["agent"] });
-  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ channel: "agents:list", args: [] });
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ channel: "agents:list", args: [], undefinedArgs: [] });
   expect(typeof window.loom.links.open).toBe("function"); expect(typeof window.loom.contextFiles.status).toBe("function");
   const listener = vi.fn(); const unsubscribe = window.loom.sessions.onEvent(listener);
   FakeEvents.latest.listeners.get("sessions:event")!({ data: '{"sessionId":"one","type":"started"}' } as MessageEvent);
@@ -38,4 +38,11 @@ it("shows the offline state and retries after a dropped stream and failed ping",
   expect(document.body.textContent).toContain(S.browserAccess.openDesktop); expect(FakeEvents.latest.close).toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1000); expect(fetcher).toHaveBeenCalledTimes(3);
   await vi.advanceTimersByTimeAsync(2000); expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+it("encodes explicit undefined argument positions", async () => {
+  const fetcher = vi.fn().mockResolvedValue(response(200, { ok: true })); vi.stubGlobal("fetch", fetcher);
+  await installWebBridge();
+  await window.loom.templates.save({ name: "test", text: "x" }, undefined);
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({ channel: "templates:save", args: [expect.anything(), null], undefinedArgs: [1] });
 });

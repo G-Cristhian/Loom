@@ -11,6 +11,8 @@ import { registerSessionHandlers } from "../src/session-ipc.js";
 import { registerAgentHandlers } from "../src/agent-ipc.js";
 import { agentInput, draft, fakeKeychain } from "./agent-fixtures.js";
 import { SettingsFileStore } from "../src/settings-files.js";
+import { TemplateFileStore } from "../src/template-files.js";
+import { registerTemplateHandlers } from "../src/template-ipc.js";
 import type { IpcMain, WebContents } from "electron";
 
 const roots: string[] = [], servers: ReturnType<typeof createWebAccessServer>[] = [];
@@ -36,7 +38,7 @@ async function fixture() {
   const call = (path: string, { method = "GET", data, cookie, host, origin, ip }: { method?: string; data?: unknown; cookie?: string; host?: string; origin?: string | null; ip?: string } = {}) => new Promise<{ status: number; body: any; headers: import("node:http").IncomingHttpHeaders }>((resolve, reject) => {
     const port = server.port(); const payload = data === undefined ? undefined : JSON.stringify(data);
     const headers: Record<string, string> = { host: host ?? `127.0.0.1:${port}` };
-    if (origin !== null && method !== "GET") headers.origin = origin ?? `http://127.0.0.1:${port}`;
+    if (origin !== null && (method !== "GET" || origin !== undefined)) headers.origin = origin ?? `http://127.0.0.1:${port}`;
     if (cookie) headers.cookie = cookie;
     if (payload) { headers["content-type"] = "application/json"; headers["content-length"] = String(Buffer.byteLength(payload)); }
     const req = request({ hostname: "127.0.0.1", port, path, method, headers, localAddress: ip }, (res) => {
@@ -151,4 +153,61 @@ it("streams authenticated broadcasts and events from browser session sends and r
   expect(f.contents.send).toHaveBeenCalledWith("sessions:event", { type: "started", sessionId: "desktop" });
   await vi.waitFor(() => expect(streamData).toContain('"sessionId":"desktop"'));
   req.destroy(); await vi.waitFor(() => expect(f.server.streamCount()).toBe(0));
+});
+
+it("keeps the manager running after launch and enable failures", async () => {
+  const f = await fixture();
+  await f.settings.setBrowserAccess({ enabled: true, network: "local", port: 3210, passcode: "a".repeat(43) });
+  const error = new Error("listen failed");
+  const start = vi.spyOn(f.server, "start").mockRejectedValue(error);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(f.manager.start()).resolves.toBeUndefined();
+  expect(await f.invoke("browserAccess:get")).toMatchObject({ ok: true, value: { error: "listen failed" } });
+  const result = await f.invoke("browserAccess:set", { enabled: true });
+  expect(result).toMatchObject({ ok: false, code: "storage", message: "listen failed" });
+  expect(f.settings.current.browserAccess?.enabled).toBe(false);
+  expect(f.contents.send).toHaveBeenCalledWith("browserAccess:changed", expect.objectContaining({ enabled: false, error: "listen failed" }));
+  start.mockRestore(); log.mockRestore();
+});
+
+it("rejects rebinding hosts in LAN mode before counting login failures", async () => {
+  const f = await fixture(); await f.server.start({ network: "lan", port: 0, passcode: "secret" });
+  for (let i = 0; i < 7; i++) {
+    expect((await f.call("/api/login", { method: "POST", host: `evil.example:${f.server.port()}`, data: { passcode: "bad" } })).status).toBe(421);
+  }
+  expect((await f.call("/", { host: `evil.example:${f.server.port()}` })).status).toBe(421);
+  expect((await f.call("/", { origin: "http://evil.example" })).status).toBe(403);
+  expect((await f.login()).status).toBe(200);
+});
+
+it("restores undefined arguments and rejects malformed index lists", async () => {
+  const f = await fixture();
+  const handle = storageHandler(f.ipc, f.contents);
+  handle("templates:save", 2, async (...args) => args.map((arg) => arg === undefined ? "undefined" : arg));
+  await f.start(); const { cookie } = await f.login();
+  const invoke = (undefinedArgs: unknown) => f.call("/api/invoke", { method: "POST", cookie, data: { channel: "templates:save", args: [{ name: "test" }, null], undefinedArgs } });
+  expect((await invoke([1])).body).toEqual({ ok: true, value: [{ name: "test" }, "undefined"] });
+  for (const indexes of [[0], [2], [1, 1], ["1"]]) expect((await invoke(indexes)).body).toEqual({ ok: false, code: "invalid" });
+});
+
+it("drops a stalled event stream once its buffered writes exceed the limit", async () => {
+  const f = await fixture(); await f.start(); const { cookie } = await f.login();
+  const req = request({ hostname: "127.0.0.1", port: f.server.port(), path: "/api/events", headers: { cookie: cookie! } });
+  req.on("response", (res) => res.pause()); req.end();
+  await vi.waitFor(() => expect(f.server.streamCount()).toBe(1));
+  const large = "x".repeat(1024 * 1024 + 1);
+  for (let i = 0; i < 20 && f.server.streamCount(); i++) f.server.broadcast("sessions:event", large);
+  expect(f.server.streamCount()).toBe(0);
+  req.destroy();
+});
+
+it("creates a real template with an undefined optional id over HTTP like IPC", async () => {
+  const f = await fixture(); const store = new TemplateFileStore(f.root); await store.initialize();
+  registerTemplateHandlers(f.ipc, f.contents, store);
+  const desktop = await f.invoke("templates:save", { name: "Desktop", text: "same" }, undefined);
+  await f.start(); const { cookie } = await f.login();
+  const web = await f.call("/api/invoke", { method: "POST", cookie, data: { channel: "templates:save", args: [{ name: "Browser", text: "same" }, null], undefinedArgs: [1] } });
+  expect(desktop).toMatchObject({ ok: true, value: { name: "Desktop", text: "same" } });
+  expect(web.body).toMatchObject({ ok: true, value: { name: "Browser", text: "same" } });
+  expect(await store.list()).toHaveLength(2);
 });

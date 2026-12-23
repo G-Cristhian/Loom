@@ -75,6 +75,13 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
   let server: Server | undefined, port = 0, passcode = "", network: "local" | "lan" = "local";
   const sessions = new Map<string, number>();
   const streams = new Map<ServerResponse, string>();
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  function dropStream(res: ServerResponse) { streams.delete(res); res.destroy(); }
+  function writeStream(res: ServerResponse, data: string, isHeartbeat = false) {
+    try {
+      if (!res.write(data) && (isHeartbeat || res.writableLength > 1024 * 1024)) dropStream(res);
+    } catch { dropStream(res); }
+  }
   const attempts = new Map<string, number[]>(); let globalFailures: number[] = [];
   const now = options.now ?? Date.now;
   function endSessions() { sessions.clear(); for (const stream of streams.keys()) stream.end(); streams.clear(); }
@@ -100,16 +107,17 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
   }
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const host = req.headers.host;
-    if (network === "local" && host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) { json(res, 421, {}); return; }
-    if (!host || /[\s/@\\]/.test(host)) { json(res, 403, {}); return; }
-    if (req.method !== "GET" && req.method !== "HEAD" && req.headers.origin !== `http://${host}`) { json(res, 403, {}); return; }
+    const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+    if (network === "lan") for (const entries of Object.values(networkInterfaces())) for (const entry of entries ?? [])
+      if (entry.family === "IPv4" && !entry.internal) allowedHosts.add(`${entry.address}:${port}`);
+    if (!host || !allowedHosts.has(host)) { json(res, 421, {}); return; }
+    if ((req.headers.origin !== undefined || (req.method !== "GET" && req.method !== "HEAD")) && req.headers.origin !== `http://${host}`) { json(res, 403, {}); return; }
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
     if (path.startsWith("/api/")) {
       if (path === "/api/login" && req.method === "POST") {
         const ip = req.socket.remoteAddress ?? "unknown";
         if (rateLimited(ip, res)) return;
         let parsed: { value: unknown; size: number }; try { parsed = await body(req, BODY_LIMIT); } catch (error) { json(res, error instanceof BodyTooLarge ? 413 : 400, {}); return; }
-        if (parsed.size > BODY_LIMIT) { json(res, 413, {}); return; }
         // Requests can arrive concurrently while their bodies are being read.
         if (rateLimited(ip, res)) return;
         const recent = failures(ip);
@@ -140,9 +148,12 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
         if (typeof channel !== "string" || !BROWSER_CHANNELS.has(channel)) { json(res, 200, { ok: false, code: "desktopOnly" }); return; }
         const entry = options.registry.get(channel);
         if (!entry || !Array.isArray(args)) { json(res, 200, { ok: false, code: "invalid" }); return; }
-        const counts = typeof entry.argumentCount === "number" ? [entry.argumentCount] : entry.argumentCount;
-        if (!counts.includes(args.length)) { json(res, 200, { ok: false, code: "invalid" }); return; }
-        if (channel === "agents:save" && args.length > 1 && args[1] != null) { json(res, 200, { ok: false, code: "desktopOnly" }); return; }
+        const undefinedArgs = value?.undefinedArgs;
+        if (undefinedArgs !== undefined) {
+          if (!Array.isArray(undefinedArgs) || undefinedArgs.some((index) => !Number.isInteger(index) || index < 0 || index >= args.length || args[index] !== null) || new Set(undefinedArgs).size !== undefinedArgs.length) { json(res, 200, { ok: false, code: "invalid" }); return; }
+          for (const index of undefinedArgs) args[index] = undefined;
+        }
+        if (channel === "agents:save" && args.length === 2 && args[1] != null) { json(res, 200, { ok: false, code: "desktopOnly" }); return; }
         const result = await invokeStorageAction(entry, channel === "agents:save" && args[1] === null ? [args[0]] : args);
         if (result.ok && ["claude:status", "codex:status", "gemini:status"].includes(channel)) {
           const status = record(result.value) ?? {};
@@ -169,7 +180,7 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
       res.writeHead(200, { ...HEADERS, "Content-Type": mime[extname(file)] ?? "application/octet-stream" }); res.end(req.method === "HEAD" ? undefined : content);
     } catch { json(res, 404, {}); }
   }
-  async function stop() { endSessions(); const previous = server; server = undefined; port = 0; if (previous) await new Promise<void>((resolve) => { previous.close(() => resolve()); previous.closeAllConnections(); }); }
+  async function stop() { if (heartbeat) clearInterval(heartbeat); heartbeat = undefined; endSessions(); const previous = server; server = undefined; port = 0; if (previous) await new Promise<void>((resolve) => { previous.close(() => resolve()); previous.closeAllConnections(); }); }
   return {
     async start(config: { port: number; network: "local" | "lan"; passcode: string }) {
       await stop(); network = config.network; passcode = config.passcode;
@@ -177,6 +188,8 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
       server.maxConnections = 128; server.maxHeadersCount = 100;
       const listen = (requested: number) => new Promise<void>((resolve, reject) => { const s = server!; const failed = (e: Error) => { s.off("listening", ready); reject(e); }; const ready = () => { s.off("error", failed); resolve(); }; s.once("error", failed); s.once("listening", ready); s.listen(requested, network === "local" ? "127.0.0.1" : "0.0.0.0"); });
       try { await listen(config.port); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error; await listen(0); }
+      heartbeat = setInterval(() => { for (const res of streams.keys()) writeStream(res, ": heartbeat\n\n", true); }, 25_000);
+      heartbeat.unref();
       const address = server.address(); if (!address || typeof address === "string") throw new Error("No listening address"); port = address.port;
       return this.urls();
     },
@@ -184,7 +197,7 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
     urls() { const urls = port ? [`http://127.0.0.1:${port}/`] : []; if (port && network === "lan") for (const entries of Object.values(networkInterfaces())) for (const entry of entries ?? []) if (entry.family === "IPv4" && !entry.internal) urls.push(`http://${entry.address}:${port}/`); return [...new Set(urls)]; },
     port: () => port,
     changePasscode(value: string) { passcode = value; endSessions(); },
-    broadcast(channel: string, payload: unknown) { if (!EVENTS.has(channel)) return; if (channel === "share:changed") payload = null; for (const [res, id] of streams) { const last = sessions.get(id); if (last === undefined || now() - last >= SESSION_LIFETIME) { sessions.delete(id); streams.delete(res); res.end(); } else res.write(`event: ${channel}\ndata: ${JSON.stringify(payload ?? null)}\n\n`); } },
+    broadcast(channel: string, payload: unknown) { if (!EVENTS.has(channel)) return; if (channel === "share:changed") payload = null; const data = `event: ${channel}\ndata: ${JSON.stringify(payload ?? null)}\n\n`; for (const [res, id] of streams) { const last = sessions.get(id); if (last === undefined || now() - last >= SESSION_LIFETIME) { sessions.delete(id); streams.delete(res); res.end(); } else writeStream(res, data); } },
     streamCount: () => streams.size,
   };
 }
