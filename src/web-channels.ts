@@ -5,7 +5,8 @@ function sanitizeSettings(value: unknown): unknown {
   const { browserAccess: _browserAccess, claudePath: _claudePath, codexPath: _codexPath, geminiPath: _geminiPath, ...safe } = v;
   return safe;
 }
-const HEADER_MASK = "••••";
+import { SECRET_MASK, maskUrlQuery } from "./secret-mask.js";
+// Local file paths remain visible to the signed-in browser by owner decision.
 // Versions include serialized custom tools in their change descriptions as well as the snapshot.
 export function sanitizeAgentResponse(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizeAgentResponse);
@@ -16,15 +17,16 @@ export function sanitizeAgentResponse(value: unknown): unknown {
     return { ...rest, before: clean(obj.before), after: clean(obj.after) };
   }
   return Object.fromEntries(Object.entries(obj).map(([key, item]) => [key,
-    key === "headers" && obj.type === "http" && Array.isArray(item)
-      ? item.map((header) => { const h = record(header); return h ? { ...h, value: HEADER_MASK } : header; })
+    key === "url" && obj.type === "http" && typeof item === "string" ? maskUrlQuery(item)
+      : key === "headers" && obj.type === "http" && Array.isArray(item)
+      ? item.map((header) => { const h = record(header); return h ? { ...h, value: SECRET_MASK } : header; })
       : sanitizeAgentResponse(item)]));
 }
 export function sanitizeScheduleResponse(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizeScheduleResponse);
   const obj = record(value); if (!obj) return value;
   return Object.fromEntries(Object.entries(obj).map(([key, item]) => [key,
-    key === "webhook" && record(item) ? { ...sanitizeScheduleResponse(item) as Record<string, unknown>, url: "https://masked.invalid/", ...(Object.hasOwn(record(item)!, "secret") ? { secret: HEADER_MASK } : {}) } : sanitizeScheduleResponse(item)]));
+    key === "webhook" && record(item) ? { ...sanitizeScheduleResponse(item) as Record<string, unknown>, url: "https://masked.invalid/", ...(Object.hasOwn(record(item)!, "secret") ? { secret: SECRET_MASK } : {}) } : sanitizeScheduleResponse(item)]));
 }
 
 const common = (value: unknown) => sanitizeScheduleResponse(sanitizeAgentResponse(value));
@@ -35,7 +37,7 @@ const claudeStatus = status(["installed", "signedIn", "tokenSaved"]);
 const codexStatus = status(["installed", "signedIn", "method"]);
 const geminiStatus = status(["keychainAvailable", "connected"]);
 
-type ChannelPolicy = ({ safe: true } | { sanitize: (value: unknown) => unknown }) & { browserAction?: true };
+type ChannelPolicy = { sanitize: (value: unknown) => unknown; browserAction?: true };
 export const WEB_CHANNELS: Readonly<Record<string, ChannelPolicy>> = {
   "agentTests:list": { sanitize: common },
   "agentTests:save": { sanitize: common },
