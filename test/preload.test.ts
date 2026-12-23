@@ -91,7 +91,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["agentTests", "guardrails", "links", "editor", "profile", "settings", "agents", "projects", "templates", "workflows", "schedules", "teams", "contextFiles", "claude", "share", "sessions", "codex", "gemini"]);
+    expect(Object.keys(bridge)).toEqual(["browserAccess", "agentTests", "guardrails", "links", "editor", "profile", "settings", "agents", "projects", "templates", "workflows", "schedules", "teams", "contextFiles", "claude", "share", "sessions", "codex", "gemini"]);
     expect(Object.keys(bridge.share)).toEqual(["start", "stop", "status", "onChanged"]);
     expect(await bridge.share.status()).toEqual({ ok: true, value: shareStatus });
     expect(await bridge.share.start({ sessionId: "shared-session", content: "<p>Snapshot</p>", port: 8765 })).toEqual({ ok: true, value: shareStatus });

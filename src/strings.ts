@@ -33,6 +33,15 @@ const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(u
 
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  browserAccess: {
+    title: "Browser access", allow: "Allow browser access", help: "Open Loom in a web browser while this app is running. The browser stops working when you quit Loom.",
+    local: "This computer only", lan: "Other devices on my network", warning: "This connection is not encrypted. Only use it on a network you trust.",
+    createLink: "Create sign-in link", copy: "Copy", expires: "Works once, expires in 10 minutes", remaining: (time: string) => `Time remaining: ${time}`,
+    showPasscode: "Show passcode", hidePasscode: "Hide passcode", newPasscode: "New passcode", confirmTitle: "Create a new passcode?", confirmDescription: "This signs out every browser.", cancel: "Cancel", error: "Browser access could not be updated.", desktopOnly: "This needs the Loom desktop app.",
+    loginTitle: "Open Loom", loginDescription: "Enter the passcode shown in Loom desktop settings.",
+    passcode: "Passcode", signIn: "Sign in", loginFailed: "Could not sign in. Check the passcode and try again.",
+    notRunning: "Loom desktop is not running", openDesktop: "Open the Loom desktop app to reconnect. You may need to enter the passcode again.",
+  },
   agentTests: {
     title: "Tests", overview: "Overview", navigation: "Agent sections", description: "Try your agent with saved prompts and check its answers. Tests use the agent's provider and settings.",
     loading: "Loading tests...",
@@ -409,6 +418,8 @@ export const S = {
     replaceDescription: "The template will replace what you've typed.", replace: "Replace", keep: "Keep my message",
   },
   knowledgeBase: {
+    searchLabel: "Search knowledge", searchHint: "Choose when this agent searches its knowledge base.",
+    searchOptions: { every: "Every message", first: "First message only", off: "Off" },
     title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel",
     hint: "Loom indexes these files so the agent can search them. Search will be added in a later update. Supported types are TXT, Markdown, PDF and Word (.docx).",
     dialogTitle: "Choose a knowledge base folder",
@@ -501,6 +512,7 @@ export const S = {
       label: "Trace", conversation: "Conversation", empty: "No trace for this session. Traces are recorded for sessions run after this update.",
       guardrail: "Guardrail", guardrailOutcomes: { flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },
       model: "Model turn", tool: "Tool used", toolLimit: "Tool call limit", timeLimit: "Time limit", messageLimit: "Session message limit", knowledge: "Searched knowledge base", duration: "Duration", tokens: "Tokens", steps: "Steps",
+      alreadyInConversation: (count: number) => `${count} already in conversation`,
       ended: "Ended", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
       statuses: { returned: "Search complete", skipped: "Skipped", timedOut: "Timed out" },
       truncated: "Later steps were not recorded because this session is very long.",
@@ -751,7 +763,7 @@ export const S = {
       changeDescription: "Returning to the template picker will discard your unsaved edits.",
       confirm: "Discard edits and choose a template",
     },
-    sections: { guardrails: "Guardrails", identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", preview: "Preview" },
+    sections: { guardrails: "Guardrails", identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", helpers: "Helpers", preview: "Preview" },
   },
   agentTemplates: {
     research: {
@@ -953,6 +965,17 @@ export const S = {
     categories: { decisions: "Decisions", corrections: "Corrections", preferences: "Preferences", domain: "Domain knowledge", history: "Task history" },
     seed: "Initial context", seedPlaceholder: "Add context your agent should start with.",
   },
+  helpers: {
+    hint: "Choose agents this agent can ask for help during a session.",
+    empty: "No other agents are available.", maxCalls: "Max helper calls per session",
+    unsupported: "This provider does not support helper calls in sessions.",
+    asked: (name: string) => `Asked ${name}`, open: "Open child session", task: "Task",
+    statuses: { running: "Running", ok: "Completed", failed: "Failed", refused: "Refused", held: "Held" },
+    prompt: (name: string, entries: string) => `\n\n# Helper agents\nTo ask a helper, use the loom-tool format with tool "${name}" and input containing a JSON string with agent (the helper ID) and task (the task text). Available helpers:\n${entries}`,
+    invalid: "Invalid helper request.", unavailable: "Helper is not available to this agent.", depth: "Helper depth limit reached.",
+    cycle: "A helper cannot call an agent already in the call chain.", cap: "The session helper call limit has been reached.",
+    held: "The helper answer was held by guardrails.", failed: "The helper could not complete the task.",
+  },
   tools: {
     hint: "Built-in permissions are saved for future use. Custom tools run during interactive sessions.",
     custom: {
@@ -994,7 +1017,7 @@ export const S = {
       location: (value: string) => `Location: ${value}\n`,
       prompt: {
         heading: "Tools",
-        intro: "Request a custom tool by writing a fenced block in this exact format and ending your turn. Loom runs calls in order and returns their results. Use only the tools listed below. At most 5 calls are allowed per user message.",
+        intro: "Request a custom tool by writing a fenced block in this exact format and ending your turn. Loom runs calls in order and returns their results. Use only the tools listed below. At most 5 custom tool calls are allowed per user message.",
         format: '```loom-tool\n{"tool": "<name>", "input": "<optional string>"}\n```',
         input: { http: "input: request body for POST, PUT or PATCH; ignored for GET and DELETE", script: "input: text sent to stdin", file: "input: ignored" },
         entry: (name: string, type: string, description: string, input: string) => `${name} (${type}): ${description}. ${input}.`,

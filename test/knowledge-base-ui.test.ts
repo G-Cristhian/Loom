@@ -175,3 +175,13 @@ it("ignores a stale listing after changing folders", async () => {
   expect(card().queryByText(text.missing)).toBeNull(); expect(card().getByText(text.empty)).toBeTruthy();
   expect(card().getByText(next)).toBeTruthy();
 });
+
+it("edits the knowledge search choice when a folder is configured", async () => {
+  const f = await fixture(true); await f.open();
+  await f.user.click(screen.getByRole("link", { name: S.common.editAgent }));
+  const select = await screen.findByLabelText(text.searchLabel);
+  expect((select as HTMLSelectElement).value).toBe("every");
+  await f.user.selectOptions(select, "first");
+  await f.user.click(screen.getByRole("button", { name: S.edit.save }));
+  await waitFor(async () => expect((await f.store.get("ada"))?.knowledgeSearch).toBe("first"));
+});

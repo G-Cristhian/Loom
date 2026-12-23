@@ -291,7 +291,12 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     cancel: async () => ({ ok: true, value: undefined }),
     onProgress: () => () => {},
   };
-  window.loom = { agentTests, guardrails, share, links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
+  const browserAccess: import("../src/bridge.js").BrowserAccessBridge = {
+    createLink: async () => ({ ok: false, code: "desktopOnly" }), revealPasscode: async () => ({ ok: false, code: "desktopOnly" }),
+    get: async () => ({ ok: false, code: "desktopOnly" }), set: async () => ({ ok: false, code: "desktopOnly" }),
+    newPasscode: async () => ({ ok: false, code: "desktopOnly" }), onChanged: () => () => {},
+  };
+  window.loom = { browserAccess, agentTests, guardrails, share, links, editor, profile, templates, contextFiles, settings, agents: bridge, projects, teams, workflows, schedules, claude, codex, gemini, sessions };
   await loadTheme();
   return { ...bridge, guardrails, held, emitKnowledgeBaseChanged, share, emitShareChanged, emitWorkflowRunChanged, workflows, workflowStore, emitScheduleOpen, emitRunsChanged, emitStatusChanged, schedules, scheduleStore, editor, profile, profileStore, templates, templateStore, contextFiles, settings, settingsStore, sessions, sessionStore, sessionRunner, sessionSpawn, emitSession, projects, projectStore, teams, teamStore, root, store, keychain, gemini, geminiFake, claude, claudeFake, codex, codexFake, external, dialog };
 }

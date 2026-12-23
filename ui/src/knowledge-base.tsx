@@ -127,7 +127,7 @@ export function KnowledgeBase({ agent, onSaved }: { agent: SavedAgent; onSaved: 
       {indexStatus.state === "failed" && <Hint error>{text.indexError}</Hint>}
     </>}
     <div className="flex flex-wrap gap-2">
-      <Button ref={chooseButton} type="button" variant="outline" size="sm" disabled={busy}
+      <Button ref={chooseButton} type="button" variant="outline" size="sm" disabled={busy || window.loom?.isWebBrowser}
         onClick={() => void change()}>{folder ? text.change : text.choose}</Button>
       {folder && <Button ref={removeButton} type="button" variant="outline" size="sm" disabled={busy}
         onClick={() => { setError(undefined); setConfirm(true); }}>{text.remove}</Button>}

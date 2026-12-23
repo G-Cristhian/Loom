@@ -1,3 +1,5 @@
+import { prepareAgentSave } from "./browser-agent-guard.js";
+import { DEFAULT_KNOWLEDGE_SEARCH } from "./agents/agent.js";
 const MAX_TEST_FILE_SIZE = 25 * 1024 * 1024;
 import { MAX_TEST_RUNS, validTestCases, type AgentTestCase, type TestRun } from "./agent-tests/agent-tests.js";
 import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
@@ -44,9 +46,9 @@ function createdAt(identity: unknown): string {
 function needsReview(metadata: unknown): boolean {
   return metadata === null || typeof metadata !== "object" || Array.isArray(metadata) || record(metadata).imported === true;
 }
-type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported" | "guardrails">;
+type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "knowledgeSearch" | "imported" | "guardrails" | "helpers">;
 function agentMetadata(agent: AgentMetadata): string {
-  return json({ contextFiles: agent.contextFiles, ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
+  return json({ contextFiles: agent.contextFiles, ...(agent.knowledgeSearch && agent.knowledgeSearch !== DEFAULT_KNOWLEDGE_SEARCH ? { knowledgeSearch: agent.knowledgeSearch } : {}), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }), ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
     ...(agent.imported ? { imported: true } : {}) });
 }
 
@@ -225,7 +227,7 @@ export class AgentFileStore extends SafeDirectory {
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
       createdAt: createdAt(identity), hasApiKey: keyReference(backend),
-      imported: needsReview(metadata), guardrails: record(metadata).guardrails,
+      knowledgeSearch: record(metadata).knowledgeSearch, imported: needsReview(metadata), guardrails: record(metadata).guardrails, helpers: record(metadata).helpers,
     });
     if (!agent) return null;
     let updatedAt = agent.createdAt;
@@ -399,6 +401,19 @@ export class AgentFileStore extends SafeDirectory {
     return this.queued(() => this.saveQueued(input, apiKey, transfer ? { contextFiles: importedPaths!, imported: true } : undefined));
   }
 
+  saveFromBrowser(rawInput: unknown, apiKey?: unknown): Promise<SavedAgent> {
+    if (apiKey != null && apiKey !== "") throw new StorageError("desktopOnly");
+    return this.queued(async () => {
+      const raw = object(rawInput);
+      const stored = validSlugId(raw.id) ? await this.readAgent(raw.id) : undefined;
+      const safe = prepareAgentSave(rawInput, stored as unknown as Record<string, unknown> | undefined);
+      if (safe === undefined) throw new StorageError("desktopOnly");
+      const { contextFiles: _contextFiles, imported: _imported, knowledgeBase: _knowledgeBase, ...editable } = object(safe);
+      if (!validAgentInput(editable)) throw new StorageError("invalid", undefined, "invalid", guardrailRulesError(record(editable).guardrails));
+      return this.saveQueued(editable);
+    });
+  }
+
   updateGuardrails(id: unknown, rules: unknown): Promise<SavedAgent> {
     if (!validSlugId(id) || !validGuardrailRules(rules)) throw new StorageError("invalid", undefined, "invalid", guardrailRulesError(rules));
     return this.queued(async () => {
@@ -432,6 +447,7 @@ export class AgentFileStore extends SafeDirectory {
       id = slug;
       for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
     }
+    if (input.helpers?.agentIds.includes(id)) throw new StorageError("invalid");
     const hadKey = keyReference(parseJson(current["backend.json"]));
     const metadata = parseJson(current["agent.json"]);
     const reviewing = !transfer && !restore && updating && needsReview(metadata);

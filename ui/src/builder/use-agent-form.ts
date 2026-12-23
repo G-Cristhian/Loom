@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { S } from "../../../src/strings";
-import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type Harness } from "../../../src/agents/agent.js";
+import { DEFAULT_HELPER_CALLS, MAX_HELPER_CALLS, agentDraft, createAgentDraft, type Agent, type AgentDraft, type Harness } from "../../../src/agents/agent.js";
 import { configToHarness, harnessToConfig } from "../../../src/agents/harness-config.js";
 import type { EditSection } from "./agent-form-section";
 import { validGuardrailRules } from "../../../src/guardrails/guardrails.js";
+import type { SavedAgent } from "../../../src/agents/agent.js";
 import { StorageError } from "../../../src/storage-result.js";
 
 export interface AgentFormProps {
+  availableAgents?: SavedAgent[];
   onSave: (agent: AgentDraft, apiKey?: string) => Promise<void>;
   onExit: () => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -18,9 +20,10 @@ interface UseAgentFormProps extends AgentFormProps {
   onInvalid: (section: EditSection) => void;
 }
 
-export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, onInvalid }: UseAgentFormProps) {
+export function useAgentForm({ initial, preset, availableAgents = [], onSave, onExit, onDirtyChange, onInvalid }: UseAgentFormProps) {
   const [initialDraft] = useState(() => initial ? agentDraft(initial) : preset ?? createAgentDraft());
   const [draft, setDraft] = useState(initialDraft);
+  const availableHelpers = useMemo(() => availableAgents.filter((agent) => agent.id !== initial?.id), [availableAgents, initial?.id]);
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const initialRaw = useMemo(() => harnessToConfig(initialDraft.harness), [initialDraft]);
@@ -58,10 +61,20 @@ export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, o
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useEffect(() => { setApiKey(""); }, [draft.backend.id]);
 
-  function patch<K extends Exclude<keyof AgentDraft, "skills">>(section: K, partial: Partial<AgentDraft[K]>) {
+  function patch<K extends Exclude<keyof AgentDraft, "skills" | "knowledgeSearch">>(section: K, partial: Partial<AgentDraft[K]>) {
     setDraft((current) => ({ ...current,
       [section]: section === "backend" && "id" in partial ? partial : { ...current[section], ...partial },
     }));
+  }
+  function toggleHelper(id: string, checked: boolean) {
+    setDraft((current) => {
+      const helpers = current.helpers ?? { agentIds: [], maxCalls: DEFAULT_HELPER_CALLS };
+      return { ...current, helpers: { ...helpers, agentIds: checked ? [...helpers.agentIds, id] : helpers.agentIds.filter((item) => item !== id) } };
+    });
+  }
+  function setHelperMaxCalls(value: number) {
+    if (Number.isInteger(value) && value >= 1 && value <= MAX_HELPER_CALLS)
+      setDraft((current) => ({ ...current, helpers: { agentIds: current.helpers?.agentIds ?? [], maxCalls: value } }));
   }
   function changeHarness(harness: Harness) {
     patch("harness", harness);
@@ -101,7 +114,8 @@ export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, o
       setApiKey("");
       onExit();
     } catch (error) {
-      if (error instanceof StorageError && error.code === "storage") setSaveError(S.builder.saveError);
+      if (error instanceof StorageError && error.code === "desktopOnly") setSaveError(error.message);
+      else if (error instanceof StorageError && error.code === "storage") setSaveError(S.builder.saveError);
       else if (error instanceof StorageError && error.code === "keychain") setSaveError(S.builder.keychainError);
       else {
         setSaveError(S.common.error);
@@ -113,9 +127,9 @@ export function useAgentForm({ initial, preset, onSave, onExit, onDirtyChange, o
   }
 
   return {
-    draft, setDraft, apiKey, setApiKey, saving, dirty, hasApiKey: initial?.hasApiKey ?? false,
+    draft, setDraft, availableHelpers, apiKey, setApiKey, saving, dirty, hasApiKey: initial?.hasApiKey ?? false,
     raw, rawMode, setRawMode, rawError, nameError, directoryError,
-    saveError, attachInput, patch, changeHarness, changeRaw, save,
+    saveError, attachInput, patch, toggleHelper, setHelperMaxCalls, changeHarness, changeRaw, save,
   };
 }
 

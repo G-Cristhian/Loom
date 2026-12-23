@@ -16,4 +16,13 @@ import type { EditorBridge } from "./projects/editor.js";
 import type { GeminiBridge } from "./gemini-bridge.js";
 import type { LinksBridge } from "./links-bridge.js";
 
-export interface LoomBridge { agentTests: AgentTestsBridge; guardrails: GuardrailsBridge; share: SessionShareBridge; links: LinksBridge; workflows: WorkflowBridge; schedules: ScheduleBridge; editor: EditorBridge; profile: ProfileBridge; templates: TemplateBridge; contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge; gemini: GeminiBridge }
+export interface BrowserAccessStatus { enabled: boolean; network: "local" | "lan"; port: number; urls: string[]; error?: string }
+export interface BrowserAccessBridge {
+  get(): Promise<import("./storage-result.js").StorageResult<BrowserAccessStatus>>;
+  set(value: { enabled?: boolean; network?: "local" | "lan" }): Promise<import("./storage-result.js").StorageResult<BrowserAccessStatus>>;
+  createLink(): Promise<import("./storage-result.js").StorageResult<{ link: string; expiresAt: number }>>;
+  revealPasscode(): Promise<import("./storage-result.js").StorageResult<string | null>>;
+  newPasscode(): Promise<import("./storage-result.js").StorageResult<BrowserAccessStatus>>;
+  onChanged(callback: (status: BrowserAccessStatus) => void): () => void;
+}
+export interface LoomBridge { isWebBrowser?: boolean; browserAccess: BrowserAccessBridge; agentTests: AgentTestsBridge; guardrails: GuardrailsBridge; share: SessionShareBridge; links: LinksBridge; workflows: WorkflowBridge; schedules: ScheduleBridge; editor: EditorBridge; profile: ProfileBridge; templates: TemplateBridge; contextFiles: ContextFilesBridge; settings: SettingsBridge; sessions: SessionBridge; agents: AgentBridge; projects: ProjectBridge; teams: TeamBridge; claude: ClaudeBridge; codex: CodexBridge; gemini: GeminiBridge }

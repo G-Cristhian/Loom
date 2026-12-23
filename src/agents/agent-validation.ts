@@ -6,7 +6,7 @@ import { isAbsolute } from "node:path";
 import { recoverCustomTools } from "../tools/custom-tool.js";
 export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, backendFor, RETIRED_MODELS, SKILLS, type BackendId } from "./agent-data.js";
-import { agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
+import { DEFAULT_KNOWLEDGE_SEARCH, KNOWLEDGE_SEARCH_MODES, MAX_HELPER_CALLS, agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
 
 export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -21,6 +21,13 @@ function fields<T extends Record<string, string | boolean>>(value: unknown, defa
     if (typeof saved[key] === typeof defaults[key]) result[key] = saved[key] as T[typeof key];
   }
   return result;
+}
+
+export function validHelpers(value: unknown): value is NonNullable<Agent["helpers"]> {
+  const h = record(value);
+  return Array.isArray(h.agentIds) && h.agentIds.length <= 200 && h.agentIds.every(validSlugId)
+    && new Set(h.agentIds).size === h.agentIds.length && Number.isInteger(h.maxCalls) && (h.maxCalls as number) >= 1 && (h.maxCalls as number) <= MAX_HELPER_CALLS
+    && Object.keys(h).every((key) => key === "agentIds" || key === "maxCalls");
 }
 
 export function recoverAgent(value: unknown): Agent | null {
@@ -39,6 +46,8 @@ export function recoverAgent(value: unknown): Agent | null {
   const terminal = record(tools.terminal);
   return {
     ...draft,
+    knowledgeSearch: choice(saved.knowledgeSearch, KNOWLEDGE_SEARCH_MODES, DEFAULT_KNOWLEDGE_SEARCH),
+    ...(validHelpers(saved.helpers) ? { helpers: saved.helpers } : {}),
     ...(validGuardrailRules(saved.guardrails) ? { guardrails: saved.guardrails } : {}),
     ...(saved.imported === true ? { imported: true as const } : {}),
     id: saved.id,
@@ -73,12 +82,13 @@ export function validAgentInput(value: unknown): value is AgentInput {
   const saved = record(value);
   const updating = Object.hasOwn(saved, "id");
   if (updating && !validSlugId(saved.id)) return false;
+  if (saved.helpers !== undefined && (!validHelpers(saved.helpers) || (updating && saved.helpers.agentIds.includes(saved.id as string)))) return false;
   const recovered = recoverAgent(updating ? saved : {
     ...saved, id: "agent", createdAt: new Date(0).toISOString(), hasApiKey: false,
   });
   if (!recovered || (recovered.tools.files.enabled && !recovered.tools.files.directory.trim())) return false;
-  if (updating) return sameShape(saved, recovered);
-  return sameShape(saved, agentDraft(recovered));
+  const normalized = { ...saved, knowledgeSearch: saved.knowledgeSearch ?? DEFAULT_KNOWLEDGE_SEARCH };
+  return sameShape(normalized, updating ? recovered : agentDraft(recovered));
 }
 
 export function validApiKey(value: unknown): value is string | undefined {

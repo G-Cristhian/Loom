@@ -17,7 +17,7 @@ export function usageEvents(tokensIn: unknown, tokensOut: unknown, model?: strin
 export interface TurnConfig {
   prompt: string; model: string; cwd: string; cliSessionId?: string;
   images?: SessionImageInput[]; imageDirectory?: string; imagePaths?: string[];
-  knowledgeCount?: number; noTools?: boolean;
+  noTools?: boolean;
 }
 export type CliResolution = { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
 export interface SessionAdapter {

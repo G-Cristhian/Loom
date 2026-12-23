@@ -67,7 +67,7 @@ it.each(AGENT_TEMPLATES)("$id returns independent mutable drafts at every level"
   const original = structuredClone(first);
   const preset = structuredClone(template);
   expect(first).not.toBe(second);
-  for (const key of Object.keys(first) as (keyof typeof first)[]) expect(first[key]).not.toBe(second[key]);
+  for (const key of Object.keys(first) as (keyof typeof first)[]) if (typeof first[key] === "object") expect(first[key]).not.toBe(second[key]);
   expect(first.memory.categories).not.toBe(second.memory.categories);
   for (const key of Object.keys(first.tools) as (keyof typeof first.tools)[]) expect(first.tools[key]).not.toBe(second.tools[key]);
   first.identity.name = "Edited agent";

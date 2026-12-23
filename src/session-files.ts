@@ -10,7 +10,7 @@ import { foldSessionSearchText, matchSessionSearch, SESSION_SEARCH_LIMIT, sessio
   type SessionSearchDocument, type SessionSearchResponse } from "./sessions/session-search.js";
 import { addUsage, normalizeUsage, type SessionUsage } from "./sessions/session-usage.js";
 import { normalizeSessionTags } from "./sessions/session-tags.js";
-import { cacheSessionSummary, cliSessionId, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, readSessionSummary, sessionAtLimit, sessionId, sessionText,
+import { cacheSessionSummary, cliSessionId, MAX_KNOWLEDGE_KEYS, MAX_SESSION_MESSAGES, normalizeMessage, normalizeSession, readSessionSummary, sessionAtLimit, sessionId, sessionText,
   type CachedSessionSummary, type Session, type SessionMessage, type SessionSummary } from "./sessions/session.js";
 
 export const SESSION_SEARCH_CACHE_CHARACTERS = 32 * 1024 * 1024;
@@ -139,7 +139,20 @@ export class SessionFileStore extends SafeDirectory {
     return this.queued(async () => {
       const session = await this.read(safeId);
       if (!session.hidden) throw new StorageError("invalid");
-      await this.removeFolder(this.directory, safeId);
+      const sessions = await this.listJsonFolders(this.directory, "session.json", normalizeSession);
+      const pending = [safeId];
+      const removed = new Set<string>();
+      while (pending.length) {
+        const parent = pending.pop()!;
+        if (removed.has(parent)) continue;
+        removed.add(parent);
+        pending.push(...sessions.filter((child) => child.parentSessionId === parent).map((child) => child.id));
+      }
+      for (const childId of removed) {
+        await this.removeFolder(this.directory, childId);
+        this.summaries?.delete(childId);
+        this.searchCache?.delete(childId);
+      }
     });
   }
   private async read(id: string): Promise<Session> {
@@ -186,7 +199,7 @@ export class SessionFileStore extends SafeDirectory {
       await this.replaceFiles(this.directory, folder, { "trace.json": data }, { "trace.json": undefined });
     });
   }
-  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom" | "hidden"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
+  create(input: Pick<Session, "agentId" | "agentName" | "agentBackend" | "projectId" | "continuedFrom" | "knowledgeKeys" | "hidden" | "parentSessionId"> & { text: string; title?: string; images?: SessionImageInput[] }, notices: string[] = []): Promise<Session> {
     const now = new Date().toISOString();
     const id = randomUUID();
     const text = sessionText(input.text);
@@ -194,14 +207,37 @@ export class SessionFileStore extends SafeDirectory {
     const session = normalizeSession({ ...input, id, title: (input.title ?? text).trim().replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").slice(0, 60), createdAt: now, updatedAt: now,
       messages: [...this.notices(notices, now), { id: randomUUID(), role: "user", text, createdAt: now }] });
     return this.queued(async () => {
+      const parent = session.parentSessionId ? await this.read(session.parentSessionId) : undefined;
       if (images.length) {
         await this.createUniqueFolder(this.directory, id, {});
         try { await this.writeImages(session, session.messages.at(-1)!, images); }
         catch (error) { await this.remove(join(this.directory, id)); throw error; }
       } else await this.createUniqueFolder(this.directory, id, { "session.json": JSON.stringify(session) });
+      if (parent) {
+        try { await this.write({ ...parent, childSessionIds: [...(parent.childSessionIds ?? []), id] }); }
+        catch (error) { await this.remove(join(this.directory, id)); throw error; }
+      }
       if (!session.hidden) this.summaries?.set(id, cacheSessionSummary(session));
       this.updateSearchCache(session);
       return session;
+    });
+  }
+  recordKnowledge(id: string, keys: string[]): Promise<Session> {
+    return this.queued(async () => {
+      const saved = await this.read(sessionId(id));
+      const knowledgeKeys = [...new Set([...(saved.knowledgeKeys ?? []), ...keys])].slice(-MAX_KNOWLEDGE_KEYS);
+      const next = { ...saved, knowledgeKeys };
+      await this.write(next);
+      return next;
+    });
+  }
+  reserveHelperCall(id: string, cap: number): Promise<boolean> {
+    return this.queued(async () => {
+      const session = await this.read(sessionId(id));
+      const count = session.helperCallCount ?? 0;
+      if (count >= cap) return false;
+      await this.write({ ...session, helperCallCount: count + 1 });
+      return true;
     });
   }
   private notices(texts: string[], createdAt: string): SessionMessage[] {
@@ -236,6 +272,7 @@ export class SessionFileStore extends SafeDirectory {
       const session = { ...saved, updatedAt: new Date().toISOString(), messages: [...saved.messages, message],
         ...(cliId === undefined || cliId === saved.cliSessionId ? {} : { cliSessionId: cliId }), ...(usage ? { usage } : {}) };
       await this.write(session);
+      if (turn) await this.propagateUsage(session, turn);
       return session;
     });
   }
@@ -247,6 +284,7 @@ export class SessionFileStore extends SafeDirectory {
       const saved = await this.read(safeId);
       const usage = turn ? addUsage(saved.usage, turn) : undefined;
       if (saved.cliSessionId !== cliId || usage) await this.write({ ...saved, cliSessionId: cliId, ...(usage ? { usage } : {}) });
+      if (turn) await this.propagateUsage(saved, turn);
     });
   }
   recordUsage(id: unknown, input: SessionUsage): Promise<void> {
@@ -257,7 +295,19 @@ export class SessionFileStore extends SafeDirectory {
       const saved = await this.read(safeId);
       const usage = addUsage(saved.usage, turn);
       if (usage) await this.write({ ...saved, usage });
+      await this.propagateUsage(saved, turn);
     });
+  }
+  private async propagateUsage(session: Session, turn: SessionUsage): Promise<void> {
+    const seen = new Set([session.id]);
+    let parentId = session.parentSessionId;
+    while (parentId && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parent = await this.read(parentId);
+      const usage = addUsage(parent.usage, turn);
+      if (usage) await this.write({ ...parent, usage });
+      parentId = parent.parentSessionId;
+    }
   }
   setTags(id: unknown, input: unknown): Promise<Session> {
     const safeId = sessionId(id);
@@ -273,30 +323,33 @@ export class SessionFileStore extends SafeDirectory {
   async attachment(id: unknown, file: unknown): Promise<string> {
     const safeId = sessionId(id);
     const safeFile = attachmentFile(file);
-    // Published attachments are immutable. Reads need not hold the write queue.
-    try {
-      const path = join(this.directory, safeId, "attachments", safeFile);
-      const info = await this.stat(path);
-      if (!info?.isFile() || info.size > MAX_IMAGE_BYTES) throw new StorageError("invalid");
-      // Bound the read too, including when a file grows after stat.
-      const handle = await fs.open(path, "r");
+    return this.queued(async () => {
       try {
-        const bytes = Buffer.alloc(info.size + 1);
-        let length = 0;
-        while (length < bytes.length) {
-          const read = await handle.read(bytes, length, bytes.length - length, null);
-          if (!read.bytesRead) break;
-          length += read.bytesRead;
-        }
-        const data = bytes.subarray(0, length);
-        const type = detectImageType(data);
-        if (length !== info.size || !type) throw new StorageError("invalid");
-        return `data:${type};base64,${data.toString("base64")}`;
-      } finally { await handle.close(); }
-    } catch (error) {
-      if (error instanceof StorageError) throw error;
-      throw new StorageError(missing(error) ? "invalid" : "storage");
-    }
+        const session = await this.read(safeId);
+        if (!session.messages.some((message) => message.role === "user" && message.attachments?.some((attachment) => attachment.file === safeFile))) throw new StorageError("invalid");
+        const path = join(this.directory, safeId, "attachments", safeFile);
+        const info = await this.stat(path);
+        if (!info?.isFile() || info.size > MAX_IMAGE_BYTES) throw new StorageError("invalid");
+        // Bound the read too, including when a file grows after stat.
+        const handle = await fs.open(path, "r");
+        try {
+          const bytes = Buffer.alloc(info.size + 1);
+          let length = 0;
+          while (length < bytes.length) {
+            const read = await handle.read(bytes, length, bytes.length - length, null);
+            if (!read.bytesRead) break;
+            length += read.bytesRead;
+          }
+          const data = bytes.subarray(0, length);
+          const type = detectImageType(data);
+          if (length !== info.size || !type) throw new StorageError("invalid");
+          return `data:${type};base64,${data.toString("base64")}`;
+        } finally { await handle.close(); }
+      } catch (error) {
+        if (error instanceof StorageError) throw error;
+        throw new StorageError(missing(error) ? "invalid" : "storage");
+      }
+    });
   }
   /** Hold the store queue while staging images, then publish the message last. */
   private async writeImages(session: Session, message: SessionMessage, images: ReturnType<typeof decodeImages>): Promise<void> {

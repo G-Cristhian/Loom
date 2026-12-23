@@ -34,7 +34,8 @@ export class ProjectFileStore extends SafeDirectory {
     });
   }
 
-  async create(input: unknown): Promise<SavedProject> {
+  async create(input: unknown, browser = false): Promise<SavedProject> {
+    if (browser && input && typeof input === "object" && ((input as Record<string, unknown>).localPath || ((input as Record<string, unknown>).contextFiles !== undefined && JSON.stringify((input as Record<string, unknown>).contextFiles) !== "[]"))) throw new StorageError("desktopOnly");
     const { type, name, ...rest } = normalizeProject(input);
     return this.queued(async () => {
       const project: Project = { type, name, createdAt: new Date().toISOString(), ...rest, agents: [], contextFiles: [] };
@@ -47,12 +48,16 @@ export class ProjectFileStore extends SafeDirectory {
     });
   }
 
-  async update(id: unknown, input: unknown): Promise<SavedProject> {
+  async update(id: unknown, input: unknown, browser = false): Promise<SavedProject> {
     if (!validSlugId(id)) throw new StorageError("invalid");
     const { type, name, ...rest } = normalizeProject(input);
     return this.queued(async () => {
       const folder = join(this.directory, id);
       const saved = await this.readJson(join(folder, "project.json"), normalizeSavedProject);
+      if (browser) {
+        const raw = input as Record<string, unknown>;
+        if ((rest.localPath ?? "") !== (saved.localPath ?? "") || (Object.hasOwn(raw, "contextFiles") && JSON.stringify(raw.contextFiles) !== JSON.stringify(saved.contextFiles))) throw new StorageError("desktopOnly");
+      }
       if (type !== saved.type) throw new StorageError("invalid");
       const project: Project = { type, name, createdAt: saved.createdAt, updatedAt: new Date().toISOString(), ...rest, agents: saved.agents, contextFiles: saved.contextFiles };
       await this.replaceFiles(this.directory, folder, { "project.json": json(project), "context.md": projectContext(project) });

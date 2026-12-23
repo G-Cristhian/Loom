@@ -6,8 +6,9 @@ export type TraceStep =
   | (Timed & { kind: "guardrail"; rules: string[]; action: "flag" | "hold"; outcome: "flagged" | "held" | "approved" | "discarded" })
   | (Timed & { kind: "judge"; passed: boolean; reason: string })
   | (Timed & { kind: "model" })
+  | (Timed & { kind: "helper"; name: string; task: string; status: "running" | "ok" | "failed" | "refused" | "held"; childSessionId?: string; estimatedCost?: number })
   | (Timed & { kind: "tool"; name: string; input: string; output: string })
-  | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut" });
+  | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut"; alreadyInConversation?: number });
 export interface SessionTrace { version: 1; sessionId: string; startedAt: string; end: TraceEnd; steps: TraceStep[]; truncated?: boolean }
 
 export function traceText(value: unknown, maxBytes = 4096): string {
@@ -44,11 +45,16 @@ export function normalizeTrace(value: unknown): SessionTrace {
     if (!count(step.durationMs)) fail();
     if (!count(step.tokensIn)) fail();
     if (!count(step.tokensOut)) fail();
-    if (step.kind === "tool") {
+    if (step.kind === "helper") {
+      if (typeof step.name !== "string" || typeof step.task !== "string" || !["running", "ok", "failed", "refused", "held"].includes(step.status)) fail();
+      if (step.childSessionId !== undefined && typeof step.childSessionId !== "string") fail();
+      if (step.estimatedCost !== undefined && (typeof step.estimatedCost !== "number" || !Number.isFinite(step.estimatedCost) || step.estimatedCost < 0)) fail();
+    } else if (step.kind === "tool") {
       if (typeof step.name !== "string") fail();
       if (typeof step.input !== "string") fail();
       if (typeof step.output !== "string") fail();
     } else if (step.kind === "knowledge") {
+      if (!count(step.alreadyInConversation)) fail();
       if (typeof step.query !== "string") fail();
       if (!["returned", "skipped", "timedOut"].includes(step.status)) fail();
       if (!Array.isArray(step.passages)) fail();
@@ -77,7 +83,7 @@ export function traceEndText(end: TraceEnd): string {
 }
 export function traceStepLabel(step: TraceStep): string {
   const t = S.sessions.trace;
-  return step.kind === "judge" ? `${S.agentTests.judge}: ${step.passed ? S.agentTests.passed : S.agentTests.failed} — ${step.reason}` : step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${t.guardrailOutcomes[step.outcome]} — ${step.rules.join(", ")}` : t.knowledge;
+  return step.kind === "helper" ? S.helpers.asked(step.name) : step.kind === "judge" ? `${S.agentTests.judge}: ${step.passed ? S.agentTests.passed : S.agentTests.failed} — ${step.reason}` : step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${t.guardrailOutcomes[step.outcome]} — ${step.rules.join(", ")}` : t.knowledge;
 }
 export function traceExportLines(trace: SessionTrace): string[] {
   const t = S.sessions.trace, summary = traceSummary(trace);

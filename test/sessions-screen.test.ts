@@ -509,3 +509,10 @@ it("loads Markdown from an existing session file without writing it", async () =
   expect(rename).not.toHaveBeenCalled();
   expect(f.sessions.send).not.toHaveBeenCalled();
 });
+
+it("hides the Gemini install guide in a browser", async () => {
+  const { SessionError } = await import("../ui/src/sessions/session-chat");
+  Object.defineProperty(window, "loom", { configurable: true, value: { isWebBrowser: true } });
+  render(createElement(SessionError, { code: "notInstalled", agentId: "ada", backend: "gemini" }));
+  expect(screen.queryByText(S.sessions.gemini.install)).toBeNull();
+});

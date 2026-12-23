@@ -29,7 +29,7 @@ function ShareBanner({ status, setMessage }: { status: SessionShareStatus; setMe
   return <div role="region" aria-label={S.share.region} className="session-share-banner flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted p-3 text-sm">
     <p className="min-w-0 break-words">{S.share.sharing(status.title)} {status.url}</p>
     <Button size="sm" variant="outline" disabled={busy} onClick={() => void action("copy")}>{S.share.copy}</Button>
-    <Button size="sm" variant="outline" disabled={busy} onClick={() => void action("open")}>{S.share.open}</Button>
+    {!window.loom?.isWebBrowser && <Button size="sm" variant="outline" disabled={busy} onClick={() => void action("open")}>{S.share.open}</Button>}
     <Button size="sm" variant="outline" disabled={busy} onClick={() => void action("stop")}>{S.share.stop}</Button>
   </div>;
 }

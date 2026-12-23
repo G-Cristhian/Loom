@@ -1,3 +1,4 @@
+import { MAX_HELPER_CALLS } from "../agents/agent.js";
 import { normalizeGuardrailSummary, type GuardrailSummary } from "../guardrails/guardrails.js";
 import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../turn-timeouts.js";
 import { StorageError } from "../storage-result.js";
@@ -7,6 +8,7 @@ import { MAX_TOOL_INPUT, MAX_TOOL_OUTPUT, type CustomTool, type ToolStatus } fro
 import { normalizeSessionTags } from "./session-tags.js";
 import { imageInputs, messageAttachments, type SessionAttachment, type SessionImageInput } from "./session-images.js";
 
+export const MAX_KNOWLEDGE_KEYS = 500;
 export const MAX_MESSAGE_TEXT = 20_000;
 export const MAX_REPLY_TEXT = 200_000;
 export const MAX_SESSION_MESSAGES = 1_000;
@@ -14,17 +16,21 @@ export const MAX_NOTICE_TEXT = 1_000;
 export const MAX_CONTINUATION_CONTEXT = 40_000;
 export type SessionMessage = { id: string; text: string; createdAt: string } & (
   { role: "user"; failed?: never; attachments?: SessionAttachment[] } | { role: "notice"; failed?: never } | { role: "agent"; failed?: true; guardrail?: GuardrailSummary }
-  | { role: "tool"; failed?: never; tool: { name: string; type: CustomTool["type"]; input?: string; status: ToolStatus; detail?: string; durationMs: number } }
+  | { role: "tool"; failed?: never; tool: { name: string; type: CustomTool["type"]; input?: string; status: ToolStatus; detail?: string; durationMs: number; helper?: { name: string; childSessionId?: string } } }
 );
 export interface Session {
   id: string; agentId: string; agentName: string; agentBackend: "claude" | "codex" | "gemini";
   projectId?: string; title: string; createdAt: string; updatedAt: string; cliSessionId?: string;
   messages: SessionMessage[];
+  knowledgeKeys?: string[];
   usage?: SessionUsage;
   /** Immutable conversation snapshot, bounded in UTF-16 code units like message text. */
   continuedFrom?: { sessionId: string; title: string; context: string };
   tags?: string[];
   hidden?: true;
+  parentSessionId?: string;
+  childSessionIds?: string[];
+  helperCallCount?: number;
 }
 export interface SessionRunSummary { started: string; durationMs?: number; failed: boolean }
 export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "projectId" | "title" | "createdAt" | "updatedAt" | "usage"> & {
@@ -73,8 +79,11 @@ export function normalizeMessage(input: unknown): SessionMessage {
       || (tool.input !== undefined && (typeof tool.input !== "string" || tool.input.length > MAX_TOOL_INPUT))
       || (tool.detail !== undefined && (typeof tool.detail !== "string" || tool.detail.length > MAX_NOTICE_TEXT))
       || typeof tool.durationMs !== "number" || !Number.isFinite(tool.durationMs) || tool.durationMs < 0) throw new StorageError("invalid");
+    const helper = tool.helper === undefined ? undefined : object(tool.helper);
+    if (helper && (typeof helper.name !== "string" || helper.name.length > 200)) throw new StorageError("invalid");
     return { id: sessionId(raw.id), role: "tool", text: raw.text, createdAt: normalizeCreatedAt(raw.createdAt),
       tool: { name: tool.name, type: tool.type, status: tool.status, durationMs: tool.durationMs,
+        ...(helper ? { helper: { name: helper.name as string, ...(helper.childSessionId === undefined ? {} : { childSessionId: sessionId(helper.childSessionId) }) } } : {}),
         ...(tool.input === undefined ? {} : { input: tool.input as string }), ...(tool.detail === undefined ? {} : { detail: tool.detail as string }) } };
   }
   if (raw.role !== "user" && raw.role !== "agent" && raw.role !== "notice") throw new StorageError("invalid");
@@ -93,6 +102,7 @@ export function normalizeSession(input: unknown): Session {
   if (!Array.isArray(raw.messages) || raw.messages.length > MAX_SESSION_MESSAGES) throw new StorageError("invalid");
   const messages = raw.messages.map(normalizeMessage);
   if (new Set(messages.map((message) => message.id)).size !== messages.length) throw new StorageError("invalid");
+  if (raw.knowledgeKeys !== undefined && (!Array.isArray(raw.knowledgeKeys) || raw.knowledgeKeys.length > MAX_KNOWLEDGE_KEYS || !raw.knowledgeKeys.every((key) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)))) throw new StorageError("invalid");
   const usage = normalizeUsage(raw.usage);
   let continuedFrom: Session["continuedFrom"];
   if (raw.continuedFrom !== undefined) {
@@ -103,11 +113,17 @@ export function normalizeSession(input: unknown): Session {
   }
   if (raw.hidden !== undefined && raw.hidden !== true) throw new StorageError("invalid");
   const tags = raw.tags === undefined ? [] : normalizeSessionTags(raw.tags);
+  if (raw.childSessionIds !== undefined && (!Array.isArray(raw.childSessionIds) || raw.childSessionIds.length > 1000 || new Set(raw.childSessionIds).size !== raw.childSessionIds.length)) throw new StorageError("invalid");
+  if (raw.helperCallCount !== undefined && (!Number.isSafeInteger(raw.helperCallCount) || (raw.helperCallCount as number) < 0 || (raw.helperCallCount as number) > MAX_HELPER_CALLS)) throw new StorageError("invalid");
   return { id: sessionId(raw.id), agentId: sessionId(raw.agentId), agentName: fieldText(raw.agentName, { kind: "text", maxLength: 200, required: true }),
     agentBackend: raw.agentBackend, title: fieldText(raw.title, { kind: "text", maxLength: 60, required: true }),
     createdAt: normalizeCreatedAt(raw.createdAt), updatedAt: normalizeCreatedAt(raw.updatedAt), messages,
     ...(usage === undefined ? {} : { usage }),
+    ...(raw.knowledgeKeys === undefined ? {} : { knowledgeKeys: raw.knowledgeKeys as string[] }),
     ...(raw.hidden ? { hidden: true as const } : {}),
+    ...(raw.parentSessionId === undefined ? {} : { parentSessionId: sessionId(raw.parentSessionId) }),
+    ...(raw.childSessionIds === undefined ? {} : { childSessionIds: (raw.childSessionIds as unknown[]).map(sessionId) }),
+    ...(raw.helperCallCount === undefined ? {} : { helperCallCount: raw.helperCallCount as number }),
     ...(continuedFrom === undefined ? {} : { continuedFrom }),
     ...(raw.projectId === undefined ? {} : { projectId: sessionId(raw.projectId) }),
     ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }),

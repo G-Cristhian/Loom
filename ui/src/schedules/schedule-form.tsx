@@ -156,6 +156,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
     onBusyChange(saving || deleting);
     return () => onBusyChange(false);
   }, [saving, deleting, onBusyChange]);
+  const browser = !!window.loom?.isWebBrowser;
   const disabled = saving || deleting || toggling;
   return <>
     <form className="form schedule-form" onChange={() => setSaved(false)} onSubmit={(event) => {
@@ -172,7 +173,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
           </NativeSelect>
         </Field>
         <Field label={text.form.project} error={projectDeleted ? text.projectDeleted : undefined}>
-          <NativeSelect value={project?.id ?? (projectId ? "__missing__" : "")} disabled={disabled || projectsLoading || projectsError} onChange={(event) => setProjectId(event.target.value)}>
+          <NativeSelect value={project?.id ?? (projectId ? "__missing__" : "")} disabled={disabled || projectsLoading || projectsError || (browser && !!initial?.output?.file)} onChange={(event) => setProjectId(event.target.value)}>
             {!!projectId && !project && <option value="__missing__" disabled>{text.chooseProject}</option>}
             <option value="">{text.noProject}</option>
             {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -194,9 +195,9 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
         <fieldset className="form"><legend>{text.form.trigger}</legend>
           <Tabs value={kind} onValueChange={(value) => { if (value === "interval" || value === "cron" || value === "watch") { setKind(value); setSaved(false); } }}>
             <TabsList aria-label={text.form.trigger}>
-              <TabsTrigger value="interval" disabled={disabled}>{text.interval}</TabsTrigger>
-              <TabsTrigger value="cron" disabled={disabled}>{text.cron}</TabsTrigger>
-              <TabsTrigger value="watch" disabled={disabled}>{text.watch.title}</TabsTrigger>
+              <TabsTrigger value="interval" disabled={disabled || (browser && initial?.trigger.kind === "watch")}>{text.interval}</TabsTrigger>
+              <TabsTrigger value="cron" disabled={disabled || (browser && initial?.trigger.kind === "watch")}>{text.cron}</TabsTrigger>
+              <TabsTrigger value="watch" disabled={disabled || (browser && initial?.trigger.kind !== "watch")}>{text.watch.title}</TabsTrigger>
             </TabsList>
             <TabsContent value="interval"><div className="schedule-interval">
               <span>{text.every}</span><Input type="number" min={1} max={999} step={1} required aria-label={text.intervalNumber} value={every} onChange={(event) => setEvery(event.target.value)} />
@@ -208,10 +209,10 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
               <Input className="font-mono" maxLength={MAX_CRON_LENGTH} value={expression} onChange={(event) => setExpression(event.target.value)} />
             </Field>{preview && <Hint aria-live="polite">{preview}</Hint>}</TabsContent>
             <TabsContent value="watch" className="form">
-              <Field label={text.watch.folder} error={folderTouched || saveAttempted ? folderError : undefined}>
-                <Input value={folder} maxLength={MAX_WATCH_PATH} onBlur={() => setFolderTouched(true)} onChange={(event) => setFolder(event.target.value)} />
+              <Field label={text.watch.folder} hint={browser ? S.browserAccess.desktopOnly : undefined} error={folderTouched || saveAttempted ? folderError : undefined}>
+                <Input readOnly={browser} value={folder} maxLength={MAX_WATCH_PATH} onBlur={() => setFolderTouched(true)} onChange={(event) => setFolder(event.target.value)} />
               </Field>
-              <Button type="button" variant="outline" className="self-start" disabled={disabled || choosing}
+              <Button type="button" variant="outline" className="self-start" disabled={disabled || choosing || window.loom?.isWebBrowser}
                 onClick={() => { void chooseFolder(); }}>{text.watch.choose}</Button>
               {chooseError && <Hint error>{text.watch.chooseError}</Hint>}
               <Field label={text.watch.pattern} hint={text.watch.patternHint} error={patternTouched || saveAttempted ? patternError : undefined}>
@@ -223,26 +224,26 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
           </Tabs>
         </fieldset>
         <fieldset className="form"><legend>{text.output.title}</legend>
-          <Field label={text.output.file} hint={project?.localPath ? text.output.fileHint : text.output.noFolder} error={fileError}>
-            <Input value={file} placeholder={text.output.placeholder} disabled={!project?.localPath}
+          <Field label={text.output.file} hint={browser ? S.browserAccess.desktopOnly : project?.localPath ? text.output.fileHint : text.output.noFolder} error={fileError}>
+            <Input readOnly={browser} value={file} placeholder={text.output.placeholder} disabled={!project?.localPath}
               onChange={(event) => { setFile(event.target.value); setFileError(undefined); }} />
           </Field>
           <Field label={text.output.notify} hint={text.output.privacy}>
             <Switch checked={notify} disabled={!supported} onChange={(event) => setNotify(event.target.checked)} />
           </Field>
           {supported === false && <Hint>{text.output.unsupported}</Hint>}
-          <Field label={text.webhook.url} hint={text.webhook.hint} error={urlError}>
-            <Input value={url} maxLength={MAX_WEBHOOK_URL} onChange={(event) => {
+          <Field label={text.webhook.url} hint={browser ? S.browserAccess.desktopOnly : text.webhook.hint} error={urlError}>
+            <Input readOnly={browser} value={url} maxLength={MAX_WEBHOOK_URL} onChange={(event) => {
               setUrl(event.target.value); setWebhookSaveError(undefined);
               if (!event.target.value) { setSecret(""); setRemoveSecret(false); }
             }} />
           </Field>
-          <Field label={text.webhook.secret} hint={url ? text.webhook.secretHint : text.webhook.urlRequired} error={secretError}>
-            <Input type="password" autoComplete="new-password" value={secret} disabled={!url || keychainAvailable !== true}
+          <Field label={text.webhook.secret} hint={browser ? S.browserAccess.desktopOnly : url ? text.webhook.secretHint : text.webhook.urlRequired} error={secretError}>
+            <Input readOnly={browser} type="password" autoComplete="new-password" value={secret} disabled={!url || keychainAvailable !== true}
               placeholder={hasSecret ? text.webhook.savedSecret : undefined}
               onChange={(event) => { setSecret(event.target.value); setWebhookSaveError(undefined); }} />
           </Field>
-          {hasSecret && <Button type="button" variant="ghost" disabled={!url} onClick={() => {
+          {hasSecret && <Button type="button" variant="ghost" disabled={browser || !url} onClick={() => {
             setSecret(""); setRemoveSecret(true); setSaved(false); setWebhookSaveError(undefined);
           }}>{text.webhook.removeSecret}</Button>}
           {keychainAvailable === false && <Hint>{text.webhook.unavailable}</Hint>}

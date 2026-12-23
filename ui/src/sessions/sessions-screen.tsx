@@ -1,3 +1,4 @@
+import { requestError } from "../lib/bridge-request";
 import { useEffect, useRef, useState } from "react";
 import type { Profile } from "../../../src/profile/profile";
 import { S } from "../../../src/strings";
@@ -81,6 +82,7 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
   const isNew = id === "new" && !continuing;
   const isLauncher = isNew || continuing;
   function patchRow(saved: Session) {
+    if (saved.hidden) return;
     setItems((current) => sortItems([...current.filter((item) => item.id !== saved.id), sessionSummary(saved)]));
   }
   useEffect(() => {
@@ -152,8 +154,8 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
       }
       return true;
     } catch (error) {
-      if (route.current === previousRoute) setSendError(error instanceof StorageError && error.code === "imagesUnsupported" ? S.sessions.images.unsupported
-        : error instanceof StorageError && error.code === "continuationUnavailable" ? S.sessions.continue.loadError : S.sessions.errors.failed);
+      if (route.current === previousRoute) setSendError(requestError(error, error instanceof StorageError && error.code === "imagesUnsupported" ? S.sessions.images.unsupported
+        : error instanceof StorageError && error.code === "continuationUnavailable" ? S.sessions.continue.loadError : S.sessions.errors.failed));
       return false;
     }
     finally { pending.current = false; setSending(false); }

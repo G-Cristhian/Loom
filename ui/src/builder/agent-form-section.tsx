@@ -1,6 +1,7 @@
 import { RuleEditor } from "../guardrails/rule-editor";
 import type { ComponentType } from "react";
 import { ToggleGroup } from "radix-ui";
+import { DEFAULT_HELPER_CALLS, MAX_HELPER_CALLS, KNOWLEDGE_SEARCH_MODES, type KnowledgeSearchMode } from "../../../src/agents/agent.js";
 import { S } from "../../../src/strings";
 import { AGENT_COLORS, BACKENDS, backendFor, MEMORY_CATEGORIES, type BackendId, type CliBackendId } from "../../../src/agents/agent-data.js";
 import { Input } from "../components/ui/input";
@@ -20,8 +21,8 @@ const connections: Record<CliBackendId, ComponentType> = {
   gemini: GeminiConnection,
 };
 
-export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools", "guardrails"] as const;
-export type EditSection = typeof EDIT_SECTIONS[number];
+export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools", "helpers", "guardrails"] as const;
+export type EditSection = typeof EDIT_SECTIONS[number] | "knowledge";
 
 export function AgentFormSection({ id, form }: { id: EditSection; form: AgentForm }) {
   const { draft, setDraft, hasApiKey, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
@@ -63,7 +64,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
         </NativeSelect>
       </Field>
       {Connection ? <Connection /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
-        <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
+        <Input type="password" autoComplete="off" disabled={window.loom?.isWebBrowser} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
       </Field>}
     </>;
     case "harness": return <HarnessEditor harness={draft.harness} onHarnessChange={changeHarness}
@@ -81,6 +82,20 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
         <Textarea rows={6} value={draft.memory.seed} placeholder={S.memory.seedPlaceholder}
           onChange={(event) => patch("memory", { seed: event.target.value })} />
       </Field>
+    </>;
+    case "knowledge": return <Field label={S.knowledgeBase.searchLabel} hint={S.knowledgeBase.searchHint}>
+      <NativeSelect value={draft.knowledgeSearch} onChange={(event) => setDraft((current) => ({ ...current, knowledgeSearch: event.target.value as KnowledgeSearchMode }))}>
+        {KNOWLEDGE_SEARCH_MODES.map((value) => <option key={value} value={value}>{S.knowledgeBase.searchOptions[value]}</option>)}
+      </NativeSelect>
+    </Field>;
+    case "helpers": return <>
+      <Hint>{S.helpers.hint}</Hint>
+      {!("authMethod" in BACKENDS[draft.backend.id]) && <Hint>{S.helpers.unsupported}</Hint>}
+      <div className="toggle-list">{form.availableHelpers.map((agent) => <CheckRow key={agent.id} label={agent.identity.name}
+        checked={(draft.helpers?.agentIds ?? []).includes(agent.id)} onCheckedChange={(checked) => form.toggleHelper(agent.id, checked)} />)}</div>
+      {!form.availableHelpers.length && <Hint>{S.helpers.empty}</Hint>}
+      <Field label={S.helpers.maxCalls}><Input type="number" min={1} max={MAX_HELPER_CALLS} value={draft.helpers?.maxCalls ?? DEFAULT_HELPER_CALLS}
+        onChange={(event) => form.setHelperMaxCalls(event.target.valueAsNumber)} /></Field>
     </>;
     case "guardrails": return <RuleEditor rules={draft.guardrails ?? []} onChange={(guardrails) => setDraft((current) => ({ ...current, guardrails }))} />;
     case "tools": return <ToolsEditor tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />;

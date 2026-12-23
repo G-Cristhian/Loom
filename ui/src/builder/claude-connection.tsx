@@ -30,7 +30,7 @@ export function ClaudeConnection(props: CliConnectionProps = {}) {
     invalidToken: text.invalidToken,
   });
 
-  const disabled = busy !== null;
+  const disabled = busy !== null || !!window.loom?.isWebBrowser;
   const disconnected = status?.installed && !status.signedIn && !status.tokenSaved;
   const tokenOnly = status?.installed && !status.signedIn && status.tokenSaved;
   return <CliConnectionPanel checking={text.checking} busy={busy} status={statusText(status)}

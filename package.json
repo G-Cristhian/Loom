@@ -16,6 +16,7 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "devDependencies": {
+    "@monaco-editor/react": "^4.7.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.9",
@@ -29,13 +30,13 @@
     "geist": "^1.10.0",
     "jsdom": "^26.1.0",
     "lucide-react": "^1.71.0",
-    "@monaco-editor/react": "^4.7.0",
     "monaco-editor": "^0.58.0",
-    "react-resizable-panels": "^4.27.4",
+    "qrcode-generator": "^2.0.4",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
+    "react-resizable-panels": "^4.27.4",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.7.0",

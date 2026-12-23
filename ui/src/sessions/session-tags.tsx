@@ -4,7 +4,7 @@ import { MAX_SESSION_TAGS, normalizeSessionTag, SessionTagError, tagKey } from "
 import { S } from "../../../src/strings";
 import { Badge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
-import { request } from "../lib/bridge-request";
+import { request, requestError } from "../lib/bridge-request";
 
 function suggestions(session: Session, sessions: SessionSummary[], tags: string[]): string[] {
   const used = new Set(tags.map(tagKey));
@@ -48,7 +48,7 @@ export function SessionTags({ session, sessions, onSaved }: {
       if (adding) setText("");
       announce(adding ? S.sessions.tags.added : S.sessions.tags.removed);
       onSaved?.(saved);
-    } catch { setTags(previous); announce(S.sessions.tags.saveError); }
+    } catch (error) { setTags(previous); announce(requestError(error, S.sessions.tags.saveError)); }
     finally { pending.current = false; setSaving(false); }
   }
   function add() {

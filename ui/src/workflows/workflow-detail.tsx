@@ -1,3 +1,4 @@
+import { requestError } from "../lib/bridge-request";
 import { GuardrailNote } from "../guardrails/guardrail-note";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SavedWorkflow, WorkflowInput, WorkflowRun } from "../../../src/workflows/workflow.js";
@@ -116,7 +117,7 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       if (!result.ok) setRunError(text.runReasons[result.reason]);
       // Refresh also covers a completed run whose events arrived before this reply.
       setRevision((value) => value + 1);
-    } catch { setRunError(text.runError); }
+    } catch (error) { setRunError(requestError(error, text.runError)); }
     finally { setStarting(false); }
   }
   async function review(resume: boolean) {
@@ -126,7 +127,7 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
       const result = await (resume ? continueWorkflow : stopWorkflow)(id, latest.id);
       if (!result.ok) setRunError(text.runReasons[result.reason]);
       setRevision((value) => value + 1);
-    } catch { setRunError(text.reviewError); }
+    } catch (error) { setRunError(requestError(error, text.reviewError)); }
     finally { reviewPending.current = false; setReviewing(false); }
   }
   return <>

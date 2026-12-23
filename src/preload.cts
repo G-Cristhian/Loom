@@ -39,6 +39,18 @@ function validKnowledgeEvent(value: unknown): value is import("./agents/knowledg
     && typeof e.updatedAt === "string" && Number.isFinite(Date.parse(e.updatedAt)) && typeof e.truncated === "boolean";
 }
 const bridge: LoomBridge = {
+  browserAccess: {
+    get: () => ipcRenderer.invoke("browserAccess:get"),
+    set: (value) => ipcRenderer.invoke("browserAccess:set", value),
+    newPasscode: () => ipcRenderer.invoke("browserAccess:newPasscode"),
+    createLink: () => ipcRenderer.invoke("browserAccess:createLink"),
+    revealPasscode: () => ipcRenderer.invoke("browserAccess:revealPasscode"),
+    onChanged: (callback) => {
+      const listener = (_event: unknown, value: import("./bridge.js").BrowserAccessStatus) => callback(value);
+      ipcRenderer.on("browserAccess:changed", listener);
+      return () => { ipcRenderer.removeListener("browserAccess:changed", listener); };
+    },
+  },
   agentTests: {
     list: (id) => ipcRenderer.invoke("agentTests:list", id),
     save: (id, cases) => ipcRenderer.invoke("agentTests:save", id, cases),

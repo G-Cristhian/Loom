@@ -29,12 +29,12 @@ async function openBuilder() {
 function skillList(attached: boolean) { return within(screen.getByRole("region", { name: attached ? S.skills.attached : S.skills.available })); }
 function skillRow(name: string, attached: boolean) { return within(skillList(attached).getByText(name).closest("li")!); }
 
-it("opens in the main panel and navigates all eight sections", async () => {
+it("opens in the main panel and navigates all nine sections", async () => {
   const { user } = await openBuilder();
   expect(within(screen.getByRole("main")).getByRole("heading", { name: S.builder.title })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  expect(screen.getByRole("tablist", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(8);
+  expect(screen.getByRole("tablist", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(9);
   for (const key of Object.keys(S.builder.sections) as (keyof typeof S.builder.sections)[]) {
     await user.click(section(key));
     expect(screen.getByRole("heading", { name: S.builder.sections[key], level: 2 })).toBeTruthy();
@@ -578,4 +578,17 @@ it("offers Gemini's two stable models and shared connection panel without a per-
   expect(bridge.save.mock.calls[0][0].backend).toEqual({ id: "gemini", model: "gemini-3.5-flash-lite", authMethod: "cli" });
   expect(bridge.save.mock.calls[0][1]).toBeUndefined();
   expect(bridge.keychain.set).not.toHaveBeenCalled();
+});
+
+it("configures helper agents and the session call limit", async () => {
+  await bridge.store.save({ ...((await import("./agent-fixtures.js")).draft("Researcher")) });
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Lead");
+  await user.click(section("helpers"));
+  await user.click(await screen.findByRole("checkbox", { name: "Researcher" }));
+  const limit = screen.getByRole("spinbutton", { name: S.helpers.maxCalls }) as HTMLInputElement;
+  expect(limit.value).toBe("5"); fireEvent.change(limit, { target: { value: "12" } });
+  await user.click(button(S.builder.save));
+  await screen.findByRole("heading", { name: "Lead" });
+  expect(bridge.save.mock.calls.at(-1)?.[0].helpers).toEqual({ agentIds: ["researcher"], maxCalls: 12 });
 });

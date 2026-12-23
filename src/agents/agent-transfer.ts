@@ -1,7 +1,7 @@
 import { validTestCases, type AgentTestCase } from "../agent-tests/agent-tests.js";
 import { resolve } from "node:path";
 import { inside } from "../project-path.js";
-import { agentDraft, createAgentDraft, type SavedAgent } from "./agent.js";
+import { agentDraft, createAgentDraft, DEFAULT_KNOWLEDGE_SEARCH, KNOWLEDGE_SEARCH_MODES, type SavedAgent } from "./agent.js";
 import { record, validAgentInput } from "./agent-validation.js";
 import { validateContextFiles } from "../context-files.js";
 import { normalizeSchedule } from "../schedules/schedule-validation.js";
@@ -30,6 +30,7 @@ function portableAgent(value: unknown): unknown {
   const draft = record(project(value, createAgentDraft()));
   const rawAgent = record(value);
   if (Object.hasOwn(rawAgent, "guardrails")) draft.guardrails = rawAgent.guardrails;
+  if (Object.hasOwn(rawAgent, "helpers")) draft.helpers = rawAgent.helpers;
   if (Object.hasOwn(draft, "backend")) draft.backend = pick(draft.backend, ["id", "model", "authMethod"]);
   const tools = record(draft.tools);
   if (Array.isArray(tools.custom)) tools.custom = tools.custom.map((value) => {
@@ -60,6 +61,13 @@ function portableWorkflow(value: unknown) {
   return normalizeWorkflow(raw);
 }
 
+export function mapHelperIds(ids: readonly string[], refs: ReadonlyMap<string, string>, exclude?: string): string[] {
+  return ids.flatMap((id) => {
+    const mapped = refs.get(id);
+    return mapped && mapped !== exclude ? [mapped] : [];
+  });
+}
+
 /** Only exported records are traversed. Context paths are never opened. */
 export function buildExport(agents: readonly SavedAgent[], schedules: readonly SavedSchedule[], workflows: readonly SavedWorkflow[],
   exportedAt: string, tests: ReadonlyMap<string, AgentTestCase[]> = new Map()): { file: AgentTransfer; skippedWorkflows: number } {
@@ -67,9 +75,13 @@ export function buildExport(agents: readonly SavedAgent[], schedules: readonly S
   const included = workflows.filter((workflow) => workflow.steps.every((step) => refs.has(step.agentId)));
   return {
     file: { format: "loom-agents", version: 1, exportedAt,
-      agents: agents.map((agent) => ({ ref: refs.get(agent.id)!, agent: agentDraft(portableAgent(agent) as SavedAgent),
-        contextFiles: [...agent.contextFiles], schedules: schedules.filter((schedule) => schedule.agentId === agent.id).map(portableSchedule),
-        ...(tests.has(agent.id) ? { tests: tests.get(agent.id)! } : {}) })),
+      agents: agents.map((agent) => {
+        const helpers = agent.helpers && { ...agent.helpers, agentIds: mapHelperIds(agent.helpers.agentIds, refs) };
+        const portable = portableAgent({ ...agent, ...(helpers ? { helpers } : {}) });
+        return { ref: refs.get(agent.id)!, agent: agentDraft(portable as SavedAgent),
+          contextFiles: [...agent.contextFiles], schedules: schedules.filter((schedule) => schedule.agentId === agent.id).map(portableSchedule),
+          ...(tests.has(agent.id) ? { tests: tests.get(agent.id)! } : {}) };
+      }),
       workflows: included.map((workflow) => {
         const stepRefs = new Map(workflow.steps.map((step, index) => [step.id, `s${index + 1}`]));
         const target = (id: string) => id === "end" ? id : stepRefs.get(id)!;
@@ -108,7 +120,8 @@ export function parseImport(text: string, root: string): ImportPlan {
       errors.push(S.transfer.badRef(label)); continue;
     }
     refs.add(entry.ref);
-    const agent = portableAgent(entry.agent);
+    const agent = record(portableAgent(entry.agent));
+    if (!KNOWLEDGE_SEARCH_MODES.includes(agent.knowledgeSearch as typeof KNOWLEDGE_SEARCH_MODES[number])) agent.knowledgeSearch = DEFAULT_KNOWLEDGE_SEARCH;
     if (!validAgentInput(agent)) { errors.push(S.transfer.badAgent(label)); continue; }
     let contextFiles: string[];
     try {

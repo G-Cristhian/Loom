@@ -1,6 +1,6 @@
 import type { SessionErrorCode } from "./sessions/session.js";
 
-export type StorageErrorCode = "storage" | "keychain" | "invalid" | "continuationUnavailable" | "imagesUnsupported" | SessionErrorCode;
+export type StorageErrorCode = "desktopOnly" | "storage" | "keychain" | "invalid" | "continuationUnavailable" | "imagesUnsupported" | SessionErrorCode;
 
 export type StorageErrorField = "trigger.folder" | "trigger.pattern" | "output.file" | "output.webhook.url" | "output.webhook.secret"
   | `steps.${number}.${"parallel" | "pauseForReview"}`
