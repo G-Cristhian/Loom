@@ -1,6 +1,17 @@
+import { S } from "../strings.js";
+import { traceText } from "./session-trace.js";
 import { permissions } from "./permissions.js";
 import type { CodexCli } from "../codex-cli.js";
 import { usageEvents, type SessionAdapter } from "./session-adapter.js";
+
+export function codexFailure(reason: string, model: string): string {
+  const safe = traceText(reason.trim());
+  let detail = safe;
+  try { const parsed = JSON.parse(safe); detail = typeof parsed?.error?.message === "string" ? parsed.error.message : safe; } catch { /* Plain CLI text. */ }
+  if (/model_not_found|model_not_in_accessible_catalog|model.{0,100}(?:not supported|not found|does not exist|invalid)|(?:invalid|unknown) model/i.test(safe)) return S.sessions.errors.codexBadModel(traceText(model));
+  if (/not (?:logged|signed) in|login required|authentication required|unauthorized|missing (?:auth|credentials)/i.test(safe)) return S.sessions.errors.codexNotSignedIn;
+  return S.sessions.errors.codexStopped(traceText(detail));
+}
 
 // JSON string escaping is also valid TOML basic-string escaping, except for DEL.
 export function tomlString(text: string): string { return JSON.stringify(text).replace(/\u007f/g, "\\u007f"); }
@@ -35,9 +46,9 @@ export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): Session
       if (value.type === "turn.completed" || value.type === "turn.failed") {
         // cached_input_tokens is already included in input_tokens.
         return [...usageEvents(value.usage?.input_tokens, value.usage?.output_tokens),
-          { type: value.type === "turn.completed" ? "done" : "failed" }];
+          value.type === "turn.completed" ? { type: "done" } : { type: "failed", reason: typeof value.error?.message === "string" ? value.error.message : undefined }];
       }
-      if (value.type === "error") return [{ type: "failed" }];
+      if (value.type === "error") return [{ type: "failed", reason: typeof value.message === "string" ? value.message : undefined }];
       return [];
     },
   };

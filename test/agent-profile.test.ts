@@ -216,7 +216,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   fireEvent.change(textbox(S.identity.role), { target: { value: "  Reviews software.  " } });
   await user.click(screen.getByRole("radio", { name: S.identity.colors.green }));
   await user.selectOptions(select(S.backend.picker), "codex");
-  await user.selectOptions(select(S.backend.model), "gpt-6.3-astra");
+  await user.selectOptions(select(S.backend.model), "gpt-6-astra");
   const harness = { does: "Review software.", always: "Run tests.", never: "Guess.", communicates: "Be clear." };
   for (const key of HARNESS_BLOCKS) fireEvent.change(textbox(S.harness.blocks[key]), { target: { value: harness[key] } });
   const attached = within(main().getByRole("region", { name: S.skills.attached }));
@@ -235,7 +235,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual(["ada"]);
   expect(await readJson(bridge.root, agent.id, "identity.json")).toEqual({ name: "Grace", role: "Reviews software.", color: "green", createdAt: agent.createdAt });
-  expect(await readJson(bridge.root, agent.id, "backend.json")).toEqual({ id: "codex", model: "gpt-6.3-astra", authMethod: "cli", apiKey: "keychain" });
+  expect(await readJson(bridge.root, agent.id, "backend.json")).toEqual({ id: "codex", model: "gpt-6-astra", authMethod: "cli", apiKey: "keychain" });
   expect(await fs.readFile(filePath("harness.md"), "utf8")).toBe(harnessToConfig(harness));
   expect(await readJson(bridge.root, agent.id, "skills.json")).toEqual(["debug", "testing", "review"]);
   expect(await readJson(bridge.root, agent.id, "memory/config.json")).toEqual({ enabled: false, categories: { ...agent.memory.categories, corrections: true }, seed: "Updated context." });
@@ -251,7 +251,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("updatedAt");
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("folder");
   expect(bridge.list).toHaveBeenCalledOnce();
-  expect(main().getByText(S.backend.models.astra63)).toBeTruthy();
+  expect(main().getByText(S.backend.models.astra6)).toBeTruthy();
   expect(screen.getByRole("link", { name: /Grace/ }).getAttribute("aria-current")).toBe("page");
   const updated = (await bridge.store.list())[0];
   expect(main().getByLabelText(S.profile.folder).textContent).toBe(updated.folder);

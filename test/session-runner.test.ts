@@ -127,7 +127,7 @@ it("uses exact Codex first and resume arguments, TOML instructions, stdin prompt
   expect(f.start.mock.calls[0][1]).toEqual(["exec", "--json", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=false", "--skip-git-repo-check", "--ignore-user-config", "-C", f.workspace,
     "-m", "model-id", "-c", instructions, "-"]);
   expect(f.start.mock.calls[0][1].join(" ")).not.toContain("Private message");
-  expect(f.start.mock.calls[0][2]).toMatchObject({ cwd: f.workspace, detached: true, shell: false, stdio: ["pipe", "pipe", "ignore"] });
+  expect(f.start.mock.calls[0][2]).toMatchObject({ cwd: f.workspace, detached: true, shell: false, stdio: ["pipe", "pipe", "pipe"] });
   expect(f.start.mock.calls[0][2].env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
   expect((f.children[0].stdin as PassThrough).read()?.toString()).toBe("Private message");
   f.line({ type: "thread.started", thread_id: "codex-thread" }); f.line({ type: "turn.started" });
@@ -202,9 +202,9 @@ it.each(["claude", "codex"] as const)("%s skips malformed and overlong lines, ha
   f.line(backend === "claude" ? { type: "result", subtype: "error", is_error: true, result: "private raw error" }
     : { type: "turn.failed", error: { message: "private raw error" } });
   await f.done();
-  expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ text: "你好", failed: true });
-  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed" });
-  expect(JSON.stringify(f.events)).not.toContain("private");
+  const reason = S.sessions.errors.codexStopped("private raw error");
+  expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ text: backend === "codex" ? reason : "你好", failed: true });
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed", ...(backend === "codex" ? { reason } : {}) });
 });
 it.each(["claude", "codex"] as const)("%s caps agent output at 200,000 characters", async (backend) => {
   const f = await fixture(backend); const { sessionId } = await f.send(); await f.spawned();
@@ -251,11 +251,11 @@ it("uses joined Claude deltas when the result has no text", async () => {
   f.delta("One "); f.delta("two"); f.line({ type: "result", subtype: "success", is_error: false }); await f.done();
   expect((await f.sessions.get(sessionId)).messages.at(-1)?.text).toBe("One two");
 });
-it("handles a Codex error event without exposing its raw message", async () => {
+it("handles a Codex error event with its reason", async () => {
   const f = await fixture("codex"); const { sessionId } = await f.send(); await f.spawned();
   f.line({ type: "error", message: "private output" }); await f.done();
-  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed" });
-  expect((await f.sessions.get(sessionId)).messages).toHaveLength(1);
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "failed", reason: S.sessions.errors.codexStopped("private output") });
+  expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ text: S.sessions.errors.codexStopped("private output"), failed: true });
 });
 it.each(["claude", "codex"] as const)("%s drains the final stdout after exit before handling close", async (backend) => {
   const f = await fixture(backend); const { sessionId } = await f.send(); await f.spawned();
@@ -1482,4 +1482,15 @@ it.each(["Write", "Edit", "Bash"].flatMap((name) => ["input", "output"].map((sou
   const trace = JSON.stringify(await f.sessions.trace(sessionId));
   expect(trace).not.toContain("privatevalue"); expect(trace).not.toContain("nestedsecret"); expect(trace).not.toContain("outputsecret");
   expect(trace).toContain("[redacted]");
+});
+
+it("surfaces redacted stderr when Codex exits without failure events", async () => {
+  const f = await fixture("codex");
+  const { sessionId } = await f.send(); await f.spawned();
+  f.children[0].stderr!.emit("data", Buffer.from("unexpected token=private-secret"));
+  f.children[0].emit("close", 1); await f.done();
+  const message = S.sessions.errors.codexStopped("unexpected token=[redacted]");
+  expect(f.events.at(-1)).toMatchObject({ type: "error", reason: message });
+  expect((await f.sessions.get(sessionId)).messages.at(-1)?.text).toBe(message);
+  expect((await f.sessions.trace(sessionId))?.end).toEqual({ reason: "error", message });
 });

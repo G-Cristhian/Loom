@@ -616,6 +616,9 @@ export const S = {
       notInstalled: "The CLI is not installed. Open the agent's Backend settings for install instructions.",
       notConnected: "The CLI is not connected. Open the agent's Backend settings to connect.",
       unsupported: "This agent's backend is not supported for sessions yet.",
+      codexBadModel: (model: string) => `Codex rejected the model name '${model}'. Pick another model in the agent settings.`,
+      codexNotSignedIn: "Codex is not signed in. Run `codex login`.",
+      codexStopped: (reason: string) => `Codex stopped: ${reason}`,
       failed: "The reply could not be completed. Try sending your message again.",
       timeout: "The reply took too long and was stopped. Try sending your message again.",
       busy: "This session already has a reply in progress.",
@@ -888,7 +891,7 @@ export const S = {
     names: { claude: "Claude", codex: "Codex", gpt: "GPT", gemini: "Gemini" },
     models: {
       sonnet55: "Claude Sonnet 5.5", opus55: "Claude Opus 5.5",
-      sol62: "GPT-6.2 Sol", astra63: "GPT-6.3 Astra",
+      astra6: "GPT-6 Astra",
       gpt41: "GPT-4.1", gpt41mini: "GPT-4.1 Mini",
       gemini38Flash: "Gemini 3.8 Flash", gemini35FlashLite: "Gemini 3.5 Flash-Lite",
     },

@@ -15,7 +15,7 @@ import { button, installFakeBridge, select } from "./fake-bridge.js";
 const text = S.backend.codex;
 const disconnected = { installed: true, signedIn: false };
 const connected = { installed: true, signedIn: true, method: "chatgpt" } as const;
-const backend = { id: "codex", model: "gpt-6.2-sol", authMethod: "cli" } as const;
+const backend = { id: "codex", model: "gpt-6-astra", authMethod: "cli" } as const;
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
 beforeEach(async () => { bridge = await installFakeBridge(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); history.replaceState(null, "", "#/"); });

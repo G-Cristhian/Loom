@@ -38,7 +38,7 @@ export function recoverAgent(value: unknown): Agent | null {
   const backend = record(saved.backend);
   const backendId = choice(backend.id, Object.keys(BACKENDS) as BackendId[], draft.backend.id);
   const models = BACKENDS[backendId].models;
-  const modelId = typeof backend.model === "string" && Object.hasOwn(RETIRED_MODELS, backend.model)
+  const modelId = backendId === "codex" && typeof backend.model === "string" && /^gpt-5.*-codex(?:-.+)?$/.test(backend.model) ? "gpt-6-astra" : typeof backend.model === "string" && Object.hasOwn(RETIRED_MODELS, backend.model)
     ? RETIRED_MODELS[backend.model] : backend.model;
   const memory = record(saved.memory);
   const tools = record(saved.tools);

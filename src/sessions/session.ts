@@ -45,7 +45,7 @@ export interface SessionInput { agentId: string; projectId?: string; text: strin
 export type SessionErrorCode = "unsupported" | "notInstalled" | "notConnected" | "failed" | "timeout" | "busy" | "continuationTooLarge" | "importedReviewRequired";
 export type SessionEvent = { sessionId: string } & (
   { type: "started" } | { type: "delta"; text: string; replace?: true } | { type: "message"; message: SessionMessage }
-  | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode }
+  | { type: "done"; message: SessionMessage } | { type: "error"; code: SessionErrorCode; reason?: string }
 );
 
 export function sessionText(value: unknown, max = MAX_MESSAGE_TEXT): string {
