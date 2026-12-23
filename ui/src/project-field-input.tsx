@@ -11,7 +11,7 @@ export function ProjectFieldInput({ field, value, onChange, inputRef, error }: {
 }) {
   const props = {
     value, onChange: (event: { target: { value: string } }) => onChange(event.target.value),
-    required: field.required, "aria-required": field.required,
+    required: field.required, "aria-required": field.required, disabled: field.key === "localPath" && !!window.loom?.isWebBrowser,
   };
   let input: ReactElement;
   switch (field.kind) {

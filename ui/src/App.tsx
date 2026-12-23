@@ -383,7 +383,7 @@ export function App() {
         </div>}
       </aside>
       <main className={`page-content${sessionRoute || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
-        <SessionShareBanner />
+        {!window.loom?.isWebBrowser && <SessionShareBanner />}
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}

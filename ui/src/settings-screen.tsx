@@ -1,3 +1,4 @@
+import { BrowserAccessSettings } from "./browser-access-settings";
 import { RuleEditor } from "./guardrails/rule-editor";
 import { validGuardrailRules, type GuardrailRule } from "../../src/guardrails/guardrails";
 import { useEffect, useState } from "react";
@@ -104,6 +105,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
   return <div className="form">
     <h1>{text.title}</h1>
     {settings.loadFailed && <Hint error>{text.readError}</Hint>}
+    {!window.loom?.isWebBrowser && window.loom.browserAccess && <BrowserAccessSettings />}
     <ProfileCard title={S.guardrails.title}>
       <Hint>{S.guardrails.globalHint}</Hint>
       <RuleEditor rules={rules ?? settings.guardrails ?? []} onChange={(next) => { setRules(next); setRulesMessage(""); }} />
@@ -112,10 +114,10 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
     </ProfileCard>
     <ProfileCard title={text.storage}>
       <div><h3>{text.dataFolder}</h3><p className="select-text break-all">{info.dataFolder}</p></div>
-      <Button variant="outline" className="self-start" onClick={() => {
+      {!window.loom?.isWebBrowser && <Button variant="outline" className="self-start" onClick={() => {
         setFolderError(false);
         void request(() => window.loom.settings.openDataFolder()).catch(() => setFolderError(true));
-      }}>{info.platform === "darwin" ? text.finder : info.platform === "win32" ? text.explorer : text.openFolder}</Button>
+      }}>{info.platform === "darwin" ? text.finder : info.platform === "win32" ? text.explorer : text.openFolder}</Button>}
       {folderError && <Hint error>{text.folderError}</Hint>}
       <Hint>{text.clearDescription}</Hint>
       <Button variant="destructive" className="self-start" disabled={sessionBusy || clearing} onClick={() => {
@@ -125,7 +127,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
       {cleared && <Hint aria-live="polite">{text.cleared}</Hint>}
       {!confirm && clearError && <Hint error>{clearError}</Hint>}
     </ProfileCard>
-    <ProfileCard title={text.providers}>
+    {!window.loom?.isWebBrowser && <><ProfileCard title={text.providers}>
       <section aria-label={text.claude} className="form"><h3>{text.claude}</h3><ClaudeConnection refreshKey={connections.claude} onBusyChange={setClaudeBusy} /></section>
       <section aria-label={text.chatgpt} className="form"><h3>{text.chatgpt}</h3><CodexConnection refreshKey={connections.codex} onBusyChange={setCodexBusy} /></section>
       <section aria-label={text.gemini} className="form"><h3>{text.gemini}</h3><GeminiConnection /></section>
@@ -139,6 +141,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
         onSaved={(settings) => refresh("gemini", settings)} />
       {infoError && <Hint error>{text.infoError}</Hint>}
     </ProfileCard>
+    </>}
     <ConfirmDialog open={confirm} title={text.clearTitle} description={text.clearDescription}
       confirmLabel={text.clear} cancelLabel={text.cancel} busy={clearing} confirmDisabled={sessionBusy}
       error={sessionBusy ? text.running : clearError} onClose={() => setConfirm(false)} onConfirm={() => void clear()} />

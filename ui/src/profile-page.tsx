@@ -113,7 +113,7 @@ function Export() {
   }
   return <ProfileCard title={text.export}>
     <Hint>{text.exportHint}</Hint>
-    <Button className="self-start" disabled={state === "busy"} onClick={() => void run()}>{state === "busy" ? text.exporting : text.exportButton}</Button>
+    <Button className="self-start" disabled={state === "busy" || window.loom?.isWebBrowser} onClick={() => void run()}>{state === "busy" ? text.exporting : text.exportButton}</Button>
     <Hint aria-live="polite">{state === "done" ? text.exportDone : ""}</Hint>
     {state === "error" && <Hint error>{text.exportError}</Hint>}
     <ExportAgents />

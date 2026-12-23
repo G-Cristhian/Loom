@@ -210,8 +210,8 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
           {source ? S.sessions.viewFormatted : S.sessions.viewSource}
         </Button>
         <Tabs value={showTrace ? "trace" : "conversation"} onValueChange={(value) => setShowTrace(value === "trace")}><TabsList aria-label={S.sessions.trace.label}><TabsTrigger value="conversation">{S.sessions.trace.conversation}</TabsTrigger><TabsTrigger value="trace">{S.sessions.trace.label}</TabsTrigger></TabsList></Tabs>
-        <SessionShareControl session={session} disabled={sending || !!turn?.running} />
-        <SessionExportControl session={session} disabled={sending || !!turn?.running} />
+        {!window.loom?.isWebBrowser && <SessionShareControl session={session} disabled={sending || !!turn?.running} />}
+        {!window.loom?.isWebBrowser && <SessionExportControl session={session} disabled={sending || !!turn?.running} />}
         <Button size="sm" variant="ghost" disabled={sending || !!turn?.running || !session.messages.some((message) => message.role === "agent")}
           onClick={(event) => onCompare?.(event.currentTarget)}>{S.sessions.compare.button}</Button>
         <Button size="sm" variant="ghost" disabled={sending || !!turn?.running || updatingMemory || !session.messages.some((message) => message.role === "agent")}

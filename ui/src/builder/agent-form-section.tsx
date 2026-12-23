@@ -64,7 +64,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
         </NativeSelect>
       </Field>
       {Connection ? <Connection /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
-        <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
+        <Input type="password" autoComplete="off" disabled={window.loom?.isWebBrowser} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
       </Field>}
     </>;
     case "harness": return <HarnessEditor harness={draft.harness} onHarnessChange={changeHarness}

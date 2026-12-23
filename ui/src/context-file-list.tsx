@@ -42,7 +42,7 @@ export function ContextFileList({ scope, id, paths, onAdd, onRemove }: {
   }
 
   return <>
-    <Button type="button" variant="outline" size="sm" className="self-start" disabled={busy}
+    <Button type="button" variant="outline" size="sm" className="self-start" disabled={busy || window.loom?.isWebBrowser}
       onClick={() => void change()}>{S.contextFiles.add}</Button>
     {paths.length ? <ul className="min-w-0">{paths.map((path) => {
       const status = statuses.find((item) => item.path === path);

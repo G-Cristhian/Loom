@@ -24,10 +24,10 @@ export async function installWebBridge(): Promise<void> {
   function screen(title: string, detail: string): HTMLElement {
     removeOverlay();
     const outer = document.createElement("div");
-    Object.assign(outer.style, { position: "fixed", inset: "0", zIndex: "2147483647", background: "#fff", color: "#222", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "sans-serif" });
-    const inner = document.createElement("div"); Object.assign(inner.style, { maxWidth: "28rem", padding: "2rem" });
-    const heading = document.createElement("h1"); heading.textContent = title;
-    const description = document.createElement("p"); description.textContent = detail;
+    outer.className = "fixed inset-0 z-[2147483647] flex items-center justify-center bg-background text-foreground p-6";
+    const inner = document.createElement("div"); inner.className = "panel w-full max-w-md rounded-xl border bg-card p-8 shadow-sm form";
+    const heading = document.createElement("h1"); heading.className = "text-2xl font-semibold"; heading.textContent = title;
+    const description = document.createElement("p"); description.className = "hint"; description.textContent = detail;
     inner.append(heading, description); outer.append(inner); document.body.append(outer); overlay = outer; return inner;
   }
   async function login(credentials: { passcode: string } | { code: string }): Promise<boolean> {
@@ -45,7 +45,8 @@ export async function installWebBridge(): Promise<void> {
     stream?.abort(); token = ""; localStorage.removeItem(tokenKey);
     const panel = screen(S.browserAccess.loginTitle, S.browserAccess.loginDescription);
     const form = document.createElement("form"), input = document.createElement("input"), button = document.createElement("button"), message = document.createElement("p");
-    input.type = "password"; input.autocomplete = "current-password"; input.placeholder = S.browserAccess.passcode; input.required = true;
+    form.className = "form"; input.className = "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"; button.className = "inline-flex h-9 items-center justify-center self-start rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"; message.className = "error"; message.setAttribute("role", "alert");
+    input.setAttribute("aria-label", S.browserAccess.passcode); input.type = "password"; input.autocomplete = "current-password"; input.placeholder = S.browserAccess.passcode; input.required = true;
     button.type = "submit"; button.textContent = S.browserAccess.signIn;
     form.append(input, button, message); panel.append(form); input.focus();
     form.addEventListener("submit", (event) => { event.preventDefault(); button.disabled = true; void login({ passcode: input.value }).then((ok) => { if (!ok) message.textContent = S.browserAccess.loginFailed; }).finally(() => { button.disabled = false; }); });
@@ -117,7 +118,7 @@ export async function installWebBridge(): Promise<void> {
       return () => set.delete(callback);
     }) as (...args: never[]) => unknown;
   }
-  window.loom = bridge as unknown as LoomBridge;
+  window.loom = Object.assign(bridge, { isWebBrowser: true }) as unknown as LoomBridge;
   const fragment = new URLSearchParams(location.hash.slice(1));
   const code = fragment.get("code");
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);

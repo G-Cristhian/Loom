@@ -34,6 +34,10 @@ const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(u
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
   browserAccess: {
+    title: "Browser access", allow: "Allow browser access", help: "Open Loom in a web browser while this app is running. The browser stops working when you quit Loom.",
+    local: "This computer only", lan: "Other devices on my network", warning: "This connection is not encrypted. Only use it on a network you trust.",
+    createLink: "Create sign-in link", copy: "Copy", expires: "Works once, expires in 10 minutes", remaining: (time: string) => `Time remaining: ${time}`,
+    showPasscode: "Show passcode", hidePasscode: "Hide passcode", newPasscode: "New passcode", confirmTitle: "Create a new passcode?", confirmDescription: "This signs out every browser.", cancel: "Cancel", error: "Browser access could not be updated.", desktopOnly: "This needs the Loom desktop app.",
     loginTitle: "Open Loom", loginDescription: "Enter the passcode shown in Loom desktop settings.",
     passcode: "Passcode", signIn: "Sign in", loginFailed: "Could not sign in. Check the passcode and try again.",
     notRunning: "Loom desktop is not running", openDesktop: "Open the Loom desktop app to reconnect. You may need to enter the passcode again.",

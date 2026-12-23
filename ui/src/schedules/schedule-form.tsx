@@ -211,7 +211,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
               <Field label={text.watch.folder} error={folderTouched || saveAttempted ? folderError : undefined}>
                 <Input value={folder} maxLength={MAX_WATCH_PATH} onBlur={() => setFolderTouched(true)} onChange={(event) => setFolder(event.target.value)} />
               </Field>
-              <Button type="button" variant="outline" className="self-start" disabled={disabled || choosing}
+              <Button type="button" variant="outline" className="self-start" disabled={disabled || choosing || window.loom?.isWebBrowser}
                 onClick={() => { void chooseFolder(); }}>{text.watch.choose}</Button>
               {chooseError && <Hint error>{text.watch.chooseError}</Hint>}
               <Field label={text.watch.pattern} hint={text.watch.patternHint} error={patternTouched || saveAttempted ? patternError : undefined}>

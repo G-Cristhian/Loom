@@ -114,7 +114,8 @@ export function useAgentForm({ initial, preset, availableAgents = [], onSave, on
       setApiKey("");
       onExit();
     } catch (error) {
-      if (error instanceof StorageError && error.code === "storage") setSaveError(S.builder.saveError);
+      if (error instanceof StorageError && error.code === "desktopOnly") setSaveError(error.message);
+      else if (error instanceof StorageError && error.code === "storage") setSaveError(S.builder.saveError);
       else if (error instanceof StorageError && error.code === "keychain") setSaveError(S.builder.keychainError);
       else {
         setSaveError(S.common.error);

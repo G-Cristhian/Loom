@@ -24,7 +24,7 @@ export function ExportAgents({ agentId = null }: { agentId?: string | null }) {
     finally { pending.current = false; setBusy(false); }
   }
   return <div className="form">
-    <Button ref={trigger} variant="outline" className="self-start" onClick={() => { setError(false); setOpen(true); }}>
+    <Button disabled={window.loom?.isWebBrowser} ref={trigger} variant="outline" className="self-start" onClick={() => { setError(false); setOpen(true); }}>
       {agentId === null ? S.transfer.exportAll : S.transfer.exportAgent}
     </Button>
     <p className="hint" role="status" aria-live="polite">{status}</p>
