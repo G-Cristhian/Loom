@@ -1,3 +1,4 @@
+import { permissions } from "./permissions.js";
 import type { ClaudeCli } from "../claude-cli.js";
 import { usageEvents, type RunnerEvent, type SessionAdapter } from "./session-adapter.js";
 import { singleUsageModel, validTokenCount } from "./session-usage.js";
@@ -9,8 +10,8 @@ export function claudeSession(cli: Pick<ClaudeCli, "status" | "resolve">): Sessi
       return { installed: status.installed, ready: status.signedIn || status.tokenSaved };
     },
     resolve: () => cli.resolve(),
-    args: ({ prompt, model, cliSessionId, noTools }) => ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-      "--include-partial-messages", "--system-prompt", prompt, "--model", model, "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", noTools ? "" : "Read,Glob,Grep",
+    args: ({ prompt, model, cliSessionId, ...config }) => ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+      "--include-partial-messages", "--system-prompt", prompt, "--model", model, "--restricted", "--safe-mode", "--strict-mcp-config", ...permissions(config).claude,
       ...(cliSessionId ? ["--resume", cliSessionId] : [])],
     input: (text, { images }) => JSON.stringify({ type: "user", message: { role: "user", content: images?.length
       ? [...images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.type, data: image.data } })), { type: "text", text }]

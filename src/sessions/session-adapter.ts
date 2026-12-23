@@ -1,3 +1,4 @@
+import type { Agent } from "../agents/agent.js";
 import { validTokenCount } from "./session-usage.js";
 import type { SessionImageInput } from "./session-images.js";
 
@@ -17,7 +18,7 @@ export function usageEvents(tokensIn: unknown, tokensOut: unknown, model?: strin
 export interface TurnConfig {
   prompt: string; model: string; cwd: string; cliSessionId?: string;
   images?: SessionImageInput[]; imageDirectory?: string; imagePaths?: string[];
-  noTools?: boolean;
+  noTools?: boolean; terminal?: Agent["tools"]["terminal"];
 }
 export type CliResolution = { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
 export interface SessionAdapter {

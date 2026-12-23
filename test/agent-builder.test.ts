@@ -213,7 +213,8 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   await user.type(textbox(S.memory.seed), "We are studying compilers.");
   await user.click(section("tools"));
   expect(select(S.tools.githubPermission).disabled).toBe(true);
-  expect(select(S.tools.terminalPermission).value).toBe("none");
+  expect(select(S.tools.terminalPermission).value).toBe("allowed");
+  expect(textbox(S.tools.allowedCommands).value).toBe("");
   expect(select(S.tools.terminalPermission).disabled).toBe(false);
   expect(screen.queryByRole("checkbox", { name: S.tools.names.terminal })).toBeNull();
   for (const name of [S.tools.names.github, S.tools.names.canvas, S.tools.names.files, S.tools.names.web]) await user.click(screen.getByRole("checkbox", { name }));
@@ -360,7 +361,7 @@ it("blocks saving with an empty enabled directory and focuses the field in Tools
   expect(screen.queryByRole("alert")).toBeNull();
   await user.click(button(S.builder.save));
   expect((await listAgents())[0].tools.files.enabled).toBe(false);
-  expect((await listAgents())[0].tools.terminal).toEqual({ permission: "none", allowedCommands: "" });
+  expect((await listAgents())[0].tools.terminal).toEqual({ permission: "allowed", allowedCommands: "" });
 });
 
 it("shows and logs a generic error for failures outside storage writes", async () => {

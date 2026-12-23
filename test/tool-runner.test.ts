@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createWorkflowRunner } from "../src/workflow-runner.js";
+import { workflowInput, workflowStep, workflowDate } from "./workflow-fixtures.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import { SessionFileStore } from "../src/session-files.js";
 import { MAX_SESSION_MESSAGES, type SessionEvent } from "../src/sessions/session.js";
@@ -93,8 +95,8 @@ it.each(["claude", "codex", "gemini"] as const)("%s stores ordered messages live
   expect(results).toContain(S.tools.custom.results.heading); expect(results).toContain("Fixture result");
   if (backend === "gemini") expect(results).not.toContain("<agent_instructions>");
   if (backend === "claude") {
-    expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep"]));
-  } else if (backend === "codex") expect(f.start.mock.calls[1][1]).toContain('sandbox_mode="read-only"');
+    expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Write,Edit"]));
+  } else if (backend === "codex") expect(f.start.mock.calls[1][1]).toContain('sandbox_mode="workspace-write"');
   else expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--approval-mode", "plan", "--extensions", "none"]));
   f.finish("Final answer"); await f.done();
   const saved = await f.sessions.get(id);
@@ -394,4 +396,23 @@ it("records passages newly fitted on a tool follow-up", async () => {
   expect(f.knowledge.search).toHaveBeenCalledOnce();
   f.finish("Done"); await f.done();
   expect((await f.sessions.get(id)).knowledgeKeys).toHaveLength(2);
+});
+
+
+it("passes a workflow agent's terminal setting to provider arguments", async () => {
+  const f = await fixture();
+  f.agent.tools.terminal = { permission: "allowed", allowedCommands: "git,npm" };
+  const workflow = { ...workflowInput({ steps: [workflowStep({ agentId: f.agent.id, projectId: f.project.id })] }), id: "review", createdAt: workflowDate, updatedAt: workflowDate };
+  const engine = createWorkflowRunner({
+    workflows: { get: async () => workflow, latestRun: async () => undefined, writeRun: async () => true },
+    runner: f.runner, agents: { get: async () => f.agent }, projects: { get: async () => f.project },
+  });
+  try {
+    expect(await engine.run(workflow.id)).toMatchObject({ ok: true });
+    await f.waitSpawn();
+    const args = f.start.mock.calls[0][1];
+    expect(args[args.indexOf("--allowedTools") + 1]).toContain("Bash(git:*),Bash(npm:*)");
+    f.finish("Finished");
+    await vi.waitFor(() => expect(engine.isRunning(workflow.id)).toBe(false));
+  } finally { await engine.stop(); }
 });

@@ -213,7 +213,7 @@ it.each(["{broken", "null", "[]"])("recovers corrupt files without changing or r
   for (const file of files.filter((file) => file !== "backend.json")) await fs.utimes(path(agent.id, file), date, date);
   const write = vi.spyOn(fs, "writeFile");
   const remove = vi.spyOn(fs, "rm");
-  expect(await store.list()).toEqual([{ ...agent, updatedAt: "2025-01-01T00:00:00.000Z" }]);
+  expect(await store.list()).toEqual([{ ...agent, tools: { ...agent.tools, terminal: { permission: "none", allowedCommands: "" } }, updatedAt: "2025-01-01T00:00:00.000Z" }]);
   expect(write).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
   expect(await fs.readFile(path(agent.id, "tools.json"), "utf8")).toBe(raw);

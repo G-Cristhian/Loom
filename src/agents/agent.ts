@@ -68,7 +68,7 @@ export function createAgentDraft(): AgentDraft {
       canvas: { enabled: false },
       files: { enabled: false, directory: "" },
       web: { enabled: false },
-      terminal: { permission: "none", allowedCommands: "" },
+      terminal: { permission: "allowed", allowedCommands: "" },
     },
   };
 }

@@ -1034,6 +1034,8 @@ export const S = {
     permissions: { read: "Read-only", write: "Read-write", allowed: "Allowed list", full: "Full", none: "None" },
     directoryError: "Enter a directory path or turn off file system access before saving.",
     directory: "Directory path", directoryPlaceholder: "Enter a directory path.",
+    terminalHints: { none: "Read-only: can read files but not change them or run commands", allowed: "Can edit files and run only the listed commands", full: "Can edit files and run any command" },
+    codexTerminalHint: "Codex cannot limit individual commands; Allowed runs commands in a sandbox limited to the project folder.",
     allowedCommands: "Allowed commands", commandsPlaceholder: "Enter one command per line.",
   },
   preview: {
