@@ -14,14 +14,16 @@ const cases: [NonNullable<TurnConfig["terminal"]>, string[], boolean][] = [
 it.each(cases.flatMap(([terminal, bash, network]) => [false, true].map((resume) => ({ terminal, bash, network, resume }))))("builds Claude permissions $terminal.permission resume=$resume", ({ terminal, bash, resume }) => {
   const args = claudeSession(cli).args({ ...base, terminal, ...(resume ? { cliSessionId: "id" } : {}) });
   const value = (key: string) => args[args.indexOf(key) + 1];
-  expect(value("--tools")).toBe(["Read", "Glob", "Grep", "Write", "Edit", ...(bash.length ? ["Bash"] : [])].join(","));
-  expect(value("--allowedTools")).toBe(["Read", "Glob", "Grep", "Write", "Edit", ...bash].join(","));
+  const tools = ["Read", "Glob", "Grep", ...(terminal.permission === "none" ? [] : ["Write", "Edit"])];
+  expect(value("--tools")).toBe([...tools, ...(bash.length ? ["Bash"] : [])].join(","));
+  expect(value("--allowedTools")).toBe([...tools, ...bash].join(","));
   expect(value("--permission-prompts")).toBe("none");
   expect(args.includes("--resume")).toBe(resume);
 });
 it.each(cases.flatMap(([terminal, , network]) => [false, true].map((resume) => ({ terminal, network, resume }))))("builds Codex permissions $terminal.permission resume=$resume", ({ terminal, network, resume }) => {
   const args = codexSession(cli).args({ ...base, terminal, ...(resume ? { cliSessionId: "id" } : {}) });
-  expect(args).toContain(resume ? 'sandbox_mode="workspace-write"' : "workspace-write");
+  const mode = terminal.permission === "none" ? "read-only" : "workspace-write";
+  expect(args).toContain(resume ? `sandbox_mode="${mode}"` : mode);
   expect(args).toContain(`sandbox_workspace_write.network_access=${network}`);
   expect(args.includes("-C")).toBe(!resume);
 });

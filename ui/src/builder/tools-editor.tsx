@@ -55,6 +55,7 @@ export function ToolsEditor({ tools, onChange, directoryError, directoryRef, isC
             {(["none", "allowed", "full"] as const).map((value) => <option key={value} value={value}>{S.tools.permissions[value]}</option>)}
           </NativeSelect>
         </Field>
+        <Hint>{S.tools.terminalHints[tools.terminal.permission]}</Hint>
         {tools.terminal.permission === "allowed" && <Field label={S.tools.allowedCommands}>
           <Textarea rows={3} value={tools.terminal.allowedCommands} placeholder={S.tools.commandsPlaceholder}
             onChange={(event) => update("terminal", { allowedCommands: event.target.value })} />

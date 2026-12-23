@@ -41,8 +41,8 @@ it("preserves exact Gemini text-only args and input on new and resumed turns", (
 it("keeps Codex input and workspace arguments on new and resumed turns", () => {
   const adapter = codexSession(cli);
   expect(adapter.input("Hello", config)).toBe("Hello");
-  expect(adapter.args(config)).toEqual(["exec", "--json", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=false", "--skip-git-repo-check", "--ignore-user-config", "-C", "/tmp/workspace", "-m", "model", "-c", 'developer_instructions="Instructions"', "-"]);
-  expect(adapter.args({ ...config, cliSessionId: "resume" })).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="workspace-write"', "-c", "sandbox_workspace_write.network_access=false", "-m", "model", "-c", 'developer_instructions="Instructions"', "resume", "-"]);
+  expect(adapter.args(config)).toEqual(["exec", "--json", "--sandbox", "read-only", "-c", "sandbox_workspace_write.network_access=false", "--skip-git-repo-check", "--ignore-user-config", "-C", "/tmp/workspace", "-m", "model", "-c", 'developer_instructions="Instructions"', "-"]);
+  expect(adapter.args({ ...config, cliSessionId: "resume" })).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="read-only"', "-c", "sandbox_workspace_write.network_access=false", "-m", "model", "-c", 'developer_instructions="Instructions"', "resume", "-"]);
 });
 
 it("escapes POSIX paths with spaces, commas, brackets and every CLI special character", () => {

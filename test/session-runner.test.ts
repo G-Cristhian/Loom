@@ -72,7 +72,7 @@ it("saves before returning, uses exact restricted Claude args and shared PATH, w
   expect((await f.sessions.get(sessionId)).messages[0].text).toBe("Hello");
   await f.spawned();
   expect(f.start.mock.calls[0]).toEqual(["/fake/bin/claude", ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-    "--include-partial-messages", "--system-prompt", harnessToConfig(f.agent.harness), "--model", "model-id", "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Write,Edit", "--allowedTools", "Read,Glob,Grep,Write,Edit", "--permission-prompts", "none"],
+    "--include-partial-messages", "--system-prompt", harnessToConfig(f.agent.harness), "--model", "model-id", "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep", "--permission-prompts", "none"],
     { cwd: f.workspace, env: expect.objectContaining({ PATH: expect.stringContaining("/fake/bin"), KEEP: "kept" }), detached: true, shell: false, stdio: ["pipe", "pipe", "ignore"] }]);
   const args = f.start.mock.calls[0][1];
   for (const forbidden of ["--permission-mode", "--dangerously-skip-permissions", "--add-dir"]) expect(args).not.toContain(forbidden);
@@ -124,7 +124,7 @@ it("uses exact Codex first and resume arguments, TOML instructions, stdin prompt
   const { sessionId } = await f.send(null, "Private message"); await f.spawned();
   const instructions = `developer_instructions=${tomlString(harnessToConfig(f.agent.harness))}`;
   expect(tomlString('a"\\\n\t\r\u0001\u007f')).toBe('"a\\"\\\\\\n\\t\\r\\u0001\\u007f"');
-  expect(f.start.mock.calls[0][1]).toEqual(["exec", "--json", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=false", "--skip-git-repo-check", "--ignore-user-config", "-C", f.workspace,
+  expect(f.start.mock.calls[0][1]).toEqual(["exec", "--json", "--sandbox", "read-only", "-c", "sandbox_workspace_write.network_access=false", "--skip-git-repo-check", "--ignore-user-config", "-C", f.workspace,
     "-m", "model-id", "-c", instructions, "-"]);
   expect(f.start.mock.calls[0][1].join(" ")).not.toContain("Private message");
   expect(f.start.mock.calls[0][2]).toMatchObject({ cwd: f.workspace, detached: true, shell: false, stdio: ["pipe", "pipe", "ignore"] });
@@ -141,7 +141,7 @@ it("uses exact Codex first and resume arguments, TOML instructions, stdin prompt
   expect(f.events.filter((event) => event.type === "delta")).toEqual([{ sessionId, type: "delta", text: "Last", replace: true }]);
   f.children[0].emit("close", 0);
   await f.send(sessionId, "Again"); await f.spawned(2);
-  expect(f.start.mock.calls[1][1]).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="workspace-write"', "-c", "sandbox_workspace_write.network_access=false",
+  expect(f.start.mock.calls[1][1]).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="read-only"', "-c", "sandbox_workspace_write.network_access=false",
     "-m", "model-id", "-c", instructions, "codex-thread", "-"]);
   expect(f.start.mock.calls[1][2].cwd).toBe(f.workspace);
   f.line({ type: "item.completed", item: { type: "agent_message", text: "Again" } }); f.line({ type: "turn.completed" }); await f.done(2);
