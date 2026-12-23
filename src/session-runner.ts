@@ -27,7 +27,7 @@ import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
 import { fieldText } from "./text-validation.js";
 import { claudeSession } from "./sessions/claude-session.js";
-import { codexSession, developerInstructions } from "./sessions/codex-session.js";
+import { codexSession, codexFailure, developerInstructions } from "./sessions/codex-session.js";
 import { GeminiImagePathError, geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter, TurnConfig } from "./sessions/session-adapter.js";
 import { continuationContext, fitContinuationBlock } from "./sessions/session-continuation.js";
@@ -38,7 +38,7 @@ import { parseToolCalls, toolResults, toolsPrompt, type ToolCall } from "./tools
 import { cliSessionId, isSessionBackend, MAX_REPLY_TEXT, MAX_SESSION_MESSAGES, sessionAtLimit, sessionId, sessionInput,
   type Session, type SessionEvent, type SessionErrorCode, type SessionMessage, type SessionSendResult } from "./sessions/session.js";
 
-export type SessionChild = Pick<ChildProcess, "pid" | "on" | "kill" | "stdin" | "stdout">;
+export type SessionChild = Pick<ChildProcess, "pid" | "on" | "kill" | "stdin" | "stdout" | "stderr">;
 export type SessionSpawn = (command: string, args: string[], options: SpawnOptions) => SessionChild;
 type Emit = (event: SessionEvent) => void;
 type HiddenResult = { text: string } | { code: SessionErrorCode };
@@ -54,7 +54,7 @@ interface Turn {
   id: string; emit: Emit; text: string; ended: boolean; grading?: boolean; rules?: GuardrailRule[];
   timer?: ReturnType<typeof setTimeout>; child?: SessionChild; adapter?: SessionAdapter;
   cliId?: string; savedCliId?: string;
-  model?: string; usage?: SessionUsage;
+  model?: string; usage?: SessionUsage; failureReason?: string; codex?: boolean;
   deltaTimer?: ReturnType<typeof setTimeout>; pending?: { text: string; replace?: true };
   hidden?: (result: HiddenResult) => void;
   chain?: ToolChain;
@@ -172,14 +172,14 @@ export function createSessionRunner(options: {
     if (turn.cancelled || turn.chain?.stopped) return { reason: "cancelled" };
     if (turn.chain?.limit) return { reason: "limit", limit: turn.chain.limit };
     if (code === "timeout") return { reason: "limit", limit: S.sessions.trace.timeLimit };
-    if (code) return { reason: "error", message: traceText(code === "importedReviewRequired" ? S.common.error : S.sessions.errors[code]) };
+    if (code) return { reason: "error", message: traceText(turn.failureReason ?? (code === "importedReviewRequired" ? S.common.error : S.sessions.errors[code])) };
     return { reason: "finished" };
   }
   async function end(turn: Turn, code?: SessionErrorCode, message?: SessionMessage) {
     if (turn.trace) { turn.trace.end = endReason(turn, code); saveTrace(turn); }
     await flushTrace(turn);
     release(turn);
-    if (code) emit(turn, { sessionId: turn.id, type: "error", code });
+    if (code) emit(turn, { sessionId: turn.id, type: "error", code, ...(turn.failureReason ? { reason: turn.failureReason } : {}) });
     else if (message) emit(turn, { sessionId: turn.id, type: "done", message });
   }
   function release(turn: Turn) {
@@ -324,7 +324,7 @@ export function createSessionRunner(options: {
     }
     let calls: ToolCall[] = [];
     try {
-      const parsed = parseToolCalls((code ? turn.text : finalText || turn.text).slice(0, MAX_REPLY_TEXT), !!turn.chain);
+      const parsed = parseToolCalls((code ? (turn.failureReason || turn.text) : finalText || turn.text).slice(0, MAX_REPLY_TEXT), !!turn.chain);
       const text = parsed.text;
       calls = parsed.calls;
       const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
@@ -395,15 +395,20 @@ export function createSessionRunner(options: {
           try { model = fieldText(event.model, { kind: "text", maxLength: 200, required: true }); } catch { /* Use the configured model. */ }
           turn.usage = { tokensIn: event.tokensIn, tokensOut: event.tokensOut, model };
         }
-        else void finish(turn, event.type === "failed" ? "failed" : undefined, event.type === "done" ? event.text : undefined);
+        else {
+          if (event.type === "failed" && event.reason && turn.codex) turn.failureReason = codexFailure(event.reason, turn.model ?? "");
+          void finish(turn, event.type === "failed" ? "failed" : undefined, event.type === "done" ? event.text : undefined);
+        }
       }
     } catch { /* Ignore malformed lines. */ }
   }
   function attach(turn: Turn, child: SessionChild) {
     const flush = readLines(child, (raw) => line(turn, raw));
+    let stderr = "";
+    if (turn.codex) child.stderr?.on("data", (chunk: Buffer | string) => { stderr = (stderr + chunk.toString()).slice(0, 16384); });
     const failed = () => { void finish(turn, "failed"); };
     child.on("error", failed);
-    child.on("close", () => { flush(); children.delete(child); failed(); });
+    child.on("close", (code) => { flush(); children.delete(child); if (!turn.ended && turn.codex && code !== 0 && stderr.trim()) turn.failureReason = codexFailure(stderr, turn.model ?? ""); failed(); });
     child.stdin?.on("error", failed);
     child.stdout?.on("error", failed);
   }
@@ -508,7 +513,8 @@ export function createSessionRunner(options: {
       turn.knowledgeKeys = knowledgeMatches.map((item) => item.key);
       if (turn.chain) turn.chain.knowledgeKeys = [...new Set([...(turn.chain.knowledgeKeys ?? []), ...turn.knowledgeKeys])];
       startTraceTurn(turn);
-      const child = start(resolved.command, args, { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", "ignore"] });
+      turn.codex = agent.backend.id === "codex";
+      const child = start(resolved.command, args, { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", turn.codex ? "pipe" : "ignore"] });
       turn.child = child;
       children.add(child);
       attach(turn, child);

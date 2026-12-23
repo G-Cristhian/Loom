@@ -237,7 +237,7 @@ it("recovers fields independently with the existing recovery rules", async () =>
   const recovered = (await store.list())[0];
   expect(recovered).toEqual({
     ...createAgentDraft(), contextFiles: [], folder: path(partial.id), updatedAt: "2025-01-01T00:00:00.000Z", id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
-    identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "gpt-6.2-sol", authMethod: "cli" },
+    identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "gpt-6-astra", authMethod: "cli" },
     skills: ["debug", "testing"],
     memory: { ...createAgentDraft().memory, categories: { ...createAgentDraft().memory.categories, domain: true } },
     tools: { ...createAgentDraft().tools, github: { enabled: true, permission: "read" }, canvas: { enabled: true }, terminal: { permission: "none", allowedCommands: "npm test" } },
@@ -414,7 +414,7 @@ it("hides a complete staging folder until its final rename", async () => {
 });
 
 it.each([
-  ["backend.json", (agent: Agent) => { agent.backend = { id: "codex", model: "gpt-6.3-astra", authMethod: "cli" }; }],
+  ["backend.json", (agent: Agent) => { agent.backend = { id: "codex", model: "gpt-6-astra", authMethod: "cli" }; }],
   ["harness.md", (agent: Agent) => { agent.harness.does = "Updated instructions."; }],
   ["skills.json", (agent: Agent) => { agent.skills = ["debug", "testing"]; }],
   ["tools.json", (agent: Agent) => { agent.tools.web.enabled = true; }],
@@ -659,7 +659,7 @@ it.each(["gpt"] as const)("never loads or saves authMethod for %s", async (id) =
 
 it.each([undefined, "apiKey", null, 1, "cli"])("loads old Codex authMethod %j as cli", async (authMethod) => {
   const agent = await store.save(draft());
-  const model = "gpt-6.2-sol";
+  const model = "gpt-6-astra";
   await fs.writeFile(path(agent.id, "backend.json"), JSON.stringify({ id: "codex", model, authMethod, apiKey: null }));
   const loaded = (await store.list())[0];
   expect(loaded.backend).toEqual({ id: "codex", model, authMethod: "cli" });
@@ -668,7 +668,7 @@ it.each([undefined, "apiKey", null, 1, "cli"])("loads old Codex authMethod %j as
 });
 
 it("saves Codex CLI auth and preserves an old Codex key without accessing the keychain", async () => {
-  const backend = { id: "codex", model: "gpt-6.2-sol", authMethod: "cli" } as const;
+  const backend = { id: "codex", model: "gpt-6-astra", authMethod: "cli" } as const;
   const agent = await store.save({ ...draft(), backend }, "fixture-existing-key");
   expect(agent.backend).toEqual(backend);
   expect(await readJson(root, agent.id, "backend.json")).toEqual({ ...backend, apiKey: "keychain" });
@@ -686,14 +686,15 @@ it("saves Codex CLI auth and preserves an old Codex key without accessing the ke
 it.each([
   ["claude", "claude-sonnet-4", "claude-sonnet-5-5"],
   ["claude", "claude-opus-4", "claude-opus-5-5"],
-  ["codex", "gpt-5-codex", "gpt-6.2-sol"],
-  ["codex", "gpt-5.1-codex", "gpt-6.2-sol"],
+  ["codex", "gpt-5-codex", "gpt-6-astra"],
+  ["codex", "gpt-5.1-codex", "gpt-6-astra"],
   ["gemini", "gemini-2.5-pro", "gemini-3.8-flash"],
   ["gemini", "gemini-2.5-flash", "gemini-3.5-flash-lite"],
   ["claude", "claude-sonnet-5-5", "claude-sonnet-5-5"],
   ["claude", "claude-opus-5-5", "claude-opus-5-5"],
-  ["codex", "gpt-6.2-sol", "gpt-6.2-sol"],
-  ["codex", "gpt-6.3-astra", "gpt-6.3-astra"],
+  ["codex", "gpt-6.2-sol", "gpt-6-astra"],
+  ["codex", "gpt-6.3-astra", "gpt-6-astra"],
+  ["codex", "gpt-5.3-codex", "gpt-6-astra"],
   ["gemini", "gemini-3.8-flash", "gemini-3.8-flash"],
   ["gemini", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"],
   ["gpt", "gpt-4.1", "gpt-4.1"],
@@ -704,15 +705,15 @@ it.each([
   [undefined, "gpt-5-codex", "claude-sonnet-5-5"],
   ["unknown-backend", "claude-opus-4", "claude-opus-5-5"],
   ["claude", "unknown-model", "claude-sonnet-5-5"],
-  ["codex", "unknown-model", "gpt-6.2-sol"],
+  ["codex", "unknown-model", "gpt-6-astra"],
   ["gemini", "unknown-model", "gemini-3.8-flash"],
   ["gpt", "unknown-model", "gpt-4.1"],
-  ["codex", "claude-opus-4", "gpt-6.2-sol"],
+  ["codex", "claude-opus-4", "gpt-6-astra"],
   ["claude", "gemini-2.5-flash", "claude-sonnet-5-5"],
   ["gemini", "gpt-5.1-codex", "gemini-3.8-flash"],
   ["gpt", "claude-opus-4", "gpt-4.1"],
   ["claude", "toString", "claude-sonnet-5-5"],
-  ["codex", "__proto__", "gpt-6.2-sol"],
+  ["codex", "__proto__", "gpt-6-astra"],
 ] as const)("recovers %s model %s as %s without writing until a normal save", async (id, model, expected) => {
   const agent = await store.save(draft());
   const backendPath = path(agent.id, "backend.json");

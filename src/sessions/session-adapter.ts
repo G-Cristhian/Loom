@@ -9,7 +9,7 @@ export type RunnerEvent =
   | { type: "delta"; text: string; replace?: true }
   | { type: "usage"; tokensIn: number; tokensOut: number; model?: string }
   | { type: "done"; text?: string }
-  | { type: "failed" };
+  | { type: "failed"; reason?: string };
 
 export function usageEvents(tokensIn: unknown, tokensOut: unknown, model?: string): RunnerEvent[] {
   return validTokenCount(tokensIn) && validTokenCount(tokensOut)

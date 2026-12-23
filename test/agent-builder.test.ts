@@ -48,13 +48,13 @@ it("fills identity and resets the model when changing backends", async () => {
   await user.type(textbox(S.identity.role), "Code helper");
   await user.click(screen.getByRole("radio", { name: S.identity.colors.violet }));
   await user.click(section("backend"));
-  for (const [backend, model] of [["claude", "claude-opus-5-5"], ["codex", "gpt-6.3-astra"], ["gpt", "gpt-4.1-mini"]]) {
+  for (const [backend, model] of [["claude", "claude-opus-5-5"], ["codex", "gpt-6-astra"], ["gpt", "gpt-4.1-mini"]]) {
     await user.selectOptions(select(S.backend.picker), backend);
     await user.selectOptions(select(S.backend.model), model);
     expect(select(S.backend.model).value).toBe(model);
   }
   await user.selectOptions(select(S.backend.picker), "codex");
-  expect(select(S.backend.model).value).toBe("gpt-6.2-sol");
+  expect(select(S.backend.model).value).toBe("gpt-6-astra");
   expect(screen.queryByRole("option", { name: S.backend.models.gpt41mini })).toBeNull();
   await user.click(section("identity"));
   expect(textbox(S.identity.name).value).toBe("Ada");
@@ -64,7 +64,7 @@ it("fills identity and resets the model when changing backends", async () => {
 
 it.each([
   ["claude", [["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-opus-5-5", "Claude Opus 5.5"]]],
-  ["codex", [["gpt-6.2-sol", "GPT-6.2 Sol"], ["gpt-6.3-astra", "GPT-6.3 Astra"]]],
+  ["codex", [["gpt-6-astra", "GPT-6 Astra"]]],
   ["gemini", [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"]]],
   ["gpt", [["gpt-4.1", "GPT-4.1"], ["gpt-4.1-mini", "GPT-4.1 Mini"]]],
 ] as const)("shows the approved %s models in order and saves the first by default", async (backend, models) => {
@@ -268,13 +268,13 @@ it("saves a card with name, role, and model, hides the home empty state, and rel
   await user.type(textbox(S.identity.role), "Code helper");
   await user.click(section("backend"));
   await user.selectOptions(select(S.backend.picker), "codex");
-  await user.selectOptions(select(S.backend.model), "gpt-6.3-astra");
+  await user.selectOptions(select(S.backend.model), "gpt-6-astra");
   await user.click(button(S.builder.save));
   await waitFor(() => expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull());
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
   const saved = (await listAgents())[0];
   expect(saved.identity.name).toBe("Ada");
-  expect(saved.backend).toEqual({ id: "codex", model: "gpt-6.3-astra", authMethod: "cli" });
+  expect(saved.backend).toEqual({ id: "codex", model: "gpt-6-astra", authMethod: "cli" });
   expect(saved.id).toBeTruthy();
   expect(Number.isFinite(Date.parse(saved.createdAt))).toBe(true);
   function checkCard() {
@@ -282,7 +282,7 @@ it("saves a card with name, role, and model, hides the home empty state, and rel
     expect(library.getByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
     const card = library.getByRole("heading", { name: "Ada" }).closest("li")!;
     expect(within(card).getByText("Code helper")).toBeTruthy();
-    expect(within(card).getByText(S.backend.models.astra63)).toBeTruthy();
+    expect(within(card).getByText(S.backend.models.astra6)).toBeTruthy();
   }
   checkCard();
   unmount();

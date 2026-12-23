@@ -243,7 +243,7 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
       {agentsReady && !agent && <Hint>{S.sessions.deletedAgent}</Hint>}
       {atLimit && <Hint>{S.sessions.limit}</Hint>}
       {gemini.error === "failed" ? <RetryHint onRetry={gemini.retry}>{S.settings.geminiKey.loadError}</RetryHint>
-        : connectionError && <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />}
+        : connectionError && (turn?.reason ? <Hint error>{turn.reason}</Hint> : <SessionError code={connectionError} agentId={session.agentId} backend={session.agentBackend} />)}
       {error && <Hint error>{sendError ?? S.sessions.errors.failed}</Hint>}
       <Composer disabled={!agent || !agentsReady || !!turn?.running || sending || updatingMemory || atLimit || gemini.checking || !!gemini.error
         || (isGemini && connectionError === "notInstalled")} imagesSupported={!!agent && supportsImages(agent.backend.id, agent.backend.model)} onSend={(text, images) => {

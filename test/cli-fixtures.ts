@@ -64,7 +64,7 @@ export function sessionSpawnFixture() {
   const children: ChildProcess[] = [];
   const start = vi.fn<import("../src/session-runner.js").SessionSpawn>(() => {
     const child = new ChildProcess();
-    Object.assign(child, { pid: 10000 + children.length, stdin: new PassThrough(), stdout: new PassThrough() });
+    Object.assign(child, { pid: 10000 + children.length, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
     vi.spyOn(child, "kill").mockReturnValue(true);
     children.push(child);
     return child;
