@@ -43,6 +43,8 @@ const bridge: LoomBridge = {
     get: () => ipcRenderer.invoke("browserAccess:get"),
     set: (value) => ipcRenderer.invoke("browserAccess:set", value),
     newPasscode: () => ipcRenderer.invoke("browserAccess:newPasscode"),
+    createLink: () => ipcRenderer.invoke("browserAccess:createLink"),
+    revealPasscode: () => ipcRenderer.invoke("browserAccess:revealPasscode"),
     onChanged: (callback) => {
       const listener = (_event: unknown, value: import("./bridge.js").BrowserAccessStatus) => callback(value);
       ipcRenderer.on("browserAccess:changed", listener);

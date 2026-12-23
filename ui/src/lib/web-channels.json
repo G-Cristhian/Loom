@@ -2,7 +2,9 @@
   "browserAccess": {
     "get": "browserAccess:get",
     "set": "browserAccess:set",
-    "newPasscode": "browserAccess:newPasscode"
+    "newPasscode": "browserAccess:newPasscode",
+    "createLink": "browserAccess:createLink",
+    "revealPasscode": "browserAccess:revealPasscode"
   },
   "agentTests": {
     "list": "agentTests:list",

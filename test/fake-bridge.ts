@@ -292,6 +292,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     onProgress: () => () => {},
   };
   const browserAccess: import("../src/bridge.js").BrowserAccessBridge = {
+    createLink: async () => ({ ok: false, code: "desktopOnly" }), revealPasscode: async () => ({ ok: false, code: "desktopOnly" }),
     get: async () => ({ ok: false, code: "desktopOnly" }), set: async () => ({ ok: false, code: "desktopOnly" }),
     newPasscode: async () => ({ ok: false, code: "desktopOnly" }), onChanged: () => () => {},
   };

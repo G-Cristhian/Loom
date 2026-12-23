@@ -81,11 +81,11 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
   try {
     await app.whenReady();
     const root = app.getPath("userData");
-    const settings = new SettingsFileStore(root);
+    const keychain = createSystemKeychain();
+    const settings = new SettingsFileStore(root, keychain);
     await settings.initialize();
     const profile = new ProfileFileStore(root);
     await profile.initialize();
-    const keychain = createSystemKeychain();
     const store = new AgentFileStore(root, keychain);
     const claude = createClaudeCli({ keychain, override: () => settings.loadFailed ? null : settings.current.claudePath });
     const codex = createCodexCli({ override: () => settings.loadFailed ? null : settings.current.codexPath });

@@ -1,5 +1,8 @@
 import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
 import { join } from "node:path";
+import { open, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { createSystemKeychain, type Keychain } from "./keychain.js";
 import { SafeDirectory, json } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
 import { validExecutable } from "./command-path.js";
@@ -17,6 +20,21 @@ const TEMP_PREFIX = ".tmp-settings-";
 export class SettingsFileStore extends SafeDirectory {
   private saved: Readonly<SavedSettings> = Object.freeze({});
   private failed = false;
+  private passcode: string | undefined;
+  constructor(root: string, private readonly keychain: Keychain = createSystemKeychain()) { super(root); }
+  private get secretPath() { return join(this.root, "browser-access-passcode"); }
+  async getPasscode(): Promise<string | undefined> { return this.passcode; }
+  async setPasscode(value: string): Promise<void> {
+    this.assertWritable();
+    let stored = false;
+    try { if (await this.keychain.available()) { await this.keychain.set("browser-access-passcode", value); stored = true; } } catch { /* Use the private file when the keychain is unavailable. */ }
+    if (stored) await rm(this.secretPath, { force: true });
+    else {
+      const file = await open(this.secretPath, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+      try { await file.chmod(0o600); await file.truncate(); await file.writeFile(value); } finally { await file.close(); }
+    }
+    this.passcode = value;
+  }
   get current(): Readonly<SavedSettings> { return this.saved; }
   get loadFailed(): boolean { return this.failed; }
 
@@ -30,6 +48,22 @@ export class SettingsFileStore extends SafeDirectory {
       this.failed = !(error instanceof StorageError && error.code === "invalid");
     }
     if (this.failed) return;
+    const legacy = this.saved.browserAccess?.passcode;
+    try {
+      let fallback: string | undefined;
+      try {
+        const file = await open(this.secretPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try { if (!(await file.stat()).isFile()) throw new Error("Invalid passcode file"); fallback = await file.readFile("utf8"); } finally { await file.close(); }
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      let secret: string | undefined;
+      try { if (await this.keychain.available()) secret = await this.keychain.get("browser-access-passcode"); } catch { /* Fall back to the private file. */ }
+      this.passcode = legacy ?? fallback ?? secret;
+      if (legacy || fallback) await this.setPasscode(this.passcode!);
+      if (legacy && this.saved.browserAccess) {
+        const { passcode: _passcode, ...browserAccess } = this.saved.browserAccess;
+        await this.write({ browserAccess });
+      }
+    } catch { this.failed = true; return; }
     await this.sweepRootTemp(TEMP_PREFIX);
   }
 
@@ -39,7 +73,9 @@ export class SettingsFileStore extends SafeDirectory {
 
   async setBrowserAccess(browserAccess: BrowserAccessSettings): Promise<void> {
     this.assertWritable();
-    await this.write({ browserAccess });
+    const { passcode, ...safe } = browserAccess;
+    if (passcode) await this.setPasscode(passcode);
+    await this.write({ browserAccess: safe });
   }
 
   async setGuardrails(rules: unknown): Promise<SavedSettings> {

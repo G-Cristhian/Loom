@@ -74,6 +74,7 @@ function sanitizeSettings(value: unknown): unknown {
 export function createWebAccessServer(options: { registry: ReadonlyMap<string, RegisteredAction>; uiDirectory: string; now?: () => number }) {
   let server: Server | undefined, port = 0, passcode = "", network: "local" | "lan" = "local";
   const sessions = new Map<string, number>();
+  const linkCodes = new Map<string, number>();
   const streams = new Map<ServerResponse, string>();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   function dropStream(res: ServerResponse) { streams.delete(res); res.destroy(); }
@@ -86,7 +87,7 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
   const now = options.now ?? Date.now;
   function endSessions() { sessions.clear(); for (const stream of streams.keys()) stream.end(); streams.clear(); }
   function validSession(req: IncomingMessage): string | undefined {
-    const id = req.headers.cookie?.split(";").map((s) => s.trim()).find((s) => s.startsWith("loom_session="))?.slice(13);
+    const id = /^Bearer ([A-Za-z0-9_-]+)$/.exec(req.headers.authorization ?? "")?.[1];
     if (!id) return undefined;
     const last = sessions.get(id);
     if (last === undefined || now() - last >= SESSION_LIFETIME) { sessions.delete(id); return undefined; }
@@ -121,18 +122,23 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
         // Requests can arrive concurrently while their bodies are being read.
         if (rateLimited(ip, res)) return;
         const recent = failures(ip);
-        if (!constantTimePasscode(passcode, record(parsed.value)?.passcode)) {
+        const credentials = record(parsed.value);
+        const code = typeof credentials?.code === "string" ? credentials.code : "";
+        const expiry = linkCodes.get(code);
+        const validCode = expiry !== undefined && now() < expiry;
+        if (expiry !== undefined) linkCodes.delete(code);
+        if (!validCode && !constantTimePasscode(passcode, credentials?.passcode)) {
           if (attempts.size >= 1024 && !attempts.has(ip)) attempts.delete(attempts.keys().next().value!);
           attempts.set(ip, [...recent, now()]); globalFailures.push(now()); json(res, 401, {}); return;
         }
         const id = randomBytes(32).toString("base64url");
         if (sessions.size >= 1024) sessions.delete(sessions.keys().next().value!);
-        sessions.set(id, now()); res.setHeader("Set-Cookie", `loom_session=${id}; HttpOnly; SameSite=Strict; Path=/`); json(res, 200, { ok: true }); return;
+        sessions.set(id, now()); json(res, 200, { token: id }); return;
       }
       const session = validSession(req); if (!session) { json(res, 401, {}); return; }
       if (path === "/api/logout" && req.method === "POST") {
         sessions.delete(session); for (const [stream, id] of streams) if (id === session) { stream.end(); streams.delete(stream); }
-        res.setHeader("Set-Cookie", "loom_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"); json(res, 200, { ok: true }); return;
+        json(res, 200, { ok: true }); return;
       }
       if (path === "/api/ping" && req.method === "GET") { json(res, 200, { ok: true }); return; }
       if (path === "/api/events" && req.method === "GET") {
@@ -180,7 +186,7 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
       res.writeHead(200, { ...HEADERS, "Content-Type": mime[extname(file)] ?? "application/octet-stream" }); res.end(req.method === "HEAD" ? undefined : content);
     } catch { json(res, 404, {}); }
   }
-  async function stop() { if (heartbeat) clearInterval(heartbeat); heartbeat = undefined; endSessions(); const previous = server; server = undefined; port = 0; if (previous) await new Promise<void>((resolve) => { previous.close(() => resolve()); previous.closeAllConnections(); }); }
+  async function stop() { linkCodes.clear(); if (heartbeat) clearInterval(heartbeat); heartbeat = undefined; endSessions(); const previous = server; server = undefined; port = 0; if (previous) await new Promise<void>((resolve) => { previous.close(() => resolve()); previous.closeAllConnections(); }); }
   return {
     async start(config: { port: number; network: "local" | "lan"; passcode: string }) {
       await stop(); network = config.network; passcode = config.passcode;
@@ -196,7 +202,13 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
     stop,
     urls() { const urls = port ? [`http://127.0.0.1:${port}/`] : []; if (port && network === "lan") for (const entries of Object.values(networkInterfaces())) for (const entry of entries ?? []) if (entry.family === "IPv4" && !entry.internal) urls.push(`http://${entry.address}:${port}/`); return [...new Set(urls)]; },
     port: () => port,
-    changePasscode(value: string) { passcode = value; endSessions(); },
+    changePasscode(value: string) { passcode = value; linkCodes.clear(); endSessions(); },
+    createLinkCode() {
+      for (const [code, expiry] of linkCodes) if (expiry <= now()) linkCodes.delete(code);
+      if (linkCodes.size >= 1024) linkCodes.delete(linkCodes.keys().next().value!);
+      const code = randomBytes(32).toString("base64url"), expiresAt = now() + 600_000;
+      linkCodes.set(code, expiresAt); return { code, expiresAt };
+    },
     broadcast(channel: string, payload: unknown) { if (!EVENTS.has(channel)) return; if (channel === "share:changed") payload = null; const data = `event: ${channel}\ndata: ${JSON.stringify(payload ?? null)}\n\n`; for (const [res, id] of streams) { const last = sessions.get(id); if (last === undefined || now() - last >= SESSION_LIFETIME) { sessions.delete(id); streams.delete(res); res.end(); } else writeStream(res, data); } },
     streamCount: () => streams.size,
   };

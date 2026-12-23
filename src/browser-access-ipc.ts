@@ -14,12 +14,12 @@ export function registerBrowserAccessHandlers(ipcMain: Pick<IpcMain, "handle">, 
   const status = (): BrowserAccessStatus => {
     const config = current(), urls = server.urls();
     return { enabled: config.enabled, network: config.network, port: server.port() || config.port, urls,
-      ...(startupError ? { error: startupError } : {}),
-      link: urls[config.network === "lan" && urls.length > 1 ? 1 : 0] && config.passcode ? `${urls[config.network === "lan" && urls.length > 1 ? 1 : 0]}#k=${config.passcode}` : null };
+      ...(startupError ? { error: startupError } : {}) };
   };
   const changed = () => { if (!contents.isDestroyed()) contents.send("browserAccess:changed", status()); };
   async function start(config: BrowserAccessSettings) {
-    if (!config.passcode) { config.passcode = randomBytes(32).toString("base64url"); await settings.setBrowserAccess({ ...config, enabled: false }); }
+    config.passcode = await settings.getPasscode();
+    if (!config.passcode) { config.passcode = randomBytes(32).toString("base64url"); await settings.setPasscode(config.passcode); }
     await server.start({ ...config, passcode: config.passcode });
     if (server.port() !== config.port || !settings.current.browserAccess?.enabled) {
       try { await settings.setBrowserAccess({ ...config, port: server.port() }); }
@@ -28,6 +28,14 @@ export function registerBrowserAccessHandlers(ipcMain: Pick<IpcMain, "handle">, 
   }
   const handle = storageHandler(ipcMain, contents);
   handle("browserAccess:get", 0, async () => status());
+  handle("browserAccess:revealPasscode", 0, () => enqueue(async () => (await settings.getPasscode()) ?? null));
+  handle("browserAccess:createLink", 0, () => enqueue(async () => {
+    const config = current(), urls = server.urls();
+    const url = urls[config.network === "lan" && urls.length > 1 ? 1 : 0];
+    if (!url) throw new StorageError("invalid");
+    const { code, expiresAt } = server.createLinkCode();
+    return { link: `${url}#code=${code}`, expiresAt };
+  }));
   handle("browserAccess:set", 1, (input) => enqueue(async () => {
     if (closed) throw new StorageError("storage");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new StorageError("invalid");
@@ -37,7 +45,6 @@ export function registerBrowserAccessHandlers(ipcMain: Pick<IpcMain, "handle">, 
       || (value.network !== undefined && value.network !== "local" && value.network !== "lan")) throw new StorageError("invalid");
     const previous = current();
     const next: BrowserAccessSettings = { ...previous, ...(value.enabled !== undefined ? { enabled: value.enabled as boolean } : {}), ...(value.network !== undefined ? { network: value.network as "local" | "lan" } : {}) };
-    if (next.enabled && !next.passcode) next.passcode = randomBytes(32).toString("base64url");
     if (!next.enabled) {
       await server.stop();
       await settings.setBrowserAccess(next);
@@ -58,8 +65,8 @@ export function registerBrowserAccessHandlers(ipcMain: Pick<IpcMain, "handle">, 
   }));
   handle("browserAccess:newPasscode", 0, () => enqueue(async () => {
     if (closed) throw new StorageError("storage");
-    const config = current(); config.passcode = randomBytes(32).toString("base64url");
-    await settings.setBrowserAccess(config); server.changePasscode(config.passcode); changed(); return status();
+    const passcode = randomBytes(32).toString("base64url");
+    await settings.setPasscode(passcode); server.changePasscode(passcode); changed(); return status();
   }));
   return { async start() {
     if (!closed && current().enabled) await enqueue(async () => {

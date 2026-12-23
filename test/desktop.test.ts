@@ -167,7 +167,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     "share:start", "share:stop", "share:status",
     "links:open",
     "settings:get", "settings:setGuardrails", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
-    "browserAccess:get", "browserAccess:set", "browserAccess:newPasscode",
+    "browserAccess:get", "browserAccess:revealPasscode", "browserAccess:createLink", "browserAccess:set", "browserAccess:newPasscode",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   const openLink = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "links:open")![1];
