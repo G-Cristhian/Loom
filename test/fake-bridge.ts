@@ -170,6 +170,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     onEvent: vi.fn((callback: (event: SessionEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; }),
   } satisfies SessionBridge;
   const codex = {
+    models: vi.fn(() => invoke<import("../src/codex-models-fallback.js").CodexModels>("codex:models")),
     status: vi.fn(() => invoke<CodexStatus>("codex:status")),
     login: vi.fn(() => invoke<void>("codex:login")),
     cancelLogin: vi.fn(() => invoke<void>("codex:cancelLogin")),

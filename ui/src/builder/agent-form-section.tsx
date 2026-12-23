@@ -1,5 +1,7 @@
 import { RuleEditor } from "../guardrails/rule-editor";
-import type { ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
+import type { CodexModels } from "../../../src/codex-models-fallback.js";
+import { codexCli } from "../lib/codex-cli";
 import { ToggleGroup } from "radix-ui";
 import { DEFAULT_HELPER_CALLS, MAX_HELPER_CALLS, KNOWLEDGE_SEARCH_MODES, type KnowledgeSearchMode } from "../../../src/agents/agent.js";
 import { S } from "../../../src/strings";
@@ -27,6 +29,13 @@ export type EditSection = typeof EDIT_SECTIONS[number] | "knowledge";
 export function AgentFormSection({ id, form }: { id: EditSection; form: AgentForm }) {
   const { draft, setDraft, hasApiKey, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
     nameError, directoryError, attachInput, patch, changeHarness, changeRaw } = form;
+  const [codexModels, setCodexModels] = useState<CodexModels | null>(null);
+  useEffect(() => {
+    if (id !== "backend" || draft.backend.id !== "codex") return;
+    let active = true;
+    void codexCli.models().then((models) => { if (active) setCodexModels(models); }).catch(() => {});
+    return () => { active = false; };
+  }, [id, draft.backend.id]);
   const backend = BACKENDS[draft.backend.id];
   const cliId = draft.backend.id in connections ? draft.backend.id as CliBackendId : undefined;
   const Connection = cliId ? connections[cliId] : undefined;
@@ -58,9 +67,13 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
           {Object.entries(BACKENDS).map(([id, backend]) => <option key={id} value={id}>{backend.label}</option>)}
         </NativeSelect>
       </Field>
-      <Field label={S.backend.model}>
+      <Field label={S.backend.model} hint={draft.backend.id === "codex" ? codexModels ? draft.backend.model === "auto" ? S.backend.codex.modelDefault(codexModels.defaultModel) : undefined : S.backend.codex.modelLoading : undefined}>
         <NativeSelect value={draft.backend.model} onChange={(event) => patch("backend", { model: event.target.value })}>
-          {backend.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+          {draft.backend.id === "codex" ? <>
+            <option value="auto">{S.backend.codex.automatic}</option>
+            {codexModels?.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+            {draft.backend.model !== "auto" && !codexModels?.models.some((model) => model.id === draft.backend.model) && <option value={draft.backend.model}>{codexModels ? S.backend.codex.modelUnavailable(draft.backend.model) : draft.backend.model}</option>}
+          </> : backend.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
         </NativeSelect>
       </Field>
       {Connection ? <Connection /> : <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>

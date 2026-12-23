@@ -217,7 +217,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(external.openExternal).toHaveBeenLastCalledWith(GEMINI_INSTALL_URL);
     expect(await bridge.gemini.openKeyPage()).toEqual({ ok: true, value: undefined });
     expect(external.openExternal).toHaveBeenLastCalledWith(GEMINI_KEY_URL);
-    expect(Object.keys(bridge.codex)).toEqual(["status", "login", "cancelLogin", "logout", "openInstallGuide"]);
+    expect(Object.keys(bridge.codex)).toEqual(["models", "status", "login", "cancelLogin", "logout", "openInstallGuide"]);
     expect(await bridge.codex.status()).toEqual({ ok: true, value: { installed: true, signedIn: false } });
     const codexLogin = bridge.codex.login();
     expect(await bridge.codex.cancelLogin()).toEqual({ ok: true, value: undefined });
@@ -448,6 +448,10 @@ it("keeps the sandbox preload error codes, stored IDs and reply caps in sync", a
       expect(validSessionEvent({ sessionId: id, type: "started" })).toBe(validSlugId(id));
       expect(validSessionEvent({ sessionId: saved.id, type: "done", message: { ...reply, id } })).toBe(validSlugId(id));
     }
+    const hint = { id: "notice", role: "notice", text: "Model changed", createdAt: saved.createdAt };
+    expect(validSessionEvent({ sessionId: saved.id, type: "message", message: hint })).toBe(true);
+    expect(validSessionEvent({ sessionId: saved.id, type: "message", message: { ...hint, text: "x".repeat(1001) } })).toBe(false);
+    expect(validSessionEvent({ sessionId: saved.id, type: "message", message: { ...hint, role: "agent" } })).toBe(false);
     for (const length of [MAX_REPLY_TEXT, MAX_REPLY_TEXT + 1]) {
       const text = "x".repeat(length);
       expect(validSessionEvent({ sessionId: saved.id, type: "delta", text, replace: true })).toBe(length <= MAX_REPLY_TEXT);

@@ -12,6 +12,7 @@ export const BACKENDS = {
     { id: "claude-opus-5-5", label: S.backend.models.opus55 },
   ] },
   codex: { label: S.backend.names.codex, authMethod: "cli", models: [
+    { id: "auto", label: S.backend.codex.automatic },
     { id: "gpt-6-astra", label: S.backend.models.astra6 },
   ] },
   gemini: { label: S.backend.names.gemini, authMethod: "cli", models: [
@@ -40,6 +41,13 @@ export const RETIRED_MODELS: Readonly<Record<string, (typeof BACKENDS)[BackendId
   "gemini-2.5-pro": "gemini-3.8-flash",
   "gemini-2.5-flash": "gemini-3.5-flash-lite",
 };
+
+export function migrateModel(backend: BackendId, model: unknown): unknown {
+  if (typeof model !== "string") return model;
+  if (backend === "codex" && /^gpt-5.*-codex(?:-.+)?$/.test(model)) return "gpt-6-astra";
+  const migrated = Object.hasOwn(RETIRED_MODELS, model) ? RETIRED_MODELS[model] : model;
+  return backend === "codex" && !BACKENDS.codex.models.some((item) => item.id === migrated) ? model : migrated;
+}
 
 export function backendFor(id: BackendId, model: string): { id: BackendId; model: string; authMethod?: "cli" } {
   const backend: BackendDefinition = BACKENDS[id];

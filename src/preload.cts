@@ -17,8 +17,10 @@ function validSessionEvent(input: unknown): input is import("./sessions/session.
   if (e.type === "started") return true;
   if (e.type === "delta") return typeof e.text === "string" && e.text.length <= 200_000 && (e.replace === undefined || e.replace === true);
   if (e.type === "error") return sessionErrorCodes.includes(e.code as SessionErrorCode);
-  if (e.type !== "done" || !e.message || typeof e.message !== "object") return false;
+  if ((e.type !== "done" && e.type !== "message") || !e.message || typeof e.message !== "object") return false;
   const m = e.message as Record<string, unknown>;
+  if (e.type === "message") return validId(m.id) && m.role === "notice" && typeof m.text === "string" && !!m.text.trim() && m.text.length <= 1000
+    && typeof m.createdAt === "string" && Number.isFinite(Date.parse(m.createdAt));
   return validId(m.id) && m.role === "agent" && typeof m.text === "string" && !!m.text.trim() && m.text.length <= 200_000
     && typeof m.createdAt === "string" && Number.isFinite(Date.parse(m.createdAt))
     && (m.failed === undefined || m.failed === true);
@@ -238,6 +240,7 @@ const bridge: LoomBridge = {
     },
   },
   codex: {
+    models: () => ipcRenderer.invoke("codex:models"),
     status: () => ipcRenderer.invoke("codex:status"),
     login: () => ipcRenderer.invoke("codex:login"),
     cancelLogin: () => ipcRenderer.invoke("codex:cancelLogin"),

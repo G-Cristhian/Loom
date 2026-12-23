@@ -233,7 +233,18 @@ export class AgentFileStore extends SafeDirectory {
     let updatedAt = agent.createdAt;
     try { updatedAt = newestMtime(files, agent.createdAt); }
     catch { /* Display metadata must not hide an otherwise readable agent. */ }
-    return this.metadata({ ...agent, contextFiles, ...(knowledgeBase ? { knowledgeBase } : {}) }, updatedAt);
+    return { ...this.metadata({ ...agent, contextFiles, ...(knowledgeBase ? { knowledgeBase } : {}) }, updatedAt), ...(agent.backend.id === "codex" && typeof record(backend).model === "string" && record(backend).model !== agent.backend.model ? { codexSavedModel: record(backend).model as string } : {}) };
+  }
+
+  claimCodexModelNotice(id: string, model: string): Promise<boolean> {
+    return this.queued(async () => {
+      const agent = await this.readAgent(id);
+      if (!agent || agent.backend.id !== "codex" || (agent.codexSavedModel ?? agent.backend.model) !== model || agent.backend.modelNotice === model) return false;
+      const file = await this.readFile(join(this.folder(id), "backend.json"));
+      const backend = record(parseJson(file?.content));
+      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "backend.json": json({ ...backend, modelNotice: model }) }, { "backend.json": file?.content });
+      return true;
+    });
   }
 
   list(): Promise<SavedAgent[]> {
@@ -454,7 +465,7 @@ export class AgentFileStore extends SafeDirectory {
     const knowledgeBase = restore ? restore.knowledgeBase : previous?.knowledgeBase;
     const agent: Agent & AgentMetadata = {
       ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
-      backend: backendFor(input.backend.id, input.backend.model),
+      backend: { ...backendFor(input.backend.id, input.backend.model), ...(input.backend.id === "codex" && (previous?.backend.modelNotice ?? input.backend.modelNotice) ? { modelNotice: previous?.backend.modelNotice ?? input.backend.modelNotice } : {}) },
       hasApiKey: !!apiKey || hadKey,
       contextFiles: restore?.contextFiles ?? transfer?.contextFiles ?? normalizeContextFiles(record(metadata).contextFiles),
       ...(knowledgeBase ? { knowledgeBase } : {}),

@@ -34,7 +34,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", timeou
   const agent = savedAgent({ backend: { id: backend, model: "fixture-model" } });
   agent.tools.custom = [{ id: "read", name: "read", description: "Read fixture", type: "file", path: join(root, "fixture.txt") }];
   agent.memory.enabled = true;
-  const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "Remembered fact", overLimit: false })), appendMemory: vi.fn(async () => "added" as const) };
+  const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "Remembered fact", overLimit: false })), claimCodexModelNotice: async () => false, appendMemory: vi.fn(async () => "added" as const) };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const spawned = sessionSpawnFixture();
   const resolve = async () => ({ command: "/fake/fixture-cli", env: {} });
@@ -43,7 +43,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", timeou
   const knowledge = { search: vi.fn<() => Promise<KnowledgeMatch[]>>(async () => []), check: vi.fn() };
   const runner = createSessionRunner({ agents, projects: { list: async () => [project] }, sessions, workspace: root, spawn: spawned.start, kill: vi.fn<typeof process.kill>(() => true),
     claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve },
-    codexCli: { status: async () => ({ installed: true, signedIn: true }), resolve },
+    codexCli: { status: async () => ({ installed: true, signedIn: true }), models: async () => ({ models: [{ id: "gpt-6-astra", label: "Astra" }], defaultModel: "gpt-6-astra" }), resolve },
     geminiCli: { status: async () => ({ installed: true, ready: true }), resolve }, executeTool: execute, timeoutMs, knowledge, platform: "linux" });
   runners.push(runner);
   const events: SessionEvent[] = [];

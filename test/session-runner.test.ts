@@ -41,9 +41,10 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   await gemini.key.save("test-key-123");
   vi.spyOn(claude.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
   vi.spyOn(codex.cli, "status").mockResolvedValue({ installed: true, signedIn: true, method: "chatgpt" });
+  vi.spyOn(codex.cli, "models").mockResolvedValue({ models: [{ id: "model-id", label: "Model" }, { id: "gpt-6.2-sol", label: "Model 2" }], defaultModel: "model-id" });
   const agent = savedAgent({ backend: { id: backend, model: "model-id" } });
   const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "", overLimit: false })),
-    appendMemory: vi.fn(async () => "added" as const) };
+    claimCodexModelNotice: async (_id: string, _model: string) => false, appendMemory: vi.fn(async () => "added" as const) };
   const projects = { list: vi.fn(async (): Promise<SavedProject[]> => []) };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const child = sessionSpawnFixture();
@@ -1493,4 +1494,31 @@ it("surfaces redacted stderr when Codex exits without failure events", async () 
   expect(f.events.at(-1)).toMatchObject({ type: "error", reason: message });
   expect((await f.sessions.get(sessionId)).messages.at(-1)?.text).toBe(message);
   expect((await f.sessions.trace(sessionId))?.end).toEqual({ reason: "error", message });
+});
+
+it("resolves Codex models at launch and records a rejected model notice only once", async () => {
+  const f = await fixture("codex");
+  vi.mocked(f.codex.cli.models).mockResolvedValue({ models: [{ id: "allowed", label: "Allowed" }, { id: "default", label: "Default" }], defaultModel: "default" });
+  let marker = "";
+  f.agents.claimCodexModelNotice = async (_id: string, model: string) => {
+    if (marker === model) return false;
+    marker = model; return true;
+  };
+  f.agent.backend.model = "auto";
+  const { sessionId } = await f.send(); await f.spawned();
+  expect(f.start.mock.calls[0][1]).toContain("default");
+  f.line({ type: "turn.completed" }); await f.done();
+  f.agent.backend.model = "allowed";
+  await f.send(sessionId); await f.spawned(2);
+  expect(f.start.mock.calls[1][1]).toContain("allowed");
+  f.line({ type: "turn.completed" }); await f.done(2);
+  f.agent.backend.model = "rejected";
+  await f.send(sessionId); await f.spawned(3);
+  expect(f.start.mock.calls[2][1]).toContain("default");
+  f.line({ type: "turn.completed" }); await f.done(3);
+  const hint = S.backend.codex.modelNotice("rejected", "default");
+  expect((await f.sessions.get(sessionId)).messages.filter((m) => m.text === hint)).toHaveLength(1);
+  expect((await f.sessions.trace(sessionId))?.steps).toContainEqual(expect.objectContaining({ kind: "notice", text: hint }));
+  await f.send(sessionId); await f.spawned(4); f.line({ type: "turn.completed" }); await f.done(4);
+  expect((await f.sessions.get(sessionId)).messages.filter((m) => m.text === hint)).toHaveLength(1);
 });

@@ -6,6 +6,7 @@ export type TraceStep =
   | (Timed & { kind: "guardrail"; rules: string[]; action: "flag" | "hold"; outcome: "flagged" | "held" | "approved" | "discarded" })
   | (Timed & { kind: "judge"; passed: boolean; reason: string })
   | (Timed & { kind: "model" })
+  | (Timed & { kind: "notice"; text: string })
   | (Timed & { kind: "helper"; name: string; task: string; status: "running" | "ok" | "failed" | "refused" | "held"; childSessionId?: string; estimatedCost?: number })
   | (Timed & { kind: "tool"; name: string; input: string; output: string })
   | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut"; alreadyInConversation?: number });
@@ -68,7 +69,8 @@ export function normalizeTrace(value: unknown): SessionTrace {
       if (!["flag", "hold"].includes(step.action) || !["flagged", "held", "approved", "discarded"].includes(step.outcome)) fail();
     } else if (step.kind === "judge") {
       if (typeof step.passed !== "boolean" || typeof step.reason !== "string") fail();
-    } else if (step.kind !== "model") fail();
+    } else if (step.kind === "notice") { if (typeof step.text !== "string") fail(); }
+    else if (step.kind !== "model") fail();
   }
   return trace;
 }
@@ -87,7 +89,7 @@ export function traceEndText(end: TraceEnd): string {
 }
 export function traceStepLabel(step: TraceStep): string {
   const t = S.sessions.trace;
-  return step.kind === "helper" ? S.helpers.asked(step.name) : step.kind === "judge" ? `${S.agentTests.judge}: ${step.passed ? S.agentTests.passed : S.agentTests.failed} — ${step.reason}` : step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${t.guardrailOutcomes[step.outcome]} — ${step.rules.join(", ")}` : t.knowledge;
+  return step.kind === "notice" ? step.text : step.kind === "helper" ? S.helpers.asked(step.name) : step.kind === "judge" ? `${S.agentTests.judge}: ${step.passed ? S.agentTests.passed : S.agentTests.failed} — ${step.reason}` : step.kind === "model" ? t.model : step.kind === "tool" ? `${t.tool}: ${step.name}` : step.kind === "guardrail" ? `${t.guardrail}: ${t.guardrailOutcomes[step.outcome]} — ${step.rules.join(", ")}` : t.knowledge;
 }
 export function traceExportLines(trace: SessionTrace): string[] {
   const t = S.sessions.trace, summary = traceSummary(trace);

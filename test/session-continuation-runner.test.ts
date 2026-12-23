@@ -31,7 +31,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", platfo
   const agent = savedAgent({ backend: { id: backend, model: "fixture-model" } });
   agent.memory.enabled = true;
   const agents = { list: async () => [agent], readMemory: vi.fn(async () => ({ text: "Memory fact", overLimit: false })),
-    appendMemory: vi.fn(async () => "added" as const) };
+    claimCodexModelNotice: async () => false, appendMemory: vi.fn(async () => "added" as const) };
   const project = { id: "project", name: "Project", type: "code" as const, additionalContext: "Project context", agents: [], contextFiles: [], createdAt: "2026-01-01T00:00:00.000Z" };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const created = await sessions.create({ agentId: "original-agent", agentName: "Original agent", agentBackend: "claude", text: "Earlier prompt", title: "Original title" });

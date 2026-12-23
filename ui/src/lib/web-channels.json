@@ -134,6 +134,7 @@
     "send": "sessions:send"
   },
   "codex": {
+    "models": "codex:models",
     "status": "codex:status",
     "login": "codex:login",
     "cancelLogin": "codex:cancelLogin",

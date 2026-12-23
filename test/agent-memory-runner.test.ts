@@ -105,7 +105,7 @@ it.each(["claude", "codex", "gemini"] as const)("runs a resumed hidden %s turn, 
   expect(await pending).toEqual({ outcome: "updated" });
   const saved = await f.sessions.get(f.session.id);
   expect(saved.messages).toEqual([...f.session.messages, expect.objectContaining({ role: "notice", text: S.memory.outcomes.updated })]);
-  expect(saved.usage).toMatchObject({ tokensIn: 12, tokensOut: 7, model: f.agent.backend.model });
+  expect(saved.usage).toMatchObject({ tokensIn: 12, tokensOut: 7, model: backend === "codex" ? "gpt-6-astra" : f.agent.backend.model });
   expect(record).toHaveBeenCalledOnce(); expect(append).toHaveBeenCalledOnce();
   expect(await fs.readFile(f.path, "utf8")).toBe("Earlier fact\n\n" + memoryEntry("- New fact.", now));
   expect(f.events).toEqual([]); expect(emit).not.toHaveBeenCalled(); expect(f.runner.busy()).toBe(false);

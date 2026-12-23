@@ -1,6 +1,8 @@
 import { MAX_KNOWLEDGE_BASE_FILES, MAX_KNOWLEDGE_FILE_BYTES, MAX_KNOWLEDGE_CHUNKS } from "./agents/knowledge-limits.js";
 import { SESSION_SEARCH_LIMIT } from "./sessions/session-search.js";
 
+const CODEX_MODEL_NOTICE_PREFIX = "Codex doesn't accept ";
+
 // Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
 export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
   "claude-sonnet-4": { input: 0.003, output: 0.015 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud; kept so sessions that still report it get a cost.
@@ -872,6 +874,12 @@ export const S = {
     },
     codex: {
       hint: "Connect with ChatGPT through the Codex CLI to chat with agents in Sessions.",
+      automatic: "Automatic (recommended)",
+      modelLoading: "Loading available models...",
+      modelDefault: (model: string) => `Current default: ${model}`,
+      modelUnavailable: (model: string) => `${model} (not available on this account)`,
+      modelNoticePrefix: CODEX_MODEL_NOTICE_PREFIX,
+      modelNotice: (old: string, current: string) => `${CODEX_MODEL_NOTICE_PREFIX}'${old}' on this account, so Loom used '${current}'. You can pick a model in the agent's settings.`,
       checking: "Checking Codex CLI...",
       notInstalled: "Codex CLI isn't installed on this computer.",
       chatgptConnected: "Connected with ChatGPT.",

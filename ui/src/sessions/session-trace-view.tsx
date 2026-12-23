@@ -9,7 +9,7 @@ import { request } from "../lib/bridge-request";
 import { Button } from "../components/ui/button";
 
 const t = S.sessions.trace;
-const STEP_ICONS: Record<TraceStep["kind"], typeof Bot> = { model: Bot, tool: Wrench, knowledge: Search, helper: Users, judge: Scale, guardrail: ShieldCheck };
+const STEP_ICONS: Record<TraceStep["kind"], typeof Bot> = { model: Bot, notice: Bot, tool: Wrench, knowledge: Search, helper: Users, judge: Scale, guardrail: ShieldCheck };
 function duration(step: TraceStep) { return step.durationMs === undefined ? "—" : formatDuration(step.durationMs); }
 function tokens(step: TraceStep) { return step.tokensIn === undefined || step.tokensOut === undefined ? "—" : t.tokenCount(step.tokensIn + step.tokensOut); }
 function Detail({ label, value }: { label: string; value: string }) {
