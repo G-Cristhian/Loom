@@ -195,7 +195,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     renderer.emit("sessions:event", {}, { sessionId, type: "started" });
     expect(onEvent).toHaveBeenCalledTimes(validCalls);
     expect(renderer.listenerCount("sessions:event")).toBe(0);
-    expect(Object.keys(bridge.claude)).toEqual(["status", "login", "cancelLogin", "saveToken", "removeToken", "openInstallGuide"]);
+    expect(Object.keys(bridge.claude)).toEqual(["folderLock", "status", "login", "cancelLogin", "saveToken", "removeToken", "openInstallGuide"]);
     expect(await bridge.claude.status()).toEqual({ ok: true, value: { installed: true, signedIn: false, tokenSaved: false } });
     expect(await bridge.claude.saveToken(fakeToken)).toEqual({ ok: true, value: undefined });
     expect(await bridge.claude.status()).toEqual({ ok: true, value: { installed: true, signedIn: false, tokenSaved: true } });

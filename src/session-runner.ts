@@ -27,6 +27,7 @@ import { S } from "./strings.js";
 import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
 import { fieldText } from "./text-validation.js";
+import { folderLock, fullClaude, wrapClaude, FOLDER_LOCK_WARNING } from "./sessions/folder-lock.js";
 import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession, codexFailure, developerInstructions } from "./sessions/codex-session.js";
 import { GeminiImagePathError, geminiSession } from "./sessions/gemini-session.js";
@@ -558,7 +559,18 @@ export function createSessionRunner(options: {
         }
       }
       config.terminal = agent.tools.terminal;
-      const args = adapter.args(config);
+      let args = adapter.args(config);
+      let command = resolved.command;
+      if (fullClaude(agent.backend.id, config)) {
+        if (folderLock.bwrap) ({ command, args } = wrapClaude(command, args, config.cwd, resolved.env, folderLock.bwrap));
+        else if (!turn.hidden && session.messages.length < MAX_SESSION_MESSAGES - 2) {
+          const message = notice(FOLDER_LOCK_WARNING);
+          session = await options.sessions.appendMessage(turn.id, message);
+          if (turn.chain) turn.chain.session = session;
+          if (!turn.ended && !stopped) emit(turn, { sessionId: turn.id, type: "message", message });
+          if (turn.ended || stopped) return;
+        }
+      }
       // Preserve the chain's reservation, or reply and stop slots for a normal retry.
       if (!retained && knowledgeMatches.length && session.messages.length < MAX_SESSION_MESSAGES - (turn.chain ? 3 : 2)) {
         const message = notice(S.knowledgePrompt.retrieved(knowledgeMatches.length));
@@ -574,7 +586,7 @@ export function createSessionRunner(options: {
       if (turn.chain) turn.chain.knowledgeKeys = [...new Set([...(turn.chain.knowledgeKeys ?? []), ...turn.knowledgeKeys])];
       startTraceTurn(turn);
       turn.codex = agent.backend.id === "codex";
-      const child = start(resolved.command, args, { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", turn.codex ? "pipe" : "ignore"] });
+      const child = start(command, args, { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", turn.codex ? "pipe" : "ignore"] });
       turn.child = child;
       children.add(child);
       attach(turn, child);

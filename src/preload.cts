@@ -201,6 +201,7 @@ const bridge: LoomBridge = {
   },
   contextFiles: { status: (scope, id) => ipcRenderer.invoke("contextFiles:status", scope, id) },
   claude: {
+    folderLock: () => ipcRenderer.invoke("claude:folderLock"),
     status: () => ipcRenderer.invoke("claude:status"),
     login: () => ipcRenderer.invoke("claude:login"),
     cancelLogin: () => ipcRenderer.invoke("claude:cancelLogin"),

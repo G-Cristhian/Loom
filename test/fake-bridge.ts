@@ -186,6 +186,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     openInstallGuide: vi.fn(() => invoke<void>("gemini:openInstallGuide")),
   } satisfies GeminiBridge;
   const claude = {
+    folderLock: vi.fn(() => invoke<{ locked: boolean }>("claude:folderLock")),
     status: vi.fn(() => invoke<ClaudeStatus>("claude:status")),
     login: vi.fn(() => invoke<void>("claude:login")),
     cancelLogin: vi.fn(() => invoke<void>("claude:cancelLogin")),
