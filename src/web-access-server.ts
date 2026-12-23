@@ -1,11 +1,11 @@
 /* Browser allowlist: agentTests:list,save,history,run,status,cancel; guardrails:validateRegex,saveAgentRules,listHeld,approve,discard;
- * agents:versions,version,restore,list,save,delete,readMemory,saveMemory,removeContextFile,removeKnowledgeBase,knowledgeBaseFiles,knowledgeBaseStatus,checkKnowledgeBase,reindexKnowledgeBase,previewImport,import;
+ * agents:versions,version,list,save,delete,readMemory,saveMemory,removeContextFile,removeKnowledgeBase,knowledgeBaseFiles,knowledgeBaseStatus,checkKnowledgeBase,reindexKnowledgeBase;
  * projects:list,create,update,setAgents,delete,removeContextFile; editor:list,read,write; contextFiles:status;
  * templates:list,save,delete; workflows:list,create,update,delete,run,continue,stop,listRuns;
  * schedules:notificationsSupported,keychainAvailable,list,create,update,setEnabled,delete,listRuns,runNow,skipNext,status;
  * teams:list,create,update,delete; profile:get,save,storage; settings:get,setGuardrails,setTheme,info;
  * sessions:clear,list,search,get,trace,attachment,updateMemory,send,setTags; claude:status; codex:status; gemini:status.
- * Denied: agents:export,pickImport,addContextFiles,chooseKnowledgeBase; projects:addContextFiles;
+ * Denied: agents:export,pickImport,addContextFiles,chooseKnowledgeBase,restore,previewImport,import; projects:addContextFiles;
  * profile:export; sessions:export; schedules:chooseFolder; links:open;
  * settings:chooseCliPath,resetCliPath,openDataFolder,openReleases;
  * claude:login,cancelLogin,saveToken,removeToken,openInstallGuide;
@@ -17,13 +17,14 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { MAX_TRANSFER_BYTES } from "./agents/transfer-types.js";
 import { MAX_EDITOR_BYTES } from "./projects/editor.js";
 import { invokeStorageAction, type RegisteredAction } from "./storage-ipc.js";
 
 const groups: Record<string, string> = {
   agentTests: "list save history run status cancel", guardrails: "validateRegex saveAgentRules listHeld approve discard",
-  agents: "versions version restore list save delete readMemory saveMemory removeContextFile removeKnowledgeBase knowledgeBaseFiles knowledgeBaseStatus checkKnowledgeBase reindexKnowledgeBase previewImport import",
+  agents: "versions version list save delete readMemory saveMemory removeContextFile removeKnowledgeBase knowledgeBaseFiles knowledgeBaseStatus checkKnowledgeBase reindexKnowledgeBase",
   projects: "list create update setAgents delete removeContextFile", editor: "list read write", contextFiles: "status",
   templates: "list save delete", workflows: "list create update delete run continue stop listRuns",
   schedules: "notificationsSupported keychainAvailable list create update setEnabled delete listRuns runNow skipNext status",
@@ -70,6 +71,52 @@ function sanitizeSettings(value: unknown): unknown {
   const v = record(value); if (!v) return value;
   const { browserAccess: _browserAccess, claudePath: _claudePath, codexPath: _codexPath, geminiPath: _geminiPath, ...safe } = v;
   return safe;
+}
+const HEADER_MASK = "••••";
+// Versions include serialized custom tools in their change descriptions as well as the snapshot.
+function sanitizeAgentResponse(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitizeAgentResponse);
+  const obj = record(value); if (!obj) return value;
+  if (typeof obj.field === "string" && obj.field.startsWith("custom.")) {
+    const clean = (v: unknown) => { if (typeof v !== "string" || !v) return v; try { return JSON.stringify(sanitizeAgentResponse(JSON.parse(v)), null, 2); } catch { return ""; } };
+    const { diff: _diff, ...rest } = obj;
+    return { ...rest, before: clean(obj.before), after: clean(obj.after) };
+  }
+  return Object.fromEntries(Object.entries(obj).map(([key, item]) => [key,
+    key === "headers" && obj.type === "http" && Array.isArray(item)
+      ? item.map((header) => { const h = record(header); return h ? { ...h, value: HEADER_MASK } : header; })
+      : sanitizeAgentResponse(item)]));
+}
+function protectedTools(agent: Record<string, unknown> | undefined) {
+  const tools = record(agent?.tools), custom = tools?.custom;
+  return {
+    directory: record(tools?.files)?.directory ?? "",
+    custom: Array.isArray(custom) ? custom.flatMap<Record<string, unknown>>((value) => {
+      const tool = record(value); if (!tool) return [];
+      if ((tool.type === "script" || tool.type === "file") && tool.path) return [{ id: tool.id, type: tool.type, path: tool.path }];
+      if (tool.type === "http" && Array.isArray(tool.headers) && tool.headers.length) return [{ id: tool.id, type: tool.type, headers: tool.headers.map((header) => record(header)?.value) }];
+      return [];
+    }) : [],
+  };
+}
+function prepareAgentSave(input: unknown, stored: Record<string, unknown> | undefined): unknown | undefined {
+  const agent = record(input); if (!agent) return input;
+  for (const key of ["contextFiles", "knowledgeBase"] as const) {
+    if (Object.hasOwn(agent, key) && !isDeepStrictEqual(agent[key], stored?.[key] ?? (key === "contextFiles" ? [] : undefined))) return undefined;
+  }
+  const copy = structuredClone(agent), tools = record(copy.tools), custom = tools?.custom;
+  const oldCustom = record(stored?.tools)?.custom;
+  if (Array.isArray(custom)) for (const value of custom) {
+    const tool = record(value); if (tool?.type !== "http" || !Array.isArray(tool.headers)) continue;
+    const oldTool = Array.isArray(oldCustom) ? oldCustom.map(record).find((old) => old && old.id === tool.id && old.type === "http") : undefined;
+    for (const [index, header] of tool.headers.entries()) {
+      const h = record(header), old = Array.isArray(oldTool?.headers) ? record(oldTool.headers[index]) : undefined;
+      if (h && h.value === HEADER_MASK && old && typeof old.value === "string") h.value = old.value;
+    }
+  }
+  if (!isDeepStrictEqual(protectedTools(copy), protectedTools(stored))) return undefined;
+  delete copy.contextFiles; delete copy.knowledgeBase;
+  return copy;
 }
 export function createWebAccessServer(options: { registry: ReadonlyMap<string, RegisteredAction>; uiDirectory: string; now?: () => number }) {
   let server: Server | undefined, port = 0, passcode = "", network: "local" | "lan" = "local";
@@ -159,8 +206,23 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
           if (!Array.isArray(undefinedArgs) || undefinedArgs.some((index) => !Number.isInteger(index) || index < 0 || index >= args.length || args[index] !== null) || new Set(undefinedArgs).size !== undefinedArgs.length) { json(res, 200, { ok: false, code: "invalid" }); return; }
           for (const index of undefinedArgs) args[index] = undefined;
         }
-        if (channel === "agents:save" && args.length === 2 && args[1] != null) { json(res, 200, { ok: false, code: "desktopOnly" }); return; }
-        const result = await invokeStorageAction(entry, channel === "agents:save" && args[1] === null ? [args[0]] : args);
+        if (channel === "agents:save" && (args.length === 1 || args.length === 2)) {
+          if (args[1] != null && args[1] !== "") { json(res, 200, { ok: false, code: "desktopOnly" }); return; }
+          const input = record(args[0]); let stored: Record<string, unknown> | undefined;
+          if (input && Object.hasOwn(input, "id")) {
+            const list = options.registry.get("agents:list");
+            if (!list) { json(res, 200, { ok: false, code: "storage" }); return; }
+            const existing = await invokeStorageAction(list, []);
+            if (!existing.ok || !Array.isArray(existing.value)) { json(res, 200, existing.ok ? { ok: false, code: "storage" } : existing); return; }
+            stored = existing.value.map(record).find((agent) => agent?.id === input.id);
+          }
+          const safe = prepareAgentSave(args[0], stored);
+          if (safe === undefined && args[0] !== undefined) { json(res, 200, { ok: false, code: "desktopOnly" }); return; }
+          args[0] = safe;
+          if (args[1] == null) args.splice(1);
+        }
+        const result = await invokeStorageAction(entry, args);
+        if (result.ok && channel.startsWith("agents:")) result.value = sanitizeAgentResponse(result.value);
         if (result.ok && ["claude:status", "codex:status", "gemini:status"].includes(channel)) {
           const status = record(result.value) ?? {};
           const fields = channel === "claude:status" ? ["installed", "signedIn", "tokenSaved"]

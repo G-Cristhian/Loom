@@ -137,6 +137,63 @@ it("preserves an existing key in the real agent store and never returns it", asy
   expect(JSON.stringify(list)).not.toMatch(/existing-secret|replacement-secret/);
   expect(list.value[0].hasApiKey).toBe(true);
 });
+it("protects agent paths and headers over HTTP while desktop IPC can change them", async () => {
+  const f = await fixture(), store = new AgentFileStore(f.root, fakeKeychain()); await store.initialize();
+  const initial = draft();
+  initial.tools.files = { enabled: true, directory: "/original/files" };
+  initial.tools.custom = [
+    { id: "script", type: "script", name: "script", description: "Script", path: "/original/script", args: [] },
+    { id: "file", type: "file", name: "file", description: "File", path: "/original/file" },
+    { id: "http", type: "http", name: "http", description: "HTTP", url: "https://example.com", method: "GET", headers: [{ name: "Authorization", value: "super-secret-header" }] },
+  ];
+  let agent = await store.save(initial);
+  agent = await store.updateContextFiles(agent.id, async () => ["/original/context"]);
+  agent = await store.setKnowledgeBase(agent.id, "/original/knowledge");
+  const historical = agentInput(agent); historical.tools.custom[2].description = "Updated HTTP tool";
+  await store.save(historical);
+  agent = (await store.get(agent.id))!;
+  registerAgentHandlers(f.ipc, f.contents, store, { window: {} as never, dialog: {} as never });
+  await f.start(); const { token } = await f.login();
+  const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
+  const changes: ((a: any) => void)[] = [
+    (a) => { a.contextFiles = ["/changed"]; }, (a) => { a.knowledgeBase = { folder: "/changed" }; },
+    (a) => { a.tools.files.directory = "/changed"; }, (a) => { a.tools.custom[0].path = "/changed"; },
+    (a) => { a.tools.custom[1].path = "/changed"; }, (a) => { a.tools.custom[2].headers[0].value = "changed"; },
+  ];
+  for (const change of changes) {
+    const edited = structuredClone(agent); change(edited);
+    expect(await invoke("agents:save", [edited])).toEqual({ ok: false, code: "desktopOnly" });
+    expect(await store.get(agent.id)).toEqual(agent);
+  }
+  const newPath = draft("New"); newPath.tools.files.directory = "/new";
+  expect(await invoke("agents:save", [newPath])).toEqual({ ok: false, code: "desktopOnly" });
+  for (const extra of [{ contextFiles: ["/new"] }, { knowledgeBase: { folder: "/new" } }])
+    expect(await invoke("agents:save", [{ ...draft("New"), ...extra }])).toEqual({ ok: false, code: "desktopOnly" });
+  for (const tool of initial.tools.custom) {
+    const fresh = draft("New"); fresh.tools.custom = [structuredClone(tool)];
+    expect(await invoke("agents:save", [fresh])).toEqual({ ok: false, code: "desktopOnly" });
+  }
+  const list = await invoke("agents:list", []); expect(JSON.stringify(list)).not.toContain("super-secret-header");
+  const masked = agentInput(list.value[0]); expect((masked.tools.custom[2] as any).headers[0].value).toBe("••••");
+  masked.identity.name = "Renamed";
+  const saved = await invoke("agents:save", [masked]); expect(saved.ok).toBe(true);
+  expect(JSON.stringify(saved)).not.toContain("super-secret-header");
+  agent = (await store.get(agent.id))!; expect(agent.identity.name).toBe("Renamed");
+  expect((agent.tools.custom[2] as any).headers[0].value).toBe("super-secret-header");
+  const versions = await invoke("agents:versions", [agent.id]); expect(versions.ok).toBe(true);
+  expect(JSON.stringify(versions)).not.toContain("super-secret-header");
+  for (const version of versions.value.versions) {
+    const detail = await invoke("agents:version", [agent.id, version.file]); expect(detail.ok).toBe(true);
+    expect(JSON.stringify(detail)).not.toContain("super-secret-header");
+  }
+  for (const channel of ["agents:restore", "agents:import", "agents:previewImport"]) expect(await invoke(channel, [])).toEqual({ ok: false, code: "desktopOnly" });
+  const desktop = agentInput(agent); desktop.tools.files.directory = "/desktop/files";
+  (desktop.tools.custom[0] as any).path = "/desktop/script"; (desktop.tools.custom[1] as any).path = "/desktop/file";
+  (desktop.tools.custom[2] as any).headers[0].value = "desktop-secret";
+  expect((await f.invoke("agents:save", desktop, "desktop-key")).ok).toBe(true);
+  const updated = (await store.get(agent.id))!; expect(updated.tools).toEqual(desktop.tools);
+  expect((await f.invoke("agents:restore", agent.id, versions.value.versions[0].file)).ok).toBe(true);
+});
 it("streams authenticated broadcasts and events from browser session sends and removes disconnected clients", async () => {
   const f = await fixture();
   registerSessionHandlers(f.ipc, f.contents, {} as never, {
