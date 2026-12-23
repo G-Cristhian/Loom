@@ -14,7 +14,7 @@ export function registerBrowserAccessHandlers(ipcMain: Pick<IpcMain, "handle">, 
   const status = (): BrowserAccessStatus => {
     const config = current(), urls = server.urls();
     return { enabled: config.enabled, network: config.network, port: server.port() || config.port, urls,
-      ...(startupError ? { error: startupError } : {}) };
+      ...((startupError ?? settings.browserAccessError) ? { error: startupError ?? settings.browserAccessError } : {}) };
   };
   const changed = () => { if (!contents.isDestroyed()) contents.send("browserAccess:changed", status()); };
   async function start(config: BrowserAccessSettings) {

@@ -1,3 +1,4 @@
+import { SECRET_MASK } from "./secret-mask.js";
 import type { ProjectFileStore } from "./project-files.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -124,7 +125,7 @@ export class ScheduleFileStore extends SafeDirectory {
     const hook = output?.webhook as Record<string, unknown> | undefined;
     const oldHook = saved?.output?.webhook;
     if (hook?.url === "https://masked.invalid/" && oldHook) hook.url = oldHook.url;
-    if (hook?.secret === "••••" && oldHook?.secret) delete hook.secret;
+    if (hook?.secret === SECRET_MASK && oldHook?.secret) delete hook.secret;
     const folder = trigger?.kind === "watch" ? trigger.folder : undefined;
     const oldFolder = saved?.trigger.kind === "watch" ? saved.trigger.folder : undefined;
     if (folder !== oldFolder || (output?.file || undefined) !== saved?.output?.file

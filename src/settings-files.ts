@@ -1,6 +1,6 @@
 import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
 import { join } from "node:path";
-import { open, rm } from "node:fs/promises";
+import { open, rm, lstat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createSystemKeychain, type Keychain } from "./keychain.js";
 import { SafeDirectory, json } from "./safe-directory.js";
@@ -21,13 +21,16 @@ export class SettingsFileStore extends SafeDirectory {
   private saved: Readonly<SavedSettings> = Object.freeze({});
   private failed = false;
   private passcode: string | undefined;
+  private passcodeError: Error | undefined;
   constructor(root: string, private readonly keychain: Keychain = createSystemKeychain()) { super(root); }
   private get secretPath() { return join(this.root, "browser-access-passcode"); }
-  async getPasscode(): Promise<string | undefined> { return this.passcode; }
+  get browserAccessError(): string | undefined { return this.passcodeError?.message; }
+  async getPasscode(): Promise<string | undefined> { if (this.passcodeError) throw this.passcodeError; return this.passcode; }
   async setPasscode(value: string): Promise<void> {
     this.assertWritable();
+    if (this.passcodeError) throw this.passcodeError;
     let stored = false;
-    try { if (await this.keychain.available()) { await this.keychain.set("browser-access-passcode", value); stored = true; } } catch { /* Use the private file when the keychain is unavailable. */ }
+    try { if (await this.keychain.available()) { await this.keychain.set("browser-access:passcode", value); stored = true; } } catch { /* Use the private file when the keychain is unavailable. */ }
     if (stored) await rm(this.secretPath, { force: true });
     else {
       const file = await open(this.secretPath, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
@@ -39,7 +42,7 @@ export class SettingsFileStore extends SafeDirectory {
   get loadFailed(): boolean { return this.failed; }
 
   async initialize(): Promise<void> {
-    this.failed = false;
+    this.failed = false; this.passcode = undefined; this.passcodeError = undefined;
     try {
       await this.ensureDirectory(this.root);
       this.saved = Object.freeze(await this.readJson(join(this.root, "settings.json"), normalizeSettings));
@@ -56,14 +59,29 @@ export class SettingsFileStore extends SafeDirectory {
         try { if (!(await file.stat()).isFile()) throw new Error("Invalid passcode file"); fallback = await file.readFile("utf8"); } finally { await file.close(); }
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
       let secret: string | undefined;
-      try { if (await this.keychain.available()) secret = await this.keychain.get("browser-access-passcode"); } catch { /* Fall back to the private file. */ }
+      let available = false;
+      try { available = await this.keychain.available(); } catch { /* Use the private file when the keychain is unavailable. */ }
+      try {
+        if (available) {
+          secret = await this.keychain.get("browser-access:passcode");
+          if (!secret && !legacy && !fallback) {
+            let agentExists = true;
+            try { await lstat(join(this.root, "agents", "browser-access-passcode")); }
+            catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") agentExists = false; else throw error; }
+            if (!agentExists) {
+              const old = await this.keychain.get("browser-access-passcode");
+              if (old) { await this.keychain.set("browser-access:passcode", old); await this.keychain.delete("browser-access-passcode"); secret = old; }
+            }
+          }
+        }
+      } catch (error) { throw error; }
       this.passcode = legacy ?? fallback ?? secret;
       if (legacy || fallback) await this.setPasscode(this.passcode!);
       if (legacy && this.saved.browserAccess) {
         const { passcode: _passcode, ...browserAccess } = this.saved.browserAccess;
         await this.write({ browserAccess });
       }
-    } catch { this.failed = true; return; }
+    } catch (error) { this.passcodeError = error instanceof Error ? error : new Error("Could not load browser access passcode"); }
     await this.sweepRootTemp(TEMP_PREFIX);
   }
 

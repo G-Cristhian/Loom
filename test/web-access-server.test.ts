@@ -97,7 +97,8 @@ it("limits failed attempts per address and globally, and resets after the window
     if (n === 16) expect((await f.login()).status).toBe(200);
     expect((await f.call("/api/login", { method: "POST", ip: `127.0.0.${n + 1}`, data: { passcode: "bad" } })).status).toBe(401);
   }
-  expect((await f.call("/api/login", { method: "POST", ip: "127.0.0.40", data: { passcode: "secret" } })).status).toBe(429);
+  expect((await f.call("/api/login", { method: "POST", ip: "127.0.0.40", data: { passcode: "secret" } })).status).toBe(200);
+  expect((await f.call("/api/login", { method: "POST", ip: "127.0.0.41", data: { passcode: "wrong" } })).status).toBe(429);
   f.advance(300_001); expect((await f.login()).status).toBe(200);
 });
 it("applies the failure limit to simultaneous login requests", async () => {
@@ -155,7 +156,7 @@ it("protects agent paths and headers over HTTP while desktop IPC can change them
   initial.tools.custom = [
     { id: "script", type: "script", name: "script", description: "Script", path: "/original/script", args: [] },
     { id: "file", type: "file", name: "file", description: "File", path: "/original/file" },
-    { id: "http", type: "http", name: "http", description: "HTTP", url: "https://example.com", method: "GET", headers: [{ name: "Authorization", value: "super-secret-header" }] },
+    { id: "http", type: "http", name: "http", description: "HTTP", url: "https://example.com/?key=private-query", method: "GET", headers: [{ name: "Authorization", value: "super-secret-header" }] },
   ];
   let agent = await store.save(initial);
   agent = await store.updateContextFiles(agent.id, async () => ["/original/context"]);
@@ -169,7 +170,7 @@ it("protects agent paths and headers over HTTP while desktop IPC can change them
   const changes: ((a: any) => void)[] = [
     (a) => { a.contextFiles = ["/changed"]; }, (a) => { a.knowledgeBase = { folder: "/changed" }; },
     (a) => { a.tools.files.directory = "/changed"; }, (a) => { a.tools.custom[0].path = "/changed"; },
-    (a) => { a.tools.custom[1].path = "/changed"; }, (a) => { a.tools.custom[2].headers[0].value = "changed"; },
+    (a) => { a.tools.custom[0].args = ["changed"]; }, (a) => { a.tools.custom[1].path = "/changed"; }, (a) => { a.tools.custom[2].method = "POST"; }, (a) => { a.tools.custom[2].headers[0].name = "Changed"; }, (a) => { a.tools.custom[2].headers[0].value = "changed"; },
   ];
   for (const change of changes) {
     const edited = structuredClone(agent); change(edited);
@@ -186,6 +187,10 @@ it("protects agent paths and headers over HTTP while desktop IPC can change them
   }
   const list = await invoke("agents:list", []); expect(JSON.stringify(list)).not.toContain("super-secret-header");
   const masked = agentInput(list.value[0]); expect((masked.tools.custom[2] as any).headers[0].value).toBe("••••");
+  expect((masked.tools.custom[2] as any).url).toBe("https://example.com/?key=••••");
+  const changedUrl = structuredClone(masked); (changedUrl.tools.custom[2] as any).url = "https://evil.example/?key=••••";
+  expect(await invoke("agents:save", [changedUrl])).toEqual({ ok: false, code: "desktopOnly" });
+  expect((await store.get(agent.id))?.tools.custom[2]).toMatchObject({ url: "https://example.com/?key=private-query", headers: [{ value: "super-secret-header" }] });
   masked.identity.name = "Renamed";
   const saved = await invoke("agents:save", [masked]); expect(saved.ok).toBe(true);
   expect(JSON.stringify(saved)).not.toContain("super-secret-header");
@@ -199,7 +204,7 @@ it("protects agent paths and headers over HTTP while desktop IPC can change them
   }
   for (const channel of ["agents:restore", "agents:import", "agents:previewImport"]) expect(await invoke(channel, [])).toEqual({ ok: false, code: "desktopOnly" });
   const desktop = agentInput(agent); desktop.tools.files.directory = "/desktop/files";
-  (desktop.tools.custom[0] as any).path = "/desktop/script"; (desktop.tools.custom[1] as any).path = "/desktop/file";
+  (desktop.tools.custom[0] as any).path = "/desktop/script"; (desktop.tools.custom[0] as any).args = ["desktop"]; (desktop.tools.custom[1] as any).path = "/desktop/file";
   (desktop.tools.custom[2] as any).headers[0].value = "desktop-secret";
   expect((await f.invoke("agents:save", desktop, "desktop-key")).ok).toBe(true);
   const updated = (await store.get(agent.id))!; expect(updated.tools).toEqual(desktop.tools);
@@ -288,7 +293,7 @@ it("migrates passcodes, keeps them out of exports, and restores them after resta
   const store = new SettingsFileStore(f.root, keychain); await store.initialize();
   expect(await store.getPasscode()).toBe(secret);
   expect(await readFile(join(f.root, "settings.json"), "utf8")).not.toContain(secret);
-  expect(await keychain.get("browser-access-passcode")).toBe(secret);
+  expect(await keychain.get("browser-access:passcode")).toBe(secret);
   const restarted = new SettingsFileStore(f.root, keychain); await restarted.initialize(); expect(await restarted.getPasscode()).toBe(secret);
   const unavailable = fakeKeychain(); unavailable.available.mockResolvedValue(false);
   const fallback = new SettingsFileStore(f.root, unavailable); await fallback.initialize(); await fallback.setPasscode(secret);
@@ -415,4 +420,46 @@ it("masks agent headers and schedule webhook URLs in other browser responses", a
     const response = (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
     expect(response.ok).toBe(true); expect(JSON.stringify(response)).not.toMatch(/hidden-header|hidden-query|hidden-secret/);
   }
+});
+
+
+it("enforces absolute session expiry despite activity", async () => {
+  const f = await fixture(); await f.start(); const { token } = await f.login();
+  for (let i = 0; i < 14; i++) { f.advance(11 * 60 * 60 * 1000); expect((await f.call("/api/ping", { token })).status).toBe(200); }
+  f.advance(11 * 60 * 60 * 1000); expect((await f.call("/api/ping", { token })).status).toBe(200);
+  f.advance(3 * 60 * 60 * 1000); expect((await f.call("/api/ping", { token })).status).toBe(401);
+});
+
+it("rejects empty or missing passcodes", async () => {
+  const f = await fixture(); await f.server.start({ network: "local", port: 0, passcode: "" });
+  expect(constantTimePasscode("", "")).toBe(false); expect(constantTimePasscode(undefined, "x")).toBe(false);
+  const { code } = f.server.createLinkCode();
+  for (const data of [{}, { passcode: "" }, { code }]) expect((await f.call("/api/login", { method: "POST", data })).status).toBe(401);
+});
+
+it.each(["directory", "symlink"])("reports a bad passcode %s without breaking settings", async (kind) => {
+  const f = await fixture(); const path = join(f.root, "browser-access-passcode");
+  if (kind === "directory") await mkdir(path); else { await writeFile(join(f.root, "target"), "secret"); await symlink(join(f.root, "target"), path); }
+  await writeFile(join(f.root, "settings.json"), JSON.stringify({ claudePath: "/custom/cli", browserAccess: { enabled: true, network: "local", port: 0 } }));
+  const settings = new SettingsFileStore(f.root, fakeKeychain()); await settings.initialize();
+  expect(settings.loadFailed).toBe(false); expect((await settings.get()).claudePath).toBe("/custom/cli");
+  await settings.setTheme("dark");
+  const manager = registerBrowserAccessHandlers(f.ipc, f.contents, settings, f.server); await manager.start();
+  expect((await f.invoke("browserAccess:get")).value.error).toBeTruthy(); expect(f.server.port()).toBe(0);
+});
+
+it("keeps an agent key separate from the browser passcode through deletion", async () => {
+  const f = await fixture(), keychain = fakeKeychain(), agents = new AgentFileStore(f.root, keychain); await agents.initialize();
+  const agent = await agents.save(draft("Browser Access Passcode"), "agent-secret");
+  expect(agent.id).toBe("browser-access-passcode");
+  const settings = new SettingsFileStore(f.root, keychain); await settings.initialize();
+  expect(await settings.getPasscode()).toBeUndefined();
+  await settings.setPasscode("browser-secret"); expect(await keychain.get(agent.id)).toBe("agent-secret");
+  await agents.delete(agent.id); expect(await keychain.get("browser-access:passcode")).toBe("browser-secret");
+});
+
+it("migrates an unclaimed legacy keychain passcode", async () => {
+  const f = await fixture(), keychain = fakeKeychain(); await keychain.set("browser-access-passcode", "legacy");
+  const settings = new SettingsFileStore(f.root, keychain); await settings.initialize();
+  expect(await settings.getPasscode()).toBe("legacy"); expect(await keychain.get("browser-access:passcode")).toBe("legacy"); expect(await keychain.get("browser-access-passcode")).toBeUndefined();
 });
