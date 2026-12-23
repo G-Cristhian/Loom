@@ -23,7 +23,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude") {
   const spawned = sessionSpawnFixture();
   const resolve = async () => ({ command: "/fake/cli", env: {} });
   const kill = vi.fn<typeof process.kill>(() => true);
-  const runner = createSessionRunner({ agents: { list: async () => agents, readMemory: async () => ({ text: "", overLimit: false }), appendMemory: async () => "added" }, projects: { list: async () => [] }, sessions, workspace: root, spawn: spawned.start, kill, claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve }, codexCli: { status: async () => ({ installed: true, signedIn: true }), resolve }, geminiCli: { status: async () => ({ installed: true, ready: true }), resolve } });
+  const runner = createSessionRunner({ agents: { list: async () => agents, readMemory: async () => ({ text: "", overLimit: false }), claimCodexModelNotice: async () => false, appendMemory: async () => "added" }, projects: { list: async () => [] }, sessions, workspace: root, spawn: spawned.start, kill, claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve }, codexCli: { status: async () => ({ installed: true, signedIn: true }), models: async () => ({ models: [{ id: "gpt-6-astra", label: "Astra" }], defaultModel: "gpt-6-astra" }), resolve }, geminiCli: { status: async () => ({ installed: true, ready: true }), resolve } });
   runners.push(runner);
   const events: SessionEvent[] = [];
   const send = async (signal?: AbortSignal) => { const result = await runner.send(null, { agentId: "lead", text: "Question" }, (event) => events.push(event), { tools: true, signal }); if (!("sessionId" in result)) throw Error(); return result.sessionId; };

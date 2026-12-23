@@ -54,7 +54,7 @@ it("fills identity and resets the model when changing backends", async () => {
     expect(select(S.backend.model).value).toBe(model);
   }
   await user.selectOptions(select(S.backend.picker), "codex");
-  expect(select(S.backend.model).value).toBe("gpt-6-astra");
+  expect(select(S.backend.model).value).toBe("auto");
   expect(screen.queryByRole("option", { name: S.backend.models.gpt41mini })).toBeNull();
   await user.click(section("identity"));
   expect(textbox(S.identity.name).value).toBe("Ada");
@@ -64,7 +64,7 @@ it("fills identity and resets the model when changing backends", async () => {
 
 it.each([
   ["claude", [["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-opus-5-5", "Claude Opus 5.5"]]],
-  ["codex", [["gpt-6-astra", "GPT-6 Astra"]]],
+  ["codex", [["auto", S.backend.codex.automatic], ["gpt-6.1-terra", "gpt-6.1-terra"], ["gpt-6.1-sol", "gpt-6.1-sol"], ["gpt-6-astra", "gpt-6-astra"], ["gpt-6-sol", "gpt-6-sol"], ["gpt-6-luna", "gpt-6-luna"], ["gpt-5.6-luna", "gpt-5.6-luna"]]],
   ["gemini", [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"]]],
   ["gpt", [["gpt-4.1", "GPT-4.1"], ["gpt-4.1-mini", "GPT-4.1 Mini"]]],
 ] as const)("shows the approved %s models in order and saves the first by default", async (backend, models) => {
@@ -73,7 +73,7 @@ it.each([
   await user.click(section("backend"));
   expect(select(S.backend.model).value).toBe("claude-sonnet-5-5");
   await user.selectOptions(select(S.backend.picker), backend);
-  expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual(models);
+  await waitFor(() => expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual(models));
   expect(select(S.backend.model).value).toBe(models[0][0]);
   await user.click(button(S.builder.save));
   await screen.findByRole("heading", { name: "Ada" });

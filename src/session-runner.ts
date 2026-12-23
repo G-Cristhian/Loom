@@ -17,6 +17,7 @@ import { readContextFiles } from "./context-file-reader.js";
 import type { ProjectFileStore } from "./project-files.js";
 import type { SessionFileStore } from "./session-files.js";
 import type { ClaudeCli } from "./claude-cli.js";
+import { effectiveCodexModel } from "./codex-models.js";
 import type { CodexCli } from "./codex-cli.js";
 import type { GeminiCli } from "./gemini-cli.js";
 import { harnessToConfig } from "./agents/harness-config.js";
@@ -107,9 +108,9 @@ function readLines(child: SessionChild, consume: (line: string) => void) {
 
 export function createSessionRunner(options: {
   claudeCli: Pick<ClaudeCli, "status" | "resolve">;
-  codexCli: Pick<CodexCli, "status" | "resolve">;
+  codexCli: Pick<CodexCli, "status" | "resolve" | "models">;
   geminiCli: Pick<GeminiCli, "status" | "resolve">;
-  agents: Pick<AgentFileStore, "list" | "readMemory" | "appendMemory">; projects: Pick<ProjectFileStore, "list">;
+  agents: Pick<AgentFileStore, "list" | "readMemory" | "appendMemory" | "claimCodexModelNotice">; projects: Pick<ProjectFileStore, "list">;
   sessions: SessionFileStore; workspace: string; spawn?: SessionSpawn; timeoutMs?: number;
   platform?: NodeJS.Platform; kill?: typeof process.kill;
   executeTool?: typeof executeTool;
@@ -495,6 +496,26 @@ export function createSessionRunner(options: {
           const files = await turn.imageFiles;
           if (turn.ended || stopped) return;
           config.imageDirectory = files.directory; config.imagePaths = files.paths;
+        }
+      }
+      if (agent.backend.id === "codex") {
+        const list = await options.codexCli.models();
+        if (turn.ended || stopped) return;
+        config.model = effectiveCodexModel(agent.backend.model, list);
+        turn.model = config.model;
+        const savedModel = agent.codexSavedModel ?? agent.backend.model;
+        if (savedModel !== "auto" && !list.models.some((item) => item.id === savedModel)) {
+          try {
+            if (await options.agents.claimCodexModelNotice(agent.id, savedModel)) {
+              const message = notice(S.backend.codex.modelNotice(savedModel, config.model));
+              await options.sessions.appendMessage(turn.id, message);
+              emit(turn, { sessionId: turn.id, type: "message", message });
+              if (turn.trace) {
+                turn.trace.steps.push({ kind: "notice", startedAt: new Date().toISOString(), text: traceText(message.text) });
+                saveTrace(turn);
+              }
+            }
+          } catch { /* A notice must never prevent the turn. */ }
         }
       }
       config.terminal = agent.tools.terminal;

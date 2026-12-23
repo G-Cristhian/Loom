@@ -52,3 +52,8 @@ test("every storage handler is classified", () => {
   expect([...found].filter((channel) => !classified.has(channel)).sort()).toEqual([]);
   expect([...classified].filter((channel) => !found.has(channel)).sort()).toEqual([]);
 });
+
+test("allows the Codex model catalog as a safe browser read", () => {
+  expect(WEB_CHANNELS["codex:models"]).toBeDefined();
+  expect(WEB_CHANNELS["codex:models"].browserAction).toBeUndefined();
+});

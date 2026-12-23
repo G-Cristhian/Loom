@@ -237,7 +237,7 @@ it("recovers fields independently with the existing recovery rules", async () =>
   const recovered = (await store.list())[0];
   expect(recovered).toEqual({
     ...createAgentDraft(), contextFiles: [], folder: path(partial.id), updatedAt: "2025-01-01T00:00:00.000Z", id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
-    identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "gpt-6-astra", authMethod: "cli" },
+    identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "retired", authMethod: "cli" },
     skills: ["debug", "testing"],
     memory: { ...createAgentDraft().memory, categories: { ...createAgentDraft().memory.categories, domain: true } },
     tools: { ...createAgentDraft().tools, github: { enabled: true, permission: "read" }, canvas: { enabled: true }, terminal: { permission: "none", allowedCommands: "npm test" } },
@@ -705,15 +705,15 @@ it.each([
   [undefined, "gpt-5-codex", "claude-sonnet-5-5"],
   ["unknown-backend", "claude-opus-4", "claude-opus-5-5"],
   ["claude", "unknown-model", "claude-sonnet-5-5"],
-  ["codex", "unknown-model", "gpt-6-astra"],
+  ["codex", "unknown-model", "unknown-model"],
   ["gemini", "unknown-model", "gemini-3.8-flash"],
   ["gpt", "unknown-model", "gpt-4.1"],
-  ["codex", "claude-opus-4", "gpt-6-astra"],
+  ["codex", "claude-opus-4", "claude-opus-4"],
   ["claude", "gemini-2.5-flash", "claude-sonnet-5-5"],
   ["gemini", "gpt-5.1-codex", "gemini-3.8-flash"],
   ["gpt", "claude-opus-4", "gpt-4.1"],
   ["claude", "toString", "claude-sonnet-5-5"],
-  ["codex", "__proto__", "gpt-6-astra"],
+  ["codex", "__proto__", "__proto__"],
 ] as const)("recovers %s model %s as %s without writing until a normal save", async (id, model, expected) => {
   const agent = await store.save(draft());
   const backendPath = path(agent.id, "backend.json");
@@ -736,4 +736,17 @@ it.each([
   expect(await snapshot()).toEqual(before);
   await store.save(agentInput(loaded));
   expect(await readJson(root, agent.id, "backend.json")).toEqual({ ...loaded.backend, apiKey: null });
+});
+
+it("persists a rejected Codex model notice once and allows a different rejected model", async () => {
+  const input = draft(); input.backend = { id: "codex", model: "unknown-model", authMethod: "cli" };
+  const agent = await store.save(input);
+  expect(await store.claimCodexModelNotice(agent.id, "unknown-model")).toBe(true);
+  expect(await store.claimCodexModelNotice(agent.id, "unknown-model")).toBe(false);
+  await store.save(agentInput(agent)); // A stale editor must not erase the notice marker.
+  const reloaded = new AgentFileStore(root, keychain);
+  expect(await reloaded.claimCodexModelNotice(agent.id, "unknown-model")).toBe(false);
+  const saved = (await reloaded.get(agent.id))!;
+  await reloaded.save({ ...agentInput(saved), backend: { ...saved.backend, model: "another-model" } });
+  expect(await reloaded.claimCodexModelNotice(agent.id, "another-model")).toBe(true);
 });

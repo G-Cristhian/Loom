@@ -5,11 +5,12 @@ import { ipcFixture } from "./agent-fixtures.js";
 import { privateOutput } from "./cli-fixtures.js";
 
 const calls = [
-  ["status", []], ["login", []], ["cancelLogin", []], ["logout", []], ["openInstallGuide", []],
+  ["models", []], ["status", []], ["login", []], ["cancelLogin", []], ["logout", []], ["openInstallGuide", []],
 ] as const;
 
 function fixture() {
   const cli = {
+    models: vi.fn(async () => ({ models: [{ id: "test", label: "Test" }], defaultModel: "test" })),
     status: vi.fn(async () => ({ installed: true, signedIn: true })),
     login: vi.fn(async () => {}), cancelLogin: vi.fn(async () => {}),
     logout: vi.fn(async () => {}),
@@ -21,9 +22,9 @@ it("registers all Codex channels with fixed install instructions and no secret r
   const f = fixture();
   for (const [channel, args] of calls) {
     const result = await f.invoke(`codex:${channel}`, ...args);
-    expect(result).toEqual({ ok: true, value: channel === "status" ? { installed: true, signedIn: true } : undefined });
+    expect(result).toEqual({ ok: true, value: channel === "models" ? { models: [{ id: "test", label: "Test" }], defaultModel: "test" } : channel === "status" ? { installed: true, signedIn: true } : undefined });
   }
-  for (const action of [f.cli.status, f.cli.login, f.cli.cancelLogin, f.cli.logout]) expect(action).toHaveBeenCalledExactlyOnceWith();
+  for (const action of [f.cli.models, f.cli.status, f.cli.login, f.cli.cancelLogin, f.cli.logout]) expect(action).toHaveBeenCalledExactlyOnceWith();
   expect(CODEX_INSTALL_URL).toBe("https://github.com/openai/codex");
   expect(f.external.openExternal).toHaveBeenCalledExactlyOnceWith(CODEX_INSTALL_URL);
 });

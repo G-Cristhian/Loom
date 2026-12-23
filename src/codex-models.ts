@@ -58,3 +58,7 @@ export function queryCodexModels(command: string, env: NodeJS.ProcessEnv, timeou
     send({ id: 1, method: "initialize", params: { clientInfo: { name: "loom", title: "Loom", version: "1.0.0" }, capabilities: null } });
   });
 }
+
+export function effectiveCodexModel(model: string, list: CodexModels): string {
+  return model !== "auto" && list.models.some((item) => item.id === model) ? model : list.defaultModel;
+}

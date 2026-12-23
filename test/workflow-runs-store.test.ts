@@ -213,7 +213,7 @@ it.each([false, true])("uses the normal session runner and files with fake CLI p
   vi.useFakeTimers(); vi.setSystemTime(workflowDate);
   const agent = savedAgent({ backend: { id: "claude", model: "fixture-model" } });
   const agents = { get: async () => agent, list: async () => [agent],
-    readMemory: async () => ({ text: "", overLimit: false }), appendMemory: async () => "added" as const };
+    readMemory: async () => ({ text: "", overLimit: false }), claimCodexModelNotice: async () => false, appendMemory: async () => "added" as const };
   const projects = { get: async () => undefined, list: async () => [] };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const claude = claudeFixture(); const codex = codexFixture(); const gemini = geminiFixture(); const children = sessionSpawnFixture();
@@ -490,7 +490,7 @@ it("recovers every running parallel member and cancels pending steps in the same
 });
 it("saves parallel sessions through the real stores and cancels only group peers on failure", async () => {
   const agent = savedAgent({ backend: { id: "claude", model: "fixture-model" } });
-  const agents = { get: async () => agent, list: async () => [agent], readMemory: async () => ({ text: "", overLimit: false }), appendMemory: async () => "added" as const };
+  const agents = { get: async () => agent, list: async () => [agent], readMemory: async () => ({ text: "", overLimit: false }), claimCodexModelNotice: async () => false, appendMemory: async () => "added" as const };
   const projects = { get: async () => undefined, list: async () => [] };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const claude = claudeFixture(); const codex = codexFixture(); const gemini = geminiFixture(); const children = sessionSpawnFixture();

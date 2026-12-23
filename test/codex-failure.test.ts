@@ -3,7 +3,7 @@ import { codexFailure, codexSession } from "../src/sessions/codex-session.js";
 import { BACKENDS } from "../src/agents/agent-data.js";
 import { S } from "../src/strings.js";
 
-it("offers the verified Codex default", () => expect(BACKENDS.codex.models[0].id).toBe("gpt-6-astra"));
+it("offers the verified Codex default", () => expect(BACKENDS.codex.models[0].id).toBe("auto"));
 it.each([{ type: "turn.failed", error: { message: "failure reason" } }, { type: "error", message: "failure reason" }])("keeps the failure reason from $type", (event) => {
   expect(codexSession({} as never).parse(JSON.stringify(event))).toContainEqual({ type: "failed", reason: "failure reason" });
 });

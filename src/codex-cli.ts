@@ -34,7 +34,7 @@ export function createCodexCli(options: CliOptions = {}): CodexCli {
       return cached ??= (async () => {
         const auth = await Promise.race([status(), new Promise<CodexStatus>((resolve) => setTimeout(() => resolve({ installed: false, signedIn: false }), 3000))]);
         const fallback = fallbackCodexModels(auth.method);
-        const resolved = runner.resolve();
+        const resolved = await runner.resolve();
         return auth.signedIn && resolved ? await queryCodexModels(resolved.command, resolved.env) ?? fallback : fallback;
       })();
     },

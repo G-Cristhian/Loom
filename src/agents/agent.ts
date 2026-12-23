@@ -21,7 +21,7 @@ export interface Agent {
   imported?: true;
   id: string;
   identity: { name: string; role: string; color: AgentColor };
-  backend: { id: BackendId; model: string; authMethod?: "cli" };
+  backend: { id: BackendId; model: string; authMethod?: "cli"; modelNotice?: string };
   harness: Harness;
   skills: SkillId[];
   memory: { enabled: boolean; categories: Record<MemoryCategory, boolean>; seed: string };
@@ -43,6 +43,7 @@ export type AgentInput = AgentDraft | Agent;
 
 /** Saved context paths and file metadata for display. */
 export interface SavedAgent extends Agent {
+  codexSavedModel?: string;
   contextFiles: string[];
   knowledgeBase?: KnowledgeBase;
   readonly updatedAt: string;

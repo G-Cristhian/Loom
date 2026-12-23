@@ -107,5 +107,20 @@ it("preserves a Codex agent's saved key and clears a GPT key typed before switch
   expect(bridge.keychain.set).toHaveBeenCalledTimes(1);
   expect(bridge.keychain.delete).not.toHaveBeenCalled();
   expect(await bridge.keychain.get("ada")).toBe("saved-test-key");
-  expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ ...backend, apiKey: "keychain" });
+  expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ ...backend, model: "auto", apiKey: "keychain" });
 }, 30_000);
+
+it("shows only account models and marks an unavailable saved model while keeping the builder usable", async () => {
+  bridge = await installFakeBridge([savedAgent({ backend: { id: "codex", model: "not-on-account", authMethod: "cli" } })]);
+  const pending = deferred<StorageResult<import("../src/codex-models-fallback.js").CodexModels>>();
+  bridge.codex.models.mockReturnValue(pending.promise);
+  history.replaceState(null, "", "#/agents/ada/edit");
+  render(createElement(App));
+  await screen.findByText(S.backend.codex.modelLoading);
+  expect(select(S.backend.model).value).toBe("not-on-account");
+  expect(button(S.edit.save).disabled).toBe(false);
+  await act(async () => pending.resolve({ ok: true, value: { models: [{ id: "allowed", label: "Allowed" }], defaultModel: "allowed" } }));
+  expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual([
+    ["auto", S.backend.codex.automatic], ["allowed", "Allowed"], ["not-on-account", S.backend.codex.modelUnavailable("not-on-account")],
+  ]);
+});
