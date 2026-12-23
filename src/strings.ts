@@ -1034,6 +1034,7 @@ export const S = {
     permissions: { read: "Read-only", write: "Read-write", allowed: "Allowed list", full: "Full", none: "None" },
     directoryError: "Enter a directory path or turn off file system access before saving.",
     directory: "Directory path", directoryPlaceholder: "Enter a directory path.",
+    codexTerminalHint: "Codex can run any sandboxed command even with None or an allowed list; only Full enables network.",
     allowedCommands: "Allowed commands", commandsPlaceholder: "Enter one command per line.",
   },
   preview: {

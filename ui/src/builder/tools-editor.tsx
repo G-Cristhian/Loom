@@ -10,8 +10,9 @@ function ToolRow({ children }: { children: ReactNode }) {
   return <div className="tool-row">{children}</div>;
 }
 
-export function ToolsEditor({ tools, onChange, directoryError, directoryRef }: {
+export function ToolsEditor({ tools, onChange, directoryError, directoryRef, isCodex }: {
   tools: Agent["tools"];
+  isCodex: boolean;
   onChange: (tools: Partial<Agent["tools"]>) => void;
   directoryError: boolean;
   directoryRef: Ref<HTMLInputElement>;
@@ -47,6 +48,7 @@ export function ToolsEditor({ tools, onChange, directoryError, directoryRef }: {
       </ToolRow>
       <ToolRow>
         <h3>{S.tools.names.terminal}</h3>
+        {isCodex && <Hint>{S.tools.codexTerminalHint}</Hint>}
         <Field label={S.tools.terminalPermission}>
           <NativeSelect value={tools.terminal.permission}
             onChange={(event) => update("terminal", { permission: event.target.value as "allowed" | "full" | "none" })}>

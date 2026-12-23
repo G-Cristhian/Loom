@@ -1,4 +1,4 @@
-import { checkOutput, effectiveRules, type GuardrailRule } from "./guardrails/guardrails.js";
+import { checkOutput, effectiveRules, type GuardrailRule, type GuardrailHit } from "./guardrails/guardrails.js";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { traceText, type SessionTrace, type TraceStep, type TraceEnd } from "./sessions/session-trace.js";
 import { randomUUID } from "node:crypto";
@@ -62,6 +62,7 @@ interface Turn {
   imageFiles?: Promise<{ directory: string; paths: string[] }>;
   search?: AbortController;
   knowledgeKeys?: string[];
+  toolHits?: GuardrailHit[];
   nativeTools?: Map<string, Extract<TraceStep, { kind: "tool" }>>;
   traceSearch?: Extract<TraceStep, { kind: "knowledge" }>;
   trace?: SessionTrace; traceState?: { dirty: boolean; protectedSteps: number; timer?: ReturnType<typeof setTimeout>; write?: Promise<void> }; traceStep?: Extract<TraceStep, { kind: "model" }>; cancelled?: boolean;
@@ -328,7 +329,7 @@ export function createSessionRunner(options: {
       calls = parsed.calls;
       const newId = turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
       if (text.trim()) {
-        const hits = checkOutput(text, turn.rules ?? []);
+        const hits = [...(turn.toolHits ?? []), ...checkOutput(text, turn.rules ?? [])].filter((hit, index, all) => all.findIndex((item) => item.ruleId === hit.ruleId && item.ruleName === hit.ruleName && item.action === hit.action) === index);
         const held = hits.some((hit) => hit.action === "hold");
         for (const hit of hits) {
           const step = openStep(turn, { kind: "guardrail", startedAt: new Date().toISOString(), rules: [traceText(hit.ruleName)], action: hit.action, outcome: hit.action === "hold" ? "held" : "flagged" });
@@ -377,11 +378,14 @@ export function createSessionRunner(options: {
         if (turn.ended) break;
         if (event.type === "toolStart") {
           if (typeof event.id !== "string" || typeof event.name !== "string") continue;
+          turn.toolHits ??= [];
+          if (!turn.nativeTools?.has(event.id)) turn.toolHits.push(...checkOutput(typeof event.input === "string" ? event.input : JSON.stringify(event.input) ?? "", turn.rules ?? []));
           turn.nativeTools ??= new Map();
           if (!turn.nativeTools.has(event.id)) turn.nativeTools.set(event.id, openStep(turn, { kind: "tool", startedAt: new Date().toISOString(), name: traceText(event.name), input: traceText(event.input), output: "" }));
         } else if (event.type === "toolEnd") {
           if (typeof event.id !== "string") continue;
           const step = turn.nativeTools?.get(event.id);
+          if (step && !step.endedAt) turn.toolHits?.push(...checkOutput(typeof event.output === "string" ? event.output : JSON.stringify(event.output) ?? "", turn.rules ?? []));
           if (step && !step.endedAt) closeStep(turn, step, { output: traceText(event.output) });
         } else if (event.type === "cliId") {
           try { turn.cliId = cliSessionId(event.id); } catch { /* Ignore invalid CLI IDs. */ }
@@ -488,6 +492,7 @@ export function createSessionRunner(options: {
           config.imageDirectory = files.directory; config.imagePaths = files.paths;
         }
       }
+      config.terminal = agent.tools.terminal;
       const args = adapter.args(config);
       // Preserve the chain's reservation, or one reply slot for a normal retry.
       if (!retained && knowledgeMatches.length && session.messages.length < MAX_SESSION_MESSAGES - (turn.chain ? 2 : 1)) {

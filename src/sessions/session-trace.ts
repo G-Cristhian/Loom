@@ -11,11 +11,15 @@ export type TraceStep =
   | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut"; alreadyInConversation?: number });
 export interface SessionTrace { version: 1; sessionId: string; startedAt: string; end: TraceEnd; steps: TraceStep[]; truncated?: boolean }
 
-export function traceText(value: unknown, maxBytes = 4096): string {
-  let text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
-  text = text.replace(/\b([a-z0-9_]*api[_-]?key|access[_-]?token|token|authorization|secret|password)(["']?\s*[:=]\s*)(?:(["'])(.*?)\3|([^\s"',;&}]+))/gi, (_match, key, sep, quote) => `${key}${sep}${quote ?? ""}[redacted]${quote ?? ""}`)
+function redact(text: string): string {
+  return text.replace(/\b([a-z0-9_]*api[_-]?key|access[_-]?token|token|authorization|secret|password)(["']?\s*[:=]\s*)(?:(["'])(.*?)\3|([^\s"',;&}]+))/gi, (_match, key, sep, quote) => `${key}${sep}${quote ?? ""}[redacted]${quote ?? ""}`)
     .replace(/\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{8,}/gi, "[redacted]")
     .replace(/\bBearer\s+[^\s"',;]+/gi, "Bearer [redacted]");
+}
+
+export function traceText(value: unknown, maxBytes = 4096): string {
+  // Redact string values before JSON escaping hides quotes inside file contents.
+  const text = redact(typeof value === "string" ? value : JSON.stringify(value, (_key, item) => typeof item === "string" ? redact(item) : item) ?? "");
   const encoder = new TextEncoder();
   if (encoder.encode(text).length <= maxBytes) return text;
   let result = "", bytes = 0;

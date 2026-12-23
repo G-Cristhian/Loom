@@ -1,3 +1,4 @@
+import { permissions } from "./permissions.js";
 import type { CodexCli } from "../codex-cli.js";
 import { usageEvents, type SessionAdapter } from "./session-adapter.js";
 
@@ -13,10 +14,10 @@ export function codexSession(cli: Pick<CodexCli, "status" | "resolve">): Session
       return { installed: status.installed, ready: status.signedIn };
     },
     resolve: () => cli.resolve(),
-    args: ({ prompt, model, cwd, cliSessionId }) => cliSessionId
-      ? ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", 'sandbox_mode="read-only"', "-m", model,
+    args: ({ prompt, model, cwd, cliSessionId, ...config }) => cliSessionId
+      ? ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", `sandbox_mode="${permissions(config).codexMode}"`, "-c", `sandbox_workspace_write.network_access=${permissions(config).codexNetwork}`, "-m", model,
         "-c", developerInstructions(prompt), cliSessionId, "-"]
-      : ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "-C", cwd, "-m", model,
+      : ["exec", "--json", "--sandbox", permissions(config).codexMode, "-c", `sandbox_workspace_write.network_access=${permissions(config).codexNetwork}`, "--skip-git-repo-check", "--ignore-user-config", "-C", cwd, "-m", model,
         "-c", developerInstructions(prompt), "-"],
     input: (text) => text,
     parse(line) {

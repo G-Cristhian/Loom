@@ -98,6 +98,6 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
         onChange={(event) => form.setHelperMaxCalls(event.target.valueAsNumber)} /></Field>
     </>;
     case "guardrails": return <RuleEditor rules={draft.guardrails ?? []} onChange={(guardrails) => setDraft((current) => ({ ...current, guardrails }))} />;
-    case "tools": return <ToolsEditor tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />;
+    case "tools": return <ToolsEditor isCodex={draft.backend.id === "codex"} tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />;
   }
 }
