@@ -685,7 +685,7 @@ export const S = {
       deleteError: "Your team could not be deleted. Check that the app can write to its data folder and try again.",
     },
     taskTitle: "Give this team a task", taskPlaceholder: "Describe what you want the team to do", start: "Start", lead: "Team lead",
-    alone: "The lead will work alone because there are no other available members.", missing: "Some team members are missing or unavailable and will be skipped.", noLead: "Add an available member to start a task.", runError: "The team task could not start. Check the team and try again.",
+    alone: "The lead will work alone because there are no other available members.", missing: (name: string) => `${name} is missing or unavailable and will be skipped.`, noLead: "Add an available member to start a task.", runError: "The team task could not start. Check the team and try again.",
     teamPrompt: "Split the task among your teammates. Use the loom-tool format shown below to ask helpers, not a native tool. Give each teammate a suitable part, then combine their results into your answer.",
     description: "Name your team, choose a type, and add agents with their roles.",
     type: "Team type", save: "Save Team",

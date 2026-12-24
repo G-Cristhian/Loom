@@ -144,7 +144,7 @@ it("offers team members only for this run, lists their roles, and keeps the save
   if (!("sessionId" in result)) throw Error();
   await f.wait(1);
   const command = JSON.stringify(f.spawned.start.mock.calls[0]);
-  expect(command).toContain("one description"); expect(command).toContain("two description");
+  expect(command).toContain("one: one — one description"); expect(command).toContain("two: two — two description");
   expect((f.spawned.children[0].stdin as import("node:stream").PassThrough).read()?.toString()).toContain(S.teams.teamPrompt);
   f.finish(0, ask("two", "Do your part")); await f.wait(2);
   expect(f.events).toContainEqual(expect.objectContaining({ type: "message", message: expect.objectContaining({ tool: expect.objectContaining({ status: "running", helper: { name: "two" } }) }) }));
@@ -171,4 +171,14 @@ it("keeps the saved call cap for a team run", async () => {
   await f.wait(1); f.finish(0, ask("two")); await f.wait(2); f.finish(1, "Done"); await f.wait(3); f.finish(2, ask("one")); await f.wait(4);
   expect((await f.sessions.get(result.sessionId)).messages).toContainEqual(expect.objectContaining({ text: S.helpers.cap }));
   f.finish(3, "Finished"); await f.done();
+});
+
+it("saves team notices in the chat when the lead runs alone", async () => {
+  const f = await fixture();
+  const notices = [S.teams.missing("Deleted teammate"), S.teams.alone];
+  const result = await f.runner.send(null, { agentId: "lead", text: "Team task" }, (event) => f.events.push(event), { tools: true, teamAgentIds: [], teamNotices: notices });
+  if (!("sessionId" in result)) throw Error();
+  await f.wait(1);
+  expect((await f.sessions.get(result.sessionId)).messages.filter((message) => message.role === "notice").map((message) => message.text)).toEqual(notices);
+  f.finish(0, "Done"); await f.done();
 });

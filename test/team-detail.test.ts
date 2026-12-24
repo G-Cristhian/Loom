@@ -406,7 +406,7 @@ it("defaults the lead to the first member and saves a different choice", async (
 
 it("disables an empty task and notices missing and solo members", async () => {
   const { user } = await openTeam(sample, "grace");
-  expect(main().getByText(S.teams.missing)).toBeTruthy();
+  expect(main().getByText(S.teams.missing("grace"))).toBeTruthy();
   expect(main().getByText(S.teams.alone)).toBeTruthy();
   const start = main().getByRole("button", { name: S.teams.start }) as HTMLButtonElement;
   expect(start.disabled).toBe(true);

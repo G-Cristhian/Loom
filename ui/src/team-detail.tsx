@@ -42,7 +42,7 @@ export function TeamDetail({ team, agents, loading, loadError, onDelete, project
         <form className="form" onSubmit={(event) => { event.preventDefault(); void start(); }}>
           <Textarea aria-label={S.teams.taskTitle} placeholder={S.teams.taskPlaceholder} value={task} maxLength={20000} onChange={(event) => setTask(event.target.value)} />
           {lead && <p>{S.teams.lead}: {agentNames.get(lead.agentSlug)}</p>}
-          {!loading && !loadError && available.length < team.members.length && <Hint>{S.teams.missing}</Hint>}
+          {!loading && !loadError && team.members.filter((member) => !available.includes(member)).map((member) => <Hint key={member.agentSlug}>{S.teams.missing(agentNames.get(member.agentSlug) ?? member.agentSlug)}</Hint>)}
           {!loading && !loadError && lead && available.length === 1 && <Hint>{S.teams.alone}</Hint>}
           {!loading && !loadError && !lead && <Hint>{S.teams.noLead}</Hint>}
           {!!projects.length && <Field label={S.sessions.project}><NativeSelect value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">{S.sessions.noProject}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</NativeSelect></Field>}

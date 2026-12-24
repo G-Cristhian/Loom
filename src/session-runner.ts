@@ -653,7 +653,7 @@ export function createSessionRunner(options: {
       } catch (error) { throw error instanceof StorageError ? error : new StorageError("storage"); }
       finally { active.delete(safeId); }
     },
-    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; hidden?: boolean; grading?: boolean; signal?: AbortSignal; parentSessionId?: string; helperContext?: HelperContext; teamAgentIds?: string[] } = {}): Promise<SessionSendResult> {
+    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; hidden?: boolean; grading?: boolean; signal?: AbortSignal; parentSessionId?: string; helperContext?: HelperContext; teamAgentIds?: string[]; teamNotices?: string[] } = {}): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
       if (existingId && request.continueFrom !== undefined) throw new StorageError("invalid");
@@ -701,10 +701,10 @@ export function createSessionRunner(options: {
           : await readContextFiles([...(project?.contextFiles ?? []), ...agent.contextFiles]);
         if (turn.ended || stopped || call.signal?.aborted) throw new StorageError("failed");
         if (session) {
-          session = await options.sessions.appendUserMessage(session.id, request.text, contextFiles.notices, request.images);
+          session = await options.sessions.appendUserMessage(session.id, request.text, [...contextFiles.notices, ...(call.teamNotices ?? [])], request.images);
         } else {
           session = await options.sessions.create({ ...request, title: call.title, ...(call.hidden ? { hidden: true as const } : {}), ...(call.parentSessionId ? { parentSessionId: call.parentSessionId } : {}), agentName: agent.identity.name, agentBackend: backend,
-            ...(continuedFrom ? { continuedFrom } : {}) }, contextFiles.notices);
+            ...(continuedFrom ? { continuedFrom } : {}) }, [...contextFiles.notices, ...(call.teamNotices ?? [])]);
           release(turn); turn.id = session.id; active.set(turn.id, turn);
         }
         if (stopped || turn.ended) { cleanup(); release(turn); return { sessionId: session.id }; }
