@@ -244,16 +244,17 @@ export function createSessionRunner(options: {
       const sent = await sendChild(null, { agentId: target, text: task, ...(chain.session.projectId ? { projectId: chain.session.projectId } : {}) }, (event) => {
         if (event.type === "done" || event.type === "error") complete(event);
       }, { tools: true, hidden: true, signal, parentSessionId: turn.id, helperContext: { ...chain.helpers, ancestry: [...chain.helpers.ancestry, target], depth: chain.helpers.depth + 1 } });
-      if ("error" in sent) { closeStep(turn, step, { status: "failed" }); return { status: "failed" as const, output: S.helpers.failed, durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name } }; }
+      if ("error" in sent) { const stopped = !!chain.userStopped; closeStep(turn, step, { status: stopped ? "stopped" : "failed" }); return { status: stopped ? "stopped" as const : "failed" as const, output: stopped ? S.sessions.stopped : S.helpers.failed, durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name } }; }
       step.childSessionId = sent.sessionId; saveTrace(turn);
       const event = await finished;
       const child = await options.sessions.get(sent.sessionId);
       const held = event.type === "done" && event.message.role === "agent" && !!event.message.guardrail?.held;
       const ok = event.type === "done" && event.message.role === "agent" && !event.message.failed && !held;
-      const output = held ? S.helpers.held : ok ? event.message.text : S.helpers.failed;
-      closeStep(turn, step, { status: held ? "held" : ok ? "ok" : "failed", ...usageFields(child.usage) });
-      return { status: ok ? "ok" as const : "failed" as const, output: capToolOutput(Buffer.from(output)), durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name, childSessionId: sent.sessionId } };
-    } catch { closeStep(turn, step, { status: "failed" }); return { status: "failed" as const, output: S.helpers.failed, durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name } }; }
+      const stopped = !!chain.userStopped;
+      const output = stopped ? S.sessions.stopped : held ? S.helpers.held : ok ? event.message.text : S.helpers.failed;
+      closeStep(turn, step, { status: stopped ? "stopped" : held ? "held" : ok ? "ok" : "failed", ...usageFields(child.usage) });
+      return { status: stopped ? "stopped" as const : ok ? "ok" as const : "failed" as const, output: capToolOutput(Buffer.from(output)), durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name, childSessionId: sent.sessionId } };
+    } catch { const stopped = !!chain.userStopped; closeStep(turn, step, { status: stopped ? "stopped" : "failed" }); return { status: stopped ? "stopped" as const : "failed" as const, output: stopped ? S.sessions.stopped : S.helpers.failed, durationMs: step.durationMs ?? 0, helper: { name: helper.identity.name } }; }
   }
   async function runTools(turn: Turn, calls: ToolCall[]) {
     const chain = turn.chain!;
@@ -278,12 +279,19 @@ export function createSessionRunner(options: {
         const traceTool: Extract<TraceStep, { kind: "tool" }> = { kind: "tool", startedAt, name: traceText(call.name), input: traceText(call.input), output: "" };
         if (!isHelper) openStep(turn, traceTool);
         chain.controller = new AbortController();
+        const rowId = randomUUID();
+        if (isHelper && !detail) {
+          let request: Record<string, unknown> = {};
+          try { request = record(JSON.parse(call.input ?? "")); } catch { /* The normal helper validation handles this. */ }
+          const member = chain.helpers.agents.find((item) => item.id === request.agent);
+          if (member && typeof request.task === "string" && request.task.trim() && request.task.length <= 20000 && !call.invalid) emit(turn, { sessionId: turn.id, type: "message", message: { id: rowId, role: "tool", createdAt: startedAt, text: "", tool: { name: call.name, type: "file", input: call.input, status: "running", durationMs: 0, helper: { name: member.identity.name } } } });
+        }
         const result = detail ? { status: "refused" as const, detail, output: "", durationMs: 0 }
           : isHelper ? await helperCall(turn, call, chain.controller.signal) : await execute(tool, call.input, chain.controller.signal, { projectPath: chain.project?.localPath });
         chain.controller = undefined;
         if (!isHelper) closeStep(turn, traceTool, { output: traceText(result.output) });
         const message: Extract<SessionMessage, { role: "tool" }> = {
-          id: randomUUID(), role: "tool", createdAt: new Date().toISOString(), text: result.output,
+          id: rowId, role: "tool", createdAt: new Date().toISOString(), text: result.output,
           // Unknown and malformed requests have no configured type. File is the
           // inert display fallback; the refusal detail explains why nothing ran.
           tool: { name: call.name, type: tool?.type ?? "file", ...(call.input === undefined ? {} : { input: call.input }),
@@ -645,7 +653,7 @@ export function createSessionRunner(options: {
       } catch (error) { throw error instanceof StorageError ? error : new StorageError("storage"); }
       finally { active.delete(safeId); }
     },
-    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; hidden?: boolean; grading?: boolean; signal?: AbortSignal; parentSessionId?: string; helperContext?: HelperContext } = {}): Promise<SessionSendResult> {
+    async send(id: unknown, input: unknown, callback: Emit, call: { timeoutMs?: number; title?: string; tools?: boolean; hidden?: boolean; grading?: boolean; signal?: AbortSignal; parentSessionId?: string; helperContext?: HelperContext; teamAgentIds?: string[] } = {}): Promise<SessionSendResult> {
       const request = sessionInput(input);
       const existingId = id === null ? null : sessionId(id);
       if (existingId && request.continueFrom !== undefined) throw new StorageError("invalid");
@@ -660,7 +668,7 @@ export function createSessionRunner(options: {
         if (event.type === "done" || event.type === "error") cleanup();
         callback(event);
       }, text: "", ended: false, grading: call.grading };
-      const abort = () => stopTurn(active.get(turn.id) ?? turn);
+      const abort = () => stopTurn(active.get(turn.id) ?? turn, call.signal?.reason === S.sessions.stopped);
       active.set(turn.id, turn);
       call.signal?.addEventListener("abort", abort, { once: true });
       try {
@@ -677,8 +685,9 @@ export function createSessionRunner(options: {
           if (request.agentId !== session.agentId || request.projectId !== session.projectId || sessionAtLimit(session, 1)) throw new StorageError("invalid");
         }
         const agents = call.helperContext?.agents ?? await options.agents.list();
-        const agent = agents.find((item) => item.id === request.agentId);
-        if (!agent) throw new StorageError("invalid");
+        const savedAgent = agents.find((item) => item.id === request.agentId);
+        if (!savedAgent) throw new StorageError("invalid");
+        const agent = call.teamAgentIds === undefined ? savedAgent : { ...savedAgent, helpers: { agentIds: call.teamAgentIds.filter((id) => id !== savedAgent.id && agents.some((item) => item.id === id)), maxCalls: savedAgent.helpers?.maxCalls ?? DEFAULT_HELPER_CALLS } };
         turn.rules = call.grading ? [] : effectiveRules(agent, options.settings?.current ?? {});
         if (agent.imported) { cleanup(); release(turn); return { error: "importedReviewRequired" }; }
         if (request.images?.length && !supportsImages(agent.backend.id, agent.backend.model)) {
@@ -719,7 +728,7 @@ export function createSessionRunner(options: {
             }
             const rootAgent = agents.find((item) => item.id === root.agentId);
             helpers = { rootId: root.id, ancestry, depth: root.parentSessionId ? 2 : ancestry.length - 1,
-              maxCalls: rootAgent?.helpers?.maxCalls ?? DEFAULT_HELPER_CALLS, agents };
+              maxCalls: (call.teamAgentIds === undefined ? rootAgent?.helpers?.maxCalls : agent.helpers?.maxCalls) ?? DEFAULT_HELPER_CALLS, agents };
           }
           turn.chain = { session, agent, project, helpers, count: 0, helperCount: 0, lastFollowup: false, stopped: false,
             timeoutMs: call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000 };
@@ -727,7 +736,7 @@ export function createSessionRunner(options: {
         emit(turn, { sessionId: turn.id, type: "started" });
         if (turn.ended) return { sessionId: session.id };
         turn.timer = setTimeout(() => { void finish(turn, "timeout"); }, call.timeoutMs ?? options.timeoutMs ?? 10 * 60_000);
-        void run(turn, session, agent, contextFiles.prefix + request.text, project, request.text);
+        void run(turn, session, agent, contextFiles.prefix + (call.teamAgentIds?.length ? S.teams.teamPrompt + "\n\n" : "") + request.text, project, request.text);
         return { sessionId: session.id };
       } catch (error) { cleanup(); release(turn); throw error instanceof StorageError ? error : new StorageError("storage"); }
     },
@@ -746,8 +755,8 @@ export function createSessionRunner(options: {
   function stopTurn(turn: Turn, user = false) {
     turn.cancelled = true;
     if (user) turn.userStopped = true;
-    if (turn.chain) { if (user) turn.chain.userStopped = true; turn.chain.stopped = true; turn.chain.controller?.abort(); }
+    if (turn.chain) { if (user) turn.chain.userStopped = true; turn.chain.stopped = true; turn.chain.controller?.abort(turn.chain.userStopped ? S.sessions.stopped : undefined); }
     if (turn.ended && turn.child) kill(turn.child);
-    void finish(turn, "failed");
+    if (!turn.ended) void finish(turn, "failed");
   }
 }

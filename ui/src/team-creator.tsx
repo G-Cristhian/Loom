@@ -18,11 +18,11 @@ import { Field, Hint, NativeSelect } from "./shared";
 const createCopy = { title: S.home.newTeam, description: S.teams.description, saveLabel: S.teams.save };
 const editCopy = { title: S.teams.detail.editTitle, description: S.teams.detail.editDescription, saveLabel: S.edit.save };
 
-type TeamForm = { name: string; type: ItemType | ""; description: string; members: TeamMember[] };
+type TeamForm = { name: string; type: ItemType | ""; description: string; members: TeamMember[]; leadAgentId?: string };
 
-function snapshot({ name, type, description, members }: TeamForm) {
+function snapshot({ name, type, description, members, leadAgentId }: TeamForm) {
   return JSON.stringify({
-    name: name.trim(), type, description: description.trim(),
+    name: name.trim(), type, description: description.trim(), leadAgentId: leadAgentId || members[0]?.agentSlug,
     members: members.map(({ agentSlug, roleLabel }) => ({ agentSlug, roleLabel: roleLabel.trim() })),
   });
 }
@@ -38,13 +38,15 @@ export function TeamCreator({ initial, agents, loading, loadError, onSave, onExi
 }) {
   const copy = initial ? editCopy : createCopy;
   const [baseline] = useState<TeamForm>(() => ({
-    name: initial?.name ?? "", type: initial?.type ?? "", description: initial?.description ?? "", members: initial?.members ?? [],
+    name: initial?.name ?? "", type: initial?.type ?? "", description: initial?.description ?? "", members: initial?.members ?? [], leadAgentId: initial?.leadAgentId,
   }));
   const baselineSnapshot = useMemo(() => snapshot(baseline), [baseline]);
   const [name, setName] = useState(baseline.name);
   const [type, setType] = useState(baseline.type);
   const [description, setDescription] = useState(baseline.description);
   const [members, setMembers] = useState(baseline.members);
+  const [leadAgentId, setLeadAgentId] = useState(baseline.leadAgentId ?? "");
+  const lead = members.some((member) => member.agentSlug === leadAgentId) ? leadAgentId : members[0]?.agentSlug;
   const [selectedAgent, setSelectedAgent] = useState("");
   const [attempted, setAttempted] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -55,13 +57,13 @@ export function TeamCreator({ initial, agents, loading, loadError, onSave, onExi
   const available = agents.filter((agent) => !memberSlugs.has(agent.id));
   const full = members.length >= MAX_TEAM_MEMBERS;
   const { submit, saving, error, setError } = useFormSubmit(async () => {
-    await onSave(normalizeTeam({ name, type, description, members }));
+    await onSave(normalizeTeam({ name, type, description, members, ...(lead ? { leadAgentId: lead } : {}) }));
     onExit();
   }, { invalid: S.teams.invalidError, storage: S.teams.saveError });
 
   useEffect(() => {
-    onDirtyChange(snapshot({ name, type, description, members }) !== baselineSnapshot);
-  }, [name, type, description, members, baselineSnapshot, onDirtyChange]);
+    onDirtyChange(snapshot({ name, type, description, members, leadAgentId: lead }) !== baselineSnapshot);
+  }, [name, type, description, members, lead, baselineSnapshot, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   function addMember() {
@@ -128,6 +130,7 @@ export function TeamCreator({ initial, agents, loading, loadError, onSave, onExi
           </div>
           {full ? <Hint>{S.teams.memberLimit}</Hint> : !available.length && <Hint>{S.teams.allAdded}</Hint>}
         </>}
+        {members.length > 0 && !loading && !loadError && <Field label={S.teams.lead}><NativeSelect value={lead ?? ""} onChange={(event) => setLeadAgentId(event.target.value)}>{members.map((member) => <option key={member.agentSlug} value={member.agentSlug}>{agentNames.get(member.agentSlug) ?? member.agentSlug}</option>)}</NativeSelect></Field>}
         {members.length > 0 && <ul className="library-list">
           {members.map((member) => <li key={member.agentSlug}>
             <Card className="library-card">

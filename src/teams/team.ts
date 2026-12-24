@@ -7,6 +7,7 @@ export interface TeamInput {
   type: ItemType;
   description?: string;
   members: TeamMember[];
+  leadAgentId?: string;
 }
 export type Team = TeamInput & { description: string; createdAt: string; updatedAt?: string };
 export type SavedTeam = Team & { id: string };

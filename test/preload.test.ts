@@ -392,7 +392,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(workflowChanged).toHaveBeenCalledTimes(3); expect(renderer.listenerCount("workflows:run-changed")).toBe(0);
     expect(await bridge.workflows.delete(workflow.value.id)).toEqual({ ok: true, value: undefined });
     expect(await bridge.workflows.list()).toEqual({ ok: true, value: [] });
-    expect(Object.keys(bridge.teams)).toEqual(["list", "create", "update", "delete"]);
+    expect(Object.keys(bridge.teams)).toEqual(["start", "list", "create", "update", "delete"]);
     expect(await bridge.teams.list()).toEqual({ ok: true, value: [] });
     const team = await bridge.teams.create({ name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] });
     expect(team.ok).toBe(true);

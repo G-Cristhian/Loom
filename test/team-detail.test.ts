@@ -247,7 +247,7 @@ it("pre-fills and edits all team fields, updating the detail page and sidebar wi
   expect(within(sidebarLink).getByText(S.types.research)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.teams.update).toHaveBeenCalledExactlyOnceWith(team.id, {
-    name: "Researchers", type: "research", description: "New description",
+    name: "Researchers", type: "research", description: "New description", leadAgentId: "grace",
     members: [{ agentSlug: "grace", roleLabel: "Researcher" }, { agentSlug: "lin", roleLabel: "Writer" }],
   });
   expect(bridge.teams.create).not.toHaveBeenCalled();
@@ -392,4 +392,26 @@ it("keeps a failed delete dialog open with an error and allows retry", async () 
   await screen.findByText(S.home.noTeams);
   expect(bridge.teams.delete).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("defaults the lead to the first member and saves a different choice", async () => {
+  const { bridge, user } = await openEdit();
+  const lead = main().getByRole("combobox", { name: S.teams.lead }) as HTMLSelectElement;
+  expect(lead.value).toBe("grace");
+  await user.selectOptions(lead, "ada");
+  await user.click(main().getByRole("button", { name: S.edit.save }));
+  await vi.waitFor(() => expect(bridge.teams.update).toHaveBeenCalled());
+  expect((await bridge.teamStore.list())[0].leadAgentId).toBe("ada");
+});
+
+it("disables an empty task and notices missing and solo members", async () => {
+  const { user } = await openTeam(sample, "grace");
+  expect(main().getByText(S.teams.missing)).toBeTruthy();
+  expect(main().getByText(S.teams.alone)).toBeTruthy();
+  const start = main().getByRole("button", { name: S.teams.start }) as HTMLButtonElement;
+  expect(start.disabled).toBe(true);
+  await user.type(main().getByRole("textbox", { name: S.teams.taskTitle }), "  ");
+  expect(start.disabled).toBe(true);
+  await user.type(main().getByRole("textbox", { name: S.teams.taskTitle }), "Task");
+  expect(start.disabled).toBe(false);
 });

@@ -1,6 +1,8 @@
 import type { IpcMain, WebContents } from "electron";
 import type { TeamFileStore } from "./team-files.js";
 import { storageHandler } from "./storage-ipc.js";
+import { StorageError } from "./storage-result.js";
+import { isSessionBackend, sessionText } from "./sessions/session.js";
 
 export function registerTeamHandlers(
   ipcMain: Pick<IpcMain, "handle">,
@@ -12,4 +14,25 @@ export function registerTeamHandlers(
   handle("teams:create", 1, (input) => store.create(input));
   handle("teams:update", 2, (id, input) => store.update(id, input));
   handle("teams:delete", 1, (id) => store.delete(id));
+}
+
+/** Resolve saved members on the main side so a browser cannot supply helper permissions. */
+export function registerTeamRunHandler(
+  ipcMain: Pick<IpcMain, "handle">, contents: WebContents,
+  teams: Pick<TeamFileStore, "list">,
+  agents: Pick<import("./agent-files.js").AgentFileStore, "list">,
+  runner: Pick<ReturnType<typeof import("./session-runner.js").createSessionRunner>, "send">,
+  broadcast: (channel: string, payload: unknown) => void,
+): void {
+  storageHandler(ipcMain, contents)("teams:start", 3, async (id, text, projectId) => {
+    sessionText(text);
+    const team = (await teams.list()).find((item) => item.id === id);
+    if (!team) throw new StorageError("invalid");
+    const available = (await agents.list()).filter((agent) => !agent.imported && isSessionBackend(agent.backend.id) && team.members.some((member) => member.agentSlug === agent.id));
+    const ordered = team.members.map((member) => available.find((agent) => agent.id === member.agentSlug)).filter((agent) => agent !== undefined);
+    const lead = ordered.find((agent) => agent.id === team.leadAgentId) ?? ordered[0];
+    if (!lead) throw new StorageError("invalid");
+    const teammates = ordered.filter((agent) => agent.id !== lead.id).map((agent) => agent.id);
+    return runner.send(null, { agentId: lead.id, text, ...(projectId ? { projectId } : {}) }, (event) => broadcast("sessions:event", event), { tools: true, teamAgentIds: teammates });
+  });
 }

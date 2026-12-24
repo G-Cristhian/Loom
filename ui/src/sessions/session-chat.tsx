@@ -130,6 +130,7 @@ const Message = memo(function Message({ message, name, source, sessionId }: { me
   if (message.role === "notice") return <p className={`text-muted-foreground text-sm shrink-0 ${message.text.startsWith(S.backend.codex.modelNoticePrefix) ? "break-words" : "truncate"}`} title={message.text}>{message.text}</p>;
   if (message.role === "tool" && message.tool.helper) return <div className="rounded-md border px-3 py-2 text-sm">
     <strong>{S.helpers.asked(message.tool.helper.name)}</strong>{" · "}{S.tools.custom.statuses[message.tool.status]}
+    {message.tool.input && <p className="whitespace-pre-wrap break-words">{(() => { try { const task: unknown = JSON.parse(message.tool.input!)?.task; return typeof task === "string" ? task : message.tool.input; } catch { return message.tool.input; } })()}</p>}
     {message.tool.helper.childSessionId && <> {" · "}<a className="underline" href={sessionPath(message.tool.helper.childSessionId)}>{S.helpers.open}</a></>}
   </div>;
   if (message.role === "tool") return <details className="rounded-md border p-3" aria-label={S.tools.custom.row(message.tool.name)}>

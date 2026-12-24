@@ -67,3 +67,23 @@ it.each(["storage", "invalid", "unexpected"])("returns safe team errors for %s f
   expect(await f.invoke("teams:update", "builders", input)).toEqual(expected);
   expect(await f.invoke("teams:delete", "builders")).toEqual(expected);
 });
+
+it("starts with the saved lead and available teammates, falling back when members are missing", async () => {
+  const { registerTeamRunHandler } = await import("../src/team-ipc.js");
+  const f = ipcFixture();
+  const team = { id: "builders", name: "Builders", type: "code" as const, description: "", createdAt: new Date().toISOString(), leadAgentId: "grace", members: [
+    { agentSlug: "ada", roleLabel: "Writer" }, { agentSlug: "grace", roleLabel: "Lead" }, { agentSlug: "missing", roleLabel: "Other" },
+  ] };
+  const teams = { list: vi.fn(async () => [team]) };
+  const ada = savedAgent(), grace = savedAgent({ id: "grace" });
+  const agents = { list: vi.fn(async () => [ada, grace]) };
+  const send = vi.fn(async () => ({ sessionId: "session" }));
+  registerTeamRunHandler(f.ipcMain, f.contents as unknown as import("electron").WebContents, teams, agents, { send: send as unknown as Parameters<typeof registerTeamRunHandler>[4]["send"] }, vi.fn());
+  expect(await f.invoke("teams:start", "builders", "Do it", "project")).toEqual({ ok: true, value: { sessionId: "session" } });
+  expect(send).toHaveBeenLastCalledWith(null, { agentId: "grace", text: "Do it", projectId: "project" }, expect.any(Function), { tools: true, teamAgentIds: ["ada"] });
+  agents.list.mockResolvedValue([ada]);
+  expect(await f.invoke("teams:start", "builders", "Do it", undefined)).toEqual({ ok: true, value: { sessionId: "session" } });
+  expect(send).toHaveBeenLastCalledWith(null, { agentId: "ada", text: "Do it" }, expect.any(Function), { tools: true, teamAgentIds: [] });
+  expect(await f.invoke("teams:start", "builders", "  ", undefined)).toEqual({ ok: false, code: "invalid" });
+  expect(send).toHaveBeenCalledTimes(2);
+});

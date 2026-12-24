@@ -95,6 +95,7 @@ export const WEB_CHANNELS: Readonly<Record<string, ChannelPolicy>> = {
   "schedules:runNow": { sanitize: common },
   "schedules:skipNext": { sanitize: common },
   "schedules:status": { sanitize: common },
+  "teams:start": { sanitize: common },
   "teams:list": { sanitize: common },
   "teams:create": { sanitize: common },
   "teams:update": { sanitize: common },

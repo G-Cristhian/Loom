@@ -39,7 +39,7 @@ import { registerContextFilesHandlers } from "./context-files-ipc.js";
 import { ScheduleFileStore } from "./schedule-files.js";
 import { registerScheduleHandlers } from "./schedule-ipc.js";
 import { TeamFileStore } from "./team-files.js";
-import { registerTeamHandlers } from "./team-ipc.js";
+import { registerTeamHandlers, registerTeamRunHandler } from "./team-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
 import { createClaudeCli } from "./claude-cli.js";
 import { registerClaudeHandlers } from "./claude-ipc.js";
@@ -191,6 +191,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
+    registerTeamRunHandler(ipcMain, window.webContents, teams, store, sessionRunner, send);
     registerWorkflowHandlers(ipcMain, window.webContents, workflows, workflowRunner);
     registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler, () => Notification.isSupported(), { window, dialog });
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
