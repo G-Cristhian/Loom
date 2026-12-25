@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createSessionRunner } from "../src/session-runner.js";
 import { SessionFileStore } from "../src/session-files.js";
+import type { SavedProject } from "../src/projects/project.js";
 import type { SessionEvent } from "../src/sessions/session.js";
 import { S } from "../src/strings.js";
 import { savedAgent } from "./agent-fixtures.js";
@@ -12,7 +13,7 @@ import { sessionSpawnFixture } from "./cli-fixtures.js";
 let root: string;
 const runners: ReturnType<typeof createSessionRunner>[] = [];
 beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-helpers-")); });
-afterEach(async () => { runners.splice(0).forEach((r) => r.stopAll()); await fs.rm(root, { recursive: true, force: true }); });
+afterEach(async () => { runners.splice(0).forEach((r) => r.stopAll()); vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
 const ask = (agent: string, task = "Research api_key=secret") => `\`\`\`loom-tool\n${JSON.stringify({ tool: "ask_helper", input: JSON.stringify({ agent, task }) })}\n\`\`\``;
 async function fixture(backend: "claude" | "codex" | "gemini" = "claude") {
   const agents = ["lead", "one", "two", "three"].map((id) => savedAgent({ id, identity: { name: id, role: `${id} description`, color: "blue" }, backend: { id: backend, model: "claude-sonnet-5-5" } }));
@@ -23,10 +24,11 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude") {
   const spawned = sessionSpawnFixture();
   const resolve = async () => ({ command: "/fake/cli", env: {} });
   const kill = vi.fn<typeof process.kill>(() => true);
-  const runner = createSessionRunner({ agents: { list: async () => agents, readMemory: async () => ({ text: "", overLimit: false }), claimCodexModelNotice: async () => false, appendMemory: async () => "added" }, projects: { list: async () => [] }, sessions, workspace: root, spawn: spawned.start, kill, claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve }, codexCli: { status: async () => ({ installed: true, signedIn: true }), models: async () => ({ models: [{ id: "gpt-6-astra", label: "Astra" }], defaultModel: "gpt-6-astra" }), resolve }, geminiCli: { status: async () => ({ installed: true, ready: true }), resolve } });
+  const projects = { list: vi.fn(async (): Promise<SavedProject[]> => []) };
+  const runner = createSessionRunner({ agents: { list: async () => agents, readMemory: async () => ({ text: "", overLimit: false }), claimCodexModelNotice: async () => false, appendMemory: async () => "added" }, projects, sessions, workspace: root, spawn: spawned.start, kill, claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve }, codexCli: { status: async () => ({ installed: true, signedIn: true }), models: async () => ({ models: [{ id: "gpt-6-astra", label: "Astra" }], defaultModel: "gpt-6-astra" }), resolve }, geminiCli: { status: async () => ({ installed: true, ready: true }), resolve } });
   runners.push(runner);
   const events: SessionEvent[] = [];
-  const send = async (signal?: AbortSignal) => { const result = await runner.send(null, { agentId: "lead", text: "Question" }, (event) => events.push(event), { tools: true, signal }); if (!("sessionId" in result)) throw Error(); return result.sessionId; };
+  const send = async (signal?: AbortSignal, projectId?: string) => { const result = await runner.send(null, { agentId: "lead", text: "Question", projectId }, (event) => events.push(event), { tools: true, signal }); if (!("sessionId" in result)) throw Error(); return result.sessionId; };
   const wait = (n: number) => vi.waitFor(() => expect(spawned.start).toHaveBeenCalledTimes(n));
   const finish = (index: number, text: string) => {
     const usage = { input_tokens: 10, output_tokens: 5 };
@@ -35,7 +37,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude") {
     else { spawned.line({ type: "init", session_id: `thread-${index}` }, index); spawned.line({ type: "message", role: "assistant", content: text }, index); spawned.line({ type: "result", status: "success", stats: usage }, index); }
   };
   const done = () => vi.waitFor(() => expect(events.some((e) => e.type === "done" || e.type === "error")).toBe(true));
-  return { agents, sessions, runner, spawned, send, wait, finish, done, events, kill };
+  return { agents, projects, sessions, runner, spawned, send, wait, finish, done, events, kill };
 }
 
 it("runs nested helper sessions, redacts the trace and rolls usage up through the tree", async () => {
@@ -181,4 +183,48 @@ it("saves team notices in the chat when the lead runs alone", async () => {
   await f.wait(1);
   expect((await f.sessions.get(result.sessionId)).messages.filter((message) => message.role === "notice").map((message) => message.text)).toEqual(notices);
   f.finish(0, "Done"); await f.done();
+});
+
+it("reports an unavailable inherited project as a failed helper and lets the lead continue when restored", async () => {
+  const f = await fixture();
+  const directory = join(root, "project"); await fs.mkdir(directory);
+  f.projects.list.mockResolvedValue([{ id: "project", name: "App", type: "code", localPath: directory,
+    createdAt: f.agents[0].createdAt, additionalContext: "", agents: [], contextFiles: [] }]);
+  const id = await f.send(undefined, "project"); await f.wait(1);
+  await fs.rename(directory, directory + "-moved");
+  const append = f.sessions.appendMessage.bind(f.sessions);
+  vi.spyOn(f.sessions, "appendMessage").mockImplementation(async (sessionId, message, ...rest) => {
+    if (sessionId === id && message.role === "tool") {
+      expect(message).toMatchObject({ text: S.helpers.failed, tool: { status: "failed" } });
+      await fs.rename(directory + "-moved", directory);
+    }
+    return append(sessionId, message, ...rest);
+  });
+  f.finish(0, ask("one")); await f.wait(2);
+  const parent = await f.sessions.get(id);
+  const child = await f.sessions.get(parent.childSessionIds![0]);
+  expect(child).toMatchObject({ projectId: "project", parentSessionId: id });
+  expect(child.cliSessionId).toBeUndefined();
+  expect(child.messages).toEqual([expect.objectContaining({ role: "user" })]);
+  expect((await f.sessions.trace(child.id))?.end).toEqual({ reason: "error", message: S.sessions.errors.projectFolderUnavailable });
+  expect(f.spawned.start.mock.calls[1][1]).toContain("thread-0");
+  expect(f.spawned.start.mock.calls[1][2].cwd).toBe(directory);
+  f.finish(1, "Lead continues"); await f.done();
+  expect((await f.sessions.trace(id))?.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "helper", status: "failed", childSessionId: child.id })]));
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { text: "Lead continues" } });
+  expect(f.runner.busy()).toBe(false);
+});
+
+it("rechecks the project before a tool-chain follow-up and releases the lead when it is missing", async () => {
+  const f = await fixture();
+  const directory = join(root, "project"); await fs.mkdir(directory);
+  f.projects.list.mockResolvedValue([{ id: "project", name: "App", type: "code", localPath: directory,
+    createdAt: f.agents[0].createdAt, additionalContext: "", agents: [], contextFiles: [] }]);
+  const id = await f.send(undefined, "project"); await f.wait(1);
+  await fs.rename(directory, directory + "-moved");
+  f.finish(0, ask("unavailable-helper")); await f.done();
+  expect(f.events.at(-1)).toEqual({ sessionId: id, type: "error", code: "projectFolderUnavailable" });
+  expect(f.spawned.start).toHaveBeenCalledOnce();
+  expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "tool", tool: { status: "refused" } });
+  expect(f.runner.busy()).toBe(false);
 });

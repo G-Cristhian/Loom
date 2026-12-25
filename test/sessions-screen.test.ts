@@ -118,21 +118,22 @@ it("lets the user stop a running chat with the keyboard and keeps its partial re
   expect(screen.queryByRole("button", { name: S.sessions.stop })).toBeNull();
   expect(textbox(S.sessions.message).disabled).toBe(false);
 });
-it("keeps early terminal events when the send response arrives after the event", async () => {
+it.each(["notConnected", "projectFolderUnavailable"] as const)("keeps early %s events when the send response arrives after the event", async (code) => {
   const f = await fixture(); f.open(NEW_SESSION_ROUTE);
   const user = userEvent.setup(); await screen.findByRole("combobox", { name: S.sessions.agent });
   f.sessions.send.mockImplementationOnce(async (_id, input) => {
     const session = await f.sessionStore.create({ ...input, agentName: "Ada", agentBackend: "claude" });
     f.emitSession({ sessionId: session.id, type: "started" });
-    f.emitSession({ sessionId: session.id, type: "error", code: "notConnected" });
+    f.emitSession({ sessionId: session.id, type: "error", code });
     return { ok: true, value: { sessionId: session.id } };
   });
   await user.selectOptions(select(S.sessions.agent), "ada"); await user.type(textbox(S.sessions.message), "Early failure");
   await user.click(button(S.sessions.send));
-  expect(await screen.findByText(S.sessions.errors.notConnected)).toBeTruthy();
+  expect(await screen.findByText(S.sessions.errors[code])).toBeTruthy();
+  expect(screen.queryByRole("button", { name: S.sessions.stop })).toBeNull();
   expect(textbox(S.sessions.message).disabled).toBe(false);
 });
-it.each(["notInstalled", "notConnected", "unsupported", "failed", "timeout", "busy"] as SessionErrorCode[])("shows the %s error and a Backend link when applicable", async (code) => {
+it.each(["notInstalled", "notConnected", "unsupported", "failed", "timeout", "busy", "projectFolderUnavailable"] as SessionErrorCode[])("shows the %s error and a Backend link when applicable", async (code) => {
   const f = await fixture(); const session = await f.saved(); f.open(sessionPath(session.id));
   await screen.findByRole("heading", { name: session.title });
   await act(async () => f.emitSession({ sessionId: session.id, type: "error", code }));

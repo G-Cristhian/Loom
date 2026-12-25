@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
 
-const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired"] satisfies readonly SessionErrorCode[];
+const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired", "projectFolderUnavailable"] satisfies readonly SessionErrorCode[];
 
 // Sandboxed preloads can require Electron only. Other imports must be types or inlined const enums.
 function validId(value: unknown): value is string {
