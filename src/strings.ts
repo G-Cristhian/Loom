@@ -1050,6 +1050,7 @@ export const S = {
     directoryError: "Enter a directory path or turn off file system access before saving.",
     directory: "Directory path", directoryPlaceholder: "Enter a directory path.",
     terminalHints: { none: "Read-only: can read files but not change them or run commands", allowed: "Can edit files and run only the listed commands", full: "Can edit files and run any command" },
+    lockedClaudeInstructions: "Your commands can only change files in the project folder. Other locations, including /tmp, are read-only. Use $TMPDIR for scratch files; it is emptied after each reply, so save anything you need later in the project folder.",
     codexTerminalHint: "Codex cannot limit individual commands; Allowed runs commands in a sandbox limited to the project folder.",
     allowedCommands: "Allowed commands", commandsPlaceholder: "Enter one command per line.",
   },
