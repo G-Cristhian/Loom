@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, openSync, closeSync, realpathSync, statSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, openSync, closeSync, realpathSync, statSync, readFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { onPath } from "../command-path.js";
 import type { TurnConfig } from "./session-adapter.js";
@@ -68,5 +68,13 @@ export function wrapClaude(command: string, args: string[], cwd: string, env: No
       }
     }
   }
-  return { command: bwrap, args: [...mountArgs, "--chdir", realpathSync(cwd), "--", command, ...args] };
+  const directory = realpathSync(cwd);
+  // Allocate last so a failed mount setup cannot leave scratch behind. The runner
+  // owns its lifetime once returned, including when spawning fails.
+  const scratchDirectory = mkdtempSync(join(tmpdir(), "loom-claude-"));
+  mountArgs.push("--bind", scratchDirectory, scratchDirectory);
+  for (const name of ["TMPDIR", "TMP", "TEMP"]) mountArgs.push("--setenv", name, scratchDirectory);
+  // All mount points under /tmp must exist before making its root read-only.
+  mountArgs.push("--remount-ro", "/tmp");
+  return { command: bwrap, args: [...mountArgs, "--chdir", directory, "--", command, ...args], scratchDirectory };
 }

@@ -62,6 +62,7 @@ interface Turn {
   chain?: ToolChain;
   images?: SessionImageInput[];
   imageFiles?: Promise<{ directory: string; paths: string[] }>;
+  scratchDirectory?: string;
   search?: AbortController;
   knowledgeKeys?: string[];
   toolHits?: GuardrailHit[];
@@ -325,6 +326,13 @@ export function createSessionRunner(options: {
     turn.traceStep = { kind: "model", startedAt: new Date().toISOString() };
     openStep(turn, turn.traceStep);
   }
+  async function cleanupScratch(turn: Turn) {
+    const directory = turn.scratchDirectory;
+    turn.scratchDirectory = undefined;
+    if (directory) try {
+      await fs.rm(directory, { recursive: true, force: true });
+    } catch { /* Scratch cleanup must never change the turn outcome. */ }
+  }
   async function finish(turn: Turn, code?: SessionErrorCode, finalText?: string) {
     if (turn.ended) return;
     turn.ended = true;
@@ -339,6 +347,7 @@ export function createSessionRunner(options: {
     clearTimeout(turn.timer);
     flushDelta(turn);
     if (code && turn.child) kill(turn.child);
+    if (!turn.child) await cleanupScratch(turn);
     if (turn.imageFiles) {
       try {
         const { directory } = await turn.imageFiles;
@@ -453,15 +462,18 @@ export function createSessionRunner(options: {
     let stderr = "";
     if (turn.codex) child.stderr?.on("data", (chunk: Buffer | string) => { stderr = (stderr + chunk.toString()).slice(0, 16384); });
     const failed = () => { void finish(turn, "failed"); };
-    child.on("error", failed);
-    child.on("close", (code) => { flush(); children.delete(child); if (!turn.ended && turn.codex && code !== 0 && stderr.trim()) turn.failureReason = codexFailure(stderr, turn.model ?? ""); failed(); });
+    child.on("error", () => { if (!child.pid) void cleanupScratch(turn); failed(); });
+    // A result can finish a turn before the child exits. Keep scratch available
+    // until close, including after Stop, timeout, or an error kills the child.
+    child.on("close", (code) => { void cleanupScratch(turn); flush(); children.delete(child); if (!turn.ended && turn.codex && code !== 0 && stderr.trim()) turn.failureReason = codexFailure(stderr, turn.model ?? ""); failed(); });
     child.stdin?.on("error", failed);
     child.stdout?.on("error", failed);
   }
   async function context(session: Session, agent: SavedAgent, matches: Promise<KeyedKnowledgeMatch[]>, project?: SavedProject, enabled = false, hidden = false, helperContext?: HelperContext): Promise<{ config: TurnConfig; knowledgeMatches: KeyedKnowledgeMatch[]; knowledgeInput: string }> {
     const helpers = enabled && agent.helpers?.agentIds.length ? (helperContext?.agents ?? []).filter((item) => agent.helpers!.agentIds.includes(item.id)) : [];
     const helperPrompt = helpers.length ? S.helpers.prompt(helperToolName(agent), helpers.map((item) => `${item.id}: ${item.identity.name} — ${item.identity.role}`).join("\n")) + "\n" + S.tools.custom.prompt.format : "";
-    const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled) + helperPrompt;
+    const lockPrompt = fullClaude(agent.backend.id, { terminal: agent.tools.terminal }) && folderLock.bwrap ? "\n\n" + S.tools.lockedClaudeInstructions : "";
+    const base = harnessToConfig(agent.harness) + (project ? "\n\n" + projectContext(project) : "") + toolsPrompt(agent.tools.custom, enabled) + helperPrompt + lockPrompt;
     const platform = options.platform ?? process.platform;
     const argument = agent.backend.id === "codex" ? developerInstructions : undefined;
     const previous = hidden ? undefined : session.restartAfterStop
@@ -569,9 +581,8 @@ export function createSessionRunner(options: {
       config.terminal = agent.tools.terminal;
       let args = adapter.args(config);
       let command = resolved.command;
-      if (fullClaude(agent.backend.id, config)) {
-        if (folderLock.bwrap) ({ command, args } = wrapClaude(command, args, config.cwd, resolved.env, folderLock.bwrap));
-        else if (folderLock.locked) args = macClaudeArgs(args, config.cwd);
+      if (fullClaude(agent.backend.id, config) && !folderLock.bwrap) {
+        if (folderLock.locked) args = macClaudeArgs(args, config.cwd);
         else if (!turn.hidden && session.messages.length < MAX_SESSION_MESSAGES - 2) {
           const message = notice(FOLDER_LOCK_WARNING);
           session = await options.sessions.appendMessage(turn.id, message);
@@ -595,6 +606,10 @@ export function createSessionRunner(options: {
       if (turn.chain) turn.chain.knowledgeKeys = [...new Set([...(turn.chain.knowledgeKeys ?? []), ...turn.knowledgeKeys])];
       startTraceTurn(turn);
       turn.codex = agent.backend.id === "codex";
+      // No asynchronous work between scratch allocation and handing it to a child.
+      if (fullClaude(agent.backend.id, config) && folderLock.bwrap) {
+        ({ command, args, scratchDirectory: turn.scratchDirectory } = wrapClaude(command, args, config.cwd, resolved.env, folderLock.bwrap));
+      }
       const child = start(command, args, { cwd: config.cwd, env: resolved.env, detached, shell: false, stdio: ["pipe", "pipe", turn.codex ? "pipe" : "ignore"] });
       turn.child = child;
       children.add(child);

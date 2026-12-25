@@ -1,8 +1,9 @@
 import type { PassThrough } from "node:stream";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
@@ -12,6 +13,7 @@ import * as contextFiles from "../src/context-file-reader.js";
 import * as claudeSessions from "../src/sessions/claude-session.js";
 import * as codexSessions from "../src/sessions/codex-session.js";
 import * as geminiSessions from "../src/sessions/gemini-session.js";
+import { folderLock, FOLDER_LOCK_WARNING } from "../src/sessions/folder-lock.js";
 import type { SessionAdapter } from "../src/sessions/session-adapter.js";
 import { KNOWLEDGE_SEARCH_BUDGET_MS, KnowledgeSearch, type KnowledgeMatch } from "../src/knowledge-search.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
@@ -26,13 +28,23 @@ import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
 import { savedAgent, deferred } from "./agent-fixtures.js";
 import { claudeFixture, codexFixture, geminiFixture, fakeToken, sessionSpawnFixture } from "./cli-fixtures.js";
 
+vi.mock("../src/sessions/folder-lock.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/sessions/folder-lock.js")>(),
+  folderLock: { locked: false, bwrap: undefined },
+}));
+
 let root: string;
+const scratchDirectories: string[] = [];
 const runners: ReturnType<typeof createSessionRunner>[] = [];
-beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-turn-")); });
+beforeEach(async () => {
+  Object.assign(folderLock, { locked: false, bwrap: undefined });
+  root = await fs.mkdtemp(join(tmpdir(), "loom-turn-"));
+});
 afterEach(async () => {
   runners.splice(0).forEach((runner) => runner.stopAll());
   vi.useRealTimers();
   vi.restoreAllMocks();
+  await Promise.all(scratchDirectories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })));
   await fs.rm(root, { recursive: true, force: true });
 });
 async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude", platform: NodeJS.Platform = "linux", knowledgeBudgetMs?: number, traceFlushMs?: number) {
@@ -68,6 +80,119 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   const delta = (text = "Part") => child.line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
   return { ...child, kill, agent, agents, projects, sessions, workspace, runner, claude, codex, gemini, knowledge, events, emit, send, spawned, done, result, delta };
 }
+async function lockedClaudeFixture() {
+  const f = await fixture();
+  Object.assign(folderLock, { locked: true, bwrap: "/fake/bwrap" });
+  f.claude.env.HOME = f.claude.home;
+  f.agent.tools.terminal.permission = "full";
+  return f;
+}
+function scratchFromArgs(args: string[]) {
+  expect(args).toContain("--setenv");
+  expect(args[args.indexOf("--setenv") + 1]).toBe("TMPDIR");
+  const directory = args[args.indexOf("--setenv") + 2];
+  scratchDirectories.push(directory);
+  expect(dirname(directory)).toBe(tmpdir());
+  expect(directory).toMatch(/[/\\]loom-claude-[^/\\]+$/);
+  return directory;
+}
+
+it.each(["normal", "error", "Stop", "timeout", "stopAll"] as const)("cleans locked Claude scratch after the child's %s exit and preserves project files", async (exit) => {
+  const f = await lockedClaudeFixture();
+  if (exit === "timeout") vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { sessionId } = await f.send(); await f.spawned();
+  expect(f.start.mock.calls[0][0]).toBe("/fake/bwrap");
+  const directory = scratchFromArgs(f.start.mock.calls[0][1]);
+  await fs.mkdir(join(directory, "nested"));
+  await fs.writeFile(join(directory, "nested", "scratch.txt"), "temporary");
+  await fs.writeFile(join(f.workspace, "project.txt"), "persistent");
+  const remove = vi.spyOn(fs, "rm");
+  if (exit === "normal") f.result();
+  else if (exit === "error") f.children[0].emit("close", 1);
+  else if (exit === "Stop") f.runner.stop(sessionId);
+  else if (exit === "stopAll") f.runner.stopAll();
+  else await vi.advanceTimersByTimeAsync(600_000);
+  await f.done();
+  if (exit !== "error") {
+    // A result or kill request alone does not mean the child has exited.
+    expect(existsSync(directory)).toBe(true);
+    expect(remove).not.toHaveBeenCalledWith(directory, expect.anything());
+    if (exit !== "normal") expect(f.kill).toHaveBeenCalledWith(-f.children[0].pid!, "SIGKILL");
+    f.children[0].emit("close", exit === "normal" ? 0 : null);
+  }
+  await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
+  expect(remove).toHaveBeenCalledWith(directory, { recursive: true, force: true });
+  expect(await fs.readFile(join(f.workspace, "project.txt"), "utf8")).toBe("persistent");
+  expect(f.events.at(-1)).toMatchObject(exit === "error" || exit === "timeout"
+    ? { type: "error", code: exit === "timeout" ? "timeout" : "failed" }
+    : exit === "stopAll" ? { type: "error", code: "failed" } : { type: "done" });
+});
+
+it.each(["throw", "error event"] as const)("cleans locked Claude scratch when spawn fails with %s", async (failure) => {
+  const f = await lockedClaudeFixture();
+  if (failure === "throw") f.start.mockImplementation((_command, args) => {
+    expect(existsSync(scratchFromArgs(args))).toBe(true);
+    throw new Error("fake spawn failure");
+  });
+  await f.send(); await f.spawned();
+  const directory = scratchFromArgs(f.start.mock.calls[0][1]);
+  if (failure === "error event") {
+    expect(existsSync(directory)).toBe(true);
+    Object.assign(f.children[0], { pid: undefined });
+    f.children[0].emit("error", new Error("fake spawn failure"));
+  }
+  await f.done();
+  await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
+  if (failure === "error event") f.children[0].emit("close", -2);
+});
+
+it("keeps a successful locked Claude turn successful when scratch cleanup fails", async () => {
+  const f = await lockedClaudeFixture();
+  await f.send(); await f.spawned();
+  const directory = scratchFromArgs(f.start.mock.calls[0][1]);
+  const original = fs.rm;
+  const remove = vi.spyOn(fs, "rm").mockImplementation((path, options) => path === directory
+    ? Promise.reject(new Error("fake cleanup failure")) : original(path, options));
+  f.result("Saved in the project"); f.children[0].emit("close", 0);
+  await f.done();
+  expect(remove).toHaveBeenCalledWith(directory, { recursive: true, force: true });
+  expect(existsSync(directory)).toBe(true);
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { text: "Saved in the project" } });
+  expect(f.events.some((event) => event.type === "error")).toBe(false);
+});
+
+it.each([
+  ["locked Linux Full Claude", "claude", "linux", "full", true, false, true],
+  ["unlocked Full Claude", "claude", "linux", "full", false, false, false],
+  ["macOS Full Claude", "claude", "darwin", "full", true, false, false],
+  ["Allowed Claude", "claude", "linux", "allowed", true, false, false],
+  ["read-only Claude", "claude", "linux", "none", true, false, false],
+  ["Claude without tools", "claude", "linux", "full", true, true, false],
+  ["Full Codex", "codex", "linux", "full", true, false, false],
+  ["Full Gemini", "gemini", "linux", "full", true, false, false],
+] as const)("gates the scratch instructions for %s", async (_name, backend, platform, permission, locked, grading, expected) => {
+  const f = await fixture(backend, platform);
+  Object.assign(folderLock, { locked, bwrap: locked && platform === "linux" ? "/fake/bwrap" : undefined });
+  f.claude.env.HOME = f.claude.home;
+  f.agent.tools.terminal.permission = permission;
+  await f.runner.send(null, { agentId: f.agent.id, text: "Hello" }, f.emit, { grading });
+  await f.spawned();
+  const args = f.start.mock.calls[0][1];
+  const input = args.join(" ") + (f.children[0].stdin as PassThrough).read()?.toString();
+  expect(input.includes(S.tools.lockedClaudeInstructions)).toBe(expected);
+  const directory = expected ? scratchFromArgs(args) : undefined;
+  expect(f.start.mock.calls[0][0] === "/fake/bwrap").toBe(expected);
+  if (platform === "darwin") expect(args).toContain("--settings");
+  if (!locked) expect(f.events).toContainEqual(expect.objectContaining({ type: "message", message: expect.objectContaining({ text: FOLDER_LOCK_WARNING }) }));
+  if (backend === "claude") f.result();
+  else if (backend === "codex") { f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } }); f.line({ type: "turn.completed" }); }
+  else { f.line({ type: "message", role: "assistant", content: "Answer", delta: true }); f.line({ type: "result", status: "success" }); }
+  f.children[0].emit("close", 0);
+  await f.done();
+  if (directory) await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
+});
+
 it("saves before returning, uses exact restricted Claude args and shared PATH, writes JSON lines, streams and persists the final reply", async () => {
   const f = await fixture();
   const { sessionId } = await f.send();
