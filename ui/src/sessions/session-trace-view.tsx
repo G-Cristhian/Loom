@@ -12,27 +12,15 @@ const t = S.sessions.trace;
 const STEP_ICONS: Record<TraceStep["kind"], typeof Bot> = { model: Bot, notice: Bot, tool: Wrench, knowledge: Search, helper: Users, judge: Scale, guardrail: ShieldCheck };
 function duration(step: TraceStep) { return step.durationMs === undefined ? "—" : formatDuration(step.durationMs); }
 function tokens(step: TraceStep) { return step.tokensIn === undefined || step.tokensOut === undefined ? "—" : t.tokenCount(step.tokensIn + step.tokensOut); }
-function elapsed(startedAt: string, now: number) { return Math.max(0, now - Date.parse(startedAt)); }
-function liveDuration(step: TraceStep, running: boolean, now: number) {
-  return running && step.kind !== "notice" && !step.endedAt && step.durationMs === undefined ? formatDuration(elapsed(step.startedAt, now)) : duration(step);
-}
 function Detail({ label, value }: { label: string; value: string }) {
   return <div className="trace-detail"><strong>{label}</strong><pre>{value}</pre></div>;
 }
-export function TraceTimeline({ trace, running = false }: { trace: SessionTrace | null; running?: boolean }) {
-  const [now, setNow] = useState(Date.now);
-  const live = running && trace !== null;
-  useEffect(() => {
-    if (!live) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [live]);
+export function TraceTimeline({ trace, running = false, now }: { trace: SessionTrace | null; running?: boolean; now?: number }) {
   if (!trace) return <p className="trace-empty">{t.empty}</p>;
-  const summary = traceSummary(trace);
+  const summary = traceSummary(trace, now);
   return <div className="trace-view">
     <div className="trace-summary">
-      <div><span>{t.duration}</span><strong>{formatDuration(running ? elapsed(trace.startedAt, now) : summary.durationMs)}</strong></div>
+      <div><span>{t.duration}</span><strong>{formatDuration(summary.durationMs)}</strong></div>
       <div><span>{t.tokens}</span><strong>{summary.tokens === undefined ? "—" : countFormat.format(summary.tokens)}</strong></div>
       <div><span>{t.steps}</span><strong>{countFormat.format(summary.steps)}</strong></div>
       <div><span>{running ? t.status : t.ended}</span><strong>{running ? t.running : traceEndText(trace.end)}</strong></div>
@@ -41,7 +29,7 @@ export function TraceTimeline({ trace, running = false }: { trace: SessionTrace 
     <div className="trace-steps">{trace.steps.map((step, index) => {
       const Icon = STEP_ICONS[step.kind];
       const label = traceStepLabel(step);
-      return <details className="trace-step" key={index}><summary><ChevronRight className="trace-chevron" size={18} aria-hidden="true" /><Icon size={18} aria-hidden="true" /><strong>{label}</strong><span>{liveDuration(step, running, now)}</span><span>{tokens(step)}</span></summary>
+      return <details className="trace-step" key={index}><summary><ChevronRight className="trace-chevron" size={18} aria-hidden="true" /><Icon size={18} aria-hidden="true" /><strong>{label}</strong><span>{summary.stepDurations[index] === undefined ? duration(step) : formatDuration(summary.stepDurations[index])}</span><span>{tokens(step)}</span></summary>
         <div className="trace-content"><p>{t.started}: {new Date(step.startedAt).toLocaleString()}{step.endedAt && <> · {t.finishedAt}: {new Date(step.endedAt).toLocaleString()}</>}</p>
           {step.kind === "helper" && <><p>{S.helpers.statuses[step.status]}</p><Detail label={S.helpers.task} value={step.task} />{step.childSessionId && <Button asChild variant="ghost" size="xs"><a href={sessionPath(step.childSessionId)}>{S.helpers.open}</a></Button>}</>}
           {step.kind === "tool" && <><Detail label={t.input} value={step.input} /><Detail label={t.output} value={step.output} /></>}
@@ -52,14 +40,33 @@ export function TraceTimeline({ trace, running = false }: { trace: SessionTrace 
   </div>;
 }
 export function SessionTraceView({ sessionId, running }: { sessionId: string; running: boolean }) {
-  const [trace, setTrace] = useState<SessionTrace | null>(null);
+  return <LiveSessionTrace key={sessionId} sessionId={sessionId} running={running} />;
+}
+function LiveSessionTrace({ sessionId, running }: { sessionId: string; running: boolean }) {
+  const [snapshot, setSnapshot] = useState<{ trace: SessionTrace | null; live: boolean }>({ trace: null, live: running });
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    let current = true;
-    setTrace(null);
-    void request(() => window.loom.sessions.trace(sessionId)).then((value) => {
-      if (current) setTrace(value);
-    }).catch(() => {});
-    return () => { current = false; };
+    let current = true, requestId = 0;
+    const reload = () => {
+      const id = ++requestId;
+      void request(() => window.loom.sessions.trace(sessionId)).then((trace) => {
+        if (current && id === requestId) setSnapshot({ trace, live: running });
+      }).catch(() => {});
+    };
+    reload();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    if (running) {
+      setSnapshot((previous) => ({ ...previous, live: true }));
+      setNow(Date.now());
+      let ticks = 0;
+      timer = setInterval(() => {
+        setNow(Date.now());
+        if (++ticks % 2 === 0) reload();
+      }, 1000);
+    }
+    return () => { current = false; clearInterval(timer); };
   }, [sessionId, running]);
-  return <TraceTimeline trace={trace} running={running} />;
+  // Keep the last live time and status until the terminal reload arrives.
+  const live = running || snapshot.live;
+  return <TraceTimeline trace={snapshot.trace} running={live} now={live ? now : undefined} />;
 }
