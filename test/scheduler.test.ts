@@ -201,13 +201,13 @@ it("advances after a tick failure and fires at the next aligned minute", async (
   await vi.waitFor(async () => expect((await f.state.get()).lastTick).toBe("2026-12-16T12:01:00.250Z"), { interval: 1 });
   await f.tick(); expect(f.runner.send).toHaveBeenCalledOnce();
 });
-it.each(["notConnected", "notInstalled", "unsupported", "failed", "timeout", "busy"] satisfies SessionErrorCode[])("maps runner %s errors to plain Failed reasons", async (code) => {
+it.each(["notConnected", "notInstalled", "unsupported", "failed", "timeout", "busy", "projectFolderUnavailable"] satisfies SessionErrorCode[])("maps runner %s errors to plain Failed reasons", async (code) => {
   const f = await fixture();
   f.runner.send.mockImplementationOnce(async (_id, _input, emit) => {
     emit({ type: "error", sessionId: "failed-session", code }); return { sessionId: "failed-session" };
   });
   await f.engine.start(); await f.tick();
-  expect(await f.runs()).toMatchObject([{ status: "failed", sessionId: "failed-session", error: code === "busy" ? S.schedules.reasons.failed : S.schedules.reasons[code] }]);
+  expect(await f.runs()).toMatchObject([{ status: "failed", sessionId: "failed-session", error: code === "busy" ? S.schedules.reasons.failed : S.schedules.reasons[code === "projectFolderUnavailable" ? "projectUnavailable" : code] }]);
 });
 it.each(["unsupported", "storage"])("logs send setup %s failures", async (kind) => {
   const f = await fixture();

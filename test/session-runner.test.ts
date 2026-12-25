@@ -216,17 +216,66 @@ it.each(["claude", "codex"] as const)("%s caps agent output at 200,000 character
   expect((await f.sessions.get(sessionId)).messages.at(-1)?.text).toHaveLength(200_000);
   expect(f.events.filter((event) => event.type === "delta").every((event) => event.text.length <= 200_000)).toBe(true);
 });
-it.each(["directory", "relative", "missing", "file", "deleted"])("builds project context and uses the correct cwd for a %s localPath", async (kind) => {
+it.each(["directory", "empty", "unset", "deleted"])("builds project context and uses the correct cwd for a %s localPath", async (kind) => {
   const f = await fixture();
   const directory = join(root, "project"); await fs.mkdir(directory);
-  const file = join(root, "file"); await fs.writeFile(file, "");
-  const project: SavedProject = { id: "project", name: "App", type: "code", localPath: kind === "directory" ? directory : kind === "file" ? file : kind === "relative" ? "relative" : join(root, "missing"),
+  const project: SavedProject = { id: "project", name: "App", type: "code",
+    ...(kind === "unset" ? {} : { localPath: kind === "directory" ? directory : "" }),
     createdAt: new Date().toISOString(), additionalContext: "Context", agents: [], contextFiles: [] };
   f.projects.list.mockResolvedValue(kind === "deleted" ? [] : [project]);
   await f.send(null, "Hello", "project"); await f.spawned();
   expect(f.start.mock.calls[0][2].cwd).toBe(kind === "directory" ? directory : f.workspace);
   expect(f.start.mock.calls[0][1][8]).toBe(harnessToConfig(f.agent.harness) + (kind === "deleted" ? "" : "\n\n" + projectContext(project)));
   f.result(); await f.done();
+});
+it.each((["claude", "codex", "gemini"] as const).flatMap((backend) =>
+  ["missing", "file", "relative", "denied"].map((kind) => ({ backend, kind }))))("$backend stops before CLI checks or spawn for a $kind project folder and allows retry", async ({ backend, kind }) => {
+  const f = await fixture(backend);
+  f.agent.tools.terminal.permission = "allowed";
+  const localPath = kind === "relative" ? "relative" : join(root, kind);
+  if (kind === "file") await fs.writeFile(localPath, "file");
+  if (kind === "denied") {
+    await fs.mkdir(localPath);
+    const access = fs.access.bind(fs);
+    vi.spyOn(fs, "access").mockImplementation(async (path, mode) => {
+      if (path === localPath) throw Object.assign(new Error("Permission denied"), { code: "EACCES" });
+      return access(path, mode);
+    });
+  }
+  const project: SavedProject = { id: "project", name: "App", type: "code", localPath,
+    createdAt: f.agent.createdAt, additionalContext: "", agents: [], contextFiles: [] };
+  f.projects.list.mockResolvedValue([project]);
+  const status = vi.spyOn(backend === "claude" ? f.claude.cli : backend === "codex" ? f.codex.cli : f.gemini.cli, "status");
+  const { sessionId } = await f.send(null, "Reply HELLO", project.id); await f.done();
+  expect(f.events).toEqual([{ sessionId, type: "started" }, { sessionId, type: "error", code: "projectFolderUnavailable" }]);
+  expect(status).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  const saved = await new SessionFileStore(root).get(sessionId);
+  expect(saved.messages).toEqual([expect.objectContaining({ role: "user", text: "Reply HELLO" })]);
+  expect(saved.cliSessionId).toBeUndefined();
+  expect(f.runner.busy()).toBe(false);
+  f.runner.stop(sessionId);
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "projectFolderUnavailable" });
+  project.localPath = root;
+  await f.send(sessionId, "Try again", project.id); await f.spawned();
+  expect(f.start.mock.calls[0][2].cwd).toBe(root);
+  knowledgeReply(f); await f.done(2);
+});
+it.each(["claude", "codex", "gemini"] as const)("%s rechecks the project folder before resuming an existing chat", async (backend) => {
+  const f = await fixture(backend);
+  const directory = join(root, "project"); await fs.mkdir(directory);
+  f.projects.list.mockResolvedValue([{ id: "project", name: "App", type: "code", localPath: directory,
+    createdAt: f.agent.createdAt, additionalContext: "", agents: [], contextFiles: [] }]);
+  const { sessionId } = await f.send(null, "Hello", "project"); await f.spawned(); knowledgeReply(f); await f.done();
+  const before = await f.sessions.get(sessionId);
+  await fs.rename(directory, directory + "-moved");
+  await f.send(sessionId, "Run pwd", "project"); await f.done(2);
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "projectFolderUnavailable" });
+  expect(f.start).toHaveBeenCalledTimes(1);
+  const after = await new SessionFileStore(root).get(sessionId);
+  expect(after.cliSessionId).toBe(before.cliSessionId);
+  expect(after.messages).toEqual([...before.messages, expect.objectContaining({ role: "user", text: "Run pwd" })]);
+  expect(f.runner.busy()).toBe(false);
 });
 it("does not spawn if stopped while an availability check is pending", async () => {
   const f = await fixture(); const check = deferred<{ installed: boolean; signedIn: boolean; tokenSaved: boolean }>();

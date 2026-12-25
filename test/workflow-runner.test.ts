@@ -98,10 +98,10 @@ it("fails a first prompt made empty by substitution", async () => {
   const f = fixture(); f.saved.steps[0].prompt = "  {{output}}  "; await f.engine.run(f.saved.id); await f.waitEnd();
   expect(f.send).not.toHaveBeenCalled(); expect(f.latest().steps[0]).toMatchObject({ prompt: "    ", status: "failed", error: S.workflows.runErrors.promptEmpty });
 });
-it.each(["failed", "timeout", "busy", "notInstalled", "notConnected", "unsupported"] as const)("maps %s on step two and cancels step three", async (code) => {
+it.each(["failed", "timeout", "busy", "notInstalled", "notConnected", "unsupported", "projectFolderUnavailable"] as const)("maps %s on step two and cancels step three", async (code) => {
   const f = fixture(); await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0); await f.waitSend(2);
   f.callbacks[1]({ type: "error", sessionId: "temporary", code }); await f.waitEnd();
-  expect(f.latest()).toMatchObject({ status: "failed", steps: [{ status: "done" }, { status: "failed", error: S.schedules.reasons[code === "busy" ? "failed" : code] }, { status: "cancelled" }] });
+  expect(f.latest()).toMatchObject({ status: "failed", steps: [{ status: "done" }, { status: "failed", error: S.schedules.reasons[code === "busy" ? "failed" : code === "projectFolderUnavailable" ? "projectUnavailable" : code] }, { status: "cancelled" }] });
 });
 it.each(["agent", "project"] as const)("checks for a deleted %s before each step", async (resource) => {
   const f = fixture(); f.saved.steps[1].projectId = "app";
