@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
+import { AgentFileStore } from "../src/agent-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import { developerInstructions, tomlString } from "../src/sessions/codex-session.js";
 import * as sessionUsage from "../src/sessions/session-usage.js";
 import * as contextFiles from "../src/context-file-reader.js";
+import * as projectFolders from "../src/project-folder.js";
 import * as claudeSessions from "../src/sessions/claude-session.js";
 import * as codexSessions from "../src/sessions/codex-session.js";
 import * as geminiSessions from "../src/sessions/gemini-session.js";
@@ -23,7 +25,7 @@ import type { SavedProject } from "../src/projects/project.js";
 import { MAX_SESSION_MESSAGES, sessionAtLimit, type SessionEvent } from "../src/sessions/session.js";
 import { S, SESSION_MODEL_PRICING } from "../src/strings.js";
 import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
-import { savedAgent, deferred } from "./agent-fixtures.js";
+import { savedAgent, deferred, fakeKeychain, draft } from "./agent-fixtures.js";
 import { claudeFixture, codexFixture, geminiFixture, fakeToken, sessionSpawnFixture } from "./cli-fixtures.js";
 
 let root: string;
@@ -45,7 +47,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   vi.spyOn(codex.cli, "models").mockResolvedValue({ models: [{ id: "model-id", label: "Model" }, { id: "gpt-6.2-sol", label: "Model 2" }], defaultModel: "model-id" });
   const agent = savedAgent({ backend: { id: backend, model: "model-id" } });
   const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "", overLimit: false })),
-    claimCodexModelNotice: async (_id: string, _model: string) => false, appendMemory: vi.fn(async () => "added" as const) };
+    claimCodexModelNotice: async (_id: string, _model: string) => false, appendMemory: vi.fn<AgentFileStore["appendMemory"]>(async () => "added") };
   const projects = { list: vi.fn(async (): Promise<SavedProject[]> => []) };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const child = sessionSpawnFixture();
@@ -216,17 +218,148 @@ it.each(["claude", "codex"] as const)("%s caps agent output at 200,000 character
   expect((await f.sessions.get(sessionId)).messages.at(-1)?.text).toHaveLength(200_000);
   expect(f.events.filter((event) => event.type === "delta").every((event) => event.text.length <= 200_000)).toBe(true);
 });
-it.each(["directory", "relative", "missing", "file", "deleted"])("builds project context and uses the correct cwd for a %s localPath", async (kind) => {
+it.each(["directory", "empty", "unset", "deleted"])("builds project context and uses the correct cwd for a %s localPath", async (kind) => {
   const f = await fixture();
   const directory = join(root, "project"); await fs.mkdir(directory);
-  const file = join(root, "file"); await fs.writeFile(file, "");
-  const project: SavedProject = { id: "project", name: "App", type: "code", localPath: kind === "directory" ? directory : kind === "file" ? file : kind === "relative" ? "relative" : join(root, "missing"),
+  const project: SavedProject = { id: "project", name: "App", type: "code",
+    ...(kind === "unset" ? {} : { localPath: kind === "directory" ? directory : "" }),
     createdAt: new Date().toISOString(), additionalContext: "Context", agents: [], contextFiles: [] };
   f.projects.list.mockResolvedValue(kind === "deleted" ? [] : [project]);
   await f.send(null, "Hello", "project"); await f.spawned();
   expect(f.start.mock.calls[0][2].cwd).toBe(kind === "directory" ? directory : f.workspace);
   expect(f.start.mock.calls[0][1][8]).toBe(harnessToConfig(f.agent.harness) + (kind === "deleted" ? "" : "\n\n" + projectContext(project)));
   f.result(); await f.done();
+});
+it.each((["claude", "codex", "gemini"] as const).flatMap((backend) =>
+  ["missing", "file", "relative", "denied"].map((kind) => ({ backend, kind }))))("$backend stops before CLI checks or spawn for a $kind project folder and allows retry", async ({ backend, kind }) => {
+  const f = await fixture(backend);
+  f.agent.tools.terminal.permission = "allowed";
+  f.agent.knowledgeBase = { folder: join(root, "docs") };
+  const localPath = kind === "relative" ? "relative" : join(root, kind);
+  if (kind === "file") await fs.writeFile(localPath, "file");
+  if (kind === "denied") {
+    await fs.mkdir(localPath);
+    const access = fs.access.bind(fs);
+    vi.spyOn(fs, "access").mockImplementation(async (path, mode) => {
+      if (path === localPath) throw Object.assign(new Error("Permission denied"), { code: "EACCES" });
+      return access(path, mode);
+    });
+  }
+  const project: SavedProject = { id: "project", name: "App", type: "code", localPath,
+    createdAt: f.agent.createdAt, additionalContext: "", agents: [], contextFiles: [] };
+  f.projects.list.mockResolvedValue([project]);
+  const status = vi.spyOn(backend === "claude" ? f.claude.cli : backend === "codex" ? f.codex.cli : f.gemini.cli, "status");
+  const { sessionId } = await f.send(null, "Reply HELLO", project.id); await f.done();
+  expect(f.events).toEqual([{ sessionId, type: "started" }, { sessionId, type: "error", code: "projectFolderUnavailable" }]);
+  expect(status).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.knowledge.check).not.toHaveBeenCalled();
+  expect(f.knowledge.search).not.toHaveBeenCalled();
+  expect((await f.sessions.trace(sessionId))?.steps).toEqual([]);
+  const saved = await new SessionFileStore(root).get(sessionId);
+  expect(saved.messages).toEqual([expect.objectContaining({ role: "user", text: "Reply HELLO" })]);
+  expect(saved.cliSessionId).toBeUndefined();
+  expect(f.runner.busy()).toBe(false);
+  project.localPath = root;
+  await f.send(sessionId, "Try again", project.id); await f.spawned();
+  expect(f.start.mock.calls[0][2].cwd).toBe(root);
+  knowledgeReply(f); await f.done(2);
+});
+it.each(["resolve", "reject"])("stops while the project folder check is pending, even if it later %ss", async (outcome) => {
+  const f = await fixture();
+  f.agent.knowledgeBase = { folder: root };
+  f.projects.list.mockResolvedValue([{ id: "project", name: "App", type: "code", localPath: root,
+    createdAt: f.agent.createdAt, additionalContext: "", agents: [], contextFiles: [] }]);
+  const pending = deferred<void>();
+  const check = vi.spyOn(projectFolders, "checkProjectFolder").mockReturnValue(pending.promise);
+  const { sessionId } = await f.send(null, "Hello", "project");
+  expect(check).toHaveBeenCalledWith(root);
+  expect(f.runner.busy()).toBe(true);
+  f.runner.stop(sessionId); await f.done();
+  expect(f.runner.busy()).toBe(false);
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { text: S.sessions.stopped } });
+  expect((await f.sessions.trace(sessionId))?.end).toEqual({ reason: "cancelled" });
+  const events = [...f.events];
+  if (outcome === "resolve") pending.resolve(); else pending.reject(new Error("Folder unavailable"));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(f.events).toEqual(events);
+  expect(f.claude.cli.status).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.knowledge.check).not.toHaveBeenCalled();
+  expect(f.knowledge.search).not.toHaveBeenCalled();
+});
+it.each(["stat", "access"] as const)("fails with projectFolderUnavailable when the folder %s check times out", async (operation) => {
+  const f = await fixture();
+  const directory = join(root, "project"); await fs.mkdir(directory);
+  f.agent.knowledgeBase = { folder: root };
+  f.projects.list.mockResolvedValue([{ id: "project", name: "App", type: "code", localPath: directory,
+    createdAt: f.agent.createdAt, additionalContext: "", agents: [], contextFiles: [] }]);
+  const entered = deferred<void>();
+  if (operation === "stat") {
+    const stat = fs.stat.bind(fs);
+    vi.spyOn(fs, "stat").mockImplementation((path, options) => {
+      if (path === directory) { entered.resolve(); return new Promise<never>(() => {}); }
+      return stat(path, options);
+    });
+  } else {
+    const access = fs.access.bind(fs);
+    vi.spyOn(fs, "access").mockImplementation((path, mode) => {
+      if (path === directory) { entered.resolve(); return new Promise<never>(() => {}); }
+      return access(path, mode);
+    });
+  }
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { sessionId } = await f.send(null, "Hello", "project"); await entered.promise;
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(f.runner.busy()).toBe(true);
+  expect(f.events).toEqual([{ sessionId, type: "started" }]);
+  await vi.advanceTimersByTimeAsync(1); await f.done();
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "projectFolderUnavailable" });
+  expect(f.runner.busy()).toBe(false);
+  expect(f.claude.cli.status).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.knowledge.check).not.toHaveBeenCalled();
+  expect(f.knowledge.search).not.toHaveBeenCalled();
+  expect((await f.sessions.trace(sessionId))?.steps).toEqual([]);
+});
+it.each(["claude", "codex", "gemini"] as const)("%s memory updates fail for an unavailable project without spawning or changing memory", async (backend) => {
+  const f = await fixture(backend); f.agent.memory.enabled = true;
+  const store = new AgentFileStore(root, fakeKeychain(), root); await store.initialize();
+  const saved = await store.save({ ...draft(), memory: f.agent.memory });
+  f.agent.id = saved.id;
+  await store.saveMemory(saved.id, "Remember this fact");
+  f.agents.readMemory.mockImplementation(() => store.readMemory(f.agent.id));
+  f.agents.appendMemory.mockImplementation((id, entry) => store.appendMemory(id, entry));
+  const memoryPath = join(root, "agents", f.agent.id, "memory.md");
+  const before = await fs.readFile(memoryPath);
+  f.projects.list.mockResolvedValue([{ id: "project", name: "App", type: "code", localPath: join(root, "missing"),
+    createdAt: f.agent.createdAt, additionalContext: "", agents: [], contextFiles: [] }]);
+  const session = await f.sessions.create({ agentId: f.agent.id, agentName: "Ada", agentBackend: backend, projectId: "project", text: "A fact to remember" });
+  await f.sessions.setCliSessionId(session.id, "existing-thread");
+  const status = vi.spyOn(backend === "claude" ? f.claude.cli : backend === "codex" ? f.codex.cli : f.gemini.cli, "status");
+  await expect(f.runner.updateMemory(session.id)).rejects.toMatchObject({ code: "projectFolderUnavailable" });
+  expect(status).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.agents.appendMemory).not.toHaveBeenCalled();
+  expect(await fs.readFile(memoryPath)).toEqual(before);
+  expect((await f.sessions.get(session.id)).messages).toEqual(session.messages);
+  expect(f.runner.busy()).toBe(false);
+});
+it.each(["claude", "codex", "gemini"] as const)("%s rechecks the project folder before resuming an existing chat", async (backend) => {
+  const f = await fixture(backend);
+  const directory = join(root, "project"); await fs.mkdir(directory);
+  f.projects.list.mockResolvedValue([{ id: "project", name: "App", type: "code", localPath: directory,
+    createdAt: f.agent.createdAt, additionalContext: "", agents: [], contextFiles: [] }]);
+  const { sessionId } = await f.send(null, "Hello", "project"); await f.spawned(); knowledgeReply(f); await f.done();
+  const before = await f.sessions.get(sessionId);
+  await fs.rename(directory, directory + "-moved");
+  await f.send(sessionId, "Run pwd", "project"); await f.done(2);
+  expect(f.events.at(-1)).toEqual({ sessionId, type: "error", code: "projectFolderUnavailable" });
+  expect(f.start).toHaveBeenCalledTimes(1);
+  const after = await new SessionFileStore(root).get(sessionId);
+  expect(after.cliSessionId).toBe(before.cliSessionId);
+  expect(after.messages).toEqual([...before.messages, expect.objectContaining({ role: "user", text: "Run pwd" })]);
+  expect(f.runner.busy()).toBe(false);
 });
 it("does not spawn if stopped while an availability check is pending", async () => {
   const f = await fixture(); const check = deferred<{ installed: boolean; signedIn: boolean; tokenSaved: boolean }>();
@@ -1252,15 +1385,20 @@ it("rejects oversized continuation before waiting for hanging retrieval or memor
   expect(f.agents.readMemory).not.toHaveBeenCalled(); expect(f.start).not.toHaveBeenCalled();
 });
 
-it("starts the cwd check while memory and retrieval are still pending", async () => {
+it("checks the cwd before starting memory and retrieval, then waits for both", async () => {
   const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") }; f.agent.memory.enabled = true;
   const memory = deferred<{ text: string; overLimit: boolean }>(), matches = deferred<KnowledgeMatch[]>();
   f.agents.readMemory.mockReturnValue(memory.promise); f.knowledge.search.mockReturnValue(matches.promise);
   f.projects.list.mockResolvedValue([{ id: "project", name: "Project", type: "code", localPath: root,
     additionalContext: "", agents: [f.agent.id], contextFiles: [], createdAt: f.agent.createdAt }]);
-  const stat = vi.spyOn(fs, "stat");
+  const directory = deferred<void>();
+  const check = vi.spyOn(projectFolders, "checkProjectFolder").mockReturnValue(directory.promise);
   await f.send(null, "Question", "project");
-  await vi.waitFor(() => expect(stat).toHaveBeenCalledWith(root));
+  expect(check).toHaveBeenCalledWith(root);
+  expect(f.agents.readMemory).not.toHaveBeenCalled(); expect(f.knowledge.search).not.toHaveBeenCalled();
+  expect(f.claude.cli.status).not.toHaveBeenCalled();
+  directory.resolve();
+  await vi.waitFor(() => expect(f.knowledge.search).toHaveBeenCalledOnce());
   expect(f.agents.readMemory).toHaveBeenCalledOnce(); expect(f.knowledge.search).toHaveBeenCalledOnce();
   expect(f.start).not.toHaveBeenCalled();
   memory.resolve({ text: "Memory", overLimit: false }); matches.resolve([]);
