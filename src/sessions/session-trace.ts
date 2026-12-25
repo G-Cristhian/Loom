@@ -75,12 +75,23 @@ export function normalizeTrace(value: unknown): SessionTrace {
   return trace;
 }
 
-export function traceSummary(trace: SessionTrace) {
-  const intervals = trace.steps.filter((step) => step.endedAt).map((step) => [Date.parse(step.startedAt), Date.parse(step.endedAt!)] as const).sort((a, b) => a[0] - b[0]);
+export function traceSummary(trace: SessionTrace, now?: number) {
+  const isOpen = (step: TraceStep) => !step.endedAt && step.durationMs === undefined;
+  // A session can retain unfinished steps from an interrupted earlier run.
+  const liveStart = trace.steps.reduce((start, step) => step.kind === "model" && isOpen(step)
+    ? Math.max(start, Date.parse(step.startedAt)) : start, -Infinity);
+  const timings = trace.steps.map((step) => {
+    const start = Date.parse(step.startedAt);
+    const liveEnd = now !== undefined && liveStart !== -Infinity && isOpen(step) && step.kind !== "notice" && start >= liveStart
+      ? Math.max(start, now) : undefined;
+    return { start, end: step.endedAt ? Date.parse(step.endedAt) : liveEnd,
+      durationMs: step.durationMs ?? (liveEnd === undefined ? undefined : liveEnd - start) };
+  });
+  const intervals = timings.filter((step) => step.end !== undefined).map((step) => [step.start, step.end!] as const).sort((a, b) => a[0] - b[0]);
   let durationMs = 0, end = 0;
   for (const [start, stop] of intervals) { durationMs += Math.max(0, stop - Math.max(start, end)); end = Math.max(end, stop); }
   const counted = trace.steps.filter((step) => step.tokensIn !== undefined && step.tokensOut !== undefined);
-  return { durationMs, tokens: counted.length ? counted.reduce((n, step) => n + step.tokensIn! + step.tokensOut!, 0) : undefined, steps: trace.steps.length, end: trace.end };
+  return { durationMs, stepDurations: timings.map((step) => step.durationMs), tokens: counted.length ? counted.reduce((n, step) => n + step.tokensIn! + step.tokensOut!, 0) : undefined, steps: trace.steps.length, end: trace.end };
 }
 
 export function traceEndText(end: TraceEnd): string {

@@ -516,7 +516,7 @@ export const S = {
       guardrail: "Guardrail", guardrailOutcomes: { flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },
       model: "Model turn", tool: "Tool used", toolLimit: "Tool call limit", timeLimit: "Time limit", messageLimit: "Session message limit", knowledge: "Searched knowledge base", duration: "Duration", tokens: "Tokens", steps: "Steps",
       alreadyInConversation: (count: number) => `${count} already in conversation`,
-      ended: "Ended", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
+      ended: "Ended", status: "Status", running: "Running", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
       statuses: { returned: "Search complete", skipped: "Skipped", timedOut: "Timed out" },
       truncated: "Later steps were not recorded because this session is very long.",
       reasons: { finished: "Finished", error: "Error", cancelled: "Stopped by you", limit: "Limit reached", unknown: "Unknown" },
