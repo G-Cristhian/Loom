@@ -147,7 +147,7 @@ for (const backend of ["claude", "codex"] as const) {
   });
 }
 
-it.each([2, 3, 4])("preserves the chain reservation with %i slots before a retry", async (slots) => {
+it.each([3, 4, 5])("preserves the chain reservation with %i slots before a retry", async (slots) => {
   const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
   f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
   const original = await f.sessions.create({ agentId: f.agent.id, agentName: "Ada", agentBackend: "claude", projectId: f.project.id, text: "Earlier attempt" });
@@ -155,7 +155,7 @@ it.each([2, 3, 4])("preserves the chain reservation with %i slots before a retry
   await fs.writeFile(join(root, "sessions", original.id, "session.json"), JSON.stringify({ ...original, messages }));
   await f.send(original.id); await f.waitSpawn();
   expect(f.input(0)).toContain("<knowledge>");
-  const notices = slots === 4 ? 1 : 0;
+  const notices = slots === 5 ? 1 : 0;
   expect((await f.sessions.get(original.id)).messages.filter((message) => message.role === "notice")).toHaveLength(notices);
   f.finish("Final answer"); await f.done();
   expect(f.events.at(-1)?.type).toBe("done");
@@ -278,10 +278,10 @@ it("an agent without custom tools preserves the original turn path even with too
 it("never executes a call for which the session has no room to store a tool row", async () => {
   const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish("Initial"); await f.done();
   const saved = await f.sessions.get(id);
-  saved.messages = Array.from({ length: MAX_SESSION_MESSAGES - 2 }, (_, i) => ({ id: `message-${i}`, role: "agent", text: "Old", createdAt: saved.createdAt }));
+  saved.messages = Array.from({ length: MAX_SESSION_MESSAGES - 3 }, (_, i) => ({ id: `message-${i}`, role: "agent", text: "Old", createdAt: saved.createdAt }));
   await fs.writeFile(join(root, "sessions", id, "session.json"), JSON.stringify(saved));
   await f.send(id); await f.waitSpawn(2); f.finish("Reading\n" + block()); await f.done(2);
-  expect(f.execute).not.toHaveBeenCalled(); expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES);
+  expect(f.execute).not.toHaveBeenCalled(); expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES - 1);
   expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
 });
 
@@ -309,14 +309,14 @@ it("fails the chain if a tool row cannot be saved and does not run subsequent ca
   expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" }); expect(f.runner.busy()).toBe(false);
 });
 
-it.each([3, 4, 5])("reserves two message slots and ends without follow-up when only %i slots remain", async (remaining) => {
+it.each([4, 5, 6])("reserves three message slots and ends without follow-up when only %i slots remain", async (remaining) => {
   const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish("Initial"); await f.done();
   const saved = await f.sessions.get(id);
   saved.messages = Array.from({ length: MAX_SESSION_MESSAGES - remaining }, (_, i) => ({ id: `message-${i}`, role: "agent", text: "Old", createdAt: saved.createdAt }));
   await fs.writeFile(join(root, "sessions", id, "session.json"), JSON.stringify(saved));
   await f.send(id); await f.waitSpawn(2); f.finish(Array(50).fill(block()).join("\n")); await f.done(2);
-  expect(f.execute).toHaveBeenCalledTimes(remaining - 3);
-  expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES - 2);
+  expect(f.execute).toHaveBeenCalledTimes(remaining - 4);
+  expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES - 3);
   expect(f.start).toHaveBeenCalledTimes(2);
   expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
   expect(f.runner.busy()).toBe(false);

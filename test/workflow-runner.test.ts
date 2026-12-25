@@ -301,7 +301,7 @@ it("lets only one double Continue start the next session", async () => {
   await f.waitSend(2); expect(f.send.mock.calls[1][1]).toMatchObject({ text: "  First\nreply   then   First\nreply  " });
   f.done(1); await f.waitSend(3); f.done(2); await f.waitEnd();
 });
-it.each(["continue", "stopRun"] as const)("refuses %s for running, done, missing and older runs", async (method) => {
+it.each(["continue"] as const)("refuses %s for running, done, missing and older runs", async (method) => {
   const f = fixture(); f.saved.steps = [f.saved.steps[0]];
   await f.engine.run(f.saved.id); await f.waitSend(1); const id = f.latest().id;
   expect(await f.engine[method](f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
@@ -754,4 +754,15 @@ it("stops at a held step without passing its reply to the next step", async () =
   expect(f.latest()).toMatchObject({ status: "held", steps: [{ status: "held", sessionId: "session-1" }, { status: "cancelled" }, { status: "cancelled" }] });
   expect(f.latest().steps[0].response).toBeUndefined();
   expect(held.add).toHaveBeenCalledWith(expect.objectContaining({ source: f.saved.name, response: "private", rules: ["Secret"] }));
+});
+
+it("stops a running workflow, aborts the step and cancels the remaining steps", async () => {
+  const f = fixture(); const started = await f.engine.run(f.saved.id);
+  if (!started.ok) throw Error("workflow did not start");
+  await f.waitSend(1);
+  const signal = f.send.mock.calls[0][3]!.signal!;
+  expect(await f.engine.stopRun(f.saved.id, started.runId)).toEqual({ ok: true });
+  expect(signal.aborted).toBe(true);
+  expect(f.latest()).toMatchObject({ status: "stopped", steps: [{ status: "cancelled", sessionId: "session-1" }, { status: "cancelled" }, { status: "cancelled" }] });
+  expect(f.send).toHaveBeenCalledTimes(1);
 });

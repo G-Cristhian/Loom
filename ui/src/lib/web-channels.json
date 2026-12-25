@@ -109,6 +109,7 @@
     "delete": "teams:delete"
   },
   "claude": {
+    "folderLock": "claude:folderLock",
     "status": "claude:status",
     "login": "claude:login",
     "cancelLogin": "claude:cancelLogin",
@@ -131,7 +132,8 @@
     "setTags": "sessions:setTags",
     "attachment": "sessions:attachment",
     "updateMemory": "sessions:updateMemory",
-    "send": "sessions:send"
+    "send": "sessions:send",
+    "stop": "sessions:stop"
   },
   "codex": {
     "models": "codex:models",

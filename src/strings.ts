@@ -510,6 +510,7 @@ export const S = {
     stopError: "Sharing could not be stopped. Try again.", statusError: "Sharing status could not be loaded.",
   },
   sessions: {
+    stopped: "Stopped by you", stop: "Stop",
     trace: {
       label: "Trace", conversation: "Conversation", empty: "No trace for this session. Traces are recorded for sessions run after this update.",
       guardrail: "Guardrail", guardrailOutcomes: { flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },

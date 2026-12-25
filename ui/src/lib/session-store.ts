@@ -11,3 +11,5 @@ export const sendSession = (id: string | null, input: SessionInput): Promise<Ses
 export const onSessionEvent = (callback: (event: SessionEvent) => void): (() => void) => window.loom.sessions.onEvent(callback);
 
 export const clearSessions = (): Promise<void> => request(() => window.loom.sessions.clear());
+
+export const stopSession = (id: string): Promise<void> => request(() => window.loom.sessions.stop(id));

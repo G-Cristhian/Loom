@@ -213,7 +213,7 @@ it("protects agent paths and headers over HTTP while desktop IPC can change them
 it("streams authenticated broadcasts and events from browser session sends and removes disconnected clients", async () => {
   const f = await fixture();
   registerSessionHandlers(f.ipc, f.contents, {} as never, {
-    busy: () => false, updateMemory: async () => ({ outcome: "nothing" }),
+    stop: () => {}, busy: () => false, updateMemory: async () => ({ outcome: "nothing" }),
     send: async (id, _input, emit) => { emit({ type: "started", sessionId: id as string }); return { sessionId: id as string }; },
   }, (channel, payload) => { f.contents.send(channel, payload); f.server.broadcast(channel, payload); });
   await f.start(); const { token } = await f.login();
@@ -389,7 +389,7 @@ it("rejects disk paths as session images and unreferenced attachments over HTTP"
   const one = await sessions.create({ ...base, images: [imageInput()] }), two = await sessions.create(base);
   const message = one.messages[0]; if (message.role !== "user" || !message.attachments) throw new Error("missing attachment");
   const file = message.attachments[0].file; await mkdir(join(f.root, "sessions", two.id, "attachments")); await copyFile(join(f.root, "sessions", one.id, "attachments", file), join(f.root, "sessions", two.id, "attachments", file));
-  registerSessionHandlers(f.ipc, f.contents, sessions, { send: async (_id, input) => { sessionInput(input); return { sessionId: one.id }; }, busy: () => false, updateMemory: async () => ({ outcome: "nothing" }) });
+  registerSessionHandlers(f.ipc, f.contents, sessions, { send: async (_id, input) => { sessionInput(input); return { sessionId: one.id }; }, stop: () => {}, busy: () => false, updateMemory: async () => ({ outcome: "nothing" }) });
   await f.start(); const { token } = await f.login();
   const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
   expect(await invoke("sessions:send", [one.id, { agentId: "ada", text: "Hi", images: [{ name: "x", type: "image/png", data: "/etc/passwd" }] }])).toEqual({ ok: false, code: "invalid" });

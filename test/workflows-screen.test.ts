@@ -404,7 +404,7 @@ it("announces a live pause and Continue, disables both controls during the reque
   await waitFor(() => expect(f.workflows.listRuns).toHaveBeenCalledTimes(2));
   expect(screen.getByRole("status", { name: text.progress }).textContent).toBe(text.continuedAnnouncement);
   expect(screen.getAllByText(text.continuedAnnouncement)).toHaveLength(1);
-  expect(screen.queryByRole("button", { name: text.continue })).toBeNull(); expect(screen.queryByRole("button", { name: text.stop })).toBeNull();
+  expect(screen.queryByRole("button", { name: text.continue })).toBeNull(); expect(button(text.stop).disabled).toBe(false);
   expect(prompt(1).value).toBe("Changed for the next run"); expect(button(text.run).disabled).toBe(true);
 });
 it("stops a paused run, announces it and shows Stopped (manual) in history", async () => {

@@ -14,7 +14,7 @@ import { EmptyState, Field, Hint, LibraryLink, mediumDateFormat } from "../share
 import { MAX_SESSION_SEARCH_QUERY } from "../../../src/sessions/session-search";
 import { NEW_SESSION_ROUTE, sessionContinuePath, sessionPath } from "../lib/hash-router";
 import { StorageError } from "../../../src/storage-result";
-import { getSession, listSessions, onSessionEvent, sendSession } from "../lib/session-store";
+import { getSession, listSessions, onSessionEvent, sendSession, stopSession } from "../lib/session-store";
 import { SessionReplies } from "./session-replies";
 import { SessionChat } from "./session-chat";
 import { SessionLauncher } from "./session-launcher";
@@ -182,6 +182,7 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
     agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError} sendError={sendError}
     onCompare={(button) => { compareTrigger.current = button; setCompareOpen(true); }}
     onContinue={() => navigate(sessionContinuePath(id))}
+    onStop={() => { void stopSession(id).catch(() => setSendError(S.sessions.errors.failed)); }}
     onReload={(saved) => { if (route.current === saved.id) setSession(saved); patchRow(saved); }}
     onSend={(text, images) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text,
       ...(images?.length ? { images } : {}) })} />;

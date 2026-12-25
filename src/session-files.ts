@@ -250,10 +250,10 @@ export class SessionFileStore extends SafeDirectory {
     const images = decodeImages(inputImages ?? []);
     return this.queued(async () => {
       const saved = await this.read(safeId);
-      if (sessionAtLimit(saved)) throw new StorageError("invalid");
+      if (sessionAtLimit(saved, 1)) throw new StorageError("invalid");
       const existing = new Set(saved.messages.map((message) => message.text));
       const fresh = [...new Set(notices)].filter((text) => !existing.has(text));
-      const added = sessionAtLimit(saved, fresh.length) ? [] : this.notices(fresh, now);
+      const added = sessionAtLimit(saved, fresh.length + 1) ? [] : this.notices(fresh, now);
       const session = { ...saved, updatedAt: now, messages: [...saved.messages, ...added, message] };
       if (images.length) await this.writeImages(session, message, images);
       else await this.write(session);
@@ -271,9 +271,19 @@ export class SessionFileStore extends SafeDirectory {
       const usage = turn ? addUsage(saved.usage, turn) : undefined;
       const session = { ...saved, updatedAt: new Date().toISOString(), messages: [...saved.messages, message],
         ...(cliId === undefined || cliId === saved.cliSessionId ? {} : { cliSessionId: cliId }), ...(usage ? { usage } : {}) };
+      if (cliId !== undefined) delete session.restartAfterStop;
       await this.write(session);
       if (turn) await this.propagateUsage(session, turn);
       return session;
+    });
+  }
+  resetAfterStop(id: unknown): Promise<void> {
+    const safeId = sessionId(id);
+    return this.queued(async () => {
+      const saved = await this.read(safeId);
+      delete saved.cliSessionId;
+      saved.restartAfterStop = true;
+      await this.write(saved);
     });
   }
   setCliSessionId(id: unknown, value: unknown, turnUsage?: SessionUsage): Promise<void> {
@@ -283,7 +293,10 @@ export class SessionFileStore extends SafeDirectory {
     return this.queued(async () => {
       const saved = await this.read(safeId);
       const usage = turn ? addUsage(saved.usage, turn) : undefined;
-      if (saved.cliSessionId !== cliId || usage) await this.write({ ...saved, cliSessionId: cliId, ...(usage ? { usage } : {}) });
+      if (saved.cliSessionId !== cliId || usage || saved.restartAfterStop) {
+        delete saved.restartAfterStop;
+        await this.write({ ...saved, cliSessionId: cliId, ...(usage ? { usage } : {}) });
+      }
       if (turn) await this.propagateUsage(saved, turn);
     });
   }
