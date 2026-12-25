@@ -193,14 +193,16 @@ it("reports an unavailable inherited project as a failed helper and lets the lea
   const id = await f.send(undefined, "project"); await f.wait(1);
   await fs.rename(directory, directory + "-moved");
   const append = f.sessions.appendMessage.bind(f.sessions);
+  let helperMessage: unknown;
   vi.spyOn(f.sessions, "appendMessage").mockImplementation(async (sessionId, message, ...rest) => {
     if (sessionId === id && message.role === "tool") {
-      expect(message).toMatchObject({ text: S.helpers.failed, tool: { status: "failed" } });
+      helperMessage = message;
       await fs.rename(directory + "-moved", directory);
     }
     return append(sessionId, message, ...rest);
   });
   f.finish(0, ask("one")); await f.wait(2);
+  expect(helperMessage).toMatchObject({ text: S.helpers.failed, tool: { status: "failed" } });
   const parent = await f.sessions.get(id);
   const child = await f.sessions.get(parent.childSessionIds![0]);
   expect(child).toMatchObject({ projectId: "project", parentSessionId: id });

@@ -616,7 +616,7 @@ export const S = {
       notInstalled: "Gemini CLI not installed", install: "How to install the Gemini CLI", settings: "Open Settings",
     },
     errors: {
-      projectFolderUnavailable: "The project folder for this chat can't be found. Check the folder on the project's page, then try again.",
+      projectFolderUnavailable: "The project folder for this chat isn't available. Check the folder on the project's page, then try again.",
       notInstalled: "The CLI is not installed. Open the agent's Backend settings for install instructions.",
       notConnected: "The CLI is not connected. Open the agent's Backend settings to connect.",
       unsupported: "This agent's backend is not supported for sessions yet.",
