@@ -1,6 +1,4 @@
-import fs from "node:fs/promises";
-import { constants } from "node:fs";
-import { isAbsolute } from "node:path";
+import { checkProjectFolder } from "./project-folder.js";
 import type { AgentFileStore } from "./agent-files.js";
 import type { ProjectFileStore } from "./project-files.js";
 import { withFileTimeout } from "./context-file-reader.js";
@@ -24,11 +22,7 @@ export async function checkRunResources(
       project = await withFileTimeout(async (signal) => {
         const project = await projects.get(input.projectId);
         signal.throwIfAborted();
-        if (project?.localPath) {
-          if (!isAbsolute(project.localPath) || !(await fs.stat(project.localPath)).isDirectory()) throw new Error();
-          signal.throwIfAborted();
-          await fs.access(project.localPath, constants.R_OK | constants.X_OK);
-        }
+        if (project?.localPath) await checkProjectFolder(project.localPath, signal);
         return project;
       });
     } catch (error) {
