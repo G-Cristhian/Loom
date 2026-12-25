@@ -18,7 +18,7 @@ import { registerTemplateHandlers } from "./template-ipc.js";
 import { SettingsFileStore } from "./settings-files.js";
 import { registerSettingsHandlers } from "./settings-ipc.js";
 import { SessionFileStore } from "./session-files.js";
-import { sweepImageDirectories } from "./session-image-files.js";
+import { sweepSessionTempDirectories } from "./session-image-files.js";
 import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
 import { createSessionShareServer } from "./session-share-server.js";
@@ -62,7 +62,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     app.quit();
     return;
   }
-  void sweepImageDirectories();
+  void sweepSessionTempDirectories();
   let window: Electron.BrowserWindow | undefined;
   const notifications = new Set<Electron.Notification>();
   let closing = false;

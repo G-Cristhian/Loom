@@ -97,7 +97,7 @@ function scratchFromArgs(args: string[]) {
   return directory;
 }
 
-it.each(["normal", "error", "Stop", "timeout", "stopAll"] as const)("cleans locked Claude scratch after the child's %s exit and preserves project files", async (exit) => {
+it.each(["normal", "non-zero close", "Stop", "timeout", "stopAll"] as const)("cleans locked Claude scratch after the child's %s exit and preserves project files", async (exit) => {
   const f = await lockedClaudeFixture();
   if (exit === "timeout") vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const { sessionId } = await f.send(); await f.spawned();
@@ -108,12 +108,12 @@ it.each(["normal", "error", "Stop", "timeout", "stopAll"] as const)("cleans lock
   await fs.writeFile(join(f.workspace, "project.txt"), "persistent");
   const remove = vi.spyOn(fs, "rm");
   if (exit === "normal") f.result();
-  else if (exit === "error") f.children[0].emit("close", 1);
+  else if (exit === "non-zero close") f.children[0].emit("close", 1);
   else if (exit === "Stop") f.runner.stop(sessionId);
   else if (exit === "stopAll") f.runner.stopAll();
   else await vi.advanceTimersByTimeAsync(600_000);
   await f.done();
-  if (exit !== "error") {
+  if (exit !== "non-zero close") {
     // A result or kill request alone does not mean the child has exited.
     expect(existsSync(directory)).toBe(true);
     expect(remove).not.toHaveBeenCalledWith(directory, expect.anything());
@@ -123,9 +123,52 @@ it.each(["normal", "error", "Stop", "timeout", "stopAll"] as const)("cleans lock
   await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
   expect(remove).toHaveBeenCalledWith(directory, { recursive: true, force: true });
   expect(await fs.readFile(join(f.workspace, "project.txt"), "utf8")).toBe("persistent");
-  expect(f.events.at(-1)).toMatchObject(exit === "error" || exit === "timeout"
+  expect(f.events.at(-1)).toMatchObject(exit === "non-zero close" || exit === "timeout"
     ? { type: "error", code: exit === "timeout" ? "timeout" : "failed" }
     : exit === "stopAll" ? { type: "error", code: "failed" } : { type: "done" });
+});
+
+it("keeps locked Claude scratch after an error with a pid until close", async () => {
+  const f = await lockedClaudeFixture();
+  await f.send(); await f.spawned();
+  const directory = scratchFromArgs(f.start.mock.calls[0][1]);
+  const remove = vi.spyOn(fs, "rm");
+  expect(f.children[0].pid).toBeDefined();
+  f.children[0].emit("error", new Error("fake child error"));
+  await f.done();
+  expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
+  expect(f.kill).toHaveBeenCalledWith(-f.children[0].pid!, "SIGKILL");
+  expect(existsSync(directory)).toBe(true);
+  expect(remove).not.toHaveBeenCalledWith(directory, expect.anything());
+  f.children[0].emit("close", 1);
+  await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
+  expect(remove).toHaveBeenCalledWith(directory, { recursive: true, force: true });
+});
+
+it("gives a locked Claude tool-chain follow-up fresh scratch and cleans both children on close", async () => {
+  const f = await lockedClaudeFixture();
+  const path = join(root, "fixture.txt");
+  await fs.writeFile(path, "Fixture result");
+  f.agent.tools.custom = [{ id: "read", name: "read", description: "Read fixture", type: "file", path }];
+  await f.runner.send(null, { agentId: f.agent.id, text: "Read the fixture" }, f.emit, { tools: true });
+  await f.spawned();
+  const first = scratchFromArgs(f.start.mock.calls[0][1]);
+  f.result('```loom-tool\n{"tool":"read"}\n```');
+  await f.spawned(2);
+  const second = scratchFromArgs(f.start.mock.calls[1][1]);
+  expect(second).not.toBe(first);
+  expect(existsSync(first)).toBe(true);
+  expect(existsSync(second)).toBe(true);
+  expect(f.start.mock.calls[1][1]).toContain("claude-thread");
+  expect((f.children[1].stdin as PassThrough).read().toString()).toContain("Fixture result");
+  f.children[0].emit("close", 0);
+  await vi.waitFor(() => expect(existsSync(first)).toBe(false));
+  expect(existsSync(second)).toBe(true);
+  f.result(); await f.done();
+  expect(existsSync(second)).toBe(true);
+  f.children[1].emit("close", 0);
+  await vi.waitFor(() => expect(existsSync(second)).toBe(false));
+  expect(f.events.at(-1)).toMatchObject({ type: "done" });
 });
 
 it.each(["throw", "error event"] as const)("cleans locked Claude scratch when spawn fails with %s", async (failure) => {

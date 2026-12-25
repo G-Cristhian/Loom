@@ -85,7 +85,7 @@ let originalSignals: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-desktop-"));
   vi.spyOn(embedModule, "createWorkerEmbedder").mockReturnValue(fakeEmbedder());
-  vi.spyOn(imageFiles, "sweepImageDirectories").mockResolvedValue();
+  vi.spyOn(imageFiles, "sweepSessionTempDirectories").mockResolvedValue();
   vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
   vi.spyOn(claudeModule, "createClaudeCli").mockReturnValue(claudeFixture().cli);
   vi.spyOn(codexModule, "createCodexCli").mockReturnValue(codexFixture().cli);
@@ -524,11 +524,11 @@ it.each(["quit", "window"])("stops sharing on %s and waits for shutdown before q
   if (kind === "quit") await vi.waitFor(() => expect(f.app.quit).toHaveBeenCalledOnce());
 });
 
-it("starts the image sweep without waiting for cleanup", async () => {
+it("starts the session temp sweep without waiting for cleanup", async () => {
   let finish!: () => void;
-  vi.mocked(imageFiles.sweepImageDirectories).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  vi.mocked(imageFiles.sweepSessionTempDirectories).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
   const f = fixture(); await runDesktop(f.electron);
-  expect(imageFiles.sweepImageDirectories).toHaveBeenCalledOnce();
+  expect(imageFiles.sweepSessionTempDirectories).toHaveBeenCalledOnce();
   expect(f.Window.instances[0].show).toHaveBeenCalledOnce();
   expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
   finish();

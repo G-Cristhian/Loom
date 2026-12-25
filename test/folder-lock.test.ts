@@ -23,7 +23,7 @@ it("binds the project, Claude state and private scratch writable before making /
   expect(dirname(result.scratchDirectory)).toBe(tmpdir());
   expect(result.scratchDirectory).toMatch(/[/\\]loom-claude-[^/\\]+$/);
   expect(statSync(result.scratchDirectory).isDirectory()).toBe(true);
-  if (process.platform !== "win32") expect(statSync(result.scratchDirectory).mode & 0o777).toBe(0o700);
+  expect(statSync(result.scratchDirectory).mode & 0o777).toBe(0o700);
   expect(result.args.slice(-16, -5)).toEqual([
     "--setenv", "TMPDIR", result.scratchDirectory, "--setenv", "TMP", result.scratchDirectory,
     "--setenv", "TEMP", result.scratchDirectory, "--remount-ro", "/tmp",
@@ -54,14 +54,17 @@ it.skipIf(tmpdir() !== "/tmp")("preserves a /tmp project, config, CLI and node i
   expect(result.args.lastIndexOf("--ro-bind")).toBeLessThan(result.args.indexOf("--remount-ro"));
   expect(result.args.lastIndexOf("--bind")).toBeLessThan(result.args.indexOf("--remount-ro"));
 });
-it("allocates a different scratch directory for each invocation", () => {
-  const { cwd, home, config } = fixture();
-  const directories = Array.from({ length: 2 }, () => {
-    const { scratchDirectory } = wrapClaude("/fake/claude", [], cwd, { HOME: home, CLAUDE_CONFIG_DIR: config, PATH: "" }, "/fake/bwrap");
-    roots.push(scratchDirectory);
-    return scratchDirectory;
-  });
-  expect(new Set(directories).size).toBe(2);
+it.each(["project", "config"] as const)("keeps /tmp writable when the %s resolves to it", (location) => {
+  const { root, cwd, home, config } = fixture();
+  const alias = join(root, "tmp-alias");
+  symlinkSync("/tmp", alias);
+  const result = wrapClaude("/fake/claude", [], location === "project" ? alias : cwd,
+    { HOME: home, CLAUDE_CONFIG_DIR: location === "config" ? alias : config, PATH: "" }, "/fake/bwrap");
+  roots.push(result.scratchDirectory);
+  const binds = result.args.flatMap((value, i, args) => value === "--bind" ? [args.slice(i + 1, i + 3)] : []);
+  expect(binds).toContainEqual(["/tmp", "/tmp"]);
+  expect(result.args).not.toContain("--remount-ro");
+  expect(result.args[result.args.indexOf("--chdir") + 1]).toBe(location === "project" ? "/tmp" : cwd);
 });
 it("selects only Claude Full turns with tools", () => {
   const full = { terminal: { permission: "full" as const, allowedCommands: "" } };

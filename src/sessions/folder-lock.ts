@@ -68,13 +68,14 @@ export function wrapClaude(command: string, args: string[], cwd: string, env: No
       }
     }
   }
-  const directory = realpathSync(cwd);
+  const directory = writable[0];
   // Allocate last so a failed mount setup cannot leave scratch behind. The runner
   // owns its lifetime once returned, including when spawning fails.
   const scratchDirectory = mkdtempSync(join(tmpdir(), "loom-claude-"));
   mountArgs.push("--bind", scratchDirectory, scratchDirectory);
   for (const name of ["TMPDIR", "TMP", "TEMP"]) mountArgs.push("--setenv", name, scratchDirectory);
   // All mount points under /tmp must exist before making its root read-only.
-  mountArgs.push("--remount-ro", "/tmp");
+  // A writable bind of /tmp itself must keep the host directory writable.
+  if (!writable.includes("/tmp")) mountArgs.push("--remount-ro", "/tmp");
   return { command: bwrap, args: [...mountArgs, "--chdir", directory, "--", command, ...args], scratchDirectory };
 }
