@@ -20,7 +20,7 @@ import { registerProjectHandlers } from "../src/project-ipc.js";
 import { registerEditorHandlers } from "../src/project-editor-ipc.js";
 import { ProjectEditorStore } from "../src/project-editor.js";
 import { registerScheduleHandlers } from "../src/schedule-ipc.js";
-import { registerTeamHandlers } from "../src/team-ipc.js";
+import { registerTeamHandlers, registerTeamRunHandler } from "../src/team-ipc.js";
 import { registerCodexHandlers } from "../src/codex-ipc.js";
 import type { GeminiKey } from "../src/gemini-key.js";
 import { registerGeminiHandlers } from "../src/gemini-ipc.js";
@@ -110,6 +110,7 @@ export function ipcFixture({ knowledge, store, transfer, projects, templates, te
     status: async () => ({ running: false }),
   }, undefined, { window, dialog });
   if (teams) registerTeamHandlers(ipcMain, contents as unknown as WebContents, teams);
+  if (teams && store && sessionRunner) registerTeamRunHandler(ipcMain, contents as unknown as WebContents, teams, store, sessionRunner, (channel, payload) => contents.send(channel, payload));
   if (sessions && sessionRunner) registerSessionHandlers(ipcMain, contents as unknown as WebContents, sessions, sessionRunner);
   const external = { openPath: vi.fn(async (_path: string) => ""), openExternal: vi.fn(async (_url: string) => {}) };
   if (links) registerLinksHandlers(ipcMain, contents as unknown as WebContents, external);

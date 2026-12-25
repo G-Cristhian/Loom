@@ -265,6 +265,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     onRunsChanged: vi.fn((callback: (id: string) => void) => { runListeners.add(callback); return () => { runListeners.delete(callback); }; }),
   } satisfies ScheduleBridge;
   const teams = {
+    start: vi.fn((id: string, text: string, projectId?: string) => invoke<SessionSendResult>("teams:start", id, text, projectId)),
     list: vi.fn(() => invoke<SavedTeam[]>("teams:list")),
     create: vi.fn((input: TeamInput) => invoke<SavedTeam>("teams:create", input)),
     update: vi.fn((id: string, input: TeamInput) => invoke<SavedTeam>("teams:update", id, input)),

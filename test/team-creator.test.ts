@@ -201,7 +201,7 @@ it("saves each member role, returns home and shows one sidebar item with a type 
   await user.click(screen.getByRole("button", { name: S.teams.save }));
   await waitFor(() => expect(location.hash).toBe("#/"));
   expect(bridge.teams.create).toHaveBeenCalledExactlyOnceWith({
-    name: "Builders", type: "code", description: "Build together\nReview changes",
+    name: "Builders", type: "code", description: "Build together\nReview changes", leadAgentId: "ada",
     members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }, { agentSlug: "grace", roleLabel: "Code Reviewer" }],
   });
   const sidebar = within(screen.getByRole("complementary")).getByRole("region", { name: S.nav.teams });

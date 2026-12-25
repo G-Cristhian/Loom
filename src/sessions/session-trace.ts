@@ -7,7 +7,7 @@ export type TraceStep =
   | (Timed & { kind: "judge"; passed: boolean; reason: string })
   | (Timed & { kind: "model" })
   | (Timed & { kind: "notice"; text: string })
-  | (Timed & { kind: "helper"; name: string; task: string; status: "running" | "ok" | "failed" | "refused" | "held"; childSessionId?: string; estimatedCost?: number })
+  | (Timed & { kind: "helper"; name: string; task: string; status: "running" | "ok" | "failed" | "refused" | "held" | "stopped"; childSessionId?: string; estimatedCost?: number })
   | (Timed & { kind: "tool"; name: string; input: string; output: string })
   | (Timed & { kind: "knowledge"; query: string; passages: { source: string; snippet: string }[]; status: "returned" | "skipped" | "timedOut"; alreadyInConversation?: number });
 export interface SessionTrace { version: 1; sessionId: string; startedAt: string; end: TraceEnd; steps: TraceStep[]; truncated?: boolean }
@@ -51,7 +51,7 @@ export function normalizeTrace(value: unknown): SessionTrace {
     if (!count(step.tokensIn)) fail();
     if (!count(step.tokensOut)) fail();
     if (step.kind === "helper") {
-      if (typeof step.name !== "string" || typeof step.task !== "string" || !["running", "ok", "failed", "refused", "held"].includes(step.status)) fail();
+      if (typeof step.name !== "string" || typeof step.task !== "string" || !["running", "ok", "failed", "refused", "held", "stopped"].includes(step.status)) fail();
       if (step.childSessionId !== undefined && typeof step.childSessionId !== "string") fail();
       if (step.estimatedCost !== undefined && (typeof step.estimatedCost !== "number" || !Number.isFinite(step.estimatedCost) || step.estimatedCost < 0)) fail();
     } else if (step.kind === "tool") {

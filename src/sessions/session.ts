@@ -76,7 +76,7 @@ export function normalizeMessage(input: unknown): SessionMessage {
     if (raw.failed !== undefined || typeof raw.text !== "string" || new TextEncoder().encode(raw.text).length > MAX_TOOL_OUTPUT
       || typeof tool.name !== "string" || tool.name.length > MAX_REPLY_TEXT
       || (tool.type !== "http" && tool.type !== "script" && tool.type !== "file")
-      || (tool.status !== "ok" && tool.status !== "failed" && tool.status !== "timeout" && tool.status !== "refused")
+      || (tool.status !== "ok" && tool.status !== "failed" && tool.status !== "timeout" && tool.status !== "refused" && tool.status !== "running" && tool.status !== "stopped")
       || (tool.input !== undefined && (typeof tool.input !== "string" || tool.input.length > MAX_TOOL_INPUT))
       || (tool.detail !== undefined && (typeof tool.detail !== "string" || tool.detail.length > MAX_NOTICE_TEXT))
       || typeof tool.durationMs !== "number" || !Number.isFinite(tool.durationMs) || tool.durationMs < 0) throw new StorageError("invalid");

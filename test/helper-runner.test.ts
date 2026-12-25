@@ -136,3 +136,49 @@ it("stopping the lead aborts a running helper and records the stopped trace", as
   expect((await f.sessions.trace(id))?.end).toEqual({ reason: "cancelled" });
   expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "notice", text: S.sessions.stopped });
 });
+
+it("offers team members only for this run, lists their roles, and keeps the saved agent unchanged", async () => {
+  const f = await fixture();
+  const before = structuredClone(f.agents[0].helpers);
+  const result = await f.runner.send(null, { agentId: "lead", text: "Team task" }, (event) => f.events.push(event), { tools: true, teamAgentIds: ["one", "two"] });
+  if (!("sessionId" in result)) throw Error();
+  await f.wait(1);
+  const command = JSON.stringify(f.spawned.start.mock.calls[0]);
+  expect(command).toContain("one: one — one description"); expect(command).toContain("two: two — two description");
+  expect((f.spawned.children[0].stdin as import("node:stream").PassThrough).read()?.toString()).toContain(S.teams.teamPrompt);
+  f.finish(0, ask("two", "Do your part")); await f.wait(2);
+  expect(f.events).toContainEqual(expect.objectContaining({ type: "message", message: expect.objectContaining({ tool: expect.objectContaining({ status: "running", helper: { name: "two" } }) }) }));
+  f.finish(1, "Part done"); await f.wait(3); f.finish(2, "Combined"); await f.done();
+  expect(f.agents[0].helpers).toEqual(before);
+  expect((await f.sessions.get(result.sessionId)).messages).toContainEqual(expect.objectContaining({ text: "Part done", tool: expect.objectContaining({ helper: expect.objectContaining({ name: "two" }) }) }));
+});
+
+it("marks a helper stopped by the user and keeps genuine failures distinct", async () => {
+  const f = await fixture(); const id = await f.send(); await f.wait(1); f.finish(0, ask("one")); await f.wait(2);
+  f.runner.stop(id); await f.done(); await vi.waitFor(() => expect(f.runner.busy()).toBe(false));
+  const row = (await f.sessions.get(id)).messages.find((m) => m.role === "tool");
+  expect(row).toMatchObject({ text: S.sessions.stopped, tool: { status: "stopped" } });
+  expect((await f.sessions.trace(id))?.steps).toContainEqual(expect.objectContaining({ kind: "helper", status: "stopped" }));
+  const other = await fixture(); const otherId = await other.send(); await other.wait(1); other.finish(0, ask("one")); await other.wait(2);
+  other.spawned.children[1].emit("error", new Error("failed")); await other.wait(3); other.finish(2, "Done"); await other.done();
+  expect((await other.sessions.get(otherId)).messages.find((m) => m.role === "tool")).toMatchObject({ tool: { status: "failed" } });
+});
+
+it("keeps the saved call cap for a team run", async () => {
+  const f = await fixture(); f.agents[0].helpers!.maxCalls = 1;
+  const result = await f.runner.send(null, { agentId: "lead", text: "Team task" }, (event) => f.events.push(event), { tools: true, teamAgentIds: ["one", "two"] });
+  if (!("sessionId" in result)) throw Error();
+  await f.wait(1); f.finish(0, ask("two")); await f.wait(2); f.finish(1, "Done"); await f.wait(3); f.finish(2, ask("one")); await f.wait(4);
+  expect((await f.sessions.get(result.sessionId)).messages).toContainEqual(expect.objectContaining({ text: S.helpers.cap }));
+  f.finish(3, "Finished"); await f.done();
+});
+
+it("saves team notices in the chat when the lead runs alone", async () => {
+  const f = await fixture();
+  const notices = [S.teams.missing("Deleted teammate"), S.teams.alone];
+  const result = await f.runner.send(null, { agentId: "lead", text: "Team task" }, (event) => f.events.push(event), { tools: true, teamAgentIds: [], teamNotices: notices });
+  if (!("sessionId" in result)) throw Error();
+  await f.wait(1);
+  expect((await f.sessions.get(result.sessionId)).messages.filter((message) => message.role === "notice").map((message) => message.text)).toEqual(notices);
+  f.finish(0, "Done"); await f.done();
+});

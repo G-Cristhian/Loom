@@ -11,7 +11,8 @@ export class SessionReplies {
   get(id: string) { return this.entries.get(id)?.messages; }
   add(id: string, message: SessionMessage) {
     const entry = this.entry(id);
-    if (!entry.messages.some((row) => row.id === message.id)) entry.messages.push(message);
+    const index = entry.messages.findIndex((row) => row.id === message.id);
+    if (index < 0) entry.messages.push(message); else entry.messages[index] = message;
   }
   start(id: string) { const entry = this.entries.get(id); if (entry) entry.ended = false; }
   beginLoad(id: string) { this.entry(id).loads++; }

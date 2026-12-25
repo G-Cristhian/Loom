@@ -103,6 +103,7 @@
     "status": "schedules:status"
   },
   "teams": {
+    "start": "teams:start",
     "list": "teams:list",
     "create": "teams:create",
     "update": "teams:update",

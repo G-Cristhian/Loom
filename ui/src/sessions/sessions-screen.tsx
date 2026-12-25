@@ -26,9 +26,10 @@ import { sessionComparePath } from "../lib/hash-router";
 import { SessionTagBadges, SessionTagFilter, useSessionTagFilter } from "./session-tag-filter";
 
 function withReplies(session: Session, messages: SessionMessage[] = []): Session {
-  const ids = new Set(session.messages.map((item) => item.id));
-  const added = messages.filter((message) => !ids.has(message.id));
-  return added.length ? { ...session, messages: [...session.messages, ...added], updatedAt: added.at(-1)!.createdAt } : session;
+  if (!messages.length) return session;
+  const merged = [...session.messages];
+  for (const message of messages) { const index = merged.findIndex((item) => item.id === message.id); if (index < 0) merged.push(message); else if (merged[index].role === "tool" && merged[index].tool.status === "running" && message.role === "tool" && message.tool.status !== "running") merged[index] = message; }
+  return { ...session, messages: merged, updatedAt: messages.at(-1)!.createdAt };
 }
 function sortItems(items: SessionSummary[]) {
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));

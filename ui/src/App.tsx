@@ -294,7 +294,7 @@ export function App() {
       edit={(team) => <TeamCreator key={team.id} initial={team} agents={agents} loading={loading} loadError={loadError}
         onDirtyChange={onDirtyChange} onSave={async (input) => { addTeams([await updateTeam(team.id, input)]); }}
         onExit={() => router.leave(teamPath(team.id))} />}
-      detail={(team) => <TeamDetail team={team} agents={agents} loading={loading} loadError={loadError}
+      detail={(team) => <TeamDetail team={team} agents={agents} loading={loading} loadError={loadError} projects={projects} defaultProjectId={profile?.defaultProjectId} onOpen={router.leave}
         onDelete={() => openItemDelete(team.name, S.teams.detail, async () => {
           await deleteTeam(team.id); removeTeam(team.id);
         })} />} />;
