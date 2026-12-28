@@ -14,18 +14,27 @@ export interface GuardrailRule {
   enabled: boolean;
 }
 export interface GuardrailSummary { rules: string[]; held: boolean; incomplete?: true; blocked?: string[] }
+function validNames(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 200 && value.every((name) => typeof name === "string" && name.length <= 200);
+}
 export function normalizeGuardrailSummary(raw: unknown): GuardrailSummary {
   const check = object(raw);
   onlyKeys(check, ["rules", "held", "incomplete", "blocked"]);
-  if (check.blocked !== undefined && (!Array.isArray(check.blocked) || !check.blocked.length || check.blocked.length > 200
-    || !check.blocked.every((name) => typeof name === "string" && name.length <= 200))) throw new StorageError("invalid");
-  if (!Array.isArray(check.rules) || (!check.rules.length && (!check.blocked || check.held)) || check.rules.length > 200
-    || !check.rules.every((name) => typeof name === "string" && name.length <= 200)
+  if (check.blocked !== undefined && (!validNames(check.blocked) || !check.blocked.length)) throw new StorageError("invalid");
+  if (!validNames(check.rules) || (!check.rules.length && (!check.blocked || check.held))
     || typeof check.held !== "boolean" || (check.incomplete !== undefined && check.incomplete !== true)) throw new StorageError("invalid");
   return { rules: check.rules as string[], held: check.held, ...(check.incomplete ? { incomplete: true } : {}),
     ...(check.blocked ? { blocked: check.blocked as string[] } : {}) };
 }
 export interface GuardrailHit { ruleId: string; ruleName: string; action: GuardrailAction; excerpt: string; incomplete?: true }
+export function uniqueHits(hits: readonly GuardrailHit[], preferIncomplete = false): GuardrailHit[] {
+  const unique = new Map<string, GuardrailHit>();
+  for (const hit of hits) {
+    const key = JSON.stringify([hit.ruleId, hit.ruleName, hit.action]);
+    if (!unique.has(key) || (preferIncomplete && hit.incomplete)) unique.set(key, hit);
+  }
+  return [...unique.values()];
+}
 
 const MAX_PATTERN = 128;
 const MAX_REGEX_TEXT = 200_000;

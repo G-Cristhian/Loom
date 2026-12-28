@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,20 +10,19 @@ export async function prepareGuardrailDirectory(rules: readonly GuardrailRule[])
   try {
     await fs.chmod(directory, 0o700);
     const path = join(directory, "rules.json");
-    await fs.writeFile(path, JSON.stringify(rules.filter((rule) => rule.enabled)), { mode: 0o600, flag: "wx" });
-    return { directory, path };
+    const bytes = Buffer.from(JSON.stringify(rules.filter((rule) => rule.enabled)));
+    await fs.writeFile(path, bytes, { mode: 0o600, flag: "wx" });
+    return { directory, path, hash: createHash("sha256").update(bytes).digest("hex") };
   } catch (error) {
     await fs.rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     throw error;
   }
 }
 
-export function guardrailHookCommand(rulesFile: string, binary = process.execPath,
+export function guardrailHookCommand(rulesFile: string, hash: string, binary = process.execPath,
   entry = fileURLToPath(new URL("../guardrail-hook.js", import.meta.url))) {
   const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
   // Include the runtime's adjacent resources and the app's package.json/modules.
-  // Electron can read an ASAR entry in Node mode; mount the archive, not its virtual directories.
-  const archive = entry.match(/^(.*\.asar)[\\/]/)?.[1];
-  return { command: `ELECTRON_RUN_AS_NODE=1 ${quote(binary)} ${quote(entry)} ${quote(rulesFile)}`,
-    readable: [dirname(binary), archive ?? dirname(dirname(entry)), dirname(rulesFile)] };
+  return { command: `ELECTRON_RUN_AS_NODE=1 ${quote(binary)} ${quote(entry)} ${quote(rulesFile)} ${quote(hash)} || { printf '%s\\n' 'Guardrail check failed' >&2; exit 2; }`,
+    readable: [dirname(binary), dirname(dirname(entry)), dirname(rulesFile)] };
 }

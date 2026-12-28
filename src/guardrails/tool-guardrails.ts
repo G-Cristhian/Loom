@@ -1,4 +1,4 @@
-import { checkOutput, validGuardrailRule, type GuardrailHit, type GuardrailRule } from "./guardrails.js";
+import { checkOutput, uniqueHits, validGuardrailRule, type GuardrailHit, type GuardrailRule } from "./guardrails.js";
 import { S } from "../strings.js";
 
 /** Check both the JSON representation and decoded strings, including nested arguments. */
@@ -9,12 +9,7 @@ export function checkToolInput(input: unknown, rules: readonly GuardrailRule[], 
     else if (value && typeof value === "object") Object.values(value).forEach(strings);
   }
   strings(input);
-  const hits = new Map<string, GuardrailHit>();
-  for (const text of texts) for (const hit of checkOutput(text, rules)) {
-    const key = JSON.stringify([hit.ruleId, hit.ruleName, hit.action]);
-    if (!hits.has(key) || hit.incomplete) hits.set(key, hit);
-  }
-  return [...hits.values()];
+  return uniqueHits(texts.flatMap((text) => checkOutput(text, rules)), true);
 }
 
 export function blockedToolReason(hits: readonly GuardrailHit[]): string {
@@ -29,7 +24,7 @@ export function denyTool(reason: string = S.guardrails.toolCheckFailed): string 
 /** Pure hook decision. Invalid input always produces a denial without private details. */
 export function guardrailHookOutput(stdin: string, rules: unknown): string {
   try {
-    if (!Array.isArray(rules) || rules.length > 200 || !rules.every(validGuardrailRule)) return denyTool();
+    if (!Array.isArray(rules) || !rules.length || rules.length > 200 || !rules.every(validGuardrailRule)) return denyTool();
     const event: unknown = JSON.parse(stdin);
     if (!event || typeof event !== "object" || Array.isArray(event) || !("tool_input" in event)
       || !event.tool_input || typeof event.tool_input !== "object" || Array.isArray(event.tool_input)) return denyTool();

@@ -19,6 +19,7 @@ export interface TurnConfig {
   prompt: string; model: string; cwd: string; cliSessionId?: string;
   images?: SessionImageInput[]; imageDirectory?: string; imagePaths?: string[];
   noTools?: boolean; terminal?: Agent["tools"]["terminal"];
+  guardrailHook?: string;
 }
 export type CliResolution = { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
 export interface SessionAdapter {

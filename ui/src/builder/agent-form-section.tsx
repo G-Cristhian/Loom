@@ -16,7 +16,6 @@ import type { AgentForm } from "./use-agent-form";
 import { ClaudeConnection } from "./claude-connection";
 import { CodexConnection } from "./codex-connection";
 import { GeminiConnection } from "./gemini-connection";
-import { request } from "../lib/bridge-request";
 
 const connections: Record<CliBackendId, ComponentType> = {
   claude: ClaudeConnection,
@@ -31,15 +30,6 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
   const { draft, setDraft, hasApiKey, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
     nameError, directoryError, attachInput, patch, changeHarness, changeRaw } = form;
   const [codexModels, setCodexModels] = useState<CodexModels | null>(null);
-  const [globalGuardrails, setGlobalGuardrails] = useState(false);
-  useEffect(() => {
-    if (id !== "guardrails") return;
-    let active = true;
-    void request(() => window.loom.settings.get()).then((settings) => {
-      if (active) setGlobalGuardrails(!!settings.guardrails?.length);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [id]);
   useEffect(() => {
     if (id !== "backend" || draft.backend.id !== "codex") return;
     let active = true;
@@ -121,7 +111,7 @@ export function AgentFormSection({ id, form }: { id: EditSection; form: AgentFor
         onChange={(event) => form.setHelperMaxCalls(event.target.valueAsNumber)} /></Field>
     </>;
     case "guardrails": return <>
-      {(globalGuardrails || !!draft.guardrails?.length) && (draft.backend.id === "codex" || draft.backend.id === "gemini") && <Hint>{S.guardrails.backendHints[draft.backend.id]}</Hint>}
+      {(draft.backend.id === "codex" || draft.backend.id === "gemini") && <Hint>{S.guardrails.backendHint(backend.label)}</Hint>}
       <RuleEditor rules={draft.guardrails ?? []} onChange={(guardrails) => setDraft((current) => ({ ...current, guardrails }))} />
     </>;
     case "tools": return <ToolsEditor isClaude={draft.backend.id === "claude"} isCodex={draft.backend.id === "codex"} tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />;

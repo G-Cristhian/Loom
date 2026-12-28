@@ -117,7 +117,7 @@ function rulesFromArgs(args: string[]) {
   const command = hook.hooks[0].command as string;
   expect(command).toContain("ELECTRON_RUN_AS_NODE=1");
   expect(command).toContain("guardrail-hook.js");
-  const path = command.match(/'([^']+[/\\]rules\.json)'$/)![1];
+  const path = command.match(/'([^']+[/\\]rules\.json)' '[a-f0-9]{64}' \|\|/)![1];
   scratchDirectories.push(dirname(path));
   return path;
 }
@@ -216,22 +216,91 @@ it("cleans rules if Stop arrives during rules preparation", async () => {
   expect(f.start).not.toHaveBeenCalled();
 });
 it.each(["flag", "hold"] as const)("records a native %s match as blocked without holding the reply", async (action) => {
-  const f = await fixture(); f.agent.guardrails = [{ ...blockingRule, action }];
+  const f = await fixture("claude", "linux", undefined, 1); f.agent.guardrails = [{ ...blockingRule, action }];
   const { sessionId } = await f.send(); await f.spawned();
   const event = { type: "assistant", message: { content: [{ type: "tool_use", id: "blocked", name: "Bash", input: { command: "echo sensitive" } }] } };
   f.line(event); f.line(event);
-  f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "blocked", content: "sensitive denial text" }] } });
+  await vi.waitFor(async () => expect((await f.sessions.trace(sessionId))?.steps.some((step) => step.kind === "tool")).toBe(true));
+  const pending = (await f.sessions.trace(sessionId))!;
+  expect(pending.steps.filter((step) => step.kind === "guardrail")).toEqual([]);
+  expect(JSON.stringify(pending)).not.toContain("sensitive");
+  expect(JSON.stringify(f.events)).not.toContain('"blocked"');
+  const denial = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "blocked",
+    content: action === "hold" ? [{ type: "text", text: S.guardrails.blocked(blockingRule.name) }] : `PreToolUse hook: ${S.guardrails.blocked(blockingRule.name)}` }] } };
+  f.line(denial); f.line(denial);
   f.result("Safe reply"); await f.done();
   expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ text: "Safe reply", guardrail: { rules: [], held: false, blocked: [blockingRule.name] } });
   expect((await f.sessions.trace(sessionId))?.steps.filter((step) => step.kind === "guardrail"))
     .toEqual([expect.objectContaining({ outcome: "blocked", action, rules: [blockingRule.name] })]);
+  expect((await f.sessions.trace(sessionId))?.steps.find((step) => step.kind === "tool"))
+    .toMatchObject({ input: S.guardrails.redacted });
+  expect(JSON.stringify(await f.sessions.trace(sessionId))).not.toContain("sensitive");
 });
 it("still holds a reply that matches after a native call was blocked", async () => {
   const f = await fixture(); f.agent.guardrails = [blockingRule];
   await f.send(); await f.spawned();
   f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: "blocked", name: "Write", input: { content: "sensitive" } }] } });
+  f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "blocked", content: S.guardrails.blocked(blockingRule.name) }] } });
   f.result("sensitive reply"); await f.done();
   expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: { rules: [blockingRule.name], held: true, blocked: [blockingRule.name] } } });
+});
+it.each(["flag", "hold"].flatMap((action) => ["failed open", "missing end"].map((ending) => ({ action: action as "flag" | "hold", ending }))))
+("treats a $action match as normal when the hook has $ending", async ({ action, ending }) => {
+  const f = await fixture();
+  f.agent.guardrails = [{ ...blockingRule, action }, { ...blockingRule, id: "output", name: "Output rule", pattern: "leaked", action: "flag" }];
+  const { sessionId } = await f.send(); await f.spawned();
+  const input = { command: "echo sensitive" };
+  f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: "pending", name: "Bash", input }] } });
+  if (ending === "failed open") f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "pending", content: "leaked output" }] } });
+  f.result("Safe reply"); await f.done();
+  const guardrail = { held: action === "hold", rules: [blockingRule.name, ...(ending === "failed open" ? ["Output rule"] : [])] };
+  expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ guardrail });
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail } });
+  const trace = (await f.sessions.trace(sessionId))!;
+  expect(trace.steps.filter((step) => step.kind === "guardrail").map((step) => step.outcome))
+    .toEqual([action === "hold" ? "held" : "flagged", ...(ending === "failed open" ? ["flagged"] : [])]);
+  expect(trace.steps.find((step) => step.kind === "tool")).toMatchObject({ input: JSON.stringify(input) });
+  expect(JSON.stringify(f.events)).not.toContain('"blocked"');
+});
+it("confirms each hooked tool separately when results arrive out of order", async () => {
+  const f = await fixture(); f.agent.guardrails = [blockingRule];
+  const { sessionId } = await f.send(); await f.spawned();
+  for (const id of ["denied", "ran"]) f.line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: id, input: { command: "sensitive" } }] } });
+  for (const [id, output] of [["ran", "Executed"], ["denied", S.guardrails.blocked(blockingRule.name)]]) {
+    f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: output }] } });
+  }
+  f.result("Safe reply"); await f.done();
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: { held: true, rules: [blockingRule.name], blocked: [blockingRule.name] } } });
+  expect((await f.sessions.trace(sessionId))?.steps.filter((step) => step.kind === "tool").map((step) => step.input))
+    .toEqual([S.guardrails.redacted, JSON.stringify({ command: "sensitive" })]);
+});
+it.each(["native", "custom"] as const)("reports a %s block only on the first saved agent message", async (kind) => {
+  const f = await fixture(); f.agent.guardrails = [blockingRule];
+  f.agent.tools.custom = [{ id: "read", name: "read", description: "Read fixture", type: "file", path: join(root, "fixture") }];
+  f.execute.mockResolvedValue({ status: "ok", output: "Safe result", durationMs: 0 });
+  const sent = await f.runner.send(null, { agentId: f.agent.id, text: "Hello" }, f.emit, { tools: true });
+  if (!("sessionId" in sent)) throw new Error("No session");
+  await f.spawned();
+  const call = (input: string) => "```loom-tool\n" + JSON.stringify({ tool: "read", input }) + "\n```";
+  if (kind === "native") {
+    f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: "denied", name: "Bash", input: { command: "sensitive" } }] } });
+    f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "denied", content: S.guardrails.blocked(blockingRule.name) }] } });
+  } else {
+    f.result(call("sensitive")); await f.spawned(2);
+  }
+  f.result("Safe intermediate reply\n" + call("safe-input")); await f.spawned(kind === "native" ? 2 : 3);
+  f.result("Safe final reply"); await f.done();
+  const messages = (await f.sessions.get(sent.sessionId)).messages;
+  const replies = messages.filter((message) => message.role === "agent");
+  expect(replies).toHaveLength(2);
+  expect(replies[0]).toMatchObject({ guardrail: { blocked: [blockingRule.name], held: false, rules: [] } });
+  expect(replies[1]).not.toHaveProperty("guardrail");
+  const emitted = f.events.flatMap((event) => event.type === "message" || event.type === "done" ? [event.message] : []);
+  expect(emitted.filter((message) => message.role === "agent" && message.guardrail?.blocked)).toHaveLength(1);
+  expect(messages.find((message) => message.role === "tool" && message.tool.status === "ok"))
+    .toMatchObject({ tool: { input: "safe-input" } });
+  expect((await f.sessions.trace(sent.sessionId))?.steps.filter((step) => step.kind === "tool").at(-1))
+    .toMatchObject({ input: "safe-input" });
 });
 it.each(["flag", "hold"] as const)("retains Codex native tool %s behavior", async (action) => {
   const f = await fixture("codex"); f.agent.guardrails = [{ ...blockingRule, action }];
@@ -260,7 +329,8 @@ it.each(["claude", "codex", "gemini"] as const)("blocks custom and helper calls 
   expect((f.children[1].stdin as PassThrough).read().toString()).toContain("Blocked by: Private data");
   const rows = (await f.sessions.get(sent.sessionId)).messages.filter((message) => message.role === "tool");
   expect(rows).toHaveLength(2);
-  for (const row of rows) expect(row).toMatchObject({ text: "Blocked by: Private data", tool: { status: "refused" } });
+  for (const row of rows) expect(row).toMatchObject({ text: "Blocked by: Private data", tool: { status: "refused", input: S.guardrails.redacted } });
+  expect(JSON.stringify(rows)).not.toContain("sensitive");
   const second = backend === "claude" ? dirname(rulesFromArgs(f.start.mock.calls[1][1])) : undefined;
   if (first && second) {
     expect(second).not.toBe(first);
@@ -269,6 +339,9 @@ it.each(["claude", "codex", "gemini"] as const)("blocks custom and helper calls 
     expect(existsSync(second)).toBe(true);
   }
   knowledgeReply(f, "Safe final reply"); await f.done();
+  const toolSteps = (await f.sessions.trace(sent.sessionId))?.steps.filter((step) => step.kind === "tool");
+  expect(toolSteps).toHaveLength(2);
+  expect(toolSteps?.every((step) => step.input === S.guardrails.redacted)).toBe(true);
   expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: { held: false, rules: [], blocked: [blockingRule.name] } } });
   const steps = (await f.sessions.trace(sent.sessionId))?.steps.filter((step) => step.kind === "guardrail");
   expect(steps).toHaveLength(2); expect(steps?.every((step) => step.outcome === "blocked")).toBe(true);
@@ -1974,8 +2047,7 @@ it.each(["Write", "Edit", "Bash"].flatMap((name) => ["input", "output"].map((sou
   f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name, input: { content: `${source === "input" ? "sensitive " : ""}password=privatevalue {"password":"nestedsecret"}` } }] } });
   f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: `${source === "output" ? "sensitive " : ""}Bearer outputsecret` }] } });
   f.result("Done"); await f.done();
-  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: source === "input"
-    ? { held: false, rules: [], blocked: ["Private phrase"] } : { held: true, rules: ["Private phrase"] } } });
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: { held: true, rules: ["Private phrase"] } } });
   const trace = JSON.stringify(await f.sessions.trace(sessionId));
   expect(trace).not.toContain("privatevalue"); expect(trace).not.toContain("nestedsecret"); expect(trace).not.toContain("outputsecret");
   expect(trace).toContain("[redacted]");

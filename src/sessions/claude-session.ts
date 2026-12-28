@@ -2,19 +2,6 @@ import { permissions } from "./permissions.js";
 import type { ClaudeCli } from "../claude-cli.js";
 import { usageEvents, type RunnerEvent, type SessionAdapter } from "./session-adapter.js";
 import { singleUsageModel, validTokenCount } from "./session-usage.js";
-import { mergeClaudeSettings } from "./folder-lock.js";
-
-export function claudeGuardrailArgs(args: string[], cwd: string, command: string): string[] {
-  // Safe mode disables even explicitly supplied hooks. Restricted mode still
-  // excludes external settings; disabling slash commands also excludes skills.
-  return mergeClaudeSettings(args.filter((arg) => arg !== "--safe-mode").concat("--disable-slash-commands"), cwd, (settings) => {
-    const hooks = settings.hooks as Record<string, unknown> | undefined;
-    return { ...settings, hooks: { ...hooks, PreToolUse: [
-      ...(Array.isArray(hooks?.PreToolUse) ? hooks.PreToolUse : []),
-      { matcher: "*", hooks: [{ type: "command", command, timeout: 10 }] },
-    ] } };
-  });
-}
 
 export function claudeSession(cli: Pick<ClaudeCli, "status" | "resolve">): SessionAdapter {
   return {
@@ -23,9 +10,14 @@ export function claudeSession(cli: Pick<ClaudeCli, "status" | "resolve">): Sessi
       return { installed: status.installed, ready: status.signedIn || status.tokenSaved };
     },
     resolve: () => cli.resolve(),
-    args: ({ prompt, model, cliSessionId, ...config }) => ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-      "--include-partial-messages", "--system-prompt", prompt, "--model", model, "--restricted", "--safe-mode", "--strict-mcp-config", ...permissions(config).claude,
-      ...(cliSessionId ? ["--resume", cliSessionId] : [])],
+    args: ({ prompt, model, cliSessionId, guardrailHook, ...config }) => ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+      "--include-partial-messages", "--system-prompt", prompt, "--model", model, "--restricted",
+      // Safe mode disables explicit hooks too. Restricted mode still excludes external settings.
+      ...(guardrailHook ? ["--disable-slash-commands"] : ["--safe-mode"]), "--strict-mcp-config", ...permissions(config).claude,
+      ...(cliSessionId ? ["--resume", cliSessionId] : []),
+      ...(guardrailHook ? ["--settings", JSON.stringify({ hooks: { PreToolUse: [
+        { matcher: "*", hooks: [{ type: "command", command: guardrailHook, timeout: 10 }] },
+      ] } })] : [])],
     input: (text, { images }) => JSON.stringify({ type: "user", message: { role: "user", content: images?.length
       ? [...images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.type, data: image.data } })), { type: "text", text }]
       : text } }) + "\n",

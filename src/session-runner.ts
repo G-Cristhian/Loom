@@ -1,4 +1,4 @@
-import { checkOutput, effectiveRules, type GuardrailRule, type GuardrailHit } from "./guardrails/guardrails.js";
+import { checkOutput, effectiveRules, uniqueHits, type GuardrailRule, type GuardrailHit } from "./guardrails/guardrails.js";
 import { checkToolInput, blockedToolReason } from "./guardrails/tool-guardrails.js";
 import { prepareGuardrailDirectory, guardrailHookCommand } from "./guardrails/guardrail-files.js";
 import { spawn, execFileSync, type ChildProcess, type SpawnOptions } from "node:child_process";
@@ -30,7 +30,7 @@ import { projectContext } from "./projects/context.js";
 import { StorageError } from "./storage-result.js";
 import { fieldText } from "./text-validation.js";
 import { folderLock, fullClaude, wrapClaude, macClaudeArgs, FOLDER_LOCK_WARNING } from "./sessions/folder-lock.js";
-import { claudeSession, claudeGuardrailArgs } from "./sessions/claude-session.js";
+import { claudeSession } from "./sessions/claude-session.js";
 import { codexSession, codexFailure, developerInstructions } from "./sessions/codex-session.js";
 import { GeminiImagePathError, geminiSession } from "./sessions/gemini-session.js";
 import type { SessionAdapter, TurnConfig } from "./sessions/session-adapter.js";
@@ -69,7 +69,7 @@ interface Turn {
   guardrailFiles?: ReturnType<typeof prepareGuardrailDirectory>;
   guardrailHook?: boolean;
   blockedHits?: GuardrailHit[];
-  blockedNativeTools?: Set<string>;
+  pendingToolHits?: Map<string, { hits: GuardrailHit[]; input: string }>;
   search?: AbortController;
   knowledgeKeys?: string[];
   toolHits?: GuardrailHit[];
@@ -280,8 +280,9 @@ export function createSessionRunner(options: {
         const skipped = isHelper ? chain.helperCount >= MAX_HELPER_ATTEMPTS : chain.count >= MAX_TOOL_CALLS;
         if (skipped) chain.limit = S.sessions.trace.toolLimit;
         let input: unknown = call.input;
-        try { input = JSON.parse(call.input ?? ""); } catch { /* Check unparsed input too. */ }
-        const hits = checkToolInput(input, turn.rules ?? [], call.input);
+        let originalText: string | undefined;
+        try { input = JSON.parse(call.input ?? ""); } catch { originalText = call.input; }
+        const hits = checkToolInput(input, turn.rules ?? [], originalText);
         if (hits.length) recordBlocked(turn, hits);
         const blocked = hits.length ? blockedToolReason(hits) : undefined;
         const detail = blocked ?? (skipped ? S.tools.custom.details.skipped(calls.length - index) : isHelper ? undefined : call.invalid);
@@ -289,8 +290,9 @@ export function createSessionRunner(options: {
         // so a provider repeating refusals cannot keep the chain alive forever.
         if (isHelper) chain.helperCount++; else if (chain.count < MAX_TOOL_CALLS) chain.count++;
         const startedAt = new Date().toISOString();
-        const traceTool: Extract<TraceStep, { kind: "tool" }> = { kind: "tool", startedAt, name: traceText(call.name), input: traceText(call.input), output: "" };
-        if (!isHelper) openStep(turn, traceTool);
+        const storedInput = blocked ? S.guardrails.redacted : call.input;
+        const traceTool: Extract<TraceStep, { kind: "tool" }> = { kind: "tool", startedAt, name: traceText(call.name), input: traceText(storedInput), output: "" };
+        if (!isHelper || blocked) openStep(turn, traceTool);
         chain.controller = new AbortController();
         const rowId = randomUUID();
         if (isHelper && !detail) {
@@ -302,12 +304,12 @@ export function createSessionRunner(options: {
         const result = detail ? { status: "refused" as const, detail, output: blocked ?? "", durationMs: 0 }
           : isHelper ? await helperCall(turn, call, chain.controller.signal) : await execute(tool, call.input, chain.controller.signal, { projectPath: chain.project?.localPath });
         chain.controller = undefined;
-        if (!isHelper) closeStep(turn, traceTool, { output: traceText(result.output) });
+        if (!isHelper || blocked) closeStep(turn, traceTool, { output: traceText(result.output) });
         const message: Extract<SessionMessage, { role: "tool" }> = {
           id: rowId, role: "tool", createdAt: new Date().toISOString(), text: result.output,
           // Unknown and malformed requests have no configured type. File is the
           // inert display fallback; the refusal detail explains why nothing ran.
-          tool: { name: call.name, type: tool?.type ?? "file", ...(call.input === undefined ? {} : { input: call.input }),
+          tool: { name: call.name, type: tool?.type ?? "file", ...(storedInput === undefined ? {} : { input: storedInput }),
             status: result.status, detail: "detail" in result ? result.detail : undefined, durationMs: result.durationMs,
             ...("helper" in result ? { helper: result.helper } : {}) },
         };
@@ -354,16 +356,26 @@ export function createSessionRunner(options: {
     } catch { /* Startup retries cleanup without changing the turn outcome. */ }
   }
   function recordBlocked(turn: Turn, hits: GuardrailHit[]) {
-    turn.blockedHits = [...(turn.blockedHits ?? []), ...hits].filter((hit, index, all) =>
-      all.findIndex((item) => item.ruleId === hit.ruleId && item.ruleName === hit.ruleName && item.action === hit.action) === index);
-    for (const hit of hits) {
-      const step = openStep(turn, { kind: "guardrail", startedAt: new Date().toISOString(), rules: [traceText(hit.ruleName)], action: hit.action, outcome: "blocked" });
-      closeStep(turn, step);
-    }
+    turn.blockedHits = uniqueHits([...(turn.blockedHits ?? []), ...hits]);
+    for (const hit of hits) recordGuardrailStep(turn, hit, "blocked");
+  }
+  function recordGuardrailStep(turn: Turn, hit: GuardrailHit, outcome: Extract<TraceStep, { kind: "guardrail" }>["outcome"]) {
+    const step = openStep(turn, { kind: "guardrail", startedAt: new Date().toISOString(), rules: [traceText(hit.ruleName)], action: hit.action, outcome });
+    closeStep(turn, step);
+  }
+  function resolveToolHits(turn: Turn, id: string, blocked: boolean) {
+    const pending = turn.pendingToolHits?.get(id);
+    if (!pending) return;
+    const step = turn.nativeTools?.get(id);
+    if (step) { step.input = blocked ? S.guardrails.redacted : pending.input; saveTrace(turn); }
+    if (blocked) recordBlocked(turn, pending.hits);
+    else (turn.toolHits ??= []).push(...pending.hits);
+    turn.pendingToolHits!.delete(id);
   }
   async function finish(turn: Turn, code?: SessionErrorCode, finalText?: string) {
     if (turn.ended) return;
     turn.ended = true;
+    for (const id of turn.pendingToolHits?.keys() ?? []) resolveToolHits(turn, id, false);
     if (turn.traceStep) {
       closeStep(turn, turn.traceStep, usageFields(turn.usage));
     }
@@ -405,17 +417,15 @@ export function createSessionRunner(options: {
       calls = parsed.calls;
       const newId = !turn.userStopped && !turn.chain?.userStopped && turn.cliId !== turn.savedCliId ? turn.cliId : undefined;
       if (text.trim()) {
-        const hits = [...(turn.toolHits ?? []), ...checkOutput(text, turn.rules ?? [])].filter((hit, index, all) => all.findIndex((item) => item.ruleId === hit.ruleId && item.ruleName === hit.ruleName && item.action === hit.action) === index);
+        const hits = uniqueHits([...(turn.toolHits ?? []), ...checkOutput(text, turn.rules ?? [])]);
         const held = hits.some((hit) => hit.action === "hold");
         const blocked = [...new Set((turn.blockedHits ?? []).map((hit) => hit.ruleName))];
-        for (const hit of hits) {
-          const step = openStep(turn, { kind: "guardrail", startedAt: new Date().toISOString(), rules: [traceText(hit.ruleName)], action: hit.action, outcome: hit.action === "hold" ? "held" : "flagged" });
-          closeStep(turn, step);
-        }
+        for (const hit of hits) recordGuardrailStep(turn, hit, hit.action === "hold" ? "held" : "flagged");
         message = { id: randomUUID(), role: "agent", text, createdAt: new Date().toISOString(), ...(code && !turn.userStopped && !turn.chain?.userStopped ? { failed: true as const } : {}),
           ...(hits.length || blocked.length ? { guardrail: { rules: hits.map((hit) => hit.ruleName), held,
             ...(blocked.length ? { blocked } : {}), ...(hits.some((hit) => hit.incomplete) ? { incomplete: true as const } : {}) } } : {}) };
         const saved = await options.sessions.appendMessage(turn.id, message, newId, usage);
+        turn.blockedHits = undefined;
         if (turn.chain) turn.chain.session = saved;
         if (turn.userStopped || turn.chain?.userStopped) emit(turn, { sessionId: turn.id, type: "message", message });
       } else {
@@ -457,22 +467,24 @@ export function createSessionRunner(options: {
         if (turn.ended) break;
         if (event.type === "toolStart") {
           if (typeof event.id !== "string" || typeof event.name !== "string") continue;
-          turn.toolHits ??= [];
-          if (!turn.nativeTools?.has(event.id)) {
-            const hits = turn.guardrailHook ? checkToolInput(event.input, turn.rules ?? [])
-              : checkOutput(typeof event.input === "string" ? event.input : JSON.stringify(event.input) ?? "", turn.rules ?? []);
-            if (turn.guardrailHook && hits.length) {
-              recordBlocked(turn, hits);
-              (turn.blockedNativeTools ??= new Set()).add(event.id);
-            } else turn.toolHits.push(...hits);
-          }
           turn.nativeTools ??= new Map();
-          if (!turn.nativeTools.has(event.id)) turn.nativeTools.set(event.id, openStep(turn, { kind: "tool", startedAt: new Date().toISOString(), name: traceText(event.name), input: traceText(event.input), output: "" }));
+          if (turn.nativeTools.has(event.id)) continue;
+          const hits = checkToolInput(event.input, turn.rules ?? []);
+          const pending = turn.guardrailHook && hits.length > 0;
+          if (pending) (turn.pendingToolHits ??= new Map()).set(event.id, { hits, input: traceText(event.input) });
+          else (turn.toolHits ??= []).push(...hits);
+          // Keep matching input out of persisted traces until the hook's result is known.
+          turn.nativeTools.set(event.id, openStep(turn, { kind: "tool", startedAt: new Date().toISOString(), name: traceText(event.name), input: pending ? "" : traceText(event.input), output: "" }));
         } else if (event.type === "toolEnd") {
           if (typeof event.id !== "string") continue;
           const step = turn.nativeTools?.get(event.id);
-          if (step && !step.endedAt && !turn.blockedNativeTools?.has(event.id)) turn.toolHits?.push(...checkOutput(typeof event.output === "string" ? event.output : JSON.stringify(event.output) ?? "", turn.rules ?? []));
-          if (step && !step.endedAt) closeStep(turn, step, { output: traceText(event.output) });
+          if (step && !step.endedAt) {
+            const output = typeof event.output === "string" ? event.output : JSON.stringify(event.output) ?? "";
+            const blocked = !!turn.pendingToolHits?.has(event.id) && output.includes(S.guardrails.blocked(""));
+            resolveToolHits(turn, event.id, blocked);
+            if (!blocked) (turn.toolHits ??= []).push(...checkOutput(output, turn.rules ?? []));
+            closeStep(turn, step, { output: traceText(event.output) });
+          }
         } else if (event.type === "cliId") {
           try { turn.cliId = cliSessionId(event.id); } catch { /* Ignore invalid CLI IDs. */ }
         } else if (event.type === "delta") {
@@ -629,6 +641,16 @@ export function createSessionRunner(options: {
         }
       }
       config.terminal = agent.tools.terminal;
+      let hookReadable: string[] = [];
+      if (agent.backend.id === "claude" && !turn.grading && !config.noTools && turn.rules?.some((rule) => rule.enabled)) {
+        turn.guardrailFiles = prepareGuardrailDirectory(turn.rules);
+        const files = await turn.guardrailFiles;
+        if (turn.ended || stopped) { await cleanupGuardrails(turn); return; }
+        const hook = guardrailHookCommand(files.path, files.hash);
+        config.guardrailHook = hook.command;
+        hookReadable = hook.readable;
+        turn.guardrailHook = true;
+      }
       let args = adapter.args(config);
       let command = resolved.command;
       if (isFullClaude && !claudeBwrap) {
@@ -656,16 +678,6 @@ export function createSessionRunner(options: {
       if (turn.chain) turn.chain.knowledgeKeys = [...new Set([...(turn.chain.knowledgeKeys ?? []), ...turn.knowledgeKeys])];
       startTraceTurn(turn);
       turn.codex = agent.backend.id === "codex";
-      let hookReadable: string[] = [];
-      if (agent.backend.id === "claude" && !turn.grading && !config.noTools && turn.rules?.some((rule) => rule.enabled)) {
-        turn.guardrailFiles = prepareGuardrailDirectory(turn.rules);
-        const files = await turn.guardrailFiles;
-        if (turn.ended || stopped) { await cleanupGuardrails(turn); return; }
-        const hook = guardrailHookCommand(files.path);
-        args = claudeGuardrailArgs(args, config.cwd, hook.command);
-        hookReadable = hook.readable;
-        turn.guardrailHook = true;
-      }
       // Nothing may return or throw between scratch allocation and start().
       if (claudeBwrap) {
         ({ command, args, scratchDirectory: turn.scratchDirectory } = wrapClaude(command, args, config.cwd, resolved.env, claudeBwrap, hookReadable));

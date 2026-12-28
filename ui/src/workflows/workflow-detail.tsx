@@ -33,7 +33,7 @@ function RunSteps({ run, resources, reviewControls }: { run: WorkflowRun; resour
         <div className="button-row"><strong>{text.step(index + 1)}</strong>
           <span>{resources.agents.find((agent) => agent.id === step.agentId)?.identity.name
             ?? (resources.agentsLoading ? S.schedules.agentLoading : resources.agentsError ? S.schedules.agentUnknown : text.missingAgent(step.agentId))}</span>
-          {step.guardrail && !step.guardrail.held && <Badge>{S.guardrails.flaggedStatus}</Badge>}
+          {step.guardrail && !step.guardrail.held && <Badge>{step.guardrail.rules.length ? S.guardrails.flaggedStatus : S.sessions.trace.guardrailOutcomes.blocked}</Badge>}
           <Badge className={step.status === "failed" ? "text-destructive" : undefined}>{text.status[step.status]}</Badge>
         </div>
         {step.guardrail && <GuardrailNote guardrail={step.guardrail} />}

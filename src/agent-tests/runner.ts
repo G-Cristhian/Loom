@@ -75,9 +75,11 @@ export function createAgentTestRunner(options: {
     }
     await addUsage(response.id);
     if (response.message?.role === "agent" && response.message.guardrail) {
-      result.status = response.message.guardrail.held ? "failed" : "flagged";
-      if (response.message.guardrail.held) result.held = true;
-      result.error = response.message.guardrail.held ? S.guardrails.held(response.message.guardrail.rules.join(", ")) : S.guardrails.flagged(response.message.guardrail.rules.join(", "));
+      const guardrail = response.message.guardrail;
+      result.status = !guardrail.held && guardrail.rules.length ? "flagged" : "failed";
+      if (guardrail.held) result.held = true;
+      result.error = guardrail.held ? S.guardrails.held(guardrail.rules.join(", "))
+        : guardrail.rules.length ? S.guardrails.flagged(guardrail.rules.join(", ")) : S.guardrails.blocked(guardrail.blocked!.join(", "));
     }
     if (!response.error && response.message?.role !== "agent") result.error = S.agentTests.noAnswer;
     if (response.message?.failed && !result.error) result.error = S.common.error;
@@ -102,7 +104,7 @@ export function createAgentTestRunner(options: {
         if (trace) { trace.steps.push(...judgeSteps.slice(0, Math.max(0, 10000 - trace.steps.length))); await options.sessions.writeTrace(response.id, trace); }
       }
       for (const id of judgeIds) await options.sessions.deleteHidden(id).catch(() => {});
-      if (result.checks.length === test.checks.length && result.checks.every((check) => check.passed) && !signal.aborted) result.status = response.message.guardrail ? "flagged" : "passed";
+      if (result.checks.length === test.checks.length && result.checks.every((check) => check.passed) && !signal.aborted) result.status = response.message.guardrail?.rules.length ? "flagged" : "passed";
       else result.status = "failed";
     }
     result.durationMs = Date.now() - started;

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createFolderLock, fullClaude, wrapClaude, macClaudeArgs, FOLDER_LOCK_WARNING } from "../src/sessions/folder-lock.js";
-import { claudeGuardrailArgs } from "../src/sessions/claude-session.js";
+import { claudeSession } from "../src/sessions/claude-session.js";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -104,24 +104,33 @@ it("uses the Mac sandbox and merges existing settings and permission arguments",
   });
 });
 
-it("merges the guardrail hook with Mac sandbox settings in either order", () => {
+it("merges the args builder's guardrail hook with Mac sandbox settings once", () => {
   const { cwd } = fixture();
-  const base = ["--restricted", "--safe-mode", "--strict-mcp-config", "--settings", JSON.stringify({ model: "fixture" })];
-  for (const args of [macClaudeArgs(claudeGuardrailArgs(base, cwd, "fixture-hook"), cwd),
-    claudeGuardrailArgs(macClaudeArgs(base, cwd), cwd, "fixture-hook")]) {
+  const adapter = claudeSession({ status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve: async () => undefined });
+  const config = { cwd, prompt: "--safe-mode", model: "fixture" };
+  const base = adapter.args(config);
+  expect(adapter.args({ ...config, guardrailHook: undefined })).toEqual(base);
+  const guarded = adapter.args({ ...config, guardrailHook: "fixture-hook" });
+  // A prompt that happens to equal a flag must survive unchanged.
+  expect(guarded[guarded.indexOf("--system-prompt") + 1]).toBe("--safe-mode");
+  for (const args of [guarded, macClaudeArgs(guarded, cwd)]) {
     expect(args.filter((arg) => arg === "--settings")).toHaveLength(1);
-    expect(args).not.toContain("--safe-mode"); expect(args).toContain("--disable-slash-commands");
-    expect(JSON.parse(args[args.indexOf("--settings") + 1])).toMatchObject({ model: "fixture",
-      permissions: { blockWritesOutsideWorkingDirectories: true }, sandbox: { enabled: true, failIfUnavailable: true },
+    expect(args.filter((arg) => arg === "--safe-mode")).toHaveLength(1);
+    expect(args).toContain("--disable-slash-commands");
+    expect(JSON.parse(args[args.indexOf("--settings") + 1])).toMatchObject({
       hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "fixture-hook", timeout: 10 }] }] },
     });
   }
+  expect(JSON.parse(macClaudeArgs(guarded, cwd).at(-1)!)).toMatchObject({
+    permissions: { blockWritesOutsideWorkingDirectories: true }, sandbox: { enabled: true, failIfUnavailable: true },
+  });
 });
 it.skipIf(tmpdir() !== "/tmp")("keeps hook runtime, modules and rules readable through the bwrap wrapper", () => {
   const { root, cwd, home } = fixture();
   const runtime = join(root, "runtime"), modules = join(root, "app"), guard = join(root, "loom-guard-fixture");
   for (const directory of [runtime, modules, guard]) mkdirSync(directory);
-  const args = claudeGuardrailArgs(["--restricted", "--safe-mode", "--strict-mcp-config"], cwd, "fixture-hook");
+  const args = claudeSession({ status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve: async () => undefined })
+    .args({ cwd, prompt: "fixture", model: "fixture", guardrailHook: "fixture-hook" });
   const result = wrapClaude("/fake/claude", args, cwd, { HOME: home, PATH: "" }, "/fake/bwrap", [runtime, modules, guard]);
   roots.push(result.scratchDirectory);
   expect(result.args.slice(result.args.indexOf("--") + 2)).toEqual(args);

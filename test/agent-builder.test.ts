@@ -54,28 +54,20 @@ it("hides the Codex command field and conflicting hint while preserving the save
   expect(screen.queryByText("git npm")).toBeNull();
 });
 
-it.each(["claude", "codex", "gemini"] as const)("shows the %s guardrail limitation only with rules present", async (backend) => {
+it.each(["claude", "codex", "gemini"] as const)("shows the %s guardrail limitation regardless of rules", async (backend) => {
   const { user } = await openBuilder();
   await user.click(section("backend"));
   await user.selectOptions(select(S.backend.picker), backend);
+  const settings = vi.spyOn(window.loom.settings, "get"); settings.mockClear();
   await user.click(section("guardrails"));
   expect(screen.getByText(S.guardrails.editorHint)).toBeTruthy();
-  expect(screen.queryByText(S.guardrails.backendHints.codex)).toBeNull();
-  expect(screen.queryByText(S.guardrails.backendHints.gemini)).toBeNull();
-  await user.click(button(S.guardrails.add));
-  for (const id of ["codex", "gemini"] as const) expect(!!screen.queryByText(S.guardrails.backendHints[id])).toBe(backend === id);
-  await user.click(button(S.guardrails.delete));
-  expect(screen.queryByText(S.guardrails.backendHints.codex)).toBeNull();
-  expect(screen.queryByText(S.guardrails.backendHints.gemini)).toBeNull();
-});
-
-it("shows the backend limitation for global guardrails too", async () => {
-  await bridge.settingsStore.setGuardrails([{ id: "global", name: "Private", type: "secrets", enabled: true, action: "flag" }]);
-  const { user } = await openBuilder();
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "codex");
-  await user.click(section("guardrails"));
-  expect(await screen.findByText(S.guardrails.backendHints.codex)).toBeTruthy();
+  const check = () => {
+    for (const [id, name] of [["codex", "Codex"], ["gemini", "Gemini"]]) expect(!!screen.queryByText(S.guardrails.backendHint(name))).toBe(backend === id);
+  };
+  check();
+  await user.click(button(S.guardrails.add)); check();
+  await user.click(button(S.guardrails.delete)); check();
+  expect(settings).not.toHaveBeenCalled();
 });
 
 it("opens in the main panel and navigates all nine sections", async () => {

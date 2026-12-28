@@ -67,10 +67,7 @@ export const S = {
     add: "Add rule", name: "Rule name", type: "What to check", pattern: "Text or pattern", action: "Action", enabled: "Enabled", delete: "Delete rule",
     types: { phrase: "Blocked phrase", regex: "Pattern (advanced)", secrets: "Secrets and API keys", contact: "Emails and phone numbers" },
     actions: { flag: "Flag", hold: "Hold" }, flagHint: "Flag: deliver the reply, but show a warning", holdHint: "Hold: keep the reply for you to review first",
-    backendHints: {
-      codex: "Codex runs its own commands, so rules can't stop them. Custom tools and helpers are still blocked.",
-      gemini: "Gemini runs its own commands, so rules can't stop them. Custom tools and helpers are still blocked.",
-    },
+    backendHint: (name: string) => `${name} runs its own commands, so rules can't stop them. Custom tools and helpers are still blocked.`,
     blocked: (rules: string) => `Blocked by: ${rules}`,
     toolIncomplete: "The tool call couldn't be fully checked.", toolCheckFailed: "The tool call couldn't be checked.",
     nameRequired: "Enter a rule name.", phraseRequired: "Enter a blocked phrase.", save: "Save rules", saved: "Rules saved.", saveError: "Rules could not be saved.",
