@@ -56,6 +56,21 @@ it.each([false, true])("shows the rule and %s held reply correctly", async (held
   if (held) { expect(screen.queryByText("Secret answer")).toBeNull(); await user.click(screen.getByRole("button", { name: S.guardrails.show })); }
   expect(screen.getByText("Secret answer")).toBeTruthy();
 });
+it("shows blocked calls without hiding or flagging a safe reply", () => {
+  render(createElement(Reply, { message: { id: "m", role: "agent", text: "Safe answer", createdAt: item.createdAt,
+    guardrail: { rules: [], held: false, blocked: ["Private"] } }, name: "Ada", source: true }));
+  expect(screen.getByText("Blocked by: Private")).toBeTruthy();
+  expect(screen.getByText("Safe answer")).toBeTruthy();
+  expect(screen.queryByText(/Flagged by/)).toBeNull();
+  expect(screen.queryByRole("button", { name: S.guardrails.show })).toBeNull();
+});
+it("shows both a blocked call and a separately held reply", () => {
+  render(createElement(Reply, { message: { id: "m", role: "agent", text: "Private reply", createdAt: item.createdAt,
+    guardrail: { rules: ["Reply rule"], held: true, blocked: ["Tool rule"] } }, name: "Ada", source: true }));
+  expect(screen.getByText("Blocked by: Tool rule")).toBeTruthy();
+  expect(screen.getByText(S.guardrails.held("Reply rule"))).toBeTruthy();
+  expect(screen.queryByText("Private reply")).toBeNull();
+});
 
 it("uses the rule editor in Settings and saves global rules", async () => {
   const bridge = await installFakeBridge(); history.replaceState(null, "", "#/settings");

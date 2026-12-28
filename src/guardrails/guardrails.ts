@@ -13,14 +13,17 @@ export interface GuardrailRule {
   action: GuardrailAction;
   enabled: boolean;
 }
-export interface GuardrailSummary { rules: string[]; held: boolean; incomplete?: true }
+export interface GuardrailSummary { rules: string[]; held: boolean; incomplete?: true; blocked?: string[] }
 export function normalizeGuardrailSummary(raw: unknown): GuardrailSummary {
   const check = object(raw);
-  onlyKeys(check, ["rules", "held", "incomplete"]);
-  if (!Array.isArray(check.rules) || !check.rules.length || check.rules.length > 200
+  onlyKeys(check, ["rules", "held", "incomplete", "blocked"]);
+  if (check.blocked !== undefined && (!Array.isArray(check.blocked) || !check.blocked.length || check.blocked.length > 200
+    || !check.blocked.every((name) => typeof name === "string" && name.length <= 200))) throw new StorageError("invalid");
+  if (!Array.isArray(check.rules) || (!check.rules.length && (!check.blocked || check.held)) || check.rules.length > 200
     || !check.rules.every((name) => typeof name === "string" && name.length <= 200)
     || typeof check.held !== "boolean" || (check.incomplete !== undefined && check.incomplete !== true)) throw new StorageError("invalid");
-  return { rules: check.rules as string[], held: check.held, ...(check.incomplete ? { incomplete: true } : {}) };
+  return { rules: check.rules as string[], held: check.held, ...(check.incomplete ? { incomplete: true } : {}),
+    ...(check.blocked ? { blocked: check.blocked as string[] } : {}) };
 }
 export interface GuardrailHit { ruleId: string; ruleName: string; action: GuardrailAction; excerpt: string; incomplete?: true }
 
@@ -142,21 +145,25 @@ export function checkOutput(text: string, rules: readonly GuardrailRule[]): Guar
   return hits;
 }
 
-export function validGuardrailRules(value: unknown): value is GuardrailRule[] {
-  if (!Array.isArray(value) || value.length > 100) return false;
-  const ids = new Set<string>();
-  for (const item of value) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
-    const rule = item as Record<string, unknown>;
-    if (Object.keys(rule).some((key) => !["action", "enabled", "id", "name", "pattern", "type"].includes(key))
-      || typeof rule.id !== "string" || !rule.id.trim() || rule.id.length > 200 || ids.has(rule.id)
+export function validGuardrailRule(value: unknown): value is GuardrailRule {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const rule = value as Record<string, unknown>;
+  return !(Object.keys(rule).some((key) => !["action", "enabled", "id", "name", "pattern", "type"].includes(key))
+      || typeof rule.id !== "string" || !rule.id.trim() || rule.id.length > 200
       || typeof rule.name !== "string" || !rule.name.trim() || rule.name.length > 200
       || (rule.pattern !== undefined && (typeof rule.pattern !== "string" || rule.pattern.length > 128))
       || ((rule.type === "phrase" || rule.type === "regex") && typeof rule.pattern !== "string")
       || !["phrase", "regex", "secrets", "contact"].includes(rule.type as string)
       || !["flag", "hold"].includes(rule.action as string) || typeof rule.enabled !== "boolean"
       || (rule.type === "phrase" && !(rule.pattern as string).trim())
-      || (rule.type === "regex" && !!validateRegex(rule.pattern as string))) return false;
+      || (rule.type === "regex" && !!validateRegex(rule.pattern as string)));
+}
+
+export function validGuardrailRules(value: unknown): value is GuardrailRule[] {
+  if (!Array.isArray(value) || value.length > 100) return false;
+  const ids = new Set<string>();
+  for (const rule of value) {
+    if (!validGuardrailRule(rule) || ids.has(rule.id)) return false;
     ids.add(rule.id);
   }
   return true;

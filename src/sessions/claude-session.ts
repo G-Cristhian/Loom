@@ -2,6 +2,19 @@ import { permissions } from "./permissions.js";
 import type { ClaudeCli } from "../claude-cli.js";
 import { usageEvents, type RunnerEvent, type SessionAdapter } from "./session-adapter.js";
 import { singleUsageModel, validTokenCount } from "./session-usage.js";
+import { mergeClaudeSettings } from "./folder-lock.js";
+
+export function claudeGuardrailArgs(args: string[], cwd: string, command: string): string[] {
+  // Safe mode disables even explicitly supplied hooks. Restricted mode still
+  // excludes external settings; disabling slash commands also excludes skills.
+  return mergeClaudeSettings(args.filter((arg) => arg !== "--safe-mode").concat("--disable-slash-commands"), cwd, (settings) => {
+    const hooks = settings.hooks as Record<string, unknown> | undefined;
+    return { ...settings, hooks: { ...hooks, PreToolUse: [
+      ...(Array.isArray(hooks?.PreToolUse) ? hooks.PreToolUse : []),
+      { matcher: "*", hooks: [{ type: "command", command, timeout: 10 }] },
+    ] } };
+  });
+}
 
 export function claudeSession(cli: Pick<ClaudeCli, "status" | "resolve">): SessionAdapter {
   return {

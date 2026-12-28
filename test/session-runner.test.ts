@@ -8,6 +8,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { AgentFileStore } from "../src/agent-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
+import { executeTool } from "../src/tools/tool-executor.js";
+import type { GuardrailRule } from "../src/guardrails/guardrails.js";
+import * as guardrailFiles from "../src/guardrails/guardrail-files.js";
+import { guardrailHookOutput } from "../src/guardrails/tool-guardrails.js";
 import { developerInstructions, tomlString } from "../src/sessions/codex-session.js";
 import * as sessionUsage from "../src/sessions/session-usage.js";
 import * as contextFiles from "../src/context-file-reader.js";
@@ -38,12 +42,14 @@ vi.mock("../src/sessions/folder-lock.js", async (importOriginal) => ({
 let root: string;
 const scratchDirectories: string[] = [];
 const runners: ReturnType<typeof createSessionRunner>[] = [];
+const childFixtures: ReturnType<typeof sessionSpawnFixture>[] = [];
 beforeEach(async () => {
   Object.assign(folderLock, { locked: false, bwrap: undefined });
   root = await fs.mkdtemp(join(tmpdir(), "loom-turn-"));
 });
 afterEach(async () => {
   runners.splice(0).forEach((runner) => runner.stopAll());
+  for (const fixture of childFixtures.splice(0)) for (const child of fixture.children) child.emit("close", 0);
   vi.useRealTimers();
   vi.restoreAllMocks();
   await Promise.all(scratchDirectories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })));
@@ -63,11 +69,14 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   const projects = { list: vi.fn(async (): Promise<SavedProject[]> => []) };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const child = sessionSpawnFixture();
+  childFixtures.push(child);
   const workspace = await sessions.ensureWorkspace();
   const kill = vi.fn<typeof process.kill>(() => true);
   const knowledge = { search: vi.fn<(id: string, prompt: string, signal?: AbortSignal) => Promise<KnowledgeMatch[]>>(async () => []),
     check: vi.fn<(id: string) => unknown>(() => undefined) };
-  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, knowledge, knowledgeBudgetMs, traceFlushMs });
+  const execute = vi.fn(executeTool);
+  const settings = { current: { guardrails: [] as GuardrailRule[] } };
+  const runner = createSessionRunner({ claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli, agents, projects, sessions, workspace, spawn: child.start, kill, platform, knowledge, knowledgeBudgetMs, traceFlushMs, executeTool: execute, settings });
   runners.push(runner);
   const events: SessionEvent[] = [];
   const emit = (event: SessionEvent) => { events.push(event); };
@@ -80,7 +89,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" | "gpt" = "claude"
   const done = (count = 1) => vi.waitFor(() => expect(events.filter((event) => event.type === "done" || event.type === "error")).toHaveLength(count));
   const result = (text = "Answer") => child.line({ type: "result", subtype: "success", is_error: false, result: text, session_id: "claude-thread" });
   const delta = (text = "Part") => child.line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
-  return { ...child, kill, agent, agents, projects, sessions, workspace, runner, claude, codex, gemini, knowledge, events, emit, send, spawned, done, result, delta };
+  return { ...child, kill, agent, agents, projects, sessions, workspace, runner, claude, codex, gemini, knowledge, events, emit, send, spawned, done, result, delta, execute, settings };
 }
 async function lockedClaudeFixture() {
   const f = await fixture();
@@ -98,6 +107,183 @@ function scratchFromArgs(args: string[]) {
   expect(directory).toMatch(/[/\\]loom-claude-[^/\\]+$/);
   return directory;
 }
+
+const blockingRule: GuardrailRule = { id: "blocked", name: "Private data", type: "phrase", pattern: "sensitive", action: "hold", enabled: true };
+function rulesFromArgs(args: string[]) {
+  expect(args.filter((arg) => arg === "--settings")).toHaveLength(1);
+  const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+  const hook = settings.hooks.PreToolUse[0];
+  expect(hook).toMatchObject({ matcher: "*", hooks: [{ type: "command", timeout: 10 }] });
+  const command = hook.hooks[0].command as string;
+  expect(command).toContain("ELECTRON_RUN_AS_NODE=1");
+  expect(command).toContain("guardrail-hook.js");
+  const path = command.match(/'([^']+[/\\]rules\.json)'$/)![1];
+  scratchDirectories.push(dirname(path));
+  return path;
+}
+
+it.each(["agent", "global"] as const)("enables the Claude hook for effective %s rules and preserves all other args", async (scope) => {
+  const f = await fixture();
+  if (scope === "agent") f.agent.guardrails = [blockingRule, { ...blockingRule, id: "off", enabled: false }];
+  else f.settings.current.guardrails = [blockingRule];
+  await f.send(); await f.spawned();
+  const args = f.start.mock.calls[0][1], path = rulesFromArgs(args);
+  expect(args).not.toContain("--safe-mode"); expect(args).toContain("--disable-slash-commands");
+  expect(JSON.parse(await fs.readFile(path, "utf8"))).toEqual([blockingRule]);
+  expect((await fs.stat(path)).mode & 0o777).toBe(0o600);
+  expect((await fs.stat(dirname(path))).mode & 0o777).toBe(0o700);
+  const baseline = claudeSessions.claudeSession(f.claude.cli).args({ prompt: args[args.indexOf("--system-prompt") + 1], model: "model-id", cwd: f.workspace, terminal: f.agent.tools.terminal });
+  const withoutHook = args.filter((arg, index) => arg !== "--disable-slash-commands" && arg !== "--settings" && index !== args.indexOf("--settings") + 1);
+  expect(withoutHook).toEqual(baseline.filter((arg) => arg !== "--safe-mode"));
+  f.result(); await f.done();
+});
+it("writes all 200 enabled effective rules, including repeated global and agent ids", async () => {
+  const f = await fixture();
+  f.settings.current.guardrails = Array.from({ length: 100 }, (_, index) => ({ ...blockingRule, id: String(index) }));
+  f.agent.guardrails = Array.from({ length: 100 }, (_, index) => ({ ...blockingRule, id: String(index), pattern: "agent-private" }));
+  await f.send(); await f.spawned();
+  const rules = JSON.parse(await fs.readFile(rulesFromArgs(f.start.mock.calls[0][1]), "utf8"));
+  expect(rules).toEqual([...f.settings.current.guardrails, ...f.agent.guardrails]);
+  expect(guardrailHookOutput(JSON.stringify({ tool_input: { command: "safe" } }), rules)).toBe("");
+  for (const command of ["sensitive", "agent-private"]) {
+    expect(JSON.parse(guardrailHookOutput(JSON.stringify({ tool_input: { command } }), rules)))
+      .toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  }
+  f.result(); await f.done();
+});
+it.each(["absent", "disabled", "grading"] as const)("retains exactly the original Claude args for %s rules", async (mode) => {
+  const f = await fixture();
+  if (mode !== "absent") f.agent.guardrails = [{ ...blockingRule, enabled: mode === "grading" }];
+  await f.runner.send(null, { agentId: f.agent.id, text: "Hello" }, f.emit, { grading: mode === "grading" });
+  await f.spawned();
+  const args = f.start.mock.calls[0][1];
+  expect(args).toEqual(claudeSessions.claudeSession(f.claude.cli).args({ prompt: args[args.indexOf("--system-prompt") + 1], model: "model-id", cwd: f.workspace,
+    terminal: f.agent.tools.terminal, noTools: mode === "grading" }));
+  expect(args).toContain("--safe-mode"); expect(args).not.toContain("--settings"); expect(args).not.toContain("--disable-slash-commands");
+  f.result(); await f.done();
+});
+it.each(["mac", "bwrap"] as const)("combines a guarded Claude turn with the %s folder lock", async (lock) => {
+  const f = await lockedClaudeFixture();
+  if (lock === "mac") Object.assign(folderLock, { locked: true, bwrap: undefined });
+  f.agent.guardrails = [blockingRule];
+  await f.send(); await f.spawned();
+  const args = f.start.mock.calls[0][1], path = rulesFromArgs(args);
+  if (lock === "mac") expect(JSON.parse(args[args.indexOf("--settings") + 1])).toMatchObject({ sandbox: { enabled: true }, permissions: { blockWritesOutsideWorkingDirectories: true } });
+  else {
+    scratchFromArgs(args);
+    const at = args.indexOf(dirname(path));
+    expect(args.slice(at - 1, at + 2)).toEqual(["--ro-bind", dirname(path), dirname(path)]);
+    expect(at).toBeLessThan(args.indexOf("--remount-ro"));
+    expect(args[args.indexOf("--") + 1]).toBe("/fake/bin/claude");
+  }
+  f.result(); await f.done();
+});
+it.each(["done", "failure", "Stop", "stopAll", "timeout", "error"] as const)("cleans guardrail rules after %s and child close", async (outcome) => {
+  const f = await fixture(); f.agent.guardrails = [blockingRule];
+  if (outcome === "timeout") vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { sessionId } = await f.send(); await f.spawned();
+  const directory = dirname(rulesFromArgs(f.start.mock.calls[0][1]));
+  if (outcome === "done") f.result();
+  else if (outcome === "failure") f.line({ type: "result", subtype: "error", is_error: true });
+  else if (outcome === "Stop") f.runner.stop(sessionId);
+  else if (outcome === "stopAll") f.runner.stopAll();
+  else if (outcome === "timeout") await vi.advanceTimersByTimeAsync(600_000);
+  else f.children[0].emit("error", new Error("fixture failure"));
+  await f.done();
+  expect(existsSync(directory)).toBe(true);
+  f.children[0].emit("close", outcome === "done" ? 0 : 1);
+  await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
+});
+it.each(["throw", "error event"] as const)("cleans guardrail rules on spawn failure: %s", async (failure) => {
+  const f = await fixture(); f.agent.guardrails = [blockingRule];
+  if (failure === "throw") f.start.mockImplementationOnce(() => { throw new Error("fixture spawn failure"); });
+  await f.send(); await f.spawned();
+  const directory = dirname(rulesFromArgs(f.start.mock.calls[0][1]));
+  if (failure === "error event") { Object.assign(f.children[0], { pid: undefined }); f.children[0].emit("error", new Error("fixture spawn failure")); }
+  await f.done();
+  await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
+});
+it("cleans rules if Stop arrives during rules preparation", async () => {
+  const f = await fixture(); f.agent.guardrails = [blockingRule];
+  const prepared = deferred<string>(), gate = deferred<void>(), prepare = guardrailFiles.prepareGuardrailDirectory;
+  vi.spyOn(guardrailFiles, "prepareGuardrailDirectory").mockImplementationOnce(async (rules) => {
+    const files = await prepare(rules); prepared.resolve(files.directory); await gate.promise; return files;
+  });
+  const { sessionId } = await f.send();
+  const directory = await prepared.promise; scratchDirectories.push(directory);
+  f.runner.stop(sessionId); gate.resolve(); await f.done();
+  await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
+  expect(f.start).not.toHaveBeenCalled();
+});
+it.each(["flag", "hold"] as const)("records a native %s match as blocked without holding the reply", async (action) => {
+  const f = await fixture(); f.agent.guardrails = [{ ...blockingRule, action }];
+  const { sessionId } = await f.send(); await f.spawned();
+  const event = { type: "assistant", message: { content: [{ type: "tool_use", id: "blocked", name: "Bash", input: { command: "echo sensitive" } }] } };
+  f.line(event); f.line(event);
+  f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "blocked", content: "sensitive denial text" }] } });
+  f.result("Safe reply"); await f.done();
+  expect((await f.sessions.get(sessionId)).messages.at(-1)).toMatchObject({ text: "Safe reply", guardrail: { rules: [], held: false, blocked: [blockingRule.name] } });
+  expect((await f.sessions.trace(sessionId))?.steps.filter((step) => step.kind === "guardrail"))
+    .toEqual([expect.objectContaining({ outcome: "blocked", action, rules: [blockingRule.name] })]);
+});
+it("still holds a reply that matches after a native call was blocked", async () => {
+  const f = await fixture(); f.agent.guardrails = [blockingRule];
+  await f.send(); await f.spawned();
+  f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: "blocked", name: "Write", input: { content: "sensitive" } }] } });
+  f.result("sensitive reply"); await f.done();
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: { rules: [blockingRule.name], held: true, blocked: [blockingRule.name] } } });
+});
+it.each(["flag", "hold"] as const)("retains Codex native tool %s behavior", async (action) => {
+  const f = await fixture("codex"); f.agent.guardrails = [{ ...blockingRule, action }];
+  const { sessionId } = await f.send(); await f.spawned();
+  f.line({ type: "item.started", item: { id: "native", type: "command_execution", command: "echo sensitive" } });
+  knowledgeReply(f, "Safe reply"); await f.done();
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: { rules: [blockingRule.name], held: action === "hold" } } });
+  expect((await f.sessions.trace(sessionId))?.steps.filter((step) => step.kind === "guardrail"))
+    .toEqual([expect.objectContaining({ outcome: action === "hold" ? "held" : "flagged" })]);
+});
+it.each(["claude", "codex", "gemini"] as const)("blocks custom and helper calls before execution for %s and reports results on follow-up", async (backend) => {
+  const f = await fixture(backend); f.agent.guardrails = [blockingRule];
+  const helper = savedAgent({ id: "helper", identity: { name: "Helper", role: "Assist", color: "violet" } });
+  f.agents.list.mockResolvedValue([f.agent, helper]);
+  f.agent.helpers = { agentIds: [helper.id], maxCalls: 2 };
+  f.agent.tools.custom = [{ id: "read", name: "read", description: "Read fixture", type: "file", path: join(root, "never-read") }];
+  const reserve = vi.spyOn(f.sessions, "reserveHelperCall");
+  const sent = await f.runner.send(null, { agentId: f.agent.id, text: "Hello" }, f.emit, { tools: true });
+  if (!("sessionId" in sent)) throw new Error("No session");
+  await f.spawned();
+  const first = backend === "claude" ? dirname(rulesFromArgs(f.start.mock.calls[0][1])) : undefined;
+  const calls = [{ tool: "read", input: "sensitive" }, { tool: "ask_helper", input: JSON.stringify({ agent: helper.id, task: "sensitive" }) }];
+  knowledgeReply(f, calls.map((call) => "```loom-tool\n" + JSON.stringify(call) + "\n```").join("\n"));
+  await f.spawned(2);
+  expect(f.execute).not.toHaveBeenCalled(); expect(reserve).not.toHaveBeenCalled();
+  expect((f.children[1].stdin as PassThrough).read().toString()).toContain("Blocked by: Private data");
+  const rows = (await f.sessions.get(sent.sessionId)).messages.filter((message) => message.role === "tool");
+  expect(rows).toHaveLength(2);
+  for (const row of rows) expect(row).toMatchObject({ text: "Blocked by: Private data", tool: { status: "refused" } });
+  const second = backend === "claude" ? dirname(rulesFromArgs(f.start.mock.calls[1][1])) : undefined;
+  if (first && second) {
+    expect(second).not.toBe(first);
+    f.children[0].emit("close", 0);
+    await vi.waitFor(() => expect(existsSync(first)).toBe(false));
+    expect(existsSync(second)).toBe(true);
+  }
+  knowledgeReply(f, "Safe final reply"); await f.done();
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: { held: false, rules: [], blocked: [blockingRule.name] } } });
+  const steps = (await f.sessions.trace(sent.sessionId))?.steps.filter((step) => step.kind === "guardrail");
+  expect(steps).toHaveLength(2); expect(steps?.every((step) => step.outcome === "blocked")).toBe(true);
+  if (second) { f.children[1].emit("close", 0); await vi.waitFor(() => expect(existsSync(second)).toBe(false)); }
+});
+it("blocks an incomplete custom tool check even with Flag action", async () => {
+  const f = await fixture("codex"); f.agent.guardrails = [{ ...blockingRule, type: "regex", pattern: "y+z", action: "flag" }];
+  f.agent.tools.custom = [{ id: "read", name: "read", description: "Read fixture", type: "file", path: join(root, "never-read") }];
+  await f.runner.send(null, { agentId: f.agent.id, text: "Hello" }, f.emit, { tools: true }); await f.spawned();
+  knowledgeReply(f, "```loom-tool\n" + JSON.stringify({ tool: "read", input: "x".repeat(9000) }) + "\n```");
+  await f.spawned(2);
+  expect(f.execute).not.toHaveBeenCalled();
+  expect((f.children[1].stdin as PassThrough).read().toString()).toContain("couldn't be fully checked");
+  knowledgeReply(f); await f.done();
+});
 
 it.each(["normal", "non-zero close", "Stop", "timeout", "stopAll"] as const)("cleans locked Claude scratch after the child's %s exit and preserves project files", async (exit) => {
   const f = await lockedClaudeFixture();
@@ -1788,7 +1974,8 @@ it.each(["Write", "Edit", "Bash"].flatMap((name) => ["input", "output"].map((sou
   f.line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name, input: { content: `${source === "input" ? "sensitive " : ""}password=privatevalue {"password":"nestedsecret"}` } }] } });
   f.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: `${source === "output" ? "sensitive " : ""}Bearer outputsecret` }] } });
   f.result("Done"); await f.done();
-  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: { held: true, rules: ["Private phrase"] } } });
+  expect(f.events.at(-1)).toMatchObject({ type: "done", message: { guardrail: source === "input"
+    ? { held: false, rules: [], blocked: ["Private phrase"] } : { held: true, rules: ["Private phrase"] } } });
   const trace = JSON.stringify(await f.sessions.trace(sessionId));
   expect(trace).not.toContain("privatevalue"); expect(trace).not.toContain("nestedsecret"); expect(trace).not.toContain("outputsecret");
   expect(trace).toContain("[redacted]");

@@ -3,7 +3,7 @@ import { S } from "../strings.js";
 export type TraceEnd = { reason: "finished" | "cancelled" | "unknown" } | { reason: "error"; message: string } | { reason: "limit"; limit: string };
 type Timed = { startedAt: string; endedAt?: string; durationMs?: number; tokensIn?: number; tokensOut?: number };
 export type TraceStep =
-  | (Timed & { kind: "guardrail"; rules: string[]; action: "flag" | "hold"; outcome: "flagged" | "held" | "approved" | "discarded" })
+  | (Timed & { kind: "guardrail"; rules: string[]; action: "flag" | "hold"; outcome: "blocked" | "flagged" | "held" | "approved" | "discarded" })
   | (Timed & { kind: "judge"; passed: boolean; reason: string })
   | (Timed & { kind: "model" })
   | (Timed & { kind: "notice"; text: string })
@@ -66,7 +66,7 @@ export function normalizeTrace(value: unknown): SessionTrace {
       if (!step.passages.every((p) => p && typeof p.source === "string" && typeof p.snippet === "string")) fail();
     } else if (step.kind === "guardrail") {
       if (!Array.isArray(step.rules) || !step.rules.length || step.rules.length > 200 || !step.rules.every((name) => typeof name === "string" && name.length <= 4096)) fail();
-      if (!["flag", "hold"].includes(step.action) || !["flagged", "held", "approved", "discarded"].includes(step.outcome)) fail();
+      if (!["flag", "hold"].includes(step.action) || !["blocked", "flagged", "held", "approved", "discarded"].includes(step.outcome)) fail();
     } else if (step.kind === "judge") {
       if (typeof step.passed !== "boolean" || typeof step.reason !== "string") fail();
     } else if (step.kind === "notice") { if (typeof step.text !== "string") fail(); }
