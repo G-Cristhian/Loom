@@ -100,9 +100,9 @@ it("shows one hint card for a project with no details and follows its breadcrumb
   const breadcrumb = within(main().getByRole("navigation", { name: S.profile.breadcrumb }));
   expect(breadcrumb.getByText("Empty")).toBeTruthy();
   await user.click(breadcrumb.getByRole("link", { name: S.common.home }));
-  await main().findByText(S.projects.saved);
+  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
   expect(location.hash).toBe("#/");
-  expect(screen.getByRole("link", { name: /Empty/ }).getAttribute("aria-current")).toBeNull();
+  expect(within(screen.getByRole("complementary")).getByRole("link", { name: /Empty/ }).getAttribute("aria-current")).toBeNull();
 });
 
 it.each([false, true])("waits for the project list before opening a direct route (editing: %s)", async (editing) => {
@@ -139,7 +139,7 @@ it.each(["#/project/missing", "#/project/missing/edit", "#/project/UPPER", "#/pr
   await main().findByText(S.projects.detail.notFound);
   expect(main().queryByRole("link", { name: S.common.edit })).toBeNull();
   await user.click(main().getByRole("link", { name: S.common.home }));
-  await main().findByText(S.projects.saved);
+  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
   expect(location.hash).toBe("#/");
 });
 

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
+import { savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge } from "./fake-bridge.js";
 
 beforeEach(async () => { await installFakeBridge(); });
@@ -13,17 +14,34 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-it("keeps exactly eight sidebar links in order and the library heading unchanged", () => {
+it("keeps the Home link first in the sidebar and the library heading unchanged", () => {
   render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
   const links = within(sidebar.getByRole("navigation")).getAllByRole("link");
   expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-    ["Agents", "#/agents"], ["Projects", "#/projects"], ["Teams", "#/teams"],
+    ["Home", "#/"], ["Agents", "#/agents"], ["Projects", "#/projects"], ["Teams", "#/teams"],
     ["Sessions", "#/sessions"], ["Schedules", "#/schedules"], ["Workflows", "#/workflows"], ["Usage", "#/usage"], ["Files", "#/files"],
   ]);
   expect(sidebar.queryByRole("link", { name: S.nav.settings })).toBeNull();
   expect(sidebar.queryByRole("radiogroup", { name: S.theme.label })).toBeNull();
   expect(screen.getByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
+});
+
+it("collapses the sidebar to icons from its top button and remembers the choice", async () => {
+  await installFakeBridge([savedAgent()]);
+  const user = userEvent.setup(); const view = render(createElement(App));
+  const sidebar = within(screen.getByRole("complementary"));
+  expect(await sidebar.findByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
+  const toggle = sidebar.getByRole("button", { name: S.nav.collapseSidebar });
+  expect(screen.getByRole("complementary").firstElementChild).toBe(toggle);
+  await user.click(toggle);
+  expect(sidebar.queryByRole("heading")).toBeNull();
+  expect(sidebar.getByRole("link", { name: S.nav.agents }).getAttribute("title")).toBe(S.nav.agents);
+
+  view.unmount(); render(createElement(App));
+  await user.click(screen.getByRole("button", { name: S.nav.expandSidebar }));
+  expect(await screen.findByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
+  expect(screen.getByRole("button", { name: S.nav.collapseSidebar })).toBeTruthy();
 });
 
 it("opens Settings from the banner and marks its link current", async () => {

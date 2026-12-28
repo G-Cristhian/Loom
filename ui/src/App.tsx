@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Calendar, ChartColumn, Folder, Files, MessageSquare, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
+import { BookOpen, Calendar, ChartColumn, Files, Folder, House, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -45,6 +45,8 @@ import { modelLabel } from "../../src/agents/agent-data.js";
 import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, parseWorkflowRoute, parseScheduleRoute, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
+import { HomeScreen } from "./home-screen";
+import { SIDEBAR_KEY } from "./lib/storage-keys";
 
 type DeleteDescriptor = {
   name: string; title: string; description: string; confirmLabel: string; cancelLabel: string;
@@ -56,6 +58,7 @@ function findRouted<T extends { id: string }>(items: T[], route: { id: string } 
 }
 
 const sections = [
+  { route: "#/", label: S.nav.home, icon: House },
   { route: "#/agents", label: S.nav.agents, icon: BookOpen },
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
@@ -65,6 +68,10 @@ const sections = [
   { route: "#/usage", label: S.nav.usage, icon: ChartColumn },
   { route: "#/files", label: S.nav.files, icon: Files },
 ];
+
+function readSidebarCollapsed(): boolean {
+  try { return localStorage.getItem(SIDEBAR_KEY) === "true"; } catch { return false; }
+}
 
 function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: Icon }: {
   id: string; title: string; hint: string; empty: string;
@@ -84,6 +91,13 @@ function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: 
 
 export function App() {
   const router = useHashRouter();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const toggleSidebar = () => {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    try { localStorage.setItem(SIDEBAR_KEY, String(next)); } catch { /* Keep the choice for this run. */ }
+  };
+  const sidebarToggleLabel = sidebarCollapsed ? S.nav.expandSidebar : S.nav.collapseSidebar;
   const [profile, setProfile] = useState<SavedProfile>();
   useEffect(() => {
     let canceled = false;
@@ -309,9 +323,11 @@ export function App() {
           setAgents((current) => current.filter((agent) => agent.id !== activeAgent.id));
         },
       })} />;
+  } else if (router.route === "#/") {
+    content = <HomeScreen profile={profile} agents={agents} projects={projects} teams={teams} turns={sessionTurns} />;
   } else {
     content = <>
-      {homeResources.filter((resource) => router.route === "#/" || router.route === resource.route)
+      {homeResources.filter((resource) => router.route === resource.route)
         .map((resource) => <HomeSection key={resource.route} {...resource} />)}
     </>;
   }
@@ -321,7 +337,7 @@ export function App() {
   }}>{content}</ImportAgents>;
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-sidebar={sidebarCollapsed ? "collapsed" : "expanded"}>
       <header className="app-topbar">
         <span className="wordmark">{S.app.name}</span>
         <div className="topbar-actions">
@@ -335,17 +351,21 @@ export function App() {
         </div>
       </header>
       <aside className="app-sidebar">
+        <Button type="button" variant="ghost" size="icon-sm" className="sidebar-toggle"
+          aria-label={sidebarToggleLabel} title={sidebarToggleLabel} onClick={toggleSidebar}>
+          {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+        </Button>
         <nav className="main-nav">
           {sections.map(({ route, label, icon: Icon }) => (
             <Button key={route} asChild variant="ghost" size="sm">
-              <a href={route} aria-current={router.route === route || router.route.startsWith(route + "/") ? "page" : undefined}>
+              <a href={route} title={sidebarCollapsed ? label : undefined} aria-current={router.route === route || (route !== "#/" && router.route.startsWith(route + "/")) ? "page" : undefined}>
                 <Icon aria-hidden="true" />
-                <span>{label}</span>
+                <span className={sidebarCollapsed ? "sr-only" : undefined}>{label}</span>
               </a>
             </Button>
           ))}
         </nav>
-        {agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
+        {!sidebarCollapsed && agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
           <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
           <ul className="library-list">
             {agents.map((agent) => <li key={agent.id}>
@@ -360,16 +380,16 @@ export function App() {
             </li>)}
           </ul>
         </section>}
-        {projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
+        {!sidebarCollapsed && projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
           <h2 id="sidebar-projects-title">{S.nav.projects}</h2>
           <TypedItemList items={projects} href={projectPath} activeId={activeProject?.id} />
         </section>}
-        {teams.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-teams-title">
+        {!sidebarCollapsed && teams.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-teams-title">
           <h2 id="sidebar-teams-title">{S.nav.teams}</h2>
           <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
         </section>}
       </aside>
-      <main className={`page-content${sessionRoute || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : ""}`}>
+      <main className={`page-content${sessionRoute || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : router.route === "#/" ? " home-page" : ""}`}>
         <SessionShareBanner />
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}

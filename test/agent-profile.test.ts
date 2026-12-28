@@ -465,7 +465,7 @@ it.each(["#/agents/missing", "#/agents/missing/edit"])("shows an unknown agent w
   await main().findByText(S.profile.notFound);
   expect(main().queryByRole("link", { name: S.common.editAgent })).toBeNull();
   await user.click(main().getByRole("link", { name: S.common.home }));
-  await main().findByText(S.library.saved);
+  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
   expect(location.hash).toBe("#/");
 });
 

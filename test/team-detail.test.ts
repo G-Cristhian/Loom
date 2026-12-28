@@ -171,9 +171,9 @@ it("omits a blank description, shows the no-members hint and follows the breadcr
   const breadcrumb = within(main().getByRole("navigation", { name: S.profile.breadcrumb }));
   expect(breadcrumb.getByText(sample.name)).toBeTruthy();
   await user.click(breadcrumb.getByRole("link", { name: S.common.home }));
-  await main().findByText(S.teams.saved);
+  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
   expect(location.hash).toBe("#/");
-  expect(screen.getByRole("link", { name: /Builders/ }).getAttribute("aria-current")).toBeNull();
+  expect(within(screen.getByRole("complementary")).getByRole("link", { name: /Builders/ }).getAttribute("aria-current")).toBeNull();
 });
 
 it.each([false, true])("waits for the team list on direct routes (editing: %s)", async (editing) => {
@@ -212,7 +212,7 @@ it.each(["#/team/missing", "#/team/missing/edit", "#/team/UPPER", "#/team/two--p
   expect(main().queryByRole("link", { name: S.common.edit })).toBeNull();
   expect(main().queryByRole("button", { name: S.common.delete })).toBeNull();
   await user.click(main().getByRole("link", { name: S.common.home }));
-  await main().findByText(S.teams.saved);
+  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
   expect(location.hash).toBe("#/");
 });
 

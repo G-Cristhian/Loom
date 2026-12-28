@@ -87,7 +87,7 @@ it("shows an inline error and focuses the name without calling the bridge", asyn
   expect(await bridge.projectStore.list()).toEqual([]);
 });
 
-it("saves only selected-type fields and returns home with one sidebar card and a hint", async () => {
+it("saves only selected-type fields and returns home with one sidebar card and a dashboard row", async () => {
   const { user, bridge } = await openCreator();
   await user.click(screen.getByRole("radio", { name: S.types.code }));
   await user.type(textbox(S.projects.fields.name), "  First project  ");
@@ -102,7 +102,7 @@ it("saves only selected-type fields and returns home with one sidebar card and a
   expect(within(region).getByRole("heading", { name: "First project" })).toBeTruthy();
   expect(within(region).getByText("Writing")).toBeTruthy();
   const home = within(screen.getByRole("main")).getByRole("region", { name: S.nav.projects });
-  expect(within(home).getByText(S.projects.saved)).toBeTruthy();
+  expect(within(home).getByRole("link", { name: "First project" })).toBeTruthy();
   expect(within(home).queryByRole("list")).toBeNull();
   expect(screen.getAllByRole("heading", { name: "First project", level: 3 })).toHaveLength(1);
   expect(screen.queryByRole("dialog")).toBeNull();

@@ -1,0 +1,103 @@
+// Sample data standing in for the desktop bridge. Nothing here reads or writes Loom's real files.
+import { backendFor, type AgentColor, type BackendId } from "../../src/agents/agent-data.js";
+import { createAgentDraft, type SavedAgent } from "../../src/agents/agent.js";
+import type { LoomBridge } from "../../src/bridge.js";
+import type { ItemType } from "../../src/item-types.js";
+import type { SavedProject } from "../../src/projects/project.js";
+import type { ScheduleView } from "../../src/schedules/schedule.js";
+import { sessionSummary, type Session, type SessionEvent } from "../../src/sessions/session.js";
+import type { SavedTeam } from "../../src/teams/team.js";
+
+const HOUR = 3_600_000;
+const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+function nextAt(hour: number, minute: number): string {
+  const date = new Date();
+  date.setHours(hour, minute, 0, 0);
+  if (date.getTime() <= Date.now()) date.setDate(date.getDate() + 1);
+  return date.toISOString();
+}
+
+function agent(id: string, name: string, role: string, color: AgentColor, backend: BackendId, model: string): SavedAgent {
+  return { ...createAgentDraft(), id, identity: { name, role, color }, backend: backendFor(backend, model),
+    createdAt: ago(200), updatedAt: ago(24), hasApiKey: false, contextFiles: [], folder: `sample/${id}` };
+}
+const agents = [
+  agent("ada", "Ada", "Researcher", "blue", "claude", "claude-opus-5-5"),
+  agent("atlas", "Atlas", "Developer", "green", "codex", "gpt-6.2-sol"),
+  agent("nova", "Nova", "Writer", "violet", "gemini", "gemini-3.8-flash"),
+];
+const project = (id: string, name: string, type: ItemType, members: string[], hours: number): SavedProject =>
+  ({ id, name, type, agents: members, contextFiles: [], additionalContext: "", createdAt: ago(500), updatedAt: ago(hours) });
+const projects = [
+  project("loom", "Loom", "code", ["ada", "atlas", "nova"], 0),
+  project("thesis-research", "Thesis Research", "academic", ["ada", "nova"], 24),
+  project("product-launch", "Product Launch", "writing", ["nova"], 120),
+];
+const team = (id: string, name: string, type: ItemType, members: string[]): SavedTeam =>
+  ({ id, name, type, description: "", members: members.map((agentSlug) => ({ agentSlug, roleLabel: "Member" })), createdAt: ago(300) });
+const teams = [team("product", "Product", "code", ["ada", "atlas", "nova"]), team("research", "Research", "research", ["ada", "nova"])];
+
+function session(id: string, title: string, agentId: string, agentBackend: Session["agentBackend"], hours: number, failed?: true): Session {
+  return { id, title, agentId, agentBackend, agentName: agents.find((item) => item.id === agentId)!.identity.name,
+    createdAt: ago(hours + 0.1), updatedAt: ago(hours), messages: [
+      { id: `${id}-1`, role: "user", text: title, createdAt: ago(hours + 0.1) },
+      { id: `${id}-2`, role: "agent", text: "This is a sample reply.", createdAt: ago(hours), ...(failed ? { failed } : {}) },
+    ] };
+}
+const sessions = [
+  session("feedback", "Analyze Q4 feedback", "ada", "claude", 1),
+  session("prototype", "Build API prototype", "atlas", "codex", 2),
+  session("announcement", "Draft launch announcement", "nova", "gemini", 3),
+];
+const schedule = (id: string, name: string, agentId: string, expression: string): ScheduleView =>
+  ({ id, name, agentId, prompt: name, enabled: true, trigger: { kind: "cron", expression }, createdAt: ago(100), updatedAt: ago(100) });
+const schedules = [
+  schedule("summary", "Run research summary", "ada", "0 10 * * *"),
+  schedule("docs", "Update product docs", "nova", "30 13 * * *"),
+  schedule("tests", "Execute test suite", "atlas", "0 16 * * *"),
+];
+const nextRuns: Record<string, () => string> = { summary: () => nextAt(10, 0), docs: () => nextAt(13, 30), tests: () => nextAt(16, 0) };
+
+const stored = (key: string) => JSON.parse(localStorage.getItem(key) ?? "{}") as object;
+const PROFILE = "loom-preview-profile";
+const SETTINGS = "loom-preview-settings";
+// The profile and theme are kept in this browser, so the greeting can be tried out.
+function store(key: string, changes: object) {
+  const next = { ...stored(key), ...changes };
+  localStorage.setItem(key, JSON.stringify(next));
+  return next;
+}
+const connected = { installed: true, signedIn: true, tokenSaved: false, connected: true, keychainAvailable: true };
+
+const values: Record<string, (...args: never[]) => unknown> = {
+  "agents.list": () => agents, "projects.list": () => projects, "teams.list": () => teams, "schedules.list": () => schedules,
+  "workflows.list": () => [], "workflows.listRuns": () => [], "schedules.listRuns": () => [], "contextFiles.status": () => [],
+  "templates.list": () => [{ id: "review.md", name: "Review", text: "Review these changes.", updatedAt: ago(48) }],
+  "sessions.list": () => sessions.map((item) => sessionSummary(item)),
+  "sessions.get": (id: string) => sessions.find((item) => item.id === id),
+  "sessions.search": () => ({ results: [], more: false }),
+  "schedules.status": (id: string) => ({ running: false, nextRun: nextRuns[id]?.() }),
+  "schedules.keychainAvailable": () => true, "schedules.notificationsSupported": () => true,
+  "agents.readMemory": () => ({ text: "", overLimit: false }), "agents.versions": () => ({ versions: [], skipped: 0 }),
+  "agents.knowledgeBaseStatus": () => ({ state: "none" }), "agents.checkKnowledgeBase": () => ({ state: "none" }),
+  "claude.status": () => connected, "codex.status": () => connected, "gemini.status": () => connected,
+  "share.status": () => null,
+  "profile.get": () => stored(PROFILE), "profile.save": (changes: object) => store(PROFILE, changes),
+  "profile.storage": () => ({ sessions: 0, agents: 0, projects: 0, teams: 0, templates: 0, schedules: 0, total: 0 }),
+  "settings.get": () => ({ theme: "dark", ...stored(SETTINGS) }), "settings.setTheme": (theme: string) => store(SETTINGS, { theme }),
+  "settings.info": () => ({ version: "preview", dataFolder: "Sample data", platform: "win32", cli: { claude: {}, codex: {}, gemini: {} } }),
+};
+
+function onSessionEvent(callback: (event: SessionEvent) => void) {
+  const timer = setTimeout(() => callback({ sessionId: "prototype", type: "started" }), 0);
+  return () => clearTimeout(timer);
+}
+window.loom = new Proxy({}, { get: (_, area: string) => new Proxy({}, { get: (_, name: string) => {
+  if (area === "sessions" && name === "onEvent") return onSessionEvent;
+  if (/^on[A-Z]/.test(name)) return () => () => {};
+  return async (...args: never[]) => {
+    const value = values[`${area}.${name}`]?.(...args);
+    // Anything else would need the desktop app, so it reports the normal "could not save" style error.
+    return value === undefined ? { ok: false, code: "storage" } : { ok: true, value };
+  };
+} }) }) as LoomBridge;

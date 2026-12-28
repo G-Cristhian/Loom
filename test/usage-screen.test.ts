@@ -196,7 +196,8 @@ it("opens Usage from the sidebar and reloads sessions on reentry while reusing A
   expect(f.projects.list).toHaveBeenCalledOnce();
   expect(figure("Estimated cost")).toBe("$0.25");
   expect(screen.getByRole("button", { name: "Last 30 days" }).getAttribute("aria-pressed")).toBe("true");
-  expect(f.sessions.list).toHaveBeenCalledTimes(2);
+  // Home loads its recent sessions once before the two Usage visits.
+  expect(f.sessions.list).toHaveBeenCalledTimes(3);
 });
 
 it("ignores the stale result of overlapping loads while the screen stays mounted", async () => {

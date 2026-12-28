@@ -210,7 +210,7 @@ it("saves each member role, returns home and shows one sidebar item with a type 
   expect(within(sidebar).getByText(S.types.code)).toBeTruthy();
   expect(screen.getAllByRole("heading", { name: "Builders" })).toHaveLength(1);
   const home = within(screen.getByRole("main")).getByRole("region", { name: S.nav.teams });
-  expect(within(home).getByText(S.teams.saved)).toBeTruthy();
+  expect(within(home).getByRole("link", { name: "Builders" })).toBeTruthy();
   expect(within(home).queryByRole("list")).toBeNull();
   expect(screen.queryByText(S.home.noTeams)).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
