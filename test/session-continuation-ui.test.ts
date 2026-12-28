@@ -12,11 +12,11 @@ import { NEW_SESSION_ROUTE, sessionContinuePath, sessionPath } from "../ui/src/l
 import type { Session } from "../src/sessions/session.js";
 import { S } from "../src/strings.js";
 import { button, installFakeBridge, select, textbox } from "./fake-bridge.js";
-import { deferred, savedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent, identity } from "./agent-fixtures.js";
 
 const text = S.sessions.continue;
 const fakes: Awaited<ReturnType<typeof installFakeBridge>>[] = [];
-const grace = savedAgent({ id: "grace", identity: { name: "Grace", role: "", color: "green" } });
+const grace = savedAgent({ id: "grace", identity: identity({ name: "Grace", role: "", color: "green" }) });
 afterEach(() => {
   cleanup();
   for (const fake of fakes.splice(0)) fake.sessionRunner.stopAll();

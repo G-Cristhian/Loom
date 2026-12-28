@@ -1,6 +1,7 @@
 import { useId, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { cn } from "./lib/utils";
 import { Slot } from "radix-ui";
+import type { LucideIcon } from "lucide-react";
 import { Checkbox } from "./components/ui/checkbox";
 import { Label } from "./components/ui/label";
 import { Card } from "./components/ui/card";
@@ -30,22 +31,21 @@ export function Breadcrumb({ name, href, label }: { name: string; href: string; 
   </nav>;
 }
 
-export function ProfileHeader({ title, badge, marker, createdAt, children, startHref, editHref, editLabel = S.common.edit, deleteLabel = S.common.delete, onDelete }: {
-  title: string; badge: string; marker?: ReactNode; createdAt?: string; children?: ReactNode; startHref?: string; editHref: string;
-  editLabel?: string; deleteLabel?: string; onDelete: () => void;
+export function ProfileHeader({ title, badge, createdAt, startHref, editHref, onDelete }: {
+  title: string; badge: string; createdAt?: string; startHref?: string; editHref: string;
+  onDelete: () => void;
 }) {
   return <header className="page-head">
     <div className="profile-identity">
-      <div className="profile-title">{marker}<h1>{title}</h1><Badge>{badge}</Badge></div>
+      <div className="profile-title"><h1>{title}</h1><Badge>{badge}</Badge></div>
       {createdAt && <Hint>{S.common.created}{" "}<time dateTime={createdAt}>
         {mediumDateFormat.format(new Date(createdAt))}
       </time></Hint>}
-      {children}
     </div>
     <div className="button-row">
       {startHref && <Button asChild><a href={startHref}>{S.sessions.startSession}</a></Button>}
-      <Button asChild variant="outline"><a href={editHref}>{editLabel}</a></Button>
-      <Button type="button" variant="destructive" onClick={onDelete}>{deleteLabel}</Button>
+      <Button asChild variant="outline"><a href={editHref}>{S.common.edit}</a></Button>
+      <Button type="button" variant="destructive" onClick={onDelete}>{S.common.delete}</Button>
     </div>
   </header>;
 }
@@ -61,9 +61,14 @@ export function LibraryLink({ href, active = false, children }: { href: string; 
   return <a href={href} className="library-link" aria-current={active ? "page" : undefined}>{children}</a>;
 }
 
-export function ProfileCard({ title, children, wide = false }: { title: string; children: ReactNode; wide?: boolean }) {
+export function ProfileCard({ title, children, wide = false, icon: Icon, badge }: {
+  title: string; children: ReactNode; wide?: boolean; icon?: LucideIcon; badge?: string;
+}) {
   return <section aria-label={title} className={wide ? "profile-wide" : undefined}>
-    <Card className="panel h-full"><h2>{title}</h2>{children}</Card>
+    <Card className="panel h-full">
+      <div className="section-head">{Icon && <Icon aria-hidden="true" />}<h2>{title}</h2>{badge && <Badge>{badge}</Badge>}</div>
+      {children}
+    </Card>
   </section>;
 }
 

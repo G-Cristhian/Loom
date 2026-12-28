@@ -11,9 +11,10 @@ import { pausedWorkflowRun, workflowInput, workflowRun } from "./workflow-fixtur
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import { nextVisit } from "../ui/src/lib/last-visit";
 import { VISIT_KEY } from "../ui/src/lib/storage-keys";
+import { COVER_TOPICS, coverLabel } from "../src/agents/agent-covers.js";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
-import { chooseCreate, GREETING, installFakeBridge, navLink } from "./fake-bridge.js";
+import { chooseCreate, GREETING, installFakeBridge, navLink, openSection } from "./fake-bridge.js";
 
 beforeEach(async () => { await installFakeBridge(); });
 
@@ -361,6 +362,10 @@ it("renders home and builder wording, labels, placeholders, and errors from stri
     else if (value && typeof value === "object") Object.values(value).forEach(collect);
   }
   collect(S);
+  // Cover names come from their ids.
+  collect(Object.values(COVER_TOPICS).flat().map(coverLabel));
+  // New agents can use the terminal, so the Tools badge counts one tool.
+  collect(["1"]);
   // Figures on an empty Home are built from the same strings.
   collect(["0", "$0.00", S.home.stats.countOf(0, 0), S.home.counted(S.nav.projects, 0)]);
   function checkWording() {
@@ -386,12 +391,11 @@ it("renders home and builder wording, labels, placeholders, and errors from stri
   await user.click(screen.getByRole("button", { name: S.builder.templatePicker.blank }));
   await user.click(screen.getByRole("button", { name: S.builder.save }));
   checkWording();
-  const nav = within(screen.getByRole("tablist", { name: S.builder.navigation }));
-  for (const label of Object.values(S.builder.sections)) {
-    await user.click(nav.getByRole("tab", { name: label }));
-    checkWording();
-  }
-  await user.click(nav.getByRole("tab", { name: S.builder.sections.harness }));
+  for (const name of ["memory", "skills", "tools", "helpers", "guardrails", "preview"] as const) await openSection(user, name);
+  checkWording();
+  await user.click(screen.getByRole("button", { name: S.identity.changeCover }));
+  checkWording();
+  await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: S.harness.templates.coding }));
   await user.click(screen.getByRole("button", { name: S.harness.templates.study }));
   checkWording();

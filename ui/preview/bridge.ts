@@ -1,5 +1,5 @@
 // Sample data standing in for the desktop bridge. Nothing here reads or writes Loom's real files.
-import { backendFor, type AgentColor, type BackendId } from "../../src/agents/agent-data.js";
+import { backendFor, type AgentColor, type AgentIcon, type BackendId } from "../../src/agents/agent-data.js";
 import { createAgentDraft, type SavedAgent } from "../../src/agents/agent.js";
 import type { LoomBridge } from "../../src/bridge.js";
 import type { ItemType } from "../../src/item-types.js";
@@ -20,14 +20,14 @@ function nextAt(hour: number, minute: number): string {
   return date.toISOString();
 }
 
-function agent(id: string, name: string, role: string, color: AgentColor, backend: BackendId, model: string): SavedAgent {
-  return { ...createAgentDraft(), id, identity: { name, role, color }, backend: backendFor(backend, model),
+function agent(id: string, name: string, role: string, description: string, color: AgentColor, icon: AgentIcon, backend: BackendId, model: string): SavedAgent {
+  return { ...createAgentDraft(), id, identity: { name, role, description, color, icon, cover: "" }, backend: backendFor(backend, model),
     createdAt: ago(200), updatedAt: ago(24), hasApiKey: false, contextFiles: [], folder: `sample/${id}` };
 }
 const agents = [
-  agent("ada", "Ada", "Researcher", "blue", "claude", "claude-opus-5-5"),
-  agent("atlas", "Atlas", "Developer", "green", "codex", "gpt-6.2-sol"),
-  agent("nova", "Nova", "Writer", "violet", "gemini", "gemini-3.8-flash"),
+  agent("ada", "Ada", "Researcher", "Finds sources and summarizes evidence.", "blue", "telescope", "claude", "claude-opus-5-5"),
+  agent("atlas", "Atlas", "Developer", "Writes code and reviews changes.", "green", "code", "codex", "gpt-6.2-sol"),
+  agent("nova", "Nova", "Writer", "Drafts and refines content.", "violet", "feather", "gemini", "gemini-3.8-flash"),
 ];
 const project = (id: string, name: string, type: ItemType, members: string[], hours: number): SavedProject =>
   ({ id, name, type, agents: members, contextFiles: [], additionalContext: "", createdAt: ago(500), updatedAt: ago(hours) });

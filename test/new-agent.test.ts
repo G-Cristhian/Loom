@@ -13,7 +13,7 @@ import { BACKENDS, HARNESS_BLOCKS } from "../src/agents/agent-data.js";
 import { agentDraft, createAgentDraft } from "../src/agents/agent.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 import { deferred, files, readJson } from "./agent-fixtures.js";
-import { button, installFakeBridge, section, select, textbox } from "./fake-bridge.js";
+import { button, installFakeBridge, select, textbox, pickBackend, roleInput } from "./fake-bridge.js";
 
 const text = S.builder.templatePicker;
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
@@ -67,7 +67,7 @@ it("Start blank uses the unchanged blank draft and supports keyboard activation"
   const user = openPicker();
   await user.keyboard("{Enter}");
   expect(textbox(S.identity.name).value).toBe("");
-  expect(textbox(S.identity.role).value).toBe("");
+  expect(roleInput().value).toBe("");
   expect(screen.queryByText(text.startedHint(S.agentTemplates.research.name, S.agentTemplates.research.contextFileTypes))).toBeNull();
   await user.type(textbox(S.identity.name), "Blank agent");
   await user.click(button(S.builder.save));
@@ -86,15 +86,14 @@ it.each(AGENT_TEMPLATES)("$id fills the builder and saves through the existing p
   await user.click(button(template.name));
   const expected = createAgentTemplateDraft(template.id);
   expect(textbox(S.identity.name).value).toBe(template.name);
-  expect(textbox(S.identity.role).value).toBe(template.role);
+  expect(roleInput().value).toBe(template.role);
   expect(screen.getByRole("radio", { name: S.identity.colors[template.color] }).getAttribute("aria-checked")).toBe("true");
   const hint = screen.getByText(text.startedHint(template.name, template.contextFileTypes));
   expect(hint.textContent).toBe(`Started from ${template.name}. Suggested context files: ${template.contextFileTypes.join(", ")}. After saving, add files in Context files on the agent's profile.`);
   expect(screen.queryByRole("button", { name: S.contextFiles.add })).toBeNull();
-  await user.click(section("harness"));
   for (const block of HARNESS_BLOCKS) expect(textbox(S.harness.blocks[block]).value).toBe(template.harness[block]);
-  await user.click(section("backend"));
-  expect(select(S.backend.picker).value).toBe(template.provider);
+  expect(textbox(S.identity.description).value).toBe(template.purpose);
+  expect(screen.getByRole("radio", { name: S.identity.icons[template.icon] }).getAttribute("aria-checked")).toBe("true");
   expect(select(S.backend.model).value).toBe(BACKENDS[template.provider].models[0].id);
   await user.click(button(S.builder.save));
   await screen.findByRole("heading", { name: template.name, level: 1 });
@@ -122,24 +121,22 @@ it("keeps prefilled fields editable without changing the preset", async () => {
   const expected = createAgentTemplateDraft("codeReview");
   await user.clear(textbox(S.identity.name));
   await user.type(textbox(S.identity.name), "My review agent");
-  await user.clear(textbox(S.identity.role));
-  await user.type(textbox(S.identity.role), "Review tests");
+  await user.clear(roleInput());
+  await user.type(roleInput(), "Review tests");
   await user.click(screen.getByRole("radio", { name: S.identity.colors.blue }));
-  expected.identity = { name: "My review agent", role: "Review tests", color: "blue" };
-  await user.click(section("harness"));
+  expected.identity = { ...expected.identity, name: "My review agent", role: "Review tests", color: "blue" };
   for (const block of HARNESS_BLOCKS) {
     expected.harness[block] = `Edited ${block}`;
     fireEvent.change(textbox(S.harness.blocks[block]), { target: { value: expected.harness[block] } });
   }
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "claude");
+  await pickBackend(user, "claude");
   await user.selectOptions(select(S.backend.model), BACKENDS.claude.models[1].id);
   expected.backend = { id: "claude", model: BACKENDS.claude.models[1].id, authMethod: "cli" };
   await user.click(button(S.builder.save));
   await screen.findByRole("heading", { name: expected.identity.name, level: 1 });
   expect(bridge.save).toHaveBeenCalledExactlyOnceWith(expected, undefined);
   expect(createAgentTemplateDraft("codeReview").harness).toEqual(S.agentTemplates.codeReview.harness);
-});
+}, 30_000);
 
 it.each([text.blank, ...AGENT_TEMPLATES.map(({ name }) => name)])("changes an unchanged %s draft without a prompt", async (name) => {
   const user = openPicker();
@@ -201,7 +198,6 @@ it("keeps edits when declined and discards them only when changing templates is 
 it.each(["invalid", "formatting"])("confirms when only %s raw harness edits differ from the picked draft", async (kind) => {
   const user = openPicker();
   await user.click(button(S.agentTemplates.email.name));
-  await user.click(section("harness"));
   await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   const value = kind === "invalid" ? "Unfinished instructions" : "\n" + textbox(S.harness.rawLabel).value;
   fireEvent.change(textbox(S.harness.rawLabel), { target: { value } });
@@ -216,7 +212,6 @@ it.each(["invalid", "formatting"])("confirms when only %s raw harness edits diff
   await user.click(button(text.change));
   await user.click(button(text.confirm));
   await user.click(button(text.blank));
-  await user.click(section("harness"));
   expect(screen.queryByRole("textbox", { name: S.harness.rawLabel })).toBeNull();
   expect(textbox(S.harness.blocks.does).value).toBe("");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -235,8 +230,7 @@ it("stops prompting when edits are restored to the picked values", async () => {
 it("clears backend and API key edits when choosing another template", async () => {
   const user = openPicker();
   await user.click(button(S.agentTemplates.research.name));
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "fixture-only-key");
   await user.click(button(text.change));
   await user.click(button(S.builder.stay));

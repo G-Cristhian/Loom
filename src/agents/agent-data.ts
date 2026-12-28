@@ -58,7 +58,8 @@ export const SKILLS = ["review", "debug", "testing", "study", "summary"] as cons
 export const MEMORY_CATEGORIES = ["decisions", "corrections", "preferences", "domain", "history"] as const;
 export const HARNESS_BLOCKS = ["does", "always", "never", "communicates"] as const;
 export const TEMPLATES = ["blank", "coding", "study"] as const;
-export const AGENT_COLORS = ["blue", "green", "violet"] as const;
+export const AGENT_COLORS = ["blue", "green", "violet", "orange", "teal", "burgundy"] as const;
+export const AGENT_ICONS = ["bot", "chart", "code", "feather", "telescope", "database", "flask", "book", "message", "file"] as const;
 
 export type BackendId = keyof typeof BACKENDS;
 export type CliBackendId = { [Id in BackendId]: typeof BACKENDS[Id] extends { authMethod: "cli" } ? Id : never }[BackendId];
@@ -67,6 +68,7 @@ export type MemoryCategory = typeof MEMORY_CATEGORIES[number];
 export type HarnessBlock = typeof HARNESS_BLOCKS[number];
 export type TemplateId = typeof TEMPLATES[number];
 export type AgentColor = typeof AGENT_COLORS[number];
+export type AgentIcon = typeof AGENT_ICONS[number];
 
 export function modelLabel(backend: { id: BackendId; model: string }): string {
   return BACKENDS[backend.id].models.find((model) => model.id === backend.model)?.label ?? backend.model;

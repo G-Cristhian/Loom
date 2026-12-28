@@ -44,7 +44,7 @@ it("writes a private atomic version after settings, with only draft settings and
 it("does not version a no-op, reordered properties, API key replacement or memory file edits", async () => {
   const agent = await store.save(draft(), "first-key");
   const before = await entries();
-  const input = agentInput(agent); input.identity = { role: input.identity.role, color: input.identity.color, name: input.identity.name };
+  const input = agentInput(agent); input.identity = Object.fromEntries(Object.entries(input.identity).reverse()) as typeof input.identity;
   await store.save(input); await store.save(input, "second-key"); await store.saveMemory(agent.id, "Notes");
   expect(await entries()).toEqual(before);
   expect(await keychain.get(agent.id)).toBe("second-key");

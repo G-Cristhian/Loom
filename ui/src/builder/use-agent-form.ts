@@ -12,6 +12,8 @@ export interface AgentFormProps {
   onSave: (agent: AgentDraft, apiKey?: string) => Promise<void>;
   onExit: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  /** Roles already in the library, offered as suggestions. */
+  roles?: string[];
 }
 
 interface UseAgentFormProps extends AgentFormProps {
@@ -109,7 +111,7 @@ export function useAgentForm({ initial, preset, availableAgents = [], onSave, on
     if (!validGuardrailRules(draft.guardrails ?? [])) { onInvalid("guardrails"); setSaveError(S.guardrails.saveError); return; }
     setSaving(true);
     try {
-      await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } },
+      await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim(), description: draft.identity.description.trim() } },
         apiKey || undefined);
       setApiKey("");
       onExit();

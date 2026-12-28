@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { requestScheduleWebhook, sendScheduleWebhook, WEBHOOK_TIMEOUT_MS, type WebhookPayload } from "../src/schedule-webhook.js";
 import { webhookSecret, webhookUrl } from "../src/schedules/webhook.js";
 import { S } from "../src/strings.js";
-import { deferred, savedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent, identity } from "./agent-fixtures.js";
 import { scheduleDate, scheduleInput } from "./schedule-fixtures.js";
 import { StorageError } from "../src/storage-result.js";
 import type { ScheduleFileStore } from "../src/schedule-files.js";
@@ -113,7 +113,7 @@ it("does nothing with an empty or absent webhook", async () => {
   f.schedules.webhookTarget.mockResolvedValue(undefined); expect(await f.send()).toBeUndefined(); expect(f.fetch).not.toHaveBeenCalled();
 });
 it("reads the current agent name at send time and falls back to its id on read failure", async () => {
-  const f = fixture(); f.agents.get.mockResolvedValue(savedAgent({ identity: { name: "Renamed", role: "", color: "blue" } }));
+  const f = fixture(); f.agents.get.mockResolvedValue(savedAgent({ identity: identity({ name: "Renamed", role: "", color: "blue" }) }));
   await f.send(); expect(JSON.parse(f.fetch.mock.calls[0][1]!.body as string).agentName).toBe("Renamed");
   f.agents.get.mockRejectedValue(new Error("private path")); await f.send();
   expect(JSON.parse(f.fetch.mock.calls[1][1]!.body as string).agentName).toBe("ada");

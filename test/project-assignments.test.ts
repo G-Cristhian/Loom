@@ -7,13 +7,13 @@ import { S } from "../src/strings.js";
 import { MAX_PROJECT_AGENTS } from "../src/projects/project.js";
 import { App } from "../ui/src/App";
 import { NEW_PROJECT_ROUTE, agentPath, projectPath } from "../ui/src/lib/hash-router";
-import { deferred, savedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent, identity } from "./agent-fixtures.js";
 import { installFakeBridge, openFromList, textbox } from "./fake-bridge.js";
 
 const agents = [
-  savedAgent({ identity: { name: "Ada", role: "Builder", color: "blue" } }),
-  savedAgent({ identity: { name: "Grace", role: "Reviewer", color: "violet" } }),
-  savedAgent({ identity: { name: "Lin", role: "Writer", color: "green" } }),
+  savedAgent({ identity: identity({ name: "Ada", role: "Builder", color: "blue" }) }),
+  savedAgent({ identity: identity({ name: "Grace", role: "Reviewer", color: "violet" }) }),
+  savedAgent({ identity: identity({ name: "Lin", role: "Writer", color: "green" }) }),
 ];
 const main = () => within(screen.getByRole("main"));
 const assigned = () => within(main().getByRole("region", { name: S.projects.assigned.title }));
@@ -186,7 +186,7 @@ it.each(["failed", "loading"])("keeps the agent load error visible when a create
 });
 
 const limitAgents = Array.from({ length: MAX_PROJECT_AGENTS }, (_, i) =>
-  savedAgent({ identity: { name: `Agent ${i}`, role: "Builder", color: "blue" } }));
+  savedAgent({ identity: identity({ name: `Agent ${i}`, role: "Builder" }) }));
 const limitIds = limitAgents.map((_, i) => `agent-${i}`);
 it.each([
   { kind: "all assigned", setup: () => fixture(["ada", "grace", "lin"]), hint: S.projects.assigned.allAssigned },

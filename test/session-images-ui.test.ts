@@ -9,7 +9,7 @@ import { App } from "../ui/src/App";
 import { sessionPath } from "../ui/src/lib/hash-router";
 import { MAX_IMAGE_BYTES, MAX_IMAGES_BYTES, type SessionImageInput } from "../src/sessions/session-images.js";
 import { S } from "../src/strings.js";
-import { deferred, savedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent, identity } from "./agent-fixtures.js";
 import { button, installFakeBridge, select, textbox } from "./fake-bridge.js";
 import { imageInput, imageSignatures } from "./image-fixtures.js";
 
@@ -108,7 +108,7 @@ it("reports a read failure and accepts the next file", async () => {
   expect(await screen.findByText(s.readError)).toBeTruthy(); expect(screen.getAllByRole("img")).toHaveLength(1);
 });
 it.each([true, false])("follows launcher agent changes and clears images only on send success (%s)", async (success) => {
-  const agents = [savedAgent(), savedAgent({ id: "codex", identity: { name: "Codex", role: "", color: "blue" }, backend: { id: "codex", model: "unknown" } })];
+  const agents = [savedAgent(), savedAgent({ id: "codex", identity: identity({ name: "Codex", role: "", color: "blue" }), backend: { id: "codex", model: "unknown" } })];
   const onSend = vi.fn(async () => success);
   render(createElement(SessionLauncher, { agents, projects: [], templates: [], loading: false, resourcesError: false, sending: false, onSend }));
   const user = userEvent.setup();

@@ -10,7 +10,7 @@ import { useHeldItems } from "./guardrails/use-held-items";
 import { NewAgent } from "./new-agent";
 import { AgentEdit } from "./agent-edit";
 import { AgentProfile } from "./agent-profile";
-import { ImportAgents } from "./transfer/import-agents";
+import { AgentLibrary } from "./agent-library";
 import { ProjectCreator } from "./project-creator";
 import { ProjectDetail } from "./project-detail";
 import { DeleteConfirmation } from "./delete-confirmation";
@@ -170,6 +170,17 @@ export function App() {
       confirmLabel: S.common.delete, cancelLabel: S.builder.cancel, returnTo, run });
   }
 
+  function openAgentDelete({ id, identity }: SavedAgent) {
+    openDelete({
+      name: identity.name, title: S.library.deleteTitle, description: S.library.deleteDescription,
+      confirmLabel: S.library.delete, cancelLabel: S.library.keep, errorMessage: S.library.deleteError, returnTo: "#/agents",
+      run: async () => {
+        await deleteAgent(id);
+        setAgents((current) => current.filter((agent) => agent.id !== id));
+      },
+    });
+  }
+
   async function confirmDelete() {
     if (!pendingDelete || deleting) return;
     setDeleting(true);
@@ -193,20 +204,6 @@ export function App() {
   const teamRoute = itemRoute(parseTeamRoute, "#/teams", NEW_TEAM_ROUTE);
   const activeTeam = findRouted(teams, teamRoute);
   const homeResources = [
-    { route: "#/agents", id: "agent-library-title", title: S.nav.agentLibrary, icon: Bot,
-      hint: S.library.saved, empty: S.home.noAgents, newRoute: NEW_AGENT_ROUTE, newLabel: S.home.newAgent, count: agents.length,
-      list: <ul className="library-list library-grid">
-        {agents.map((agent) => <li key={agent.id}>
-          <LibraryLink href={agentPath(agent.id)}>
-            <Card className="library-card">
-              <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
-              <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
-              <Badge>{modelLabel(agent.backend)}</Badge>
-              {agent.imported && <Badge>{S.transfer.imported}</Badge>}
-            </Card>
-          </LibraryLink>
-        </li>)}
-      </ul> },
     { route: "#/projects", id: "projects-title", title: S.nav.projects, icon: Folder,
       hint: S.projects.saved, empty: S.home.noProjects, newRoute: NEW_PROJECT_ROUTE, newLabel: S.home.newProject, count: projects.length,
       list: <TypedItemList items={projects} href={projectPath} /> },
@@ -262,6 +259,7 @@ export function App() {
     if (projectLoadError) reloadProjects();
   }
 
+  const agentRoles = agents.map((agent) => agent.identity.role);
   let content: ReactNode;
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
@@ -316,7 +314,7 @@ export function App() {
       loadingResources={loading || projectLoading} resourcesError={loadError || projectLoadError}
       turns={sessionTurns} navigate={router.leave} />;
   } else if (router.route === NEW_AGENT_ROUTE) {
-    content = <NewAgent availableAgents={agents} onDirtyChange={onDirtyChange}
+    content = <NewAgent availableAgents={agents} roles={agentRoles} onDirtyChange={onDirtyChange}
       onSave={async (draft, apiKey) => router.leave(agentPath((await persistAgent(draft, apiKey)).id))}
       onExit={() => router.leave("#/agents")} />;
   } else if (router.route === NEW_PROJECT_ROUTE) {
@@ -352,7 +350,7 @@ export function App() {
   } else if (agentRoute && !activeAgent) {
     content = <NotFoundCard loading={loading} message={loading ? S.profile.loading : S.profile.notFound} />;
   } else if (activeAgent && agentRoute?.editing) {
-    content = <AgentEdit key={activeAgent.id} agent={activeAgent} availableAgents={agents} onDirtyChange={onDirtyChange}
+    content = <AgentEdit key={activeAgent.id} agent={activeAgent} availableAgents={agents} roles={agentRoles} onDirtyChange={onDirtyChange}
       onExit={() => router.leave(agentPath(activeAgent.id))}
       onSave={async (draft, apiKey) => { await persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey); }} />;
   } else if (activeAgent) {
@@ -360,14 +358,10 @@ export function App() {
     showsTeamLoadError = true;
     content = <AgentProfile onDirtyChange={onDirtyChange} key={activeAgent.id} agent={activeAgent} projects={projects}
       projectsLoading={projectLoading} projectsLoadError={projectLoadError} teams={teams} teamsLoading={teamLoading} teamsLoadError={teamLoadError} onSaved={upsertAgent}
-      onDelete={() => openDelete({
-        name: activeAgent.identity.name, title: S.library.deleteTitle, description: S.library.deleteDescription,
-        confirmLabel: S.library.delete, cancelLabel: S.library.keep, errorMessage: S.library.deleteError, returnTo: "#/agents",
-        run: async () => {
-          await deleteAgent(activeAgent.id);
-          setAgents((current) => current.filter((agent) => agent.id !== activeAgent.id));
-        },
-      })} />;
+      onDelete={() => openAgentDelete(activeAgent)} />;
+  } else if (router.route === "#/agents") {
+    content = <AgentLibrary agents={agents} onDelete={openAgentDelete}
+      onImported={async () => { setAgents(await listAgents()); setLoadError(false); }} />;
   } else if (router.route === "#/") {
     content = <HomeScreen agents={agents} projects={projects} turns={sessionTurns} visit={visit}
       ready={!loading && !loadError && !projectLoading && !projectLoadError} />;
@@ -375,12 +369,6 @@ export function App() {
     const resource = homeResources.find((item) => router.route === item.route);
     content = resource ? <HomeSection key={resource.route} {...resource} /> : <NotFoundCard loading={false} message={S.common.pageNotFound} />;
   }
-
-  if (router.route === "#/agents") content = <ImportAgents onImported={async () => {
-    const saved = await listAgents(); setAgents(saved); setLoadError(false);
-  }}>{content}</ImportAgents>;
-
-  const isCurrent = (r: string) => router.route === r || router.route.startsWith(r + "/");
 
   return (
     <div className="app-shell" data-sidebar={sidebarCollapsed ? "collapsed" : "expanded"} data-home={router.route === "#/" || undefined}>
@@ -452,7 +440,7 @@ export function App() {
           <CreateMenu />
         </div>
       </header>
-      <main className={`page-content${sessionRoute || sessionPreset || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : router.route === "#/" ? " home-page" : ""}`}>
+      <main className={`page-content${sessionRoute || sessionPreset || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : router.route === "#/" ? " home-page" : isCurrentSection(router.route, "#/agents") ? " agents-page" : ""}`}>
         {!window.loom?.isWebBrowser && <SessionShareBanner />}
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}

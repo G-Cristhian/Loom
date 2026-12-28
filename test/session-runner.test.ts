@@ -31,7 +31,7 @@ import type { SavedProject } from "../src/projects/project.js";
 import { MAX_SESSION_MESSAGES, sessionAtLimit, type SessionEvent } from "../src/sessions/session.js";
 import { S, SESSION_MODEL_PRICING } from "../src/strings.js";
 import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
-import { savedAgent, deferred, fakeKeychain, draft } from "./agent-fixtures.js";
+import { identity, savedAgent, deferred, fakeKeychain, draft } from "./agent-fixtures.js";
 import { claudeFixture, codexFixture, geminiFixture, fakeToken, sessionSpawnFixture } from "./cli-fixtures.js";
 
 vi.mock("../src/sessions/folder-lock.js", async (importOriginal) => ({
@@ -313,7 +313,7 @@ it.each(["flag", "hold"] as const)("retains Codex native tool %s behavior", asyn
 });
 it.each(["claude", "codex", "gemini"] as const)("blocks custom and helper calls before execution for %s and reports results on follow-up", async (backend) => {
   const f = await fixture(backend); f.agent.guardrails = [blockingRule];
-  const helper = savedAgent({ id: "helper", identity: { name: "Helper", role: "Assist", color: "violet" } });
+  const helper = savedAgent({ id: "helper", identity: identity({ name: "Helper", role: "Assist", color: "violet" }) });
   f.agents.list.mockResolvedValue([f.agent, helper]);
   f.agent.helpers = { agentIds: [helper.id], maxCalls: 2 };
   f.agent.tools.custom = [{ id: "read", name: "read", description: "Read fixture", type: "file", path: join(root, "never-read") }];

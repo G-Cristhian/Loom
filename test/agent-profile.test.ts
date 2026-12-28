@@ -13,8 +13,8 @@ import type { SavedAgent } from "../src/agents/agent.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 import { resizeObservers } from "./setup.js";
 import { KeychainError } from "../src/keychain.js";
-import { agentInput, deferred, files, readJson, savedAgent } from "./agent-fixtures.js";
-import { attachedNames, GREETING, installFakeBridge, navLink, openFromList, openProfile, select, textbox } from "./fake-bridge.js";
+import { agentInput, deferred, files, readJson, savedAgent, identity } from "./agent-fixtures.js";
+import { attachedNames, GREETING, installFakeBridge, navLink, openFromList, openProfile, select, textbox, pickBackend, roleInput } from "./fake-bridge.js";
 
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
 let agent: SavedAgent;
@@ -30,7 +30,7 @@ beforeEach(async () => {
     return style;
   });
   bridge = await installFakeBridge([savedAgent({
-    identity: { name: "Ada", role: "Build interfaces and review changes.", color: "violet" },
+    identity: identity({ name: "Ada", role: "Build interfaces and review changes.", color: "violet" }),
     backend: { id: "gpt", model: "gpt-4.1-mini" },
     harness: { does: "Build interfaces.\nCheck accessibility.", always: "Test each change.", never: "Expose secrets.", communicates: "Use plain language." },
     skills: ["testing", "debug", "review"],
@@ -59,6 +59,10 @@ async function openEdit() {
   await main().findByRole("heading", { name: S.common.editAgent, level: 1 });
   return user;
 }
+async function chooseDelete(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(main().getByRole("button", { name: S.library.actions(agent.identity.name) }));
+  await user.click(await screen.findByRole("menuitem", { name: S.common.deleteAgent }));
+}
 async function fileSnapshot() {
   return Promise.all(files.map(async (file) => ({
     content: await fs.readFile(filePath(file), "utf8"), mtime: (await fs.stat(filePath(file))).mtimeMs,
@@ -74,7 +78,7 @@ it("links the whole library card to its profile, with a color, role and model la
   expect(within(card).getByRole("heading", { name: "Ada" })).toBeTruthy();
   expect(within(card).getByText(agent.identity.role).classList.contains("line-clamp-2")).toBe(true);
   expect(within(card).getByText(S.backend.models.gpt41mini)).toBeTruthy();
-  expect(card.querySelector(".agent-dot")?.getAttribute("data-color")).toBe("violet");
+  expect(card.querySelector(".agent-icon")?.getAttribute("data-color")).toBe("violet");
   expect(within(card).queryByRole("button")).toBeNull();
   await user.click(card);
   await profile();
@@ -97,6 +101,7 @@ it("shows the complete profile, read-only memory states, ordered skills, permiss
   expect(time.textContent).toBe(new Date(agent.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
   const titles = [S.builder.sections.harness, S.builder.sections.memory, S.contextFiles.title, S.knowledgeBase.title, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo, S.nav.teams, S.nav.sessions];
   expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(titles);
+  expect(await main().findByText(S.agents.versions.count(1))).toBeTruthy();
   for (const title of titles) {
     expect(main().getByRole("region", { name: title })).toBeTruthy();
   }
@@ -121,8 +126,7 @@ it("shows the complete profile, read-only memory states, ordered skills, permiss
   expect(tools.getByText(agent.tools.files.directory)).toBeTruthy();
   expect(tools.getByText("npm test npm run build")).toBeTruthy();
   expect(main().getByText(S.profile.assignmentNote)).toBeTruthy();
-  expect(main().getByRole("button", { name: S.common.deleteAgent }).getAttribute("data-variant")).toBe("destructive");
-  expect(main().getByRole("link", { name: S.common.editAgent }).getAttribute("data-variant")).toBe("outline");
+  expect(main().getByRole("link", { name: S.common.editAgent }).getAttribute("data-variant")).toBe("default");
 });
 
 it("expands and collapses a clipped prompt inline and remeasures when its width changes", async () => {
@@ -134,16 +138,17 @@ it("expands and collapses a clipped prompt inline and remeasures when its width 
   const user = await openProfile(agent.identity.name);
   const button = main().getByRole("button", { name: S.profile.showPrompt });
   const prompt = document.getElementById(button.getAttribute("aria-controls")!)!;
-  expect(prompt.textContent).toBe(harnessToConfig(agent.harness));
+  expect(within(prompt).getAllByRole("heading", { level: 3 }).map((heading) => [heading.textContent, heading.nextElementSibling?.textContent]))
+    .toEqual(HARNESS_BLOCKS.map((key) => [S.harness.blocks[key], agent.harness[key]]));
   expect(button.getAttribute("aria-expanded")).toBe("false");
-  expect(prompt.classList.contains("line-clamp-6")).toBe(true);
+  expect(prompt.hasAttribute("data-clipped")).toBe(true);
   await user.click(button);
   expect(main().getByRole("button", { name: S.profile.hidePrompt }).getAttribute("aria-expanded")).toBe("true");
-  expect(prompt.classList.contains("line-clamp-6")).toBe(false);
+  expect(prompt.hasAttribute("data-clipped")).toBe(false);
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(button);
   expect(button.getAttribute("aria-expanded")).toBe("false");
-  expect(prompt.classList.contains("line-clamp-6")).toBe(true);
+  expect(prompt.hasAttribute("data-clipped")).toBe(true);
   height = 48;
   act(() => resizeObservers.get(prompt)!());
   expect(main().queryByRole("button", { name: S.profile.showPrompt })).toBeNull();
@@ -154,18 +159,19 @@ it("expands and collapses a clipped prompt inline and remeasures when its width 
   expect(disconnect).toHaveBeenCalled();
 });
 
-it("hides expansion for short prompts and shows the saved harness config and empty skills note", async () => {
+it("hides expansion for short prompts and shows only written harness parts and the empty skills note", async () => {
   await bridge.store.save({ ...agentInput(agent), harness: { does: "Hello.", always: "", never: "", communicates: "" }, skills: [] });
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(48);
   await openProfile(agent.identity.name);
   expect(main().queryByRole("button", { name: S.profile.showPrompt })).toBeNull();
-  expect(document.getElementById("agent-prompt")?.textContent).toBe(harnessToConfig({ does: "Hello.", always: "", never: "", communicates: "" }));
+  expect(document.getElementById("agent-prompt")?.textContent).toBe(S.harness.blocks.does + "Hello.");
   expect(main().getByText(S.skills.empty)).toBeTruthy();
   cleanup();
   await bridge.store.save({ ...agentInput(agent), harness: { does: "", always: "", never: "", communicates: "" } });
   render(createElement(App));
   await profile();
-  expect(document.getElementById("agent-prompt")?.textContent).toBe(harnessToConfig({ does: "", always: "", never: "", communicates: "" }));
+  expect(document.getElementById("agent-prompt")).toBeNull();
+  expect(main().getByText(S.profile.noHarness)).toBeTruthy();
 });
 
 it.each(["read", "off", "full"] as const)("shows alternate tool permissions: %s", async (permission) => {
@@ -187,15 +193,14 @@ it("loads saved values into every section of the single-page edit form, with an 
   await openEdit();
   expect(location.hash).toBe("#/agents/ada/edit");
   expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
-    S.builder.sections.identity, S.builder.sections.backend, S.builder.sections.harness,
-    S.builder.sections.skills, S.builder.sections.memory, S.builder.sections.tools, S.builder.sections.helpers, S.builder.sections.guardrails,
+    S.builder.sections.identity, S.builder.sections.harness, S.builder.sections.memory,
+    S.builder.sections.skills, S.builder.sections.tools, S.builder.sections.helpers, S.builder.sections.guardrails, S.identity.appearance,
   ]);
   expect(main().queryByRole("tablist")).toBeNull();
   expect(main().queryByRole("heading", { name: S.builder.sections.preview })).toBeNull();
   expect(textbox(S.identity.name).value).toBe(agent.identity.name);
-  expect(textbox(S.identity.role).value).toBe(agent.identity.role);
+  expect(roleInput().value).toBe(agent.identity.role);
   expect(screen.getByRole("radio", { name: S.identity.colors.violet }).getAttribute("aria-checked")).toBe("true");
-  expect(select(S.backend.picker).value).toBe(agent.backend.id);
   expect(select(S.backend.model).value).toBe(agent.backend.model);
   expect((screen.getByLabelText(S.backend.apiKey) as HTMLInputElement).value).toBe("");
   expect(main().getByText(S.backend.savedApiKeyHint)).toBeTruthy();
@@ -214,10 +219,10 @@ it("loads saved values into every section of the single-page edit form, with an 
 it("saves all edited sections into the same folder after a rename, preserves the key, and returns to the updated profile", async () => {
   const user = await openEdit();
   fireEvent.change(textbox(S.identity.name), { target: { value: "  Grace  " } });
-  fireEvent.change(textbox(S.identity.role), { target: { value: "  Reviews software.  " } });
+  fireEvent.change(roleInput(), { target: { value: "  Reviews software.  " } });
   await user.click(screen.getByRole("radio", { name: S.identity.colors.green }));
   fireEvent.change(textbox(S.tools.allowedCommands), { target: { value: "npm run typecheck" } });
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await pickBackend(user, "codex");
   await user.selectOptions(select(S.backend.model), "gpt-6-astra");
   const harness = { does: "Review software.", always: "Run tests.", never: "Guess.", communicates: "Be clear." };
   for (const key of HARNESS_BLOCKS) fireEvent.change(textbox(S.harness.blocks[key]), { target: { value: harness[key] } });
@@ -237,7 +242,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(location.hash).toBe("#/agents/ada");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual(["ada"]);
-  expect(await readJson(bridge.root, agent.id, "identity.json")).toEqual({ name: "Grace", role: "Reviews software.", color: "green", createdAt: agent.createdAt });
+  expect(await readJson(bridge.root, agent.id, "identity.json")).toEqual({ ...agent.identity, name: "Grace", role: "Reviews software.", color: "green", createdAt: agent.createdAt });
   expect(await readJson(bridge.root, agent.id, "backend.json")).toEqual({ id: "codex", model: "gpt-6-astra", authMethod: "cli", apiKey: "keychain" });
   expect(await fs.readFile(filePath("harness.md"), "utf8")).toBe(harnessToConfig(harness));
   expect(await readJson(bridge.root, agent.id, "skills.json")).toEqual(["debug", "testing", "review"]);
@@ -360,7 +365,7 @@ it("focuses a missing name or file directory and prevents saving invalid raw con
 it.each(["storage", "keychain"])("keeps edits and shows the existing %s error, then allows retry", async (failure) => {
   const before = await fileSnapshot();
   const user = await openEdit();
-  await user.type(textbox(S.identity.role), " Updated.");
+  await user.type(roleInput(), " Updated.");
   if (failure === "keychain") {
     await user.type(screen.getByLabelText(S.backend.apiKey), "replacement-test-key");
     bridge.keychain.set.mockRejectedValueOnce(new KeychainError());
@@ -368,7 +373,7 @@ it.each(["storage", "keychain"])("keeps edits and shows the existing %s error, t
   await user.click(main().getByRole("button", { name: S.edit.save }));
   expect((await main().findByRole("alert")).textContent).toBe(failure === "keychain" ? S.builder.keychainError : S.builder.saveError);
   expect(location.hash).toBe("#/agents/ada/edit");
-  expect(textbox(S.identity.role).value).toBe(agent.identity.role + " Updated.");
+  expect(roleInput().value).toBe(agent.identity.role + " Updated.");
   expect(await fileSnapshot()).toEqual(before);
   await user.click(main().getByRole("button", { name: S.edit.save }));
   await profile();
@@ -379,7 +384,7 @@ it.each(["storage", "keychain"])("keeps edits and shows the existing %s error, t
 
 it("disables duplicate saves and does not close a newer form when an older edit finishes", async () => {
   const user = await openEdit();
-  await user.type(textbox(S.identity.role), " Updated.");
+  await user.type(roleInput(), " Updated.");
   const paused = deferred();
   const save = bridge.save.getMockImplementation()!;
   bridge.save.mockImplementationOnce(async (...args) => { await paused.promise; return save(...args); });
@@ -443,13 +448,13 @@ it("shows empty hints, then load errors once, for teams and sessions", async () 
 
 it("confirms deletion on the profile, removes the folder and card, then opens the agent list", async () => {
   const user = await openProfile(agent.identity.name);
-  await user.click(main().getByRole("button", { name: S.common.deleteAgent }));
+  await chooseDelete(user);
   let dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   await user.click(within(dialog).getByRole("button", { name: S.library.keep }));
   expect(await bridge.store.list()).toEqual([agent]);
   expect(bridge.delete).not.toHaveBeenCalled();
   expect(location.hash).toBe("#/agents/ada");
-  await user.click(main().getByRole("button", { name: S.common.deleteAgent }));
+  await chooseDelete(user);
   dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
   await screen.findByText(S.home.noAgents);
@@ -464,7 +469,7 @@ it("confirms deletion on the profile, removes the folder and card, then opens th
 it("keeps the profile and folder when delete fails, shows the safe error, and allows retry", async () => {
   const user = await openProfile(agent.identity.name);
   vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("private path"));
-  await user.click(main().getByRole("button", { name: S.common.deleteAgent }));
+  await chooseDelete(user);
   const dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
   expect((await within(dialog).findByRole("alert")).textContent).toBe(S.library.deleteError);
@@ -517,7 +522,7 @@ it("waits for confirmed deletion to finish before removing the card", async () =
   const remove = bridge.delete.getMockImplementation()!;
   bridge.delete.mockImplementationOnce(async (id) => { await paused.promise; return remove(id); });
   const user = await openProfile(agent.identity.name);
-  await user.click(await screen.findByRole("button", { name: S.common.deleteAgent }));
+  await chooseDelete(user);
   const dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   const confirm = within(dialog).getByRole("button", { name: S.library.delete }) as HTMLButtonElement;
   await user.click(confirm);

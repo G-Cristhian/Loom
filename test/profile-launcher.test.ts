@@ -10,12 +10,12 @@ import type { StorageResult } from "../src/storage-result.js";
 import { SessionLauncher } from "../ui/src/sessions/session-launcher";
 import { App } from "../ui/src/App";
 import { NEW_SESSION_ROUTE, newSessionPath } from "../ui/src/lib/hash-router";
-import { deferred, savedAgent, unsupportedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent, unsupportedAgent, identity } from "./agent-fixtures.js";
 import { installFakeBridge, select, textbox, button } from "./fake-bridge.js";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); location.hash = ""; localStorage.clear(); });
 const project: SavedProject = { id: "app", name: "App", type: "code", agents: [], contextFiles: [], additionalContext: "", createdAt: "2026-01-01T00:00:00.000Z" };
-const second = savedAgent({ id: "grace", identity: { name: "Grace", role: "", color: "green" } });
+const second = savedAgent({ id: "grace", identity: identity({ name: "Grace", role: "", color: "green" }) });
 const unsupported = unsupportedAgent();
 function fixture(profile?: Profile, loading = false) {
   const props = { profile, agents: [savedAgent(), second, unsupported], projects: [project], templates: [], loading,

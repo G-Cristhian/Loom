@@ -11,7 +11,7 @@ import { SessionChat } from "../ui/src/sessions/session-chat";
 import { MAX_AGENT_MEMORY } from "../src/agents/agent-memory.js";
 import { S } from "../src/strings.js";
 import { savedAgent, deferred } from "./agent-fixtures.js";
-import { button, installFakeBridge, section, textbox } from "./fake-bridge.js";
+import { button, installFakeBridge, textbox, openSection } from "./fake-bridge.js";
 
 const fixtures: Awaited<ReturnType<typeof installFakeBridge>>[] = [];
 afterEach(() => {
@@ -42,8 +42,7 @@ it("loads the editor from memory, shows the count and read-only enabled state, a
   const editor = await screen.findByRole("textbox", { name: S.memory.editor }) as HTMLTextAreaElement;
   expect(editor.value).toBe("Saved file\n");
   expect(screen.getByText(S.memory.count(editor.value.length, MAX_AGENT_MEMORY))).toBeTruthy();
-  const toggle = screen.getByRole("checkbox", { name: S.memory.enabled }) as HTMLButtonElement;
-  expect(toggle.disabled).toBe(true); expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText(S.memory.on)).toBeTruthy(); expect(screen.queryByRole("checkbox", { name: S.memory.enabled })).toBeNull();
   expect(button(S.memory.save).disabled).toBe(true);
   const pending = deferred(); const save = f.saveMemory.getMockImplementation()!;
   f.saveMemory.mockImplementationOnce(async (...args) => { await pending.promise; return save(...args); });
@@ -125,14 +124,14 @@ it("shows the memory-off hint and edit link without reading memory or rendering 
   expect(screen.getByText(S.memory.off)).toBeTruthy();
   expect(screen.getByRole("link", { name: S.memory.edit }).getAttribute("href")).toBe("#/agents/ada/edit");
   expect(screen.queryByRole("textbox", { name: S.memory.editor })).toBeNull(); expect(f.readMemory).not.toHaveBeenCalled();
-  expect(screen.getByRole("checkbox", { name: S.memory.enabled }).getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByText(S.memory.offBadge)).toBeTruthy();
 });
 
 it("defaults the builder toggle off and saves it with the categories and seed", async () => {
   const f = await fixture(false); history.replaceState(null, "", "#/agents/new"); render(createElement(App));
   const user = userEvent.setup(); await user.click(await screen.findByRole("button", { name: S.builder.templatePicker.blank }));
   fireEvent.change(textbox(S.identity.name), { target: { value: "Memory agent" } });
-  await user.click(section("memory"));
+  await openSection(user, "memory");
   const toggle = screen.getByRole("checkbox", { name: S.memory.enabled }); expect(toggle.getAttribute("aria-checked")).toBe("false");
   expect(screen.getByText(S.memory.privacy)).toBeTruthy(); expect(screen.getByText(S.memory.seedHint)).toBeTruthy();
   await user.click(toggle); await user.click(screen.getByRole("checkbox", { name: S.memory.categories.domain }));

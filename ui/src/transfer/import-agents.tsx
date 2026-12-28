@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Download } from "lucide-react";
 import { S } from "../../../src/strings";
 import { BACKENDS } from "../../../src/agents/agent-data";
 import { MAX_TRANSFER_BYTES, type AgentImportResult, type ImportChoices, type ImportChoice, type ImportPreview } from "../../../src/agents/transfer-types";
@@ -18,7 +19,9 @@ function SkippedWorkflows({ names }: { names: string[] }) {
 }
 
 /** Mounted only on Agents. Window listeners accept files anywhere on that screen. */
-export function ImportAgents({ children, onImported }: { children: ReactNode; onImported: () => Promise<void> }) {
+export function ImportAgents({ children, onImported }: {
+  children: (button: ReactNode, status: ReactNode) => ReactNode; onImported: () => Promise<void>;
+}) {
   const [dragging, setDragging] = useState(false);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -96,9 +99,8 @@ export function ImportAgents({ children, onImported }: { children: ReactNode; on
   }
   const names = preview?.ok ? importNames(preview.plan, preview.existingNames, choices) : {};
   const skipped = preview?.ok ? skippedWorkflowNames(preview.plan, choices) : [];
-  return <div className={`form min-h-full rounded-lg ${dragging ? "outline-2 outline-dashed outline-primary outline-offset-4" : ""}`}>
-    {children}
-    <Button ref={trigger} className="self-start" variant="outline" disabled={busy || window.loom?.isWebBrowser} onClick={() => void pick()}>{text.importButton}</Button>
+  const button = <Button ref={trigger} variant="outline" disabled={busy || window.loom?.isWebBrowser} onClick={() => void pick()}><Download aria-hidden="true" />{text.importButton}</Button>;
+  const status = <>
     {dragging && <p className="hint" role="status">{text.dropHint}</p>}
     {busy && !open && !result && <p className="hint" role="status">{text.previewLoading}</p>}
     {readError && !open && <Errors errors={[readError]} />}
@@ -109,6 +111,9 @@ export function ImportAgents({ children, onImported }: { children: ReactNode; on
         <ul className="list-disc pl-5">{result.savedAgentNames.map((name, index) => <li key={index}>{name}</li>)}</ul></div>}
       {refreshError && <Hint error>{text.refreshError}</Hint>}
     </div>}
+  </>;
+  return <div className={`form min-h-full rounded-lg ${dragging ? "outline-2 outline-dashed outline-primary outline-offset-4" : ""}`}>
+    {children(button, status)}
     <Dialog open={open} onOpenChange={(value) => { if (!pending.current) { opened.current = value; setOpen(value); } }}>
       <DialogContent className="max-h-[85vh] overflow-y-auto" onCloseAutoFocus={(event) => {
         event.preventDefault(); (result ? summary.current : trigger.current)?.focus();

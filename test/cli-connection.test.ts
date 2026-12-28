@@ -19,7 +19,7 @@ import { AgentBuilder } from "../ui/src/agent-builder";
 import { AgentEdit } from "../ui/src/agent-edit";
 import { deferred, savedAgent } from "./agent-fixtures.js";
 import { fakeToken, privateOutput } from "./cli-fixtures.js";
-import { button, installFakeBridge, section, select } from "./fake-bridge.js";
+import { button, installFakeBridge, select, pickBackend } from "./fake-bridge.js";
 
 const text = S.backend.cli;
 const backends = [
@@ -267,27 +267,23 @@ it.each(backends.flatMap((backend) => ["status", "install", "login"].map((action
   },
 );
 
-it.each(backends)("$id checks every Backend tab opening and hides the API key field only for CLI backends", async ({ id }) => {
+it.each(backends)("$id checks the connection each time its provider is chosen and hides the API key field only for CLI backends", async ({ id }) => {
   const user = userEvent.setup();
   render(createElement(AgentBuilder, { onSave: vi.fn(), onExit: vi.fn(), onDirtyChange: vi.fn() }));
-  expect(bridge[id].status).not.toHaveBeenCalled();
-  await user.click(section("backend"));
-  if (id === "codex") await user.selectOptions(select(S.backend.picker), id);
+  expect(bridge[id].status).toHaveBeenCalledTimes(id === "claude" ? 1 : 0);
+  if (id === "codex") await pickBackend(user, id);
   await screen.findByText(text.disconnected);
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
   expect(screen.getByText(S.backend[id].hint)).toBeTruthy();
   expect(bridge[id].status).toHaveBeenCalledOnce();
-  await user.click(section("identity"));
-  await user.click(section("backend"));
-  expect(bridge[id].status).toHaveBeenCalledTimes(2);
-  await user.selectOptions(select(S.backend.picker), id === "claude" ? "codex" : "claude");
+  await pickBackend(user, id === "claude" ? "codex" : "claude");
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   expect(screen.getByLabelText(S.backend.apiKey)).toBeTruthy();
   expect(screen.getByText(S.backend.hint)).toBeTruthy();
-  await user.selectOptions(select(S.backend.picker), id);
+  await pickBackend(user, id);
   await screen.findByText(text.disconnected);
-  expect(bridge[id].status).toHaveBeenCalledTimes(3);
+  expect(bridge[id].status).toHaveBeenCalledTimes(2);
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
 });
 
@@ -297,8 +293,7 @@ it.each(backends.flatMap((backend) => ["builder", "edit"].map((form) => ({ ...ba
     const user = userEvent.setup();
     if (form === "builder") {
       render(createElement(AgentBuilder, props));
-      await user.click(section("backend"));
-      if (id === "codex") await user.selectOptions(select(S.backend.picker), id);
+      if (id === "codex") await pickBackend(user, id);
     } else render(createElement(AgentEdit, { ...props, agent: savedAgent({ backend: backendFor(id, BACKENDS[id].models[0].id) }) }));
     await screen.findByText(text.disconnected);
     props.onDirtyChange.mockClear();

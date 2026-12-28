@@ -13,6 +13,7 @@ import { Card } from "./components/ui/card";
 import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_SESSION_ROUTE, projectPath, schedulePath, sessionContinuePath, sessionPath, workflowPath } from "./lib/hash-router";
 import type { Visit } from "./lib/last-visit";
 import { listScheduleRuns, listSchedules, onScheduleRunsChanged, onScheduleStatusChanged, runScheduleNow, scheduleStatus, skipNextScheduleRun } from "./lib/schedule-store";
+import { DAY_MS, ago, dayLabel, daysFromToday } from "./lib/relative-time";
 import { compareSessionSummaries, listSessions } from "./lib/session-store";
 import { useSavedList } from "./lib/use-saved-list";
 import { continueWorkflow, listWorkflowRuns, listWorkflows, onWorkflowRunChanged, stopWorkflow } from "./lib/workflow-store";
@@ -28,38 +29,12 @@ const FINISHED = 5;
 const UPCOMING = 5;
 const PROBLEMS = 5;
 const PREVIEW_LENGTH = 200;
-const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
 type Tone = "ready" | "active" | "done" | "bad" | "muted";
 type Turns = Record<string, SessionTurn>;
 
 const compactFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
-const relativeFormat = new Intl.RelativeTimeFormat(undefined, { style: "narrow" });
-const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const dayYearFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
-
-/** Whole local calendar days from today; rounding absorbs daylight-saving changes. */
-function daysFromToday(date: Date): number {
-  const today = new Date();
-  return Math.round((new Date(date).setHours(0, 0, 0, 0) - today.setHours(0, 0, 0, 0)) / DAY_MS);
-}
-function dayLabel(value: string): string {
-  const date = new Date(value);
-  const days = daysFromToday(date);
-  if (days === 0) return text.today;
-  if (days === -1) return text.yesterday;
-  if (days === 1) return text.tomorrow;
-  return (date.getFullYear() === new Date().getFullYear() ? dayFormat : dayYearFormat).format(date);
-}
-/** Recent times read as "2h ago"; older ones as a day. */
-function ago(value: string): string {
-  const minutes = Math.floor((Date.now() - Date.parse(value)) / 60_000);
-  if (minutes < 1) return text.justNow;
-  if (minutes < 60) return relativeFormat.format(-minutes, "minute");
-  if (minutes < 24 * 60) return relativeFormat.format(-Math.floor(minutes / 60), "hour");
-  return daysFromToday(new Date(value)) === -1 ? text.sinceYesterday : dayLabel(value);
-}
 const withinWeek = (value: string) => Date.now() - Date.parse(value) < WEEK_MS;
 
 const changedAt = (item: { createdAt: string; updatedAt?: string }) => item.updatedAt ?? item.createdAt;

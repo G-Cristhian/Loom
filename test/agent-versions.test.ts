@@ -3,14 +3,14 @@ import { versionChanges, versionEqual, versionState, versionSummary, type Versio
 import { sameShape } from "../src/agents/agent-validation.js";
 import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
 import { S } from "../src/strings.js";
-import { savedAgent } from "./agent-fixtures.js";
+import { identity, savedAgent } from "./agent-fixtures.js";
 
 const state = (): VersionState => versionState(savedAgent());
 const text = S.agents.versions;
 
 it("ignores object key order and reports no changes for equal settings", () => {
   const a = state(), b = state();
-  b.agent.identity = { role: a.agent.identity.role, color: a.agent.identity.color, name: a.agent.identity.name };
+  b.agent.identity = Object.fromEntries(Object.entries(a.agent.identity).reverse()) as typeof a.agent.identity;
   expect(sameShape).toBe(versionEqual);
   expect(versionEqual(a, b)).toBe(true);
   expect(versionEqual([], Array(1))).toBe(false);
@@ -103,7 +103,7 @@ it("bounds line diffs and retains both full texts for the too-large hint", () =>
 });
 
 it("limits summaries to three items and about 80 characters with an accurate remainder", () => {
-  const a = state(), b = state(); b.agent.identity = { name: "Grace", role: "Review", color: "green" }; b.agent.skills = ["debug", "testing"];
+  const a = state(), b = state(); b.agent.identity = identity({ name: "Grace", role: "Review", color: "green" }); b.agent.skills = ["debug", "testing"];
   expect(versionSummary(versionChanges(a, b))).toBe("Changed name. Changed role. Changed color and 1 more.");
   expect(versionSummary(versionChanges(a, b).slice(0, 3))).toBe("Changed name. Changed role. Changed color.");
   expect(versionSummary(versionChanges(a, b).slice(3))).toBe("Added 2 skills.");

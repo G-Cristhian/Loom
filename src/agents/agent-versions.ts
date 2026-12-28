@@ -1,4 +1,5 @@
 import { agentDraft, type AgentDraft, type SavedAgent } from "./agent.js";
+import { coverFor, coverLabel } from "./agent-covers.js";
 import { HARNESS_BLOCKS, MEMORY_CATEGORIES, modelLabel } from "./agent-data.js";
 import { lineDiff, type LineDiff } from "../sessions/line-diff.js";
 import { S } from "../strings.js";
@@ -44,6 +45,7 @@ export function versionEqual(left: unknown, right: unknown): boolean {
 }
 
 const text = S.agents.versions;
+const coverName = (identity: AgentDraft["identity"]) => identity.cover ? coverLabel(coverFor(identity)) : S.identity.autoCover;
 export function versionChanges(older: VersionState, newer: VersionState, includeDiff = true): VersionChange[] {
   const changes: VersionChange[] = [];
   const a = older.agent, b = newer.agent;
@@ -64,7 +66,11 @@ export function versionChanges(older: VersionState, newer: VersionState, include
   }
   field("name", text.fields.name, a.identity.name, b.identity.name);
   field("role", text.fields.role, a.identity.role, b.identity.role, true);
+  field("description", text.fields.description, a.identity.description, b.identity.description, true);
   field("color", text.fields.color, S.identity.colors[a.identity.color], S.identity.colors[b.identity.color]);
+  field("icon", text.fields.icon, S.identity.icons[a.identity.icon], S.identity.icons[b.identity.icon]);
+  // A cover that only follows the color is not a separate change.
+  if (a.identity.cover !== b.identity.cover) field("cover", text.fields.cover, coverName(a.identity), coverName(b.identity));
   field("backend", text.fields.backend, S.backend.names[a.backend.id], S.backend.names[b.backend.id]);
   field("model", text.fields.model, modelLabel(a.backend), modelLabel(b.backend));
   for (const key of HARNESS_BLOCKS) field(`harness.${key}`, S.harness.blocks[key], a.harness[key], b.harness[key], true);
