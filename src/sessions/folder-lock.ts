@@ -25,10 +25,7 @@ export function fullClaude(backend: string, config: Pick<TurnConfig, "terminal" 
   return backend === "claude" && !config.noTools && config.terminal?.permission === "full";
 }
 
-// This Mac path is NOT tested; the owner must check it on his Mac.
-// Claude also allows writes to the per-user temp directory ($TMPDIR on Mac),
-// /tmp/claude, ~/.npm/_logs, and any directories added as working directories.
-export function macClaudeArgs(args: string[], cwd: string): string[] {
+export function mergeClaudeSettings(args: string[], cwd: string, update: (settings: Record<string, unknown>) => Record<string, unknown>): string[] {
   const result = [...args];
   let settings: Record<string, unknown> = {};
   const index = result.findIndex((arg) => arg === "--settings" || arg.startsWith("--settings="));
@@ -41,13 +38,21 @@ export function macClaudeArgs(args: string[], cwd: string): string[] {
     settings = parsed as Record<string, unknown>;
     result.splice(index, inline ? 1 : 2);
   }
-  const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  settings.permissions = { ...object(settings.permissions), blockWritesOutsideWorkingDirectories: true };
-  settings.sandbox = { ...object(settings.sandbox), enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true };
-  return [...result, "--settings", JSON.stringify(settings)];
+  return [...result, "--settings", JSON.stringify(update(settings))];
 }
 
-export function wrapClaude(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, bwrap: string) {
+// This Mac path is NOT tested; the owner must check it on his Mac.
+// Claude also allows writes to the per-user temp directory ($TMPDIR on Mac),
+// /tmp/claude, ~/.npm/_logs, and any directories added as working directories.
+export function macClaudeArgs(args: string[], cwd: string): string[] {
+  const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return mergeClaudeSettings(args, cwd, (settings) => ({ ...settings,
+    permissions: { ...object(settings.permissions), blockWritesOutsideWorkingDirectories: true },
+    sandbox: { ...object(settings.sandbox), enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true },
+  }));
+}
+
+export function wrapClaude(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, bwrap: string, readable: string[] = []) {
   const home = env.HOME || homedir();
   const config = resolve(cwd, env.CLAUDE_CONFIG_DIR || join(home, ".claude"));
   const state = join(home, ".claude");
@@ -67,6 +72,12 @@ export function wrapClaude(command: string, args: string[], cwd: string, env: No
         mountArgs.push("--ro-bind", path, path);
       }
     }
+  }
+  // Hook code, its runtime and private rules must survive the hidden host /tmp.
+  // Bind these read-only even when a wider project mount is writable.
+  for (const source of new Set(readable)) {
+    const target = realpathSync(source);
+    for (const path of new Set([source, target])) if (path.startsWith("/tmp/")) mountArgs.push("--ro-bind", path, path);
   }
   const directory = writable[0];
   // Allocate last so a failed mount setup cannot leave scratch behind. The runner

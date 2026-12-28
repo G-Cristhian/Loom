@@ -65,7 +65,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
     { name: S.tools.names.files, permission: tools.files.enabled ? permissions.write : permissions.none, detail: tools.files.directory },
     { name: S.tools.names.web, permission: tools.web.enabled ? permissions.read : permissions.none },
     { name: S.tools.names.terminal, permission: permissions[tools.terminal.permission],
-      detail: tools.terminal.permission === "allowed" ? tools.terminal.allowedCommands : undefined },
+      detail: agent.backend.id !== "codex" && tools.terminal.permission === "allowed" ? tools.terminal.allowedCommands : undefined },
   ];
   return <div className="item-detail agent-profile">
     <Breadcrumb name={identity.name} href="#/agents" label={S.profile.agents} />

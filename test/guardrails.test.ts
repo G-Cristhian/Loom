@@ -1,7 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { checkOutput, validGuardrailRules, validateRegex, type GuardrailRule } from "../src/guardrails/guardrails.js";
+import { checkOutput, normalizeGuardrailSummary, validGuardrailRule, validGuardrailRules, validateRegex, type GuardrailRule } from "../src/guardrails/guardrails.js";
 
 const rule = (changes: Partial<GuardrailRule> = {}): GuardrailRule => ({ id: "one", name: "Example", type: "phrase", pattern: "bad word", action: "flag", enabled: true, ...changes });
+
+it("keeps the saved rule limit and unique ids while sharing individual rule validation", () => {
+  const rules = Array.from({ length: 100 }, (_, id) => rule({ id: String(id) }));
+  expect(validGuardrailRules(rules)).toBe(true);
+  expect(validGuardrailRules([...rules, rule()])).toBe(false);
+  expect(validGuardrailRules([rule(), rule()])).toBe(false);
+  expect(validGuardrailRule(rule())).toBe(true);
+  for (const invalid of [null, [], { ...rule(), extra: true }, { ...rule(), enabled: "yes" },
+    { ...rule(), type: "regex", pattern: "(a+)+" }, { ...rule(), pattern: "" }]) {
+    expect(validGuardrailRule(invalid)).toBe(false);
+    expect(validGuardrailRules([invalid])).toBe(false);
+  }
+});
+
+it("keeps old summaries valid and validates optional blocked rules independently of reply hits", () => {
+  for (const summary of [{ rules: ["Private"], held: true }, { rules: ["Private"], held: false, incomplete: true },
+    { rules: [], held: false, blocked: ["Tool rule"] }, { rules: ["Reply rule"], held: true, blocked: ["Tool rule"] }]) {
+    expect(normalizeGuardrailSummary(summary)).toEqual(summary);
+  }
+  for (const summary of [{ rules: [], held: false }, { rules: [], held: true, blocked: ["Tool rule"] },
+    { rules: ["Private"], held: false, blocked: [] }, { rules: [], held: false, blocked: [42] }]) {
+    expect(() => normalizeGuardrailSummary(summary)).toThrow();
+  }
+});
 
 describe("output guardrails", () => {
   it("matches phrases without matching inside words", () => {

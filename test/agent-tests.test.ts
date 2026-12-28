@@ -89,6 +89,19 @@ it.each(["hold", "flag"] as const)("reports a guardrail %s clearly", async (acti
   if (action === "hold") expect(run.results[0].held).toBe(true);
   else expect(run.results[0].checks[0].passed).toBe(true);
 });
+it.each([true, false])("labels blocked-only answers and keeps the check verdict: passed=%s", async (passed) => {
+  const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
+  const sessions = new SessionFileStore(root); await sessions.initialize(); await agents.saveTests(agent.id, [testCase]);
+  const send = vi.fn(async (_id, input, emit) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: true });
+    emit({ sessionId: session.id, type: "done", message: { id: "msg", role: "agent", text: passed ? "Hello" : "Goodbye", createdAt: new Date().toISOString(), guardrail: { held: false, rules: [], blocked: ["Private"] } } });
+    return { sessionId: session.id };
+  });
+  const run = await createAgentTestRunner({ agents, sessions, runner: { send: send as any } }).start(agent.id);
+  expect(run.results[0]).toMatchObject({ status: passed ? "passed" : "failed", error: S.guardrails.blocked("Private"), checks: [{ passed }] });
+  expect(run.results[0].held).toBeUndefined();
+  expect((await agents.readTestRuns(agent.id))[0].results[0]).toEqual(run.results[0]);
+});
 it("records provider errors and cancels the current case before skipping the rest", async () => {
   const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
   const sessions = new SessionFileStore(root); await sessions.initialize(); await agents.saveTests(agent.id, [testCase, { ...testCase, id: "two" }]);

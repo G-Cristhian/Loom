@@ -252,6 +252,16 @@ it("shows loading immediately and the count once history arrives", async () => {
   expect(screen.getByRole("heading", { name: text.history.count(1), level: 2 })).toBeTruthy();
   expect(screen.queryByText(text.history.loading)).toBeNull();
 });
+it("labels blocked-only schedule results in the badge and notice", async () => {
+  const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
+  f.schedules.listRuns.mockResolvedValueOnce({ ok: true, value: [scheduleRun({ guardrail: { rules: [], held: false, blocked: ["Private"] } })] });
+  f.open(schedulePath(saved.id)); await screen.findByRole("heading", { name: text.history.count(1) });
+  const summary = historyPanel().querySelector("summary")!;
+  expect(within(summary).getByText(S.sessions.trace.guardrailOutcomes.blocked)).toBeTruthy();
+  expect(within(summary).queryByText(S.guardrails.flaggedStatus)).toBeNull();
+  await f.user.click(summary);
+  expect(within(historyPanel()).getByText(S.guardrails.blocked("Private"))).toBeTruthy();
+});
 it("shows run count, absolute and relative times, status badges and expandable prompt and result details", async () => {
   const f = await fixture(); const saved = await f.scheduleStore.create(scheduleInput());
   const runs = join(f.root, "schedules", saved.id, "runs");

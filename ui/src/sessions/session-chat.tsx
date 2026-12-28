@@ -111,7 +111,8 @@ export const Reply = memo(function Reply({ message, name, source }: { message: S
   return <article className="session-reply">
     <strong>{name}</strong>
     {message.role === "agent" && message.guardrail && <div className="rounded-md border border-amber-500 bg-amber-50 p-3 text-amber-950 dark:bg-amber-950 dark:text-amber-100" role="status">
-      <p>{message.guardrail.held ? S.guardrails.held(message.guardrail.rules.join(", ")) : S.guardrails.flagged(message.guardrail.rules.join(", "))}</p>
+      {!!message.guardrail.rules.length && <p>{message.guardrail.held ? S.guardrails.held(message.guardrail.rules.join(", ")) : S.guardrails.flagged(message.guardrail.rules.join(", "))}</p>}
+      {!!message.guardrail.blocked?.length && <p>{S.guardrails.blocked(message.guardrail.blocked.join(", "))}</p>}
       {message.guardrail.incomplete && <p>{S.guardrails.incomplete}</p>}
       {message.guardrail.held && !revealed && <Button size="sm" variant="outline" onClick={() => setRevealed(true)}>{S.guardrails.show}</Button>}
     </div>}

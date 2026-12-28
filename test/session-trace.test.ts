@@ -5,6 +5,20 @@ import { join } from "node:path";
 import { traceText, normalizeTrace, traceSummary, type SessionTrace } from "../src/sessions/session-trace.js";
 import { SessionFileStore } from "../src/session-files.js";
 
+it.each(["flagged", "held", "approved", "discarded", "blocked"] as const)("loads the %s guardrail outcome", async (outcome) => {
+  const root = await fs.mkdtemp(join(tmpdir(), "loom-trace-"));
+  try {
+    const store = new SessionFileStore(root); await store.initialize();
+    const session = await store.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Hello" });
+    const startedAt = new Date().toISOString();
+    const trace: SessionTrace = { version: 1, sessionId: session.id, startedAt, end: { reason: "finished" },
+      steps: [{ kind: "guardrail", startedAt, rules: ["Private"], action: "hold", outcome }] };
+    await fs.writeFile(join(root, "sessions", session.id, "trace.json"), JSON.stringify(trace));
+    expect(await store.trace(session.id)).toEqual(trace);
+    expect(normalizeTrace(trace)).toEqual(trace);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 it("redacts secrets before truncating text on UTF-8 boundaries", () => {
   const text = traceText('sk-1234567890 Bearer secret-value api_key=private ' + 'é'.repeat(5000));
   expect(text).not.toContain('1234567890'); expect(text).not.toContain('secret-value'); expect(text).not.toContain('private');

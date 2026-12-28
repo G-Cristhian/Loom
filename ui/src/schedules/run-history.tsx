@@ -71,7 +71,7 @@ export function RunHistory({ id }: { id: string }) {
         const status = statuses[run.status];
         return <RunHistoryRow key={run.id} startedAt={run.startedAt} contentClassName="form profile-disclosure-content" summary={<>
           <Badge className={status.className}>{status.label}</Badge>
-          {run.guardrail && !run.guardrail.held && <Badge>{S.guardrails.flaggedStatus}</Badge>}
+          {run.guardrail && !run.guardrail.held && <Badge>{run.guardrail.rules.length ? S.guardrails.flaggedStatus : S.sessions.trace.guardrailOutcomes.blocked}</Badge>}
           {run.trigger === "manual" && <Badge className="border border-border bg-transparent text-muted-foreground">{text.manual}</Badge>}
           {run.file && <span className="break-all" title={run.file}>{pathName(run.file)}</span>}
           <span className="schedule-run-preview">{preview}</span>

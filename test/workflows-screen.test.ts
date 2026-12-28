@@ -286,6 +286,20 @@ it("renders live step status, errors, cancellations and session links with conci
   expect(progress.textContent).toBe([text.announcement(1, text.status.done), text.announcement(2, text.status.failed), text.cancelledSteps(1), text.runAnnouncement(text.status.failed)].join(" "));
   expect(button(text.run).disabled).toBe(false); expect(button(text.form.delete).disabled).toBe(false);
 });
+it("labels blocked-only workflow steps in the latest run and history", async () => {
+  const f = await fixture(); const saved = await f.workflowStore.create(workflowInput());
+  const run = workflowRun({ status: "done", finishedAt: workflowDate, steps: [{ stepId: "one", agentId: "ada", prompt: "Prompt", status: "done", sessionId: "blocked-session", response: "Reply",
+    guardrail: { rules: [], held: false, blocked: ["Private"] } }] });
+  await f.workflowStore.writeRun(saved.id, run, saved.createdAt);
+  f.open(workflowPath(saved.id)); await screen.findByRole("region", { name: S.schedules.history.count(1) });
+  const history = screen.getByRole("region", { name: S.schedules.history.count(1) });
+  await f.user.click(history.querySelector("summary")!);
+  for (const panel of [history, screen.getByRole("region", { name: text.latestRun })]) {
+    expect(within(panel).getByText(S.sessions.trace.guardrailOutcomes.blocked)).toBeTruthy();
+    expect(within(panel).getByText(S.guardrails.blocked("Private"))).toBeTruthy();
+    expect(within(panel).queryByText(S.guardrails.flaggedStatus)).toBeNull();
+  }
+});
 it("loads newest-first history, expands each run and disables controls for a saved active run", async () => {
   const f = await fixture(); const saved = await f.workflowStore.create(workflowInput());
   const earlier = workflowRun({ status: "done", finishedAt: workflowDate, steps: [{ stepId: "one", agentId: "ada", prompt: "Prompt", status: "done", sessionId: "old-session", response: "Reply" }] });

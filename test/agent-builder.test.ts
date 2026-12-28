@@ -29,6 +29,47 @@ async function openBuilder() {
 function skillList(attached: boolean) { return within(screen.getByRole("region", { name: attached ? S.skills.attached : S.skills.available })); }
 function skillRow(name: string, attached: boolean) { return within(skillList(attached).getByText(name).closest("li")!); }
 
+it("hides the Codex command field and conflicting hint while preserving the saved list across backend changes", async () => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Ada");
+  await user.click(section("tools"));
+  fireEvent.change(textbox(S.tools.allowedCommands), { target: { value: "git\nnpm" } });
+  expect(screen.getByText(S.tools.terminalHints.allowed)).toBeTruthy();
+  await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.click(section("tools"));
+  expect(screen.queryByRole("textbox", { name: S.tools.allowedCommands })).toBeNull();
+  expect(screen.queryByText(S.tools.terminalHints.allowed)).toBeNull();
+  expect(screen.getByText(S.tools.codexTerminalHint)).toBeTruthy();
+  await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "claude");
+  await user.click(section("tools"));
+  expect(textbox(S.tools.allowedCommands).value).toBe("git\nnpm");
+  await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.click(button(S.builder.save));
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(bridge.save.mock.calls[0][0].tools.terminal.allowedCommands).toBe("git\nnpm");
+  expect((await listAgents())[0].tools.terminal.allowedCommands).toBe("git\nnpm");
+  expect(screen.queryByText("git npm")).toBeNull();
+});
+
+it.each(["claude", "codex", "gemini"] as const)("shows the %s guardrail limitation regardless of rules", async (backend) => {
+  const { user } = await openBuilder();
+  await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), backend);
+  const settings = vi.spyOn(window.loom.settings, "get"); settings.mockClear();
+  await user.click(section("guardrails"));
+  expect(screen.getByText(S.guardrails.editorHint)).toBeTruthy();
+  const check = () => {
+    for (const [id, name] of [["codex", "Codex"], ["gemini", "Gemini"]]) expect(!!screen.queryByText(S.guardrails.backendHint(name))).toBe(backend === id);
+  };
+  check();
+  await user.click(button(S.guardrails.add)); check();
+  await user.click(button(S.guardrails.delete)); check();
+  expect(settings).not.toHaveBeenCalled();
+});
+
 it("opens in the main panel and navigates all nine sections", async () => {
   const { user } = await openBuilder();
   expect(within(screen.getByRole("main")).getByRole("heading", { name: S.builder.title })).toBeTruthy();

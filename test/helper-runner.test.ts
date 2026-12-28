@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createSessionRunner } from "../src/session-runner.js";
 import { SessionFileStore } from "../src/session-files.js";
@@ -35,6 +35,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude") {
     if (backend === "claude") spawned.line({ type: "result", subtype: "success", result: text, session_id: `thread-${index}`, usage }, index);
     else if (backend === "codex") { spawned.line({ type: "thread.started", thread_id: `thread-${index}` }, index); spawned.line({ type: "item.completed", item: { type: "agent_message", text } }, index); spawned.line({ type: "turn.completed", usage }, index); }
     else { spawned.line({ type: "init", session_id: `thread-${index}` }, index); spawned.line({ type: "message", role: "assistant", content: text }, index); spawned.line({ type: "result", status: "success", stats: usage }, index); }
+    spawned.children[index].emit("close", 0);
   };
   const done = () => vi.waitFor(() => expect(events.some((e) => e.type === "done" || e.type === "error")).toBe(true));
   return { agents, projects, sessions, runner, spawned, send, wait, finish, done, events, kill };
@@ -86,7 +87,13 @@ it("enforces the root cap across descendants", async () => {
 
 it("does not pass a held helper answer to the lead", async () => {
   const f = await fixture(); f.agents[1].guardrails = [{ id: "hold", name: "Hold", type: "phrase", pattern: "private", action: "hold", enabled: true }];
-  const id = await f.send(); await f.wait(1); f.finish(0, ask("one")); await f.wait(2); f.finish(1, "private answer"); await f.wait(3);
+  const id = await f.send(); await f.wait(1); f.finish(0, ask("one")); await f.wait(2);
+  const args = f.spawned.start.mock.calls[1][1];
+  const command = JSON.parse(args[args.indexOf("--settings") + 1]).hooks.PreToolUse[0].hooks[0].command as string;
+  const directory = dirname(command.match(/'([^']+[/\\]rules\.json)'/)![1]);
+  expect((await fs.stat(directory)).isDirectory()).toBe(true);
+  f.finish(1, "private answer"); await f.wait(3);
+  await vi.waitFor(async () => { await expect(fs.stat(directory)).rejects.toMatchObject({ code: "ENOENT" }); });
   const parent = await f.sessions.get(id); const row = parent.messages.find((m) => m.role === "tool"); expect(row?.text).toBe(S.helpers.held); expect(JSON.stringify(parent)).not.toContain("private answer");
   f.finish(2, "Done"); await f.done();
 });

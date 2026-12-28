@@ -10,9 +10,14 @@ export function claudeSession(cli: Pick<ClaudeCli, "status" | "resolve">): Sessi
       return { installed: status.installed, ready: status.signedIn || status.tokenSaved };
     },
     resolve: () => cli.resolve(),
-    args: ({ prompt, model, cliSessionId, ...config }) => ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-      "--include-partial-messages", "--system-prompt", prompt, "--model", model, "--restricted", "--safe-mode", "--strict-mcp-config", ...permissions(config).claude,
-      ...(cliSessionId ? ["--resume", cliSessionId] : [])],
+    args: ({ prompt, model, cliSessionId, guardrailHook, ...config }) => ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+      "--include-partial-messages", "--system-prompt", prompt, "--model", model, "--restricted",
+      // Safe mode disables explicit hooks too. Restricted mode still excludes external settings.
+      ...(guardrailHook ? ["--disable-slash-commands"] : ["--safe-mode"]), "--strict-mcp-config", ...permissions(config).claude,
+      ...(cliSessionId ? ["--resume", cliSessionId] : []),
+      ...(guardrailHook ? ["--settings", JSON.stringify({ hooks: { PreToolUse: [
+        { matcher: "*", hooks: [{ type: "command", command: guardrailHook, timeout: 10 }] },
+      ] } })] : [])],
     input: (text, { images }) => JSON.stringify({ type: "user", message: { role: "user", content: images?.length
       ? [...images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.type, data: image.data } })), { type: "text", text }]
       : text } }) + "\n",

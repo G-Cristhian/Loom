@@ -62,9 +62,9 @@ export function ToolsEditor({ tools, onChange, directoryError, directoryRef, isC
             {(["none", "allowed", "full"] as const).map((value) => <option key={value} value={value}>{S.tools.permissions[value]}</option>)}
           </NativeSelect>
         </Field>
-        <Hint>{S.tools.terminalHints[tools.terminal.permission]}</Hint>
+        {!(isCodex && tools.terminal.permission === "allowed") && <Hint>{S.tools.terminalHints[tools.terminal.permission]}</Hint>}
         {isClaude && tools.terminal.permission === "full" && <Hint>{locked ? "Full is locked to the project folder on this computer." : "Full is not locked to the project folder on this computer: commands can change files anywhere you can."}</Hint>}
-        {tools.terminal.permission === "allowed" && <Field label={S.tools.allowedCommands}>
+        {!isCodex && tools.terminal.permission === "allowed" && <Field label={S.tools.allowedCommands}>
           <Textarea rows={3} value={tools.terminal.allowedCommands} placeholder={S.tools.commandsPlaceholder}
             onChange={(event) => update("terminal", { allowedCommands: event.target.value })} />
         </Field>}
