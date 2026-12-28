@@ -7,7 +7,7 @@ import { sessionId } from "./sessions/session.js";
 import { normalizeSessionTags } from "./sessions/session-tags.js";
 
 export function registerSessionHandlers(ipcMain: Pick<IpcMain, "handle">, contents: WebContents,
-  store: Pick<SessionFileStore, "list" | "search" | "get" | "clear" | "setTags" | "attachment" | "trace">, runner: Pick<ReturnType<typeof createSessionRunner>, "send" | "busy" | "updateMemory" | "stop">, broadcast?: (channel: string, payload: unknown) => void): void {
+  store: Pick<SessionFileStore, "list" | "search" | "get" | "clear" | "setTags" | "attachment" | "trace">, runner: Pick<ReturnType<typeof createSessionRunner>, "send" | "busy" | "updateMemory" | "stop" | "test" | "stopTest">, broadcast?: (channel: string, payload: unknown) => void): void {
   const handle = storageHandler(ipcMain, contents);
   handle("sessions:clear", 0, async () => {
     if (runner.busy()) throw new StorageError("busy");
@@ -24,5 +24,7 @@ export function registerSessionHandlers(ipcMain: Pick<IpcMain, "handle">, conten
     if (broadcast) broadcast("sessions:event", event);
     else if (!contents.isDestroyed()) contents.send("sessions:event", event);
   }, { tools: true }));
+  handle("sessions:test", 2, (agent, text) => runner.test(agent, text));
+  handle("sessions:stopTest", 0, () => runner.stopTest());
   handle("sessions:setTags", 2, (id, tags) => store.setTags(sessionId(id), normalizeSessionTags(tags)));
 }

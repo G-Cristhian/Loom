@@ -133,7 +133,8 @@ export function fakeSessionRunner(sessions?: Pick<SessionFileStore, "create">) {
   return { stop: vi.fn(), busy: vi.fn(() => false), updateMemory: vi.fn<Parameters<typeof registerSessionHandlers>[3]["updateMemory"]>(async (id) => {
     sessionInput({ agentId: id, text: "Memory" });
     return { outcome: "nothing" };
-  }), send: vi.fn<Parameters<typeof registerSessionHandlers>[3]["send"]>(async (_id, input, emit) => {
+  }), test: vi.fn<Parameters<typeof registerSessionHandlers>[3]["test"]>(async () => ({ text: "Test reply", prompt: "Instructions" })),
+  stopTest: vi.fn(async () => {}), send: vi.fn<Parameters<typeof registerSessionHandlers>[3]["send"]>(async (_id, input, emit) => {
     const session = sessions ? await sessions.create({ ...sessionInput(input), agentName: "Ada", agentBackend: "claude" }) : { id: "session" };
     emit({ sessionId: session.id, type: "started" });
     return { sessionId: session.id };

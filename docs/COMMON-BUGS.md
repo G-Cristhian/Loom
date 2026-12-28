@@ -81,14 +81,14 @@ Last updated: 2026-12-28
 ## Screens
 
 ### Settings that look active but do nothing
-- **What happened:** built-in tools and skills can be turned on, but never reach the agent. Test prompt looks real but only echoes.
+- **What happened:** built-in tools and skills could be turned on, but never reached the agent. Test prompt looked real but only echoed.
 - **Do this:** follow each setting from the screen to the model before calling it done. If it isn't connected, say so on screen.
-- **Seen in:** harness review, 2026-12-28 (not fixed yet)
+- **Seen in:** harness review, 2026-12-28 (fixed the same day)
 
 ### Text that goes out of date
-- **What happened:** the Knowledge base page still says search is coming, but search works.
+- **What happened:** the Knowledge base page said search was coming after search already worked.
 - **Do this:** when a feature ships, search `src/strings.ts` and `README.md` for "later", "placeholder" and "simulated".
-- **Seen in:** harness review, 2026-12-28 (not fixed yet)
+- **Seen in:** harness review, 2026-12-28 (fixed the same day)
 
 ### Wrong or repeated error messages
 - **What happened:** the same load error appeared twice, or a failed load looked like an empty list.
@@ -113,9 +113,9 @@ Last updated: 2026-12-28
 ## Windows and tests
 
 ### Assuming Linux
-- **What happened:** many tests fail on Windows because they create symlinks, check Linux file permissions or expect `/` in paths.
-- **Do this:** use `path.join`, avoid checking permission numbers on Windows, and skip symlink tests where Windows blocks them.
-- **Seen in:** Windows test run, 2026-12-28 (not fixed yet)
+- **What happened:** Loom looked for `claude` instead of `claude.exe`, so it said Claude was not installed. Also, many tests fail on Windows because they create symlinks, check Linux file permissions or expect `/` in paths.
+- **Do this:** try each feature in the desktop app on Windows, not only in tests with stand-ins. Use `path.join`, avoid checking permission numbers on Windows, and skip symlink tests where Windows blocks them.
+- **Seen in:** live test and Windows test run, 2026-12-28 (Claude lookup fixed, tests not fixed yet)
 
 ### Blaming a new change for an old failure
 - **What happened:** 183 of the 185 failing tests already failed before the redesign.

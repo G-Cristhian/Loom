@@ -154,7 +154,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await bridge.settings.openReleases();
     expect(external.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
     external.openExternal.mockClear();
-    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "trace", "export", "setTags", "attachment", "updateMemory", "send", "stop", "onEvent"]);
+    expect(Object.keys(bridge.sessions)).toEqual(["clear", "list", "search", "get", "trace", "export", "setTags", "attachment", "updateMemory", "send", "stop", "test", "stopTest", "onEvent"]);
+    expect(await bridge.sessions.test(draft(), "Hi")).toEqual({ ok: true, value: { text: "Test reply", prompt: "Instructions" } });
+    expect(await bridge.sessions.stopTest()).toEqual({ ok: true, value: undefined });
     expect(await bridge.sessions.attachment("../bad", "../bad")).toEqual({ ok: false, code: "invalid" });
     expect(await bridge.sessions.list()).toEqual({ ok: true, value: [] });
     const onEvent = vi.fn();

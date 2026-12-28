@@ -426,7 +426,7 @@ export const S = {
     searchLabel: "Search knowledge", searchHint: "Choose when this agent searches its knowledge base.",
     searchOptions: { every: "Every message", first: "First message only", off: "Off" },
     title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel",
-    hint: "Loom indexes these files so the agent can search them. Search will be added in a later update. Supported types are TXT, Markdown, PDF and Word (.docx).",
+    hint: "Loom searches these files during sessions and gives the agent the parts that best match your message. Supported types are TXT, Markdown, PDF and Word (.docx).",
     dialogTitle: "Choose a knowledge base folder",
     indexing: "Indexing", chunked: "Chunked", indexed: "Indexed", failed: "Failed", reindex: "Reindex",
     reading: (done: number, total: number) => `Reading ${done} of ${total} files.`,
@@ -1026,6 +1026,20 @@ export const S = {
       testing: "Plan tests for the behavior that matters.", study: "Break a topic into manageable study sessions.",
       summary: "Pull the main ideas from notes and documents.",
     },
+    /** Sent to the agent. The descriptions above are only shown on screen. */
+    instructions: {
+      review: "When asked to review code, read the code around the change first. Look for bugs, unclear behavior, security problems and missing tests. List the most serious problems first. For each one, point to the code, explain how it goes wrong and suggest a small fix. Say so if you find no problems.",
+      debug: "When asked to debug, restate the expected and actual behavior. Follow the code or data from the symptom back to its cause, and check each guess against evidence. Separate the confirmed cause from possibilities. Suggest the smallest fix and a way to confirm it works.",
+      testing: "When asked about tests, start with the behavior that matters most to users. Cover the normal case, edge cases and failures. Describe each test by its setup, action and expected result. Do not claim a test passed unless you have seen its result.",
+      study: "When asked to plan studying, find out the goal, deadline and current level if they are not given. Break the topic into short sessions in a sensible order. Give each session one goal, an activity and a quick self-check. Include time to review earlier material.",
+      summary: "When asked to summarize, begin with the main point in one or two sentences. Then list the key ideas, decisions and open questions. Keep names, numbers and dates exact. Leave out minor detail and never add information that is not in the source.",
+    },
+  },
+  agentPrompt: {
+    heading: "About you",
+    name: (name: string) => `Name: ${name}`, role: (role: string) => `Role: ${role}`,
+    description: (description: string) => `Description: ${description}`,
+    skills: "Your skills", skillsIntro: "Use a skill when the request calls for it.",
   },
   knowledgePrompt: {
     heading: "Relevant context",
@@ -1069,7 +1083,8 @@ export const S = {
     held: "The helper answer was held by guardrails.", failed: "The helper could not complete the task.",
   },
   tools: {
-    hint: "Built-in permissions are saved for future use. Custom tools run during interactive sessions.",
+    hint: "Terminal permission controls whether the agent can edit files and run commands. The other built-in tools are not active yet: your choices are saved, but agents can't use them. Custom tools run during interactive sessions.",
+    inactive: "Not active yet",
     custom: {
       title: "Custom tools", add: "Add tool", edit: "Edit tool", save: "Save tool", cancel: "Cancel",
       deleteTitle: "Delete custom tool?", deleteDescription: "This tool will be removed from the agent when you save the agent.",
@@ -1132,10 +1147,19 @@ export const S = {
     allowedCommands: "Allowed commands", commandsPlaceholder: "Enter one command per line.",
   },
   preview: {
-    hint: "This preview is simulated. It echoes your prompt and harness without contacting a backend.",
-    prompt: "Test prompt", placeholder: "Ask your agent a question.", send: "Send test prompt",
-    response: "Simulated response", empty: "Send a prompt to see the simulated response.",
-    promptHeading: "Prompt", harnessHeading: "Harness config",
+    hint: "Try the agent before you save it. This sends a real message to the selected model and counts toward your usage with that provider. Nothing is saved as a session, and custom tools don't run.",
+    prompt: "Test prompt", placeholder: "Ask your agent a question.", send: "Send test prompt", stop: "Stop",
+    response: "Test reply", empty: "Send a prompt to see the agent's reply.",
+    waiting: "Waiting for the reply...", stopped: "The test was stopped.",
+    promptHeading: "Prompt", replyHeading: "Reply", instructionsHeading: "Instructions sent to the model",
     invalid: "Fix the raw config in Harness before sending a test prompt.",
+    unsupported: "This model can't run in Loom yet. Choose a Claude, Codex or Gemini model to test the agent.",
+    errors: {
+      notInstalled: "The CLI for this model is not installed. Install it, then try again.",
+      notConnected: "This model's provider is not connected. Connect it, then try again.",
+      timeout: "The reply took too long and was stopped. Try again.",
+      busy: "Another test is still running. Wait for it to finish, then try again.",
+      failed: "The test could not be completed. Try again.",
+    },
   },
 } as const;

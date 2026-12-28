@@ -20,7 +20,10 @@ function fixture() {
 }
 it("registers session channels and sends events only to the registered window", async () => {
   const f = fixture();
-  expect([...f.handlers.keys()]).toEqual(["sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:trace", "sessions:attachment", "sessions:updateMemory", "sessions:stop", "sessions:send", "sessions:setTags"]);
+  expect([...f.handlers.keys()]).toEqual(["sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:trace", "sessions:attachment", "sessions:updateMemory", "sessions:stop", "sessions:send", "sessions:test", "sessions:stopTest", "sessions:setTags"]);
+  expect(await f.invoke("sessions:test", { draft: true }, "Hi")).toEqual({ ok: true, value: { text: "Test reply", prompt: "Instructions" } });
+  expect(f.sessionRunner.test).toHaveBeenCalledExactlyOnceWith({ draft: true }, "Hi");
+  expect(await f.invoke("sessions:stopTest")).toEqual({ ok: true, value: undefined });
   expect(await f.invoke("sessions:list")).toEqual({ ok: true, value: [] });
   expect(await f.invoke("sessions:search", "  Hello world  ")).toEqual({ ok: true, value: { results: [], more: false } });
   expect(f.sessions.search).toHaveBeenCalledExactlyOnceWith("  Hello world  ");
@@ -47,6 +50,8 @@ it.each(["unknown", "subframe", "missing", "destroyed"])("rejects session calls 
   expect(f.sessions.search).not.toHaveBeenCalled();
   expect(await f.invoke("sessions:get", "session")).toEqual({ ok: false, code: "invalid" });
   expect(await f.invoke("sessions:send", null, input)).toEqual({ ok: false, code: "invalid" });
+  expect(await f.invoke("sessions:test", {}, "Hi")).toEqual({ ok: false, code: "invalid" });
+  expect(f.sessionRunner.test).not.toHaveBeenCalled();
   expect(f.sessions.list).not.toHaveBeenCalled(); expect(f.sessions.get).not.toHaveBeenCalled(); expect(f.sessionRunner.send).not.toHaveBeenCalled();
 });
 it.each([
@@ -54,6 +59,7 @@ it.each([
   ["search", []], ["search", ["Hello", "extra"]],
   ["setTags", []], ["setTags", ["session"]], ["setTags", ["session", [], "extra"]],
   ["send", []], ["send", [null]], ["send", [null, input, "extra"]],
+  ["test", [{}]], ["test", [{}, "Hi", "extra"]], ["stopTest", ["extra"]],
 ])("rejects the wrong argument count on %s", async (channel, args) => {
   const f = fixture(); expect(await f.invoke(`sessions:${channel}`, ...args as unknown[])).toEqual({ ok: false, code: "invalid" });
   expect(f.sessions.list).not.toHaveBeenCalled(); expect(f.sessions.get).not.toHaveBeenCalled(); expect(f.sessionRunner.send).not.toHaveBeenCalled();

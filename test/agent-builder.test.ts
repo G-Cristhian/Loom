@@ -12,6 +12,7 @@ import { deferred } from "./agent-fixtures.js";
 import { attachedNames, button, chooseCreate, installFakeBridge, navLink, select, textbox, openSection, sectionToggle, pickBackend, roleInput } from "./fake-bridge.js";
 
 import { BACKENDS, HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
+import { agentPrompt } from "../src/agents/agent-prompt.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
@@ -284,22 +285,75 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   });
 }, 30_000);
 
-it("simulates a response containing the prompt and the current harness without a network call", async () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  const { user } = await openBuilder();
+async function openPreview() {
+  vi.spyOn(bridge.claudeFake.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
+  const f = await openBuilder();
+  await openSection(f.user, "preview");
+  return { ...f, bridge, reply: () => screen.getByRole("status", { name: S.preview.response }) };
+}
+it("tests the unsaved agent with the real runner, shows the reply and instructions, and saves nothing", async () => {
+  const { user, bridge, reply } = await openPreview();
+  await user.type(roleInput(), "Tutor");
   await user.click(button(S.harness.templates.study));
-  await openSection(user, "preview");
   expect(button(S.preview.send).disabled).toBe(true);
   await user.type(textbox(S.preview.prompt), "Explain parsing.{Enter}");
-  const response = screen.getByRole("status", { name: S.preview.response });
-  expect(response.textContent).toContain("Explain parsing.");
-  expect(response.textContent).toContain(harnessToConfig(S.harness.templateText.study));
-  expect(fetch).not.toHaveBeenCalled();
+  expect(within(reply()).getByText(S.preview.waiting)).toBeTruthy();
+  const [sent, text] = bridge.sessions.test.mock.calls[0];
+  expect(text).toBe("Explain parsing.");
+  expect(sent.identity).toMatchObject({ name: S.identity.previewName, role: "Tutor" });
+  await vi.waitFor(() => expect(bridge.sessionSpawn.start).toHaveBeenCalledTimes(1));
+  bridge.sessionSpawn.line({ type: "result", subtype: "success", is_error: false, result: "Parsing reads **tokens**.", session_id: "cli-thread" });
+  expect((await within(reply()).findByText("tokens", {}, { timeout: 15_000 })).tagName).toBe("STRONG");
+  expect(reply().textContent).toContain("Explain parsing.");
+  expect(reply().textContent).toContain(agentPrompt(sent));
+  expect(reply().textContent).toContain("Role: Tutor");
+  expect(await listAgents()).toEqual([]);
+  expect(await bridge.sessionStore.list()).toEqual([]);
   await user.click(sectionToggle("preview"));
   await user.click(sectionToggle("preview"));
   expect(textbox(S.preview.prompt).value).toBe("Explain parsing.");
-  expect(screen.getByRole("status", { name: S.preview.response }).textContent).toBe(response.textContent);
+  expect(reply().textContent).toContain("tokens");
+}, 30_000);
+it("runs one test at a time, keeps keyboard focus, and stops it on request", async () => {
+  const { user, bridge, reply } = await openPreview();
+  await user.type(textbox(S.preview.prompt), "Hi");
+  await user.dblClick(button(S.preview.send));
+  expect(bridge.sessions.test).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(button(S.preview.send));
+  await user.click(button(S.preview.stop));
+  expect(await within(reply()).findByText(S.preview.stopped)).toBeTruthy();
+  expect(document.activeElement).toBe(button(S.preview.send));
+  expect(screen.queryByRole("button", { name: S.preview.stop })).toBeNull();
+  expect(bridge.sessionRunner.busy()).toBe(false);
+});
+it("stops a running test when the page closes", async () => {
+  const { user, bridge, unmount } = await openPreview();
+  await user.type(textbox(S.preview.prompt), "Hi{Enter}");
+  unmount();
+  expect(bridge.sessions.stopTest).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(bridge.sessionRunner.busy()).toBe(false));
+});
+it.each(["notInstalled", "notConnected", "timeout", "busy", "failed"] as const)("explains a %s test failure and allows another try", async (code) => {
+  const { user, bridge, reply } = await openPreview();
+  bridge.sessions.test.mockResolvedValueOnce({ ok: false, code });
+  await user.type(textbox(S.preview.prompt), "Hi{Enter}");
+  expect(await within(reply()).findByText(S.preview.errors[code])).toBeTruthy();
+  bridge.sessions.test.mockResolvedValueOnce({ ok: true, value: { text: "Fine now", prompt: "Instructions" } });
+  await user.click(button(S.preview.send));
+  expect(await within(reply()).findByText("Fine now", {}, { timeout: 4_000 })).toBeTruthy();
+});
+it("blocks testing an API-only model and says why", async () => {
+  const { user } = await openPreview();
+  await user.type(textbox(S.preview.prompt), "Hi");
+  await pickBackend(user, "gpt");
+  expect(screen.getByText(S.preview.unsupported)).toBeTruthy();
+  expect(button(S.preview.send).disabled).toBe(true);
+});
+it("labels every built-in tool except the terminal permission as not active yet", async () => {
+  const { user } = await openPreview();
+  await openSection(user, "tools");
+  expect(screen.getAllByText(S.tools.inactive)).toHaveLength(4);
+  expect(within(screen.getByText(S.tools.names.terminal).closest<HTMLElement>(".tool-row")!).queryByText(S.tools.inactive)).toBeNull();
 });
 
 it("opens the saved agent, completes its home step, hides the home empty state, and reloads from storage", async () => {

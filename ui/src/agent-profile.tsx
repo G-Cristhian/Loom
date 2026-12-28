@@ -155,7 +155,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
       <ProfileCard title={S.builder.sections.tools} icon={Wrench}>
         {tools.custom.length > 0 && <p role="note" className="hint rounded-md border p-3">{S.tools.custom.profileWarning}</p>}
         <ul>{toolRows.map(({ name, permission, detail }) => <li key={name} className="tool-row">
-          <div className="profile-tool-heading"><span>{name}</span><Badge>{permission}</Badge></div>
+          <div className="profile-tool-heading"><span>{name}</span><span className="profile-tags">{name !== S.tools.names.terminal && <Badge>{S.tools.inactive}</Badge>}<Badge>{permission}</Badge></span></div>
           {detail && <Hint className="profile-text">{detail}</Hint>}
         </li>)}</ul>
         {tools.custom.length > 0 && <div><h3>{S.tools.custom.title}</h3><ul>{tools.custom.map((tool) => <li key={tool.id} className="tool-row profile-tool-heading">

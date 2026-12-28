@@ -239,6 +239,8 @@ const bridge: LoomBridge = {
     updateMemory: (id) => ipcRenderer.invoke("sessions:updateMemory", id),
     send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),
     stop: (id) => ipcRenderer.invoke("sessions:stop", id),
+    test: (agent, text) => ipcRenderer.invoke("sessions:test", agent, text),
+    stopTest: () => ipcRenderer.invoke("sessions:stopTest"),
     onEvent: (callback) => {
       const listener = (_event: unknown, value: unknown) => { if (validSessionEvent(value)) callback(value); };
       ipcRenderer.on("sessions:event", listener);

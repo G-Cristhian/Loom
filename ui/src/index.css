@@ -1004,6 +1004,16 @@ input:focus-visible {
   border-radius: var(--radius);
   padding: 16px;
 }
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.preview-response summary {
+  margin-top: 12px;
+  cursor: pointer;
+  font-weight: 500;
+}
 .preview-response h4 {
   font-weight: 500;
   margin: 12px 0 6px;

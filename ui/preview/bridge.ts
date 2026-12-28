@@ -1,6 +1,7 @@
 // Sample data standing in for the desktop bridge. Nothing here reads or writes Loom's real files.
 import { backendFor, type AgentColor, type AgentIcon, type BackendId } from "../../src/agents/agent-data.js";
-import { createAgentDraft, type SavedAgent } from "../../src/agents/agent.js";
+import { agentPrompt } from "../../src/agents/agent-prompt.js";
+import { createAgentDraft, type AgentDraft, type SavedAgent } from "../../src/agents/agent.js";
 import type { LoomBridge } from "../../src/bridge.js";
 import type { ItemType } from "../../src/item-types.js";
 import type { SavedProject } from "../../src/projects/project.js";
@@ -100,6 +101,7 @@ function store(key: string, changes: object) {
 }
 const connected = { installed: true, signedIn: true, tokenSaved: false, connected: true, keychainAvailable: true };
 
+let finishTest = () => {};
 const values: Record<string, (...args: never[]) => unknown> = {
   "agents.list": () => agents, "projects.list": () => projects, "teams.list": () => teams, "schedules.list": () => schedules,
   "workflows.list": () => workflows, "workflows.listRuns": () => [pausedRun],
@@ -116,6 +118,11 @@ const values: Record<string, (...args: never[]) => unknown> = {
   "sessions.get": (id: string) => sessions.find((item) => item.id === id),
   "sessions.search": (query: string) => ({ more: false, results: sessions.flatMap((item) =>
     matchSessionSearch(sessionSearchDocument(item), foldSessionSearchText(query.trim())) ?? []) }),
+  "sessions.test": (draft: AgentDraft) => new Promise((resolve) => {
+    finishTest = () => resolve(undefined);
+    setTimeout(() => resolve({ text: "This is a **sample reply**. The desktop app sends your prompt to the real model.", prompt: agentPrompt(draft) }), 1500);
+  }),
+  "sessions.stopTest": () => { finishTest(); return null; },
   "schedules.status": (id: string) => ({ running: false, nextRun: nextRuns[id]?.(), skippedRun: skippedRuns[id] }),
   "schedules.keychainAvailable": () => true, "schedules.notificationsSupported": () => true,
   "agents.readMemory": () => ({ text: "", overLimit: false }), "agents.versions": () => ({ versions: [], skipped: 0 }),
@@ -140,7 +147,7 @@ window.loom = new Proxy({}, { get: (_, area: string) => new Proxy({}, { get: (_,
     return () => { group.delete(callback); };
   };
   return async (...args: never[]) => {
-    const value = values[`${area}.${name}`]?.(...args);
+    const value = await values[`${area}.${name}`]?.(...args);
     // Anything else would need the desktop app, so it reports the normal "could not save" style error.
     return value === undefined ? { ok: false, code: "storage" } : { ok: true, value };
   };

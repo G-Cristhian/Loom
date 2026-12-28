@@ -22,13 +22,15 @@ import * as geminiSessions from "../src/sessions/gemini-session.js";
 import { folderLock, FOLDER_LOCK_WARNING } from "../src/sessions/folder-lock.js";
 import type { SessionAdapter } from "../src/sessions/session-adapter.js";
 import { KNOWLEDGE_SEARCH_BUDGET_MS, KnowledgeSearch, type KnowledgeMatch } from "../src/knowledge-search.js";
-import { harnessToConfig } from "../src/agents/harness-config.js";
-import { promptLimit, promptSize } from "../src/agents/agent-memory.js";
+import { agentPrompt } from "../src/agents/agent-prompt.js";
+import { memoryBlock, promptLimit, promptSize } from "../src/agents/agent-memory.js";
 import { knowledgeBlock } from "../src/agents/knowledge-prompt.js";
 import { continuationContext, fitContinuationBlock } from "../src/sessions/session-continuation.js";
 import { projectContext } from "../src/projects/context.js";
 import type { SavedProject } from "../src/projects/project.js";
 import { MAX_SESSION_MESSAGES, sessionAtLimit, type SessionEvent } from "../src/sessions/session.js";
+import { BACKENDS, backendFor } from "../src/agents/agent-data.js";
+import { agentDraft } from "../src/agents/agent.js";
 import { S, SESSION_MODEL_PRICING } from "../src/strings.js";
 import { fakeEmbedder } from "./knowledge-embed-fixtures.js";
 import { identity, savedAgent, deferred, fakeKeychain, draft } from "./agent-fixtures.js";
@@ -503,7 +505,7 @@ it("saves before returning, uses exact restricted Claude args and shared PATH, w
   expect((await f.sessions.get(sessionId)).messages[0].text).toBe("Hello");
   await f.spawned();
   expect(f.start.mock.calls[0]).toEqual(["/fake/bin/claude", ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-    "--include-partial-messages", "--system-prompt", harnessToConfig(f.agent.harness), "--model", "model-id", "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Write,Edit", "--allowedTools", "Read,Glob,Grep,Write,Edit", "--permission-prompts", "none"],
+    "--include-partial-messages", "--system-prompt", agentPrompt(f.agent), "--model", "model-id", "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Write,Edit", "--allowedTools", "Read,Glob,Grep,Write,Edit", "--permission-prompts", "none"],
     { cwd: f.workspace, env: expect.objectContaining({ PATH: expect.stringContaining("/fake/bin"), KEEP: "kept" }), detached: true, shell: false, stdio: ["pipe", "pipe", "ignore"] }]);
   const args = f.start.mock.calls[0][1];
   for (const forbidden of ["--permission-mode", "--dangerously-skip-permissions", "--add-dir"]) expect(args).not.toContain(forbidden);
@@ -529,7 +531,7 @@ it("spawns fresh Claude turns with resume and applies model, harness and token c
   await f.send(sessionId, "Second"); await f.spawned(2);
   expect(f.start.mock.calls[1][1].slice(-2)).toEqual(["--resume", "claude-thread"]);
   expect(f.start.mock.calls[1][1]).toContain("next-model");
-  expect(f.start.mock.calls[1][1]).toContain(harnessToConfig(f.agent.harness));
+  expect(f.start.mock.calls[1][1]).toContain(agentPrompt(f.agent));
   expect(f.start.mock.calls[1][2].env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(fakeToken);
   expect((f.children[1].stdin as PassThrough).read()?.toString()).toContain('"content":"Second"');
   for (const child of f.children) expect(child.stdin?.writableEnded).toBe(true);
@@ -553,7 +555,7 @@ it("uses exact Codex first and resume arguments, TOML instructions, stdin prompt
   const f = await fixture("codex");
   f.agent.harness.does = 'Quotes " and \\ paths\nNew line\tTab\u0001';
   const { sessionId } = await f.send(null, "Private message"); await f.spawned();
-  const instructions = `developer_instructions=${tomlString(harnessToConfig(f.agent.harness))}`;
+  const instructions = `developer_instructions=${tomlString(agentPrompt(f.agent))}`;
   expect(tomlString('a"\\\n\t\r\u0001\u007f')).toBe('"a\\"\\\\\\n\\t\\r\\u0001\\u007f"');
   expect(f.start.mock.calls[0][1]).toEqual(["exec", "--json", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=false", "--skip-git-repo-check", "--ignore-user-config", "-C", f.workspace,
     "-m", "model-id", "-c", instructions, "-"]);
@@ -654,7 +656,7 @@ it.each(["directory", "empty", "unset", "deleted"])("builds project context and 
   f.projects.list.mockResolvedValue(kind === "deleted" ? [] : [project]);
   await f.send(null, "Hello", "project"); await f.spawned();
   expect(f.start.mock.calls[0][2].cwd).toBe(kind === "directory" ? directory : f.workspace);
-  expect(f.start.mock.calls[0][1][8]).toBe(harnessToConfig(f.agent.harness) + (kind === "deleted" ? "" : "\n\n" + projectContext(project)));
+  expect(f.start.mock.calls[0][1][8]).toBe(agentPrompt(f.agent) + (kind === "deleted" ? "" : "\n\n" + projectContext(project)));
   f.result(); await f.done();
 });
 it.each((["claude", "codex", "gemini"] as const).flatMap((backend) =>
@@ -997,7 +999,7 @@ it.each(["claude", "codex"] as const)("%s injects project then agent files throu
   };
   const expected = paths.map((path, i) => `<context_file path="${path}">\n${contents[i]}\n</context_file>`).join("\n\n") + "\n\n" + text;
   expect(input(0)).toBe(expected);
-  const prompt = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(project);
+  const prompt = agentPrompt(f.agent) + "\n\n" + projectContext(project);
   expect(f.start.mock.calls[0][1]).toContain(backend === "claude" ? prompt : `developer_instructions=${tomlString(prompt)}`);
   expect(f.start.mock.calls[0][1].join(" ")).not.toContain("<context_file");
   expect((await f.sessions.get(sessionId)).messages).toMatchObject([{ role: "user", text }]);
@@ -1095,7 +1097,7 @@ it("runs and resumes Gemini through fake spawns, saves its init ID, and sends in
       GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(f.gemini.cliHome, "loom-system-settings.json"), GEMINI_CLI_TRUST_WORKSPACE: "false" }),
   }]);
   expect((f.children[0].stdin as PassThrough).read()?.toString())
-    .toBe(`<agent_instructions>\n${harnessToConfig(f.agent.harness)}\n</agent_instructions>\n\nFirst question`);
+    .toBe(`<agent_instructions>\n${agentPrompt(f.agent)}\n</agent_instructions>\n\nFirst question`);
   f.children[0].stdout!.emit("data", "malformed JSON\nnull\n");
   f.line({ type: "init", session_id: cliId });
   f.line({ type: "message", role: "user", content: "Ignored" });
@@ -1555,7 +1557,7 @@ for (const count of [1, 3, 5]) {
     expect(f.knowledge.search).toHaveBeenCalledExactlyOnceWith("ada", "User question", expect.any(AbortSignal));
     const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
     const config = vi.mocked(adapter.args).mock.calls[0][0];
-    expect(config.prompt).toBe(harnessToConfig(f.agent.harness));
+    expect(config.prompt).toBe(agentPrompt(f.agent));
     const saved = await f.sessions.get(sessionId);
     expect(saved.messages.map((message) => message.role)).toEqual(["user", "notice"]);
     expect(saved.messages[1].text).toBe(`Knowledge base: ${count} ${count === 1 ? "chunk" : "chunks"} retrieved.`);
@@ -1571,7 +1573,7 @@ for (const count of [1, 3, 5]) {
     await f.send(sessionId, "Next question"); await f.spawned(2);
     expect(f.knowledge.search).toHaveBeenCalledTimes(2); expect(f.knowledge.check).toHaveBeenCalledTimes(2);
     expect(vi.mocked(adapter.args).mock.calls[1][0]).not.toHaveProperty("knowledgeCount");
-    expect(vi.mocked(adapter.args).mock.calls[1][0].prompt).toBe(harnessToConfig(f.agent.harness));
+    expect(vi.mocked(adapter.args).mock.calls[1][0].prompt).toBe(agentPrompt(f.agent));
     expect((f.children[1].stdin as PassThrough).read()?.toString()).not.toContain("<knowledge>");
     knowledgeReply(f); await f.done(2);
     expect(f.events.filter((event) => event.type === "error")).toEqual([]);
@@ -1616,7 +1618,7 @@ for (const backend of ["claude", "codex", "gemini"] as const) {
     expect((await f.sessions.trace(sessionId))?.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "knowledge", status: failure === "hang" ? "timedOut" : failure === "empty" ? "returned" : "skipped" })]));
     const adapter = adapters.find((adapter) => vi.mocked(adapter.args).mock.calls.length)!;
     expect(vi.mocked(adapter.args).mock.calls[0][0]).not.toHaveProperty("knowledgeCount");
-    expect(vi.mocked(adapter.args).mock.calls[0][0].prompt).toBe(harnessToConfig(f.agent.harness));
+    expect(vi.mocked(adapter.args).mock.calls[0][0].prompt).toBe(agentPrompt(f.agent));
     expect(f.events.some((event) => event.type === "message")).toBe(false);
     expect((await f.sessions.get(sessionId)).messages.some((message) => message.role === "notice")).toBe(false);
   });
@@ -1710,9 +1712,9 @@ for (const backend of ["claude", "codex", "gemini"] as const) {
       const argument = backend === "codex" ? developerInstructions : (value: string) => value;
       const kept = knowledgeBlock(matches.slice(0, count));
       const previous = fitContinuationBlock(snapshot, original.title, "", platform, argument);
-      const space = promptLimit(platform) - promptSize(kept + previous + harnessToConfig(f.agent.harness), platform, argument) - (count ? 500 : 0);
+      const space = promptLimit(platform) - promptSize(kept + previous + agentPrompt(f.agent), platform, argument) - (count ? 500 : 0);
       f.agent.harness.does += "h".repeat(space);
-      const base = harnessToConfig(f.agent.harness);
+      const base = agentPrompt(f.agent);
       expect(fitContinuationBlock(snapshot, original.title, base, platform, argument)).toBe(previous);
       const sent = await f.runner.send(null, { agentId: "ada", text: "Question", continueFrom: original.id }, f.emit);
       if (!("sessionId" in sent)) throw new Error("Unsupported fixture");
@@ -2145,4 +2147,96 @@ it.skipIf(process.platform !== "linux")("kills descendants that start a separate
     const stat = await fs.readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
     expect(!stat || /\) Z /.test(stat)).toBe(true);
   });
+});
+
+it.each(["claude", "codex", "gemini"] as const)("%s tests an unsaved agent read-only without writing sessions, usage or memory", async (backend) => {
+  const f = await fixture(backend);
+  const unsaved = agentDraft({ ...f.agent, backend: backendFor(backend, BACKENDS[backend].models[0].id), skills: ["review"],
+    memory: { ...f.agent.memory, enabled: true, seed: "Seed fact" } });
+  const write = vi.spyOn(f.sessions, "appendMessage"), usage = vi.spyOn(f.sessions, "recordUsage"), cliId = vi.spyOn(f.sessions, "setCliSessionId");
+  const result = f.runner.test(unsaved, "Hi there");
+  expect(f.runner.busy()).toBe(true);
+  await expect(f.runner.test(unsaved, "Again")).rejects.toMatchObject({ code: "busy" });
+  await f.spawned();
+  const args = f.start.mock.calls[0][1];
+  if (backend === "claude") { expect(args).toContain("--restricted"); expect(args).toContain("Read,Glob,Grep"); f.result("Hello back"); }
+  else if (backend === "codex") {
+    expect(args).toContain("read-only");
+    f.line({ type: "thread.started", thread_id: "thread" }); f.line({ type: "item.completed", item: { type: "agent_message", text: "Hello back" } });
+    f.line({ type: "turn.completed", usage: { input_tokens: 5, output_tokens: 5 } });
+  } else {
+    expect(args).toContain("plan");
+    f.line({ type: "message", role: "assistant", content: "Hello back" }); f.line({ type: "result", status: "success" });
+  }
+  expect(await result).toEqual({ text: "Hello back", prompt: memoryBlock("Seed fact") + agentPrompt(unsaved) });
+  expect(await f.sessions.list()).toEqual([]);
+  for (const spy of [write, usage, cliId, f.agents.readMemory, f.agents.appendMemory, f.knowledge.search]) expect(spy).not.toHaveBeenCalled();
+  expect(f.events).toEqual([]);
+  expect(f.runner.busy()).toBe(false);
+});
+it.each((["claude", "codex", "gemini"] as const).flatMap((backend) => (["allowed", "full"] as const).map((permission) => [backend, permission] as const)))(
+  "%s tests stay read-only when the agent's terminal permission is %s", async (backend, permission) => {
+    const f = await fixture(backend);
+    // A folder lock must not matter: a test never takes the full-access path.
+    Object.assign(folderLock, { locked: true, bwrap: "/usr/bin/bwrap" });
+    const unsaved = agentDraft({ ...f.agent, backend: backendFor(backend, BACKENDS[backend].models[0].id) });
+    unsaved.tools.terminal = { permission, allowedCommands: "npm\ngit" };
+    const result = f.runner.test(unsaved, "Hi"); await f.spawned();
+    const [command, args] = f.start.mock.calls[0];
+    expect(command).not.toContain("bwrap");
+    if (backend === "claude") {
+      expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
+      expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Glob,Grep");
+    } else if (backend === "codex") {
+      expect(args[args.indexOf("--sandbox") + 1]).toBe("read-only");
+      expect(args).toContain("sandbox_workspace_write.network_access=false");
+    } else expect(args[args.indexOf("--approval-mode") + 1]).toBe("plan");
+    await f.runner.stopTest();
+    await expect(result).rejects.toMatchObject({ code: "failed" });
+  });
+it("applies global and draft guardrail rules to a test's tool calls", async () => {
+  const f = await fixture();
+  f.settings.current.guardrails = [blockingRule];
+  const own = { ...blockingRule, id: "own", pattern: "agent-private" };
+  const unsaved = agentDraft({ ...f.agent, backend: backendFor("claude", BACKENDS.claude.models[0].id), guardrails: [own] });
+  const result = f.runner.test(unsaved, "Hi"); await f.spawned();
+  const path = rulesFromArgs(f.start.mock.calls[0][1]);
+  expect(JSON.parse(await fs.readFile(path, "utf8"))).toEqual([blockingRule, own]);
+  f.result("Done"); expect((await result).text).toBe("Done");
+  f.children[0].emit("close", 0);
+  await vi.waitFor(() => expect(fs.access(dirname(path))).rejects.toThrow());
+});
+it("does not record a missing Codex model notice for a test", async () => {
+  const f = await fixture("codex");
+  const claim = vi.spyOn(f.agents, "claimCodexModelNotice"), write = vi.spyOn(f.sessions, "appendMessage");
+  const result = f.runner.test(agentDraft({ ...f.agent, backend: backendFor("codex", "retired-model") }), "Hi"); await f.spawned();
+  expect(claim).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
+  await f.runner.stopTest(); await expect(result).rejects.toMatchObject({ code: "failed" });
+});
+it("stops a test before and after the CLI starts, then allows another", async () => {
+  const f = await fixture();
+  const unsaved = agentDraft({ ...f.agent, backend: backendFor("claude", BACKENDS.claude.models[0].id) });
+  const early = f.runner.test(unsaved, "Hi");
+  await f.runner.stopTest();
+  await expect(early).rejects.toMatchObject({ code: "failed" });
+  expect(f.start).not.toHaveBeenCalled();
+  const late = f.runner.test(unsaved, "Hi"); await f.spawned();
+  await f.runner.stopTest();
+  await expect(late).rejects.toMatchObject({ code: "failed" });
+  expect(f.kill).toHaveBeenCalledTimes(1);
+  const next = f.runner.test(unsaved, "Hi"); await f.spawned(2); f.result("Done");
+  expect((await next).text).toBe("Done");
+  await f.runner.stopTest();
+});
+it("refuses invalid drafts, saved agents, blank prompts and API-only models before starting a test", async () => {
+  const f = await fixture();
+  const unsaved = agentDraft({ ...f.agent, backend: backendFor("claude", BACKENDS.claude.models[0].id) });
+  for (const input of [null, {}, { ...unsaved, extra: 1 }, { ...unsaved, id: "ada", createdAt: f.agent.createdAt, hasApiKey: false }]) {
+    await expect(f.runner.test(input, "Hi")).rejects.toMatchObject({ code: "invalid" });
+  }
+  await expect(f.runner.test(unsaved, "  ")).rejects.toMatchObject({ code: "invalid" });
+  await expect(f.runner.test({ ...unsaved, backend: backendFor("gpt", BACKENDS.gpt.models[0].id) }, "Hi")).rejects.toMatchObject({ code: "unsupported" });
+  vi.spyOn(f.claude.cli, "status").mockResolvedValue({ installed: true, signedIn: false, tokenSaved: false });
+  await expect(f.runner.test(unsaved, "Hi")).rejects.toMatchObject({ code: "notConnected" });
+  expect(f.start).not.toHaveBeenCalled(); expect(f.runner.busy()).toBe(false);
 });

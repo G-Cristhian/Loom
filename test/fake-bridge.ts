@@ -22,7 +22,7 @@ import type { SavedSettings, SettingsInfo, Theme, CliBackend } from "../src/sett
 import { loadTheme } from "../ui/src/lib/theme";
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
-import type { Session, SessionSummary, SessionEvent, SessionInput, SessionSendResult } from "../src/sessions/session.js";
+import type { Session, SessionSummary, SessionEvent, SessionInput, SessionSendResult, SessionTestResult } from "../src/sessions/session.js";
 import type { SessionShareStatus } from "../src/sessions/session-share.js";
 import type { SessionBridge, SessionShareBridge } from "../src/sessions/bridge.js";
 import type { SessionSearchResponse } from "../src/sessions/session-search.js";
@@ -38,7 +38,7 @@ import { join } from "node:path";
 import { afterEach, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { BACKENDS, type BackendId } from "../src/agents/agent-data.js";
-import { agentDraft, type Agent, type AgentInput, type SavedAgent } from "../src/agents/agent.js";
+import { agentDraft, type Agent, type AgentDraft, type AgentInput, type SavedAgent } from "../src/agents/agent.js";
 import type { VersionDetail, VersionList } from "../src/agents/agent-versions.js";
 import type { AgentBridge } from "../src/agents/bridge.js";
 import type { AgentExportResult, AgentImportResult, ImportChoices, ImportPreview, PickImportResult } from "../src/agents/transfer-types.js";
@@ -169,6 +169,8 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     updateMemory: vi.fn((id: string) => invoke<MemoryUpdateResult>("sessions:updateMemory", id)),
     send: vi.fn((id: string | null, input: SessionInput) => invoke<SessionSendResult>("sessions:send", id, input)),
     stop: vi.fn((id: string) => invoke<void>("sessions:stop", id)),
+    test: vi.fn((agent: AgentDraft, text: string) => invoke<SessionTestResult>("sessions:test", agent, text)),
+    stopTest: vi.fn(() => invoke<void>("sessions:stopTest")),
     onEvent: vi.fn((callback: (event: SessionEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; }),
   } satisfies SessionBridge;
   const codex = {

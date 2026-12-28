@@ -122,6 +122,7 @@ it("shows the complete profile, read-only memory states, ordered skills, permiss
   ]) {
     const row = within(tools.getByText(name).closest("li")!);
     expect(row.getByText(permission).getAttribute("data-slot")).toBe("badge");
+    expect(!!row.queryByText(S.tools.inactive)).toBe(name !== S.tools.names.terminal);
   }
   expect(tools.getByText(agent.tools.files.directory)).toBeTruthy();
   expect(tools.getByText("npm test npm run build")).toBeTruthy();
