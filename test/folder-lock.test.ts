@@ -1,6 +1,6 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createFolderLock, fullClaude, wrapClaude, macClaudeArgs, FOLDER_LOCK_WARNING } from "../src/sessions/folder-lock.js";
 
@@ -12,15 +12,59 @@ function fixture() {
   for (const path of [cwd, home, config]) mkdirSync(path);
   return { root, cwd, home, config };
 }
-it("binds only the project and Claude state writable, with private tmp and a read-only root", () => {
+it("binds the project, Claude state and private scratch writable before making /tmp read-only", () => {
   const { cwd, home, config } = fixture();
   const result = wrapClaude("/usr/bin/true", ["arg"], cwd, { HOME: home, CLAUDE_CONFIG_DIR: config, PATH: "" }, "/usr/bin/bwrap");
+  roots.push(result.scratchDirectory);
   expect(result.command).toBe("/usr/bin/bwrap");
   expect(result.args.slice(0, 13)).toEqual(["--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--bind", cwd]);
   const binds = result.args.flatMap((v, i, a) => v === "--bind" ? [a[i + 1]] : []);
-  expect(binds).toEqual([cwd, join(home, ".claude"), join(home, ".claude.json"), config]);
+  expect(binds).toEqual([cwd, join(home, ".claude"), join(home, ".claude.json"), config, result.scratchDirectory]);
+  expect(dirname(result.scratchDirectory)).toBe(tmpdir());
+  expect(result.scratchDirectory).toMatch(/[/\\]loom-claude-[^/\\]+$/);
+  expect(statSync(result.scratchDirectory).isDirectory()).toBe(true);
+  expect(statSync(result.scratchDirectory).mode & 0o777).toBe(0o700);
+  expect(result.args.slice(-16, -5)).toEqual([
+    "--setenv", "TMPDIR", result.scratchDirectory, "--setenv", "TMP", result.scratchDirectory,
+    "--setenv", "TEMP", result.scratchDirectory, "--remount-ro", "/tmp",
+  ]);
+  const remount = result.args.indexOf("--remount-ro");
+  expect(result.args.indexOf("--tmpfs")).toBeLessThan(result.args.indexOf("--bind"));
+  expect(result.args.lastIndexOf("--bind")).toBeLessThan(remount);
+  expect(remount).toBeLessThan(result.args.indexOf("--chdir"));
   expect(result.args.slice(-5)).toEqual(["--chdir", cwd, "--", "/usr/bin/true", "arg"]);
   expect(readFileSync(join(home, ".claude.json"), "utf8")).toBe("");
+});
+it.skipIf(tmpdir() !== "/tmp")("preserves a /tmp project, config, CLI and node interpreter before remounting /tmp", () => {
+  const { root, cwd, home, config } = fixture();
+  const cli = join(root, "cli"), command = join(root, "claude"), node = join(root, "node");
+  writeFileSync(cli, "fake CLI", { mode: 0o755 });
+  symlinkSync(cli, command);
+  writeFileSync(node, "fake node", { mode: 0o755 });
+  const result = wrapClaude(command, [], cwd, { HOME: home, CLAUDE_CONFIG_DIR: config, PATH: root }, "/fake/bwrap");
+  roots.push(result.scratchDirectory);
+  const mounts = result.args.flatMap((value, i, args) => value === "--bind" || value === "--ro-bind" ? [args.slice(i, i + 3)] : []);
+  expect(mounts).toEqual([
+    ["--ro-bind", "/", "/"], ["--bind", cwd, cwd], ["--bind", join(home, ".claude"), join(home, ".claude")],
+    ["--bind", join(home, ".claude.json"), join(home, ".claude.json")], ["--bind", config, config],
+    ["--ro-bind", command, command], ["--ro-bind", cli, cli], ["--ro-bind", node, node],
+    ["--bind", result.scratchDirectory, result.scratchDirectory],
+  ]);
+  expect(result.args.indexOf("--tmpfs")).toBeLessThan(result.args.indexOf("--bind"));
+  expect(result.args.lastIndexOf("--ro-bind")).toBeLessThan(result.args.indexOf("--remount-ro"));
+  expect(result.args.lastIndexOf("--bind")).toBeLessThan(result.args.indexOf("--remount-ro"));
+});
+it.each(["project", "config"] as const)("keeps /tmp writable when the %s resolves to it", (location) => {
+  const { root, cwd, home, config } = fixture();
+  const alias = join(root, "tmp-alias");
+  symlinkSync("/tmp", alias);
+  const result = wrapClaude("/fake/claude", [], location === "project" ? alias : cwd,
+    { HOME: home, CLAUDE_CONFIG_DIR: location === "config" ? alias : config, PATH: "" }, "/fake/bwrap");
+  roots.push(result.scratchDirectory);
+  const binds = result.args.flatMap((value, i, args) => value === "--bind" ? [args.slice(i + 1, i + 3)] : []);
+  expect(binds).toContainEqual(["/tmp", "/tmp"]);
+  expect(result.args).not.toContain("--remount-ro");
+  expect(result.args[result.args.indexOf("--chdir") + 1]).toBe(location === "project" ? "/tmp" : cwd);
 });
 it("selects only Claude Full turns with tools", () => {
   const full = { terminal: { permission: "full" as const, allowedCommands: "" } };
