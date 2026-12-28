@@ -281,11 +281,23 @@ export function attachedNames() {
   return within(screen.getByRole("region", { name: S.skills.attached })).queryAllByRole("listitem")
     .map((row) => row.querySelector("strong")?.textContent);
 }
-export async function openProfile(name: string) {
+export const GREETING = /^Good (morning|afternoon|evening)$/;
+type User = ReturnType<typeof userEvent.setup>;
+/** Chooses an entry of the top bar's Create menu. */
+export async function chooseCreate(user: User, name: string) {
+  await user.click(button(S.nav.create));
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
+export const navLink = (name: string) => within(within(screen.getAllByRole("complementary")[0]).getByRole("navigation")).getByRole("link", { name });
+/** Opens a saved item from its list page. */
+export async function openFromList(user: User, list: string, name: string) {
+  await user.click(navLink(list));
+  await user.click((await screen.findByRole("heading", { name, level: 3 })).closest("a")!);
+}
+export async function openProfile(name: string, list: string = S.nav.agents) {
   const user = userEvent.setup();
   render(createElement(App));
-  const heading = await screen.findByRole("heading", { name, level: 3 });
-  await user.click(heading.closest("a")!);
+  await openFromList(user, list, name);
   await within(screen.getByRole("main")).findByRole("heading", { name, level: 1 });
   return user;
 }

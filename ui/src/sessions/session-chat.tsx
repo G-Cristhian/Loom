@@ -1,14 +1,16 @@
 import { lazy, memo, Suspense, useEffect, useId, useRef, useState } from "react";
+import { Folder } from "lucide-react";
 import { hasToolType } from "../../../src/tools/custom-tool";
 import { S } from "../../../src/strings";
 import { MAX_MESSAGE_TEXT, sessionAtLimit, type Session, type SessionErrorCode, type SessionMessage } from "../../../src/sessions/session";
 import { sessionErrors } from "../../../src/agents/import-review";
 import type { SavedAgent } from "../../../src/agents/agent";
+import type { SavedProject } from "../../../src/projects/project";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Textarea } from "../components/ui/textarea";
 import { AgentLabel, Hint, RetryHint } from "../shared";
-import { agentPath } from "../lib/hash-router";
+import { agentPath, projectPath } from "../lib/hash-router";
 import { request } from "../lib/bridge-request";
 import { GEMINI_INSTALL_URL } from "../../../src/gemini-bridge";
 import type { SessionTurn } from "./use-session-events";
@@ -131,8 +133,8 @@ const Message = memo(function Message({ message, name, source, sessionId }: { me
     <p className="profile-text">{message.text}</p>
   </div> : <Reply message={message} name={name} source={source} />;
 });
-export function SessionChat({ session, agent, agentsReady, turn, sending, onSend, error, onReload, onCompare, onContinue, sessions = [], onTagsSaved, sendError }: {
-  session: Session; agent?: SavedAgent; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
+export function SessionChat({ session, agent, project, agentsReady, turn, sending, onSend, error, onReload, onCompare, onContinue, sessions = [], onTagsSaved, sendError }: {
+  session: Session; agent?: SavedAgent; project?: SavedProject; agentsReady: boolean; turn?: SessionTurn; sending: boolean;
   onSend: (text: string, images?: SessionImageInput[]) => Promise<boolean>; error: boolean;
   onReload?: (session: Session) => void;
   onCompare?: (button: HTMLButtonElement) => void;
@@ -190,7 +192,8 @@ export function SessionChat({ session, agent, agentsReady, turn, sending, onSend
   return <div className="session-chat">
     <header className="session-header"><h1>{session.title}</h1>
       <div className="button-row">
-        <Badge className="gap-2">{agent ? <AgentLabel agent={{ ...agent, identity: { ...agent.identity, name: session.agentName } }} /> : session.agentName}</Badge>
+        <Badge className="gap-2">{agent ? <AgentLabel agent={{ ...agent, identity: { ...agent.identity, name: session.agentName } }} linked /> : session.agentName}</Badge>
+        {project && <Badge className="gap-2"><Folder size={14} aria-hidden="true" /><a href={projectPath(project.id)} className="profile-text underline">{project.name}</a></Badge>}
         <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource((value) => !value)}>
           {source ? S.sessions.viewFormatted : S.sessions.viewSource}
         </Button>

@@ -8,8 +8,8 @@ import { agentPath, parseAgentRoute, parseProjectRoute, parseTeamRoute, projectP
 import * as deleteConfirmation from "../ui/src/delete-confirmation";
 import { S } from "../src/strings.js";
 import type { ProjectInput } from "../src/projects/project.js";
-import { deferred } from "./agent-fixtures.js";
-import { installFakeBridge, openProfile, select, textbox } from "./fake-bridge.js";
+import { deferred, savedAgent } from "./agent-fixtures.js";
+import { GREETING, installFakeBridge, navLink, openProfile, select, textbox } from "./fake-bridge.js";
 
 afterEach(() => {
   cleanup();
@@ -27,7 +27,7 @@ const sample: ProjectInput = {
 async function openProject(input: ProjectInput = sample) {
   const bridge = await installFakeBridge([], [input]);
   const project = (await bridge.projectStore.list())[0];
-  const user = await openProfile(input.name);
+  const user = await openProfile(input.name, S.nav.projects);
   return { bridge, project, user };
 }
 
@@ -39,9 +39,9 @@ async function openEdit() {
 }
 
 it.each([
-  { segment: "project", pathFor: projectPath, parse: parseProjectRoute },
+  { segment: "projects", pathFor: projectPath, parse: parseProjectRoute },
   { segment: "agents", pathFor: agentPath, parse: parseAgentRoute },
-  { segment: "team", pathFor: teamPath, parse: parseTeamRoute },
+  { segment: "teams", pathFor: teamPath, parse: parseTeamRoute },
 ])("builds and parses $segment routes and retains malformed ids for not-found pages", ({ segment, pathFor, parse }) => {
   for (const id of ["app", "my-project-2", "a".repeat(64), "a".repeat(64) + "-23"]) {
     expect(pathFor(id)).toBe(`#/${segment}/${id}`);
@@ -54,7 +54,7 @@ it.each([
     expect(parse(pathFor(id, true))).toEqual({ id, editing: true });
   }
   expect(parse(`#/${segment}`)).toEqual({ id: "", editing: false });
-  for (const path of ["#/", "#/projects/app", `#/${segment}-other/app`]) {
+  for (const path of ["#/", "#/project/app", `#/${segment}-other/app`]) {
     expect(parse(path)).toBeNull();
   }
 });
@@ -71,15 +71,13 @@ const examples: { input: ProjectInput; labels: string[]; values: string[] }[] = 
   { input: { type: "other", name: "Plan", description: "A plan" }, labels: [S.projects.fields.description], values: ["A plan"] },
 ];
 
-it.each(examples)("opens $input.type from the sidebar with its filled fields in order and a creation date", async ({ input, labels, values }) => {
+it.each(examples)("opens $input.type from the list with its filled fields in order and a creation date", async ({ input, labels, values }) => {
   const { bridge, project } = await openProject(input);
   expect(location.hash).toBe(projectPath(project.id));
   expect(main().getByRole("heading", { name: project.name, level: 1 })).toBeTruthy();
   expect(main().getByText(S.types[project.type])).toBeTruthy();
-  const link = within(screen.getByRole("complementary")).getByRole("heading", { name: project.name }).closest("a")!;
-  expect(link.getAttribute("href")).toBe(projectPath(project.id));
-  expect(link.getAttribute("aria-current")).toBe("page");
-  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([...labels, S.contextFiles.title, S.projects.assigned.title]);
+  expect(navLink(S.nav.projects).getAttribute("aria-current")).toBe("page");
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([...labels, S.contextFiles.title, S.projects.assigned.title, S.nav.sessions]);
   labels.forEach((label, index) => {
     const text = main().getByRole("region", { name: label }).querySelector(".profile-text");
     expect(text?.textContent).toBe(values[index]);
@@ -92,17 +90,32 @@ it.each(examples)("opens $input.type from the sidebar with its filled fields in 
   expect(bridge.projects.list).toHaveBeenCalledOnce();
 });
 
-it("shows one hint card for a project with no details and follows its breadcrumb home", async () => {
+it("lists only the project's sessions and starts a new one with the project chosen", async () => {
+  const bridge = await installFakeBridge([savedAgent()], [sample]);
+  const create = (text: string, projectId?: string) => bridge.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text, projectId });
+  const mine = await create("Mine", "project-notes"); await create("Elsewhere");
+  history.replaceState(null, "", projectPath("project-notes"));
+  const user = userEvent.setup(); render(createElement(App));
+  const card = within(await main().findByRole("region", { name: S.nav.sessions }));
+  expect((await card.findAllByRole("link")).map((link) => link.getAttribute("href"))).toEqual([`#/sessions/${mine.id}`]);
+  await user.click(main().getByRole("link", { name: S.sessions.startSession }));
+  expect(location.hash).toBe("#/sessions/new/project/project-notes");
+  await waitFor(() => expect(select(S.sessions.project).value).toBe("project-notes"));
+  expect(select(S.sessions.agent).value).toBe("");
+  expect(navLink(S.nav.sessions).getAttribute("aria-current")).toBe("page");
+});
+
+it("shows one hint card for a project with no details and follows its breadcrumb to the list", async () => {
   const { user } = await openProject({ type: "other", name: "Empty", description: "  ", additionalContext: "\n" });
   expect(main().getByText(S.projects.detail.empty)).toBeTruthy();
-  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.contextFiles.title, S.projects.assigned.title]);
-  expect(screen.getByRole("main").querySelectorAll(".profile-grid > *")).toHaveLength(3);
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.contextFiles.title, S.projects.assigned.title, S.nav.sessions]);
+  expect(screen.getByRole("main").querySelectorAll(".profile-grid > *")).toHaveLength(4);
   const breadcrumb = within(main().getByRole("navigation", { name: S.profile.breadcrumb }));
   expect(breadcrumb.getByText("Empty")).toBeTruthy();
-  await user.click(breadcrumb.getByRole("link", { name: S.common.home }));
-  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
-  expect(location.hash).toBe("#/");
-  expect(within(screen.getByRole("complementary")).getByRole("link", { name: /Empty/ }).getAttribute("aria-current")).toBeNull();
+  await user.click(breadcrumb.getByRole("link", { name: S.nav.projects }));
+  await screen.findByRole("heading", { name: S.nav.projects, level: 1 });
+  expect(location.hash).toBe("#/projects");
+  expect(navLink(S.nav.projects).getAttribute("aria-current")).toBe("page");
 });
 
 it.each([false, true])("waits for the project list before opening a direct route (editing: %s)", async (editing) => {
@@ -130,8 +143,8 @@ it.each([false, true])("shows the load error without a not-found message (editin
   expect(main().getByRole("link", { name: S.common.home })).toBeTruthy();
 });
 
-it.each(["#/project/missing", "#/project/missing/edit", "#/project/UPPER", "#/project/two--parts",
-  "#/project/", "#/project", "#/project/%2F", "#/project/project-notes/extra"])("shows a not-found state with a home link for %s", async (route) => {
+it.each(["#/projects/missing", "#/projects/missing/edit", "#/projects/UPPER", "#/projects/two--parts",
+  "#/projects/", "#/projects/%2F", "#/projects/project-notes/extra"])("shows a not-found state with a home link for %s", async (route) => {
   await installFakeBridge([], [sample]);
   const user = userEvent.setup();
   history.replaceState(null, "", route);
@@ -139,11 +152,11 @@ it.each(["#/project/missing", "#/project/missing/edit", "#/project/UPPER", "#/pr
   await main().findByText(S.projects.detail.notFound);
   expect(main().queryByRole("link", { name: S.common.edit })).toBeNull();
   await user.click(main().getByRole("link", { name: S.common.home }));
-  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
+  await screen.findByRole("heading", { name: GREETING, level: 1 });
   expect(location.hash).toBe("#/");
 });
 
-it("edits pre-filled fields with a fixed type and updates the detail page and sidebar without reloading", async () => {
+it("edits pre-filled fields with a fixed type and updates the detail page and list without reloading", async () => {
   const { bridge, project, user } = await openEdit();
   expect(location.hash).toBe(projectPath(project.id, true));
   expect(main().queryByRole("radiogroup")).toBeNull();
@@ -152,7 +165,7 @@ it("edits pre-filled fields with a fixed type and updates the detail page and si
   expect(textbox(S.projects.fields.description).value).toBe(sample.description);
   expect(textbox(S.projects.fields.additionalContext).value).toBe(sample.additionalContext);
   expect(select(S.projects.fields.writingType).value).toBe("docs");
-  expect(screen.getByRole("link", { name: /Project notes/ }).getAttribute("aria-current")).toBe("page");
+  expect(navLink(S.nav.projects).getAttribute("aria-current")).toBe("page");
   await user.clear(textbox(S.projects.fields.name));
   await user.type(textbox(S.projects.fields.name), "  Revised notes  ");
   await user.selectOptions(select(S.projects.fields.writingType), "blog");
@@ -162,12 +175,13 @@ it("edits pre-filled fields with a fixed type and updates the detail page and si
   expect(location.hash).toBe(projectPath(project.id));
   expect(main().getByText(S.projects.writingTypes.blog)).toBeTruthy();
   expect(main().queryByRole("region", { name: S.projects.fields.audience })).toBeNull();
-  expect(screen.getByRole("link", { name: /Revised notes/ }).getAttribute("href")).toBe(projectPath(project.id));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.update).toHaveBeenCalledExactlyOnceWith(project.id, { ...sample, name: "Revised notes", writingType: "blog", audience: "" });
   expect(bridge.projects.create).not.toHaveBeenCalled();
   expect(bridge.projects.list).toHaveBeenCalledOnce();
   expect(await bridge.projectStore.list()).toEqual([expect.objectContaining({ id: project.id, name: "Revised notes", createdAt: project.createdAt })]);
+  await user.click(navLink(S.nav.projects));
+  expect(main().getByRole("link", { name: /Revised notes/ }).getAttribute("href")).toBe(projectPath(project.id));
 });
 
 it("cancels an edited form back to the saved detail page", async () => {
@@ -201,9 +215,10 @@ it("prompts before leaving a changed edit and preserves the form when staying", 
   await user.click(screen.getByRole("button", { name: S.builder.stay }));
   expect(location.hash).toBe(projectPath(project.id, true));
   expect(textbox(S.projects.fields.description).value).toBe("");
-  await user.click(screen.getByRole("link", { name: /Project notes/ }));
+  await user.click(navLink(S.nav.projects));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
+  await user.click(main().getByRole("link", { name: /Project notes/ }));
   await main().findByRole("heading", { name: sample.name, level: 1 });
 });
 
@@ -221,7 +236,7 @@ it.each(["invalid", "storage"] as const)("keeps edits after an update %s error a
   expect(bridge.projects.update).toHaveBeenCalledTimes(2);
 });
 
-it("confirms project deletion, removes its sidebar entry and returns home", async () => {
+it("confirms project deletion, removes its entry and returns to the list", async () => {
   const { bridge, project, user } = await openProject();
   await user.click(main().getByRole("button", { name: S.common.delete }));
   let dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
@@ -234,14 +249,14 @@ it("confirms project deletion, removes its sidebar entry and returns home", asyn
   dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
   await user.click(dialog.getByRole("button", { name: S.common.delete }));
   await screen.findByText(S.home.noProjects);
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/projects");
   expect(screen.queryByRole("link", { name: /Project notes/ })).toBeNull();
   expect(bridge.projects.delete).toHaveBeenCalledExactlyOnceWith(project.id);
   expect(bridge.projects.list).toHaveBeenCalledOnce();
   expect(await bridge.projectStore.list()).toEqual([]);
 });
 
-it("closes the dialog, removes the sidebar entry and goes home when the project is already gone", async () => {
+it("closes the dialog, removes the entry and returns to the list when the project is already gone", async () => {
   const { bridge, project, user } = await openProject();
   await bridge.projectStore.delete(project.id);
   await user.click(main().getByRole("button", { name: S.common.delete }));
@@ -250,7 +265,7 @@ it("closes the dialog, removes the sidebar entry and goes home when the project 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await main().findByText(S.home.noProjects);
   expect(screen.queryByRole("link", { name: /Project notes/ })).toBeNull();
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/projects");
   expect(bridge.projects.delete).toHaveBeenCalledExactlyOnceWith(project.id);
 });
 
@@ -302,5 +317,5 @@ it("blocks duplicate deletes and keeps the confirmation open while deleting", as
   expect(await bridge.projectStore.list()).toEqual([project]);
   await act(async () => paused.resolve());
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/projects");
 });

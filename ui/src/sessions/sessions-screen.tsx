@@ -11,7 +11,7 @@ import { Card } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { EmptyState, Field, Hint, LibraryLink, mediumDateFormat } from "../shared";
 import { MAX_SESSION_SEARCH_QUERY } from "../../../src/sessions/session-search";
-import { NEW_SESSION_ROUTE, sessionContinuePath, sessionPath } from "../lib/hash-router";
+import { NEW_SESSION_ROUTE, sessionContinuePath, sessionPath, type SessionPreset } from "../lib/hash-router";
 import { StorageError } from "../../../src/storage-result";
 import { getSession, listSessions, onSessionEvent, sendSession } from "../lib/session-store";
 import { SessionReplies } from "./session-replies";
@@ -32,10 +32,10 @@ function withReplies(session: Session, messages: SessionMessage[] = []): Session
 function sortItems(items: SessionSummary[]) {
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
 }
-export function SessionsScreen({ profile, id, continuing = false, agents, projects, templates, loadingResources, resourcesError, turns, navigate }: {
+export function SessionsScreen({ profile, id, preset, continuing = false, agents, projects, templates, loadingResources, resourcesError, turns, navigate }: {
   profile?: Profile; id: string; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loadingResources: boolean; resourcesError: boolean;
   turns: Record<string, SessionTurn>; navigate: (path: string) => void;
-  continuing?: boolean;
+  continuing?: boolean; preset?: SessionPreset;
 }) {
   const [query, setQuery] = useState("");
   const search = useSessionSearch(query);
@@ -159,8 +159,9 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
     finally { pending.current = false; setSending(false); }
   }
   const newButton = <Button asChild><a href={NEW_SESSION_ROUTE}>{S.sessions.newSession}</a></Button>;
+  const project = projects.find((item) => item.id === session?.projectId);
   let pane;
-  if (isNew) pane = <SessionLauncher key="new" profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
+  if (isNew) pane = <SessionLauncher key={`new:${preset?.agentId ?? ""}:${preset?.projectId ?? ""}`} preset={preset} profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
     sending={sending} error={sendError} onSend={send} />;
   else if (!id) pane = <div className="session-center"><EmptyState>
     {!loading && !listError && !items.length && <><h1>{S.sessions.empty}</h1><p>{S.sessions.emptyHint}</p>{newButton}</>}
@@ -172,7 +173,7 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
   else if (continuing && session?.id === id) pane = <SessionLauncher key={`continue:${id}`} continuation={session}
     profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
     sending={sending} error={sendError} onSend={send} />;
-  else if (session?.id === id) pane = <SessionChat key={id} session={session} agent={agents.find((agent) => agent.id === session.agentId)}
+  else if (session?.id === id) pane = <SessionChat key={id} session={session} agent={agents.find((agent) => agent.id === session.agentId)} project={project}
     sessions={items} onTagsSaved={(saved) => {
       setSession((current) => current?.id === saved.id ? { ...current, tags: saved.tags } : current);
       setItems((current) => current.map((item) => item.id === saved.id ? { ...item, tags: saved.tags } : item));
@@ -184,7 +185,6 @@ export function SessionsScreen({ profile, id, continuing = false, agents, projec
     onSend={(text, images) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text,
       ...(images?.length ? { images } : {}) })} />;
   else if (loadingSession) pane = <EmptyState><Hint>{S.sessions.loading}</Hint></EmptyState>;
-  const project = projects.find((item) => item.id === session?.projectId);
   if (!isLauncher && !loadError && session?.id === id && project?.localPath?.trim()) {
     pane = <SessionEditorLayout key={`${project.id}:${project.localPath}`} project={project}>{pane}</SessionEditorLayout>;
   }

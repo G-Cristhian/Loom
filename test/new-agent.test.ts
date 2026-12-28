@@ -75,7 +75,7 @@ it("Start blank uses the unchanged blank draft and supports keyboard activation"
   const expected = createAgentDraft();
   expected.identity.name = "Blank agent";
   expect(bridge.save).toHaveBeenCalledWith(expected, undefined);
-  await screen.findByRole("heading", { name: expected.identity.name });
+  await screen.findByRole("heading", { name: expected.identity.name, level: 1 });
 });
 
 it.each(AGENT_TEMPLATES)("$id fills the builder and saves through the existing path with the same payload and file shapes as blank", async (template) => {
@@ -97,7 +97,7 @@ it.each(AGENT_TEMPLATES)("$id fills the builder and saves through the existing p
   expect(select(S.backend.picker).value).toBe(template.provider);
   expect(select(S.backend.model).value).toBe(BACKENDS[template.provider].models[0].id);
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: template.name });
+  await screen.findByRole("heading", { name: template.name, level: 1 });
   expect(bridge.save).toHaveBeenCalledExactlyOnceWith(expected, undefined);
   const payload = bridge.save.mock.calls[0][0];
   expect(shape(payload)).toEqual(shape(blank));
@@ -136,7 +136,7 @@ it("keeps prefilled fields editable without changing the preset", async () => {
   await user.selectOptions(select(S.backend.model), BACKENDS.claude.models[1].id);
   expected.backend = { id: "claude", model: BACKENDS.claude.models[1].id, authMethod: "cli" };
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: expected.identity.name });
+  await screen.findByRole("heading", { name: expected.identity.name, level: 1 });
   expect(bridge.save).toHaveBeenCalledExactlyOnceWith(expected, undefined);
   expect(createAgentTemplateDraft("codeReview").harness).toEqual(S.agentTemplates.codeReview.harness);
 });
@@ -245,7 +245,7 @@ it("clears backend and API key edits when choosing another template", async () =
   await user.click(button(text.confirm));
   await user.click(button(S.agentTemplates.email.name));
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: S.agentTemplates.email.name });
+  await screen.findByRole("heading", { name: S.agentTemplates.email.name, level: 1 });
   expect(bridge.save).toHaveBeenCalledExactlyOnceWith(createAgentTemplateDraft("email"), undefined);
   expect(bridge.keychain.set).not.toHaveBeenCalled();
 });
@@ -261,13 +261,13 @@ it("disables Change template while the agent is saving", async () => {
   await user.click(button(text.change));
   expect(screen.queryByRole("heading", { name: text.title })).toBeNull();
   await act(async () => { paused.resolve(); });
-  await screen.findByRole("heading", { name: S.agentTemplates.documents.name });
+  await screen.findByRole("heading", { name: S.agentTemplates.documents.name, level: 1 });
 });
 
 it("Cancel exits the picker without saving", async () => {
   const user = openPicker();
   await user.click(button(S.builder.cancel));
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/agents");
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
   expect(bridge.save).not.toHaveBeenCalled();
 });

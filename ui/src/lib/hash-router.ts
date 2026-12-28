@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from "react";
 
 const currentRoute = () => location.hash || "#/";
 
-export const NEW_AGENT_ROUTE = "#/new-agent";
-export const NEW_PROJECT_ROUTE = "#/new-project";
+export const NEW_AGENT_ROUTE = "#/agents/new";
+export const NEW_PROJECT_ROUTE = "#/projects/new";
 export const NEW_WORKFLOW_ROUTE = "#/workflows/new";
 export const NEW_SCHEDULE_ROUTE = "#/schedules/new";
 export const NEW_SESSION_ROUTE = "#/sessions/new";
-export const NEW_TEAM_ROUTE = "#/new-team";
+export const NEW_TEAM_ROUTE = "#/teams/new";
 
 function itemRoute(segment: string) {
   const prefix = `#/${segment}`;
@@ -43,13 +43,22 @@ export function parseSessionContinueRoute(path: string): { id: string } | null {
   const match = /^#\/sessions\/([^/]+)\/continue$/.exec(path);
   return match ? { id: match[1] } : null;
 }
+export interface SessionPreset { agentId?: string; projectId?: string }
+/** The new session page with its agent or project already chosen. */
+export function newSessionPath(kind: "agent" | "project", id: string): string {
+  return `${NEW_SESSION_ROUTE}/${kind}/${id}`;
+}
+export function parseNewSessionRoute(path: string): SessionPreset | null {
+  const match = /^#\/sessions\/new\/(agent|project)\/([^/]+)$/.exec(path);
+  return match ? match[1] === "agent" ? { agentId: match[2] } : { projectId: match[2] } : null;
+}
 export function parseSessionRoute(path: string): { id: string; editing: boolean } | null {
   const route = sessionRoutes.parse(path);
   return route && !route.id.includes("/") ? route : null;
 }
 export const { path: agentPath, parse: parseAgentRoute } = itemRoute("agents");
-export const { path: projectPath, parse: parseProjectRoute } = itemRoute("project");
-export const { path: teamPath, parse: parseTeamRoute } = itemRoute("team");
+export const { path: projectPath, parse: parseProjectRoute } = itemRoute("projects");
+export const { path: teamPath, parse: parseTeamRoute } = itemRoute("teams");
 
 export function useHashRouter() {
   const [route, setRoute] = useState(() => ({ path: currentRoute() }));

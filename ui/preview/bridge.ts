@@ -4,9 +4,12 @@ import { createAgentDraft, type SavedAgent } from "../../src/agents/agent.js";
 import type { LoomBridge } from "../../src/bridge.js";
 import type { ItemType } from "../../src/item-types.js";
 import type { SavedProject } from "../../src/projects/project.js";
-import type { ScheduleView } from "../../src/schedules/schedule.js";
+import type { ScheduleRun, ScheduleView } from "../../src/schedules/schedule.js";
 import { sessionSummary, type Session, type SessionEvent } from "../../src/sessions/session.js";
+import { foldSessionSearchText, matchSessionSearch, sessionSearchDocument } from "../../src/sessions/session-search.js";
+import { VISIT_KEY } from "../src/lib/storage-keys.js";
 import type { SavedTeam } from "../../src/teams/team.js";
+import type { SavedWorkflow, WorkflowRun } from "../../src/workflows/workflow.js";
 
 const HOUR = 3_600_000;
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
@@ -37,17 +40,18 @@ const team = (id: string, name: string, type: ItemType, members: string[]): Save
   ({ id, name, type, description: "", members: members.map((agentSlug) => ({ agentSlug, roleLabel: "Member" })), createdAt: ago(300) });
 const teams = [team("product", "Product", "code", ["ada", "atlas", "nova"]), team("research", "Research", "research", ["ada", "nova"])];
 
-function session(id: string, title: string, agentId: string, agentBackend: Session["agentBackend"], hours: number, failed?: true): Session {
-  return { id, title, agentId, agentBackend, agentName: agents.find((item) => item.id === agentId)!.identity.name,
-    createdAt: ago(hours + 0.1), updatedAt: ago(hours), messages: [
+function session(id: string, title: string, agentId: string, agentBackend: Session["agentBackend"], hours: number, projectId: string, failed?: true): Session {
+  return { id, title, projectId, agentId, agentBackend, agentName: agents.find((item) => item.id === agentId)!.identity.name,
+    createdAt: ago(hours + 0.1), updatedAt: ago(hours),
+    usage: { tokensIn: 48_200, tokensOut: 6_900, model: "sample", estimatedCost: 0.41 }, messages: [
       { id: `${id}-1`, role: "user", text: title, createdAt: ago(hours + 0.1) },
       { id: `${id}-2`, role: "agent", text: "This is a sample reply.", createdAt: ago(hours), ...(failed ? { failed } : {}) },
     ] };
 }
 const sessions = [
-  session("feedback", "Analyze Q4 feedback", "ada", "claude", 1),
-  session("prototype", "Build API prototype", "atlas", "codex", 2),
-  session("announcement", "Draft launch announcement", "nova", "gemini", 3),
+  session("feedback", "Analyze Q4 feedback", "ada", "claude", 1, "thesis-research"),
+  session("prototype", "Build API prototype", "atlas", "codex", 0, "loom"),
+  session("announcement", "Draft launch announcement", "nova", "gemini", 3, "product-launch"),
 ];
 const schedule = (id: string, name: string, agentId: string, expression: string): ScheduleView =>
   ({ id, name, agentId, prompt: name, enabled: true, trigger: { kind: "cron", expression }, createdAt: ago(100), updatedAt: ago(100) });
@@ -57,6 +61,33 @@ const schedules = [
   schedule("tests", "Execute test suite", "atlas", "0 16 * * *"),
 ];
 const nextRuns: Record<string, () => string> = { summary: () => nextAt(10, 0), docs: () => nextAt(13, 30), tests: () => nextAt(16, 0) };
+// One problem of each common kind, so Home's "Needs attention" panel can be seen.
+const failedRun: ScheduleRun = { id: "failed-run", startedAt: ago(5.1), finishedAt: ago(5), status: "failed",
+  prompt: "Update product docs", error: "The agent did not answer in time." };
+const workflows: SavedWorkflow[] = [{ id: "release-notes", name: "Release notes", createdAt: ago(90), updatedAt: ago(90), steps: [
+  { id: "draft", agentId: "nova", prompt: "Draft the release notes.", pauseForReview: true },
+  { id: "check", agentId: "ada", prompt: "Check the facts in {{output}}", pauseForReview: false },
+] }];
+let pausedRun: WorkflowRun = { id: "paused-run", startedAt: ago(0.5), status: "paused", steps: [
+  { stepId: "draft", agentId: "nova", prompt: "Draft the release notes.", pauseForReview: true, status: "done", response: "This is a sample draft." },
+  { stepId: "check", agentId: "ada", prompt: "Check the facts in {{output}}", status: "pending" },
+] };
+
+const scheduleRuns: Record<string, ScheduleRun[]> = { docs: [failedRun], tests: [
+  { id: "good-run", startedAt: ago(2.6), finishedAt: ago(2.5), status: "ran", prompt: "Execute test suite", response: "All tests passed." },
+] };
+const skippedRuns: Record<string, string> = {};
+// Loom was last used four hours ago, so Home has something new to show.
+if (!localStorage.getItem(VISIT_KEY)?.includes("since")) {
+  localStorage.setItem(VISIT_KEY, JSON.stringify({ started: Date.now() - 5 * HOUR, seen: Date.now() - 4 * HOUR }));
+}
+const listeners: Record<string, Set<(value: unknown) => void>> = {};
+const emit = (event: string, value: unknown) => listeners[event]?.forEach((callback) => callback(value));
+function finishPausedRun(status: "done" | "stopped") {
+  pausedRun = { ...pausedRun, status, finishedAt: ago(0) };
+  emit("workflows.onRunChanged", { workflowId: "release-notes", run: pausedRun });
+  return { ok: true };
+}
 
 const stored = (key: string) => JSON.parse(localStorage.getItem(key) ?? "{}") as object;
 const PROFILE = "loom-preview-profile";
@@ -71,12 +102,21 @@ const connected = { installed: true, signedIn: true, tokenSaved: false, connecte
 
 const values: Record<string, (...args: never[]) => unknown> = {
   "agents.list": () => agents, "projects.list": () => projects, "teams.list": () => teams, "schedules.list": () => schedules,
-  "workflows.list": () => [], "workflows.listRuns": () => [], "schedules.listRuns": () => [], "contextFiles.status": () => [],
+  "workflows.list": () => workflows, "workflows.listRuns": () => [pausedRun],
+  "workflows.continueRun": () => finishPausedRun("done"), "workflows.stopRun": () => finishPausedRun("stopped"),
+  "schedules.runNow": (id: string) => {
+    scheduleRuns[id] = [{ id: `run-${Date.now()}`, startedAt: ago(0), finishedAt: ago(0), status: "ran", prompt: id, response: "This is a sample reply." }, ...scheduleRuns[id] ?? []];
+    emit("schedules.onRunsChanged", id);
+    return { ok: true };
+  },
+  "schedules.skipNext": (id: string, slot: string) => { skippedRuns[id] = slot; return { ok: true, slot }; },
+  "schedules.listRuns": (id: string) => scheduleRuns[id] ?? [], "contextFiles.status": () => [],
   "templates.list": () => [{ id: "review.md", name: "Review", text: "Review these changes.", updatedAt: ago(48) }],
   "sessions.list": () => sessions.map((item) => sessionSummary(item)),
   "sessions.get": (id: string) => sessions.find((item) => item.id === id),
-  "sessions.search": () => ({ results: [], more: false }),
-  "schedules.status": (id: string) => ({ running: false, nextRun: nextRuns[id]?.() }),
+  "sessions.search": (query: string) => ({ more: false, results: sessions.flatMap((item) =>
+    matchSessionSearch(sessionSearchDocument(item), foldSessionSearchText(query.trim())) ?? []) }),
+  "schedules.status": (id: string) => ({ running: false, nextRun: nextRuns[id]?.(), skippedRun: skippedRuns[id] }),
   "schedules.keychainAvailable": () => true, "schedules.notificationsSupported": () => true,
   "agents.readMemory": () => ({ text: "", overLimit: false }), "agents.versions": () => ({ versions: [], skipped: 0 }),
   "agents.knowledgeBaseStatus": () => ({ state: "none" }), "agents.checkKnowledgeBase": () => ({ state: "none" }),
@@ -94,7 +134,11 @@ function onSessionEvent(callback: (event: SessionEvent) => void) {
 }
 window.loom = new Proxy({}, { get: (_, area: string) => new Proxy({}, { get: (_, name: string) => {
   if (area === "sessions" && name === "onEvent") return onSessionEvent;
-  if (/^on[A-Z]/.test(name)) return () => () => {};
+  if (/^on[A-Z]/.test(name)) return (callback: (value: unknown) => void) => {
+    const group = listeners[`${area}.${name}`] ??= new Set();
+    group.add(callback);
+    return () => { group.delete(callback); };
+  };
   return async (...args: never[]) => {
     const value = values[`${area}.${name}`]?.(...args);
     // Anything else would need the desktop app, so it reports the normal "could not save" style error.

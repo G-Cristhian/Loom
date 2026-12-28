@@ -14,7 +14,7 @@ import { harnessToConfig } from "../src/agents/harness-config.js";
 import { resizeObservers } from "./setup.js";
 import { KeychainError } from "../src/keychain.js";
 import { agentInput, deferred, files, readJson, savedAgent } from "./agent-fixtures.js";
-import { attachedNames, installFakeBridge, openProfile, select, textbox } from "./fake-bridge.js";
+import { attachedNames, GREETING, installFakeBridge, navLink, openFromList, openProfile, select, textbox } from "./fake-bridge.js";
 
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
 let agent: SavedAgent;
@@ -65,8 +65,9 @@ async function fileSnapshot() {
   })));
 }
 
-it("links the whole sidebar card to its profile, with a color, role, model label and active state", async () => {
+it("links the whole library card to its profile, with a color, role and model label", async () => {
   const user = userEvent.setup();
+  history.replaceState(null, "", "#/agents");
   render(createElement(App));
   const card = await screen.findByRole("link", { name: `${agent.identity.name} ${agent.identity.role} ${S.backend.models.gpt41mini}` });
   expect(card.getAttribute("href")).toBe("#/agents/ada");
@@ -78,9 +79,9 @@ it("links the whole sidebar card to its profile, with a color, role, model label
   await user.click(card);
   await profile();
   expect(location.hash).toBe("#/agents/ada");
-  expect(card.getAttribute("aria-current")).toBe("page");
+  expect(navLink(S.nav.agents).getAttribute("aria-current")).toBe("page");
   await user.click(main().getByRole("link", { name: S.common.editAgent }));
-  expect(card.getAttribute("aria-current")).toBe("page");
+  expect(navLink(S.nav.agents).getAttribute("aria-current")).toBe("page");
 });
 
 it("shows the complete profile, read-only memory states, ordered skills, permissions, date and folder", async () => {
@@ -94,7 +95,7 @@ it("shows the complete profile, read-only memory states, ordered skills, permiss
   const time = screen.getByRole("main").querySelector("time")!;
   expect(time.dateTime).toBe(agent.updatedAt);
   expect(time.textContent).toBe(new Date(agent.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
-  const titles = [S.builder.sections.harness, S.builder.sections.memory, S.contextFiles.title, S.knowledgeBase.title, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo];
+  const titles = [S.builder.sections.harness, S.builder.sections.memory, S.contextFiles.title, S.knowledgeBase.title, S.builder.sections.skills, S.builder.sections.tools, S.profile.assignedTo, S.nav.teams, S.nav.sessions];
   expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(titles);
   for (const title of titles) {
     expect(main().getByRole("region", { name: title })).toBeTruthy();
@@ -252,7 +253,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("folder");
   expect(bridge.list).toHaveBeenCalledOnce();
   expect(main().getByText(S.backend.models.astra63)).toBeTruthy();
-  expect(screen.getByRole("link", { name: /Grace/ }).getAttribute("aria-current")).toBe("page");
+  expect(navLink(S.nav.agents).getAttribute("aria-current")).toBe("page");
   const updated = (await bridge.store.list())[0];
   expect(main().getByLabelText(S.profile.folder).textContent).toBe(updated.folder);
   const result = await bridge.save.mock.results[0].value;
@@ -315,7 +316,7 @@ it("leaves clean edits and reverted edits without an unsaved changes prompt", as
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   await main().findByText(S.home.noProjects);
   expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(screen.getByRole("link", { name: /Ada/ }));
+  await openFromList(user, S.nav.agents, "Ada");
   await profile();
   await user.click(main().getByRole("link", { name: S.common.editAgent }));
   fireEvent.change(textbox(S.identity.name), { target: { value: "Changed" } });
@@ -393,12 +394,52 @@ it("disables duplicate saves and does not close a newer form when an older edit 
   await user.click(screen.getByRole("button", { name: S.builder.templatePicker.blank }));
   await user.type(textbox(S.identity.name), "New draft");
   await act(async () => { paused.resolve(); });
-  await waitFor(() => expect(screen.getByRole("link", { name: /Ada/ }).textContent).toContain("Updated."));
+  await waitFor(async () => expect((await bridge.store.list())[0].identity.role).toContain("Updated."));
   expect(location.hash).toBe(NEW_AGENT_ROUTE);
   expect(textbox(S.identity.name).value).toBe("New draft");
 });
 
-it("confirms deletion on the profile, removes the folder and sidebar card, then goes home", async () => {
+it("links the agent's teams and its five latest sessions, newest first", async () => {
+  await bridge.teamStore.create({ name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] });
+  await bridge.teamStore.create({ name: "Others", type: "code", members: [] });
+  const base = { agentName: "Ada", agentBackend: "claude" as const };
+  const ids: string[] = [];
+  for (let i = 0; i < 6; i++) ids.push((await bridge.sessionStore.create({ ...base, agentId: "ada", text: `Question ${i}` })).id);
+  await bridge.sessionStore.create({ ...base, agentId: "grace", agentName: "Grace", text: "Not Ada" });
+  const listed = await bridge.sessionStore.list();
+  bridge.sessions.list.mockResolvedValue({ ok: true, value: listed.map((item) => ({ ...item,
+    updatedAt: `2026-01-0${ids.indexOf(item.id) + 2}T12:00:00.000Z` })) });
+  history.replaceState(null, "", "#/agents/ada");
+  render(createElement(App));
+  await profile();
+  const teams = within(main().getByRole("region", { name: S.nav.teams }));
+  expect((await teams.findAllByRole("link")).map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Builders", "#/teams/builders"]]);
+  expect(teams.getByText("Lead Dev")).toBeTruthy();
+  const sessions = within(main().getByRole("region", { name: S.nav.sessions }));
+  const links = (await sessions.findAllByRole("link")).map((link) => link.getAttribute("href"));
+  expect(links).toEqual([...ids.slice(1).reverse().map((id) => `#/sessions/${id}`), "#/sessions"]);
+  // This agent's API-only model cannot run sessions.
+  expect(main().queryByRole("link", { name: S.sessions.startSession })).toBeNull();
+});
+
+it("shows empty hints, then load errors once, for teams and sessions", async () => {
+  history.replaceState(null, "", "#/agents/ada");
+  const view = render(createElement(App));
+  await main().findByText(S.profile.teamsNote);
+  await main().findByText(S.profile.noSessions);
+  view.unmount();
+  bridge.teams.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+  bridge.sessions.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+  const user = userEvent.setup();
+  render(createElement(App));
+  await profile();
+  await main().findByText(S.sessions.listError);
+  expect(main().getAllByText(S.teams.loadError)).toHaveLength(1);
+  await user.click(main().getByRole("button", { name: S.common.retry }));
+  await main().findByText(S.profile.noSessions);
+});
+
+it("confirms deletion on the profile, removes the folder and card, then opens the agent list", async () => {
   const user = await openProfile(agent.identity.name);
   await user.click(main().getByRole("button", { name: S.common.deleteAgent }));
   let dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
@@ -410,7 +451,7 @@ it("confirms deletion on the profile, removes the folder and sidebar card, then 
   dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
   await screen.findByText(S.home.noAgents);
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/agents");
   expect(screen.queryByRole("link", { name: /Ada/ })).toBeNull();
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual([]);
   expect(bridge.keychain.delete).toHaveBeenCalledWith(agent.id);
@@ -442,7 +483,7 @@ it.each([
   await main().findByRole("heading", { name: title });
   expect(location.hash).toBe(`#/${key}`);
   expect(await main().findByText(content)).toBeTruthy();
-  expect(screen.getByRole("link", { name: /Ada/ }).getAttribute("aria-current")).toBeNull();
+  expect(navLink(S.nav.agents).getAttribute("aria-current")).toBeNull();
 });
 
 it.each(["#/agents/ada", "#/agents/ada/edit"])("waits for storage before rendering a direct link: %s", async (route) => {
@@ -465,7 +506,7 @@ it.each(["#/agents/missing", "#/agents/missing/edit"])("shows an unknown agent w
   await main().findByText(S.profile.notFound);
   expect(main().queryByRole("link", { name: S.common.editAgent })).toBeNull();
   await user.click(main().getByRole("link", { name: S.common.home }));
-  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
+  await screen.findByRole("heading", { name: GREETING, level: 1 });
   expect(location.hash).toBe("#/");
 });
 
@@ -493,5 +534,5 @@ it("opens Sessions from the sidebar with its empty state", async () => {
   await user.click(screen.getByRole("link", { name: S.nav.sessions }));
   expect(await main().findByText(S.sessions.empty)).toBeTruthy();
   expect(location.hash).toBe("#/sessions");
-  expect(screen.getByRole("link", { name: /Ada/ }).getAttribute("aria-current")).toBeNull();
+  expect(navLink(S.nav.agents).getAttribute("aria-current")).toBeNull();
 });

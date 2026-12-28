@@ -8,16 +8,16 @@ import type { SavedTemplate } from "../../../src/templates/template";
 import { ConfirmDialog } from "../delete-confirmation";
 import { Card } from "../components/ui/card";
 import { Field, Hint, NativeSelect, RetryHint } from "../shared";
-import { NEW_AGENT_ROUTE, NEW_SESSION_ROUTE, sessionPath } from "../lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_SESSION_ROUTE, sessionPath, type SessionPreset } from "../lib/hash-router";
 import { sessionAgent } from "../lib/session-agent";
 import { Composer, SessionError } from "./session-chat";
 import { useGeminiConnection } from "./use-gemini-connection";
 import { supportsImages } from "../../../src/agents/agent-data";
 
-export function SessionLauncher({ profile, agents, projects, templates, loading, resourcesError, sending, error, onSend, continuation }: {
+export function SessionLauncher({ profile, agents, projects, templates, loading, resourcesError, sending, error, onSend, continuation, preset }: {
   profile?: Profile; agents: SavedAgent[]; projects: SavedProject[]; templates: SavedTemplate[]; loading: boolean; resourcesError: boolean;
   sending: boolean; error?: string; onSend: (input: SessionInput) => Promise<boolean>;
-  continuation?: Session;
+  continuation?: Session; preset?: SessionPreset;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const continuationId = continuation?.id;
@@ -31,15 +31,15 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
     if ((!profile && !continuation) || loading || resourcesError) return;
     if (!picked.current.agent) {
       picked.current.agent = true;
-      const agent = sessionAgent(agents, continuation ? continuation.agentId : profile?.defaultAgentId);
+      const agent = sessionAgent(agents, continuation ? continuation.agentId : preset?.agentId ?? profile?.defaultAgentId);
       if (agent) setAgentId(agent.id);
     }
     if (!picked.current.project) {
       picked.current.project = true;
-      const project = projects.find((project) => project.id === (continuation ? continuation.projectId : profile?.defaultProjectId));
+      const project = projects.find((project) => project.id === (continuation ? continuation.projectId : preset?.projectId ?? profile?.defaultProjectId));
       if (project) setProjectId(project.id);
     }
-  }, [profile, continuation, agents, projects, loading, resourcesError]);
+  }, [profile, continuation, preset?.agentId, preset?.projectId, agents, projects, loading, resourcesError]);
   const [text, setText] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [lastFill, setLastFill] = useState<string>();

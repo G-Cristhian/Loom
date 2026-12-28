@@ -2,13 +2,16 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { S } from "../../src/strings";
 import type { SavedAgent } from "../../src/agents/agent.js";
 import type { SavedProject } from "../../src/projects/project.js";
+import type { SavedTeam } from "../../src/teams/team.js";
 import { MEMORY_CATEGORIES, modelLabel } from "../../src/agents/agent-data.js";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Breadcrumb, CheckRow, Hint, ProfileCard, ProfileHeader } from "./shared";
 import { harnessToConfig } from "../../src/agents/harness-config.js";
 import { cn } from "./lib/utils";
-import { agentPath, projectPath } from "./lib/hash-router";
+import { agentPath, newSessionPath, projectPath, teamPath } from "./lib/hash-router";
+import { RecentSessions } from "./sessions/recent-sessions";
+import { isSessionBackend } from "../../src/sessions/session";
 import { addContextFiles, removeContextFile } from "./lib/agent-store";
 import { ContextFileList } from "./context-file-list";
 import { KnowledgeBase } from "./knowledge-base";
@@ -49,9 +52,23 @@ function AssignedProjects({ projects, loading, loadError }: { projects: SavedPro
   </li>)}</ul>;
 }
 
-export function AgentProfile({ agent, projects, projectsLoading, projectsLoadError, onDelete, onSaved, onDirtyChange }: {
+function AgentTeams({ agentId, teams, loading, loadError }: { agentId: string; teams: SavedTeam[]; loading: boolean; loadError: boolean }) {
+  if (loading) return <Hint>{S.profile.teamsLoading}</Hint>;
+  if (loadError) return <Hint error>{S.teams.loadError}</Hint>;
+  const memberships = teams.flatMap((team) => {
+    const member = team.members.find((item) => item.agentSlug === agentId);
+    return member ? [{ team, role: member.roleLabel }] : [];
+  });
+  if (!memberships.length) return <Hint>{S.profile.teamsNote}</Hint>;
+  return <ul>{memberships.map(({ team, role }) => <li key={team.id} className="tool-row"><div className="profile-tool-heading">
+    <a href={teamPath(team.id)} className="profile-text underline">{team.name}</a><span className="profile-text">{role}</span>
+  </div></li>)}</ul>;
+}
+
+export function AgentProfile({ agent, projects, projectsLoading, projectsLoadError, teams, teamsLoading, teamsLoadError, onDelete, onSaved, onDirtyChange }: {
   onDirtyChange?: (dirty: boolean) => void;
-  agent: SavedAgent; projects: SavedProject[]; projectsLoading: boolean; projectsLoadError: boolean; onDelete: () => void; onSaved: (saved: SavedAgent) => void;
+  agent: SavedAgent; projects: SavedProject[]; projectsLoading: boolean; projectsLoadError: boolean;
+  teams: SavedTeam[]; teamsLoading: boolean; teamsLoadError: boolean; onDelete: () => void; onSaved: (saved: SavedAgent) => void;
 }) {
   const { identity, tools } = agent;
   const assignedProjects = projects.filter((project) => project.agents.includes(agent.id));
@@ -69,6 +86,7 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
     <Breadcrumb name={identity.name} href="#/agents" label={S.profile.agents} />
     <ProfileHeader title={identity.name} badge={modelLabel(agent.backend)}
       marker={<span className="agent-dot" data-color={identity.color} aria-hidden="true" />}
+      startHref={isSessionBackend(agent.backend.id) ? newSessionPath("agent", agent.id) : undefined}
       editHref={agentPath(agent.id, true)} editLabel={S.common.editAgent} deleteLabel={S.common.deleteAgent} onDelete={onDelete}>
       <p className="description">{identity.role || S.library.noRole}</p>
       <Hint>{S.profile.lastUpdated}{" "}<time dateTime={agent.updatedAt}>
@@ -113,6 +131,10 @@ export function AgentProfile({ agent, projects, projectsLoading, projectsLoadErr
       <ProfileCard title={S.profile.assignedTo} wide>
         <AssignedProjects projects={assignedProjects} loading={projectsLoading} loadError={projectsLoadError} />
       </ProfileCard>
+      <ProfileCard title={S.nav.teams}>
+        <AgentTeams agentId={agent.id} teams={teams} loading={teamsLoading} loadError={teamsLoadError} />
+      </ProfileCard>
+      <RecentSessions matches={(session) => session.agentId === agent.id} empty={S.profile.noSessions} />
     </div>
   </div>;
 }

@@ -6,12 +6,13 @@ import { Card } from "../components/ui/card";
 import { EmptyState } from "../shared";
 import { countFormat, formatDuration, formatFailureRate } from "./usage-format";
 import { sortPerformance, type PerformanceColumn, type PerformanceRow, type SortDirection } from "./usage-performance";
+import { UsageRowName, type RowHref } from "./usage-row-name";
 
 const text = S.usage;
 const columns: [PerformanceColumn, string][] = [["name", text.agent], ["runs", text.runs],
   ["averageDurationMs", text.averageDuration], ["failureRate", text.failureRate], ["totalTokens", text.totalTokens]];
 
-export function UsagePerformanceTable({ rows }: { rows: PerformanceRow[] }) {
+export function UsagePerformanceTable({ rows, href }: { rows: PerformanceRow[]; href: RowHref }) {
   const titleId = useId();
   const [sort, setSort] = useState<{ column: PerformanceColumn; direction: SortDirection }>({ column: "totalTokens", direction: "descending" });
   const sorted = useMemo(() => sortPerformance(rows, sort.column, sort.direction), [rows, sort]);
@@ -30,7 +31,7 @@ export function UsagePerformanceTable({ rows }: { rows: PerformanceRow[] }) {
             </th>;
           })}</tr></thead>
           <tbody>{sorted.map((row) => <tr key={row.id}>
-            <th scope="row" className="break-words">{row.name}</th>
+            <UsageRowName name={row.name} href={href(row.id)} />
             <td>{countFormat.format(row.runs)}</td><td className="whitespace-nowrap">{formatDuration(row.averageDurationMs)}</td>
             <td>{row.runs ? formatFailureRate(row.failureRate) : text.noData}</td><td>{countFormat.format(row.totalTokens)}</td>
           </tr>)}</tbody>

@@ -10,7 +10,7 @@ import type { SavedProject } from "../src/projects/project.js";
 import { ITEM_TYPE_IDS } from "../src/item-types.js";
 import type { StorageResult } from "../src/storage-result.js";
 import { deferred, savedAgent } from "./agent-fixtures.js";
-import { installFakeBridge, select, textbox } from "./fake-bridge.js";
+import { chooseCreate, installFakeBridge, navLink, select, textbox } from "./fake-bridge.js";
 
 afterEach(() => {
   cleanup();
@@ -24,7 +24,7 @@ async function openCreator() {
   const bridge = await installFakeBridge();
   const user = userEvent.setup();
   render(createElement(App));
-  await user.click(screen.getByRole("link", { name: S.home.newProject }));
+  await chooseCreate(user, S.home.newProject);
   return { user, bridge };
 }
 
@@ -87,7 +87,7 @@ it("shows an inline error and focuses the name without calling the bridge", asyn
   expect(await bridge.projectStore.list()).toEqual([]);
 });
 
-it("saves only selected-type fields and returns home with one sidebar card and a dashboard row", async () => {
+it("saves only selected-type fields and opens the project, then shows one dashboard row and one card", async () => {
   const { user, bridge } = await openCreator();
   await user.click(screen.getByRole("radio", { name: S.types.code }));
   await user.type(textbox(S.projects.fields.name), "  First project  ");
@@ -96,19 +96,19 @@ it("saves only selected-type fields and returns home with one sidebar card and a
   await user.click(screen.getByRole("radio", { name: S.types.writing }));
   await user.selectOptions(select(S.projects.fields.writingType), "blog");
   await user.click(screen.getByRole("button", { name: S.projects.save }));
-  await waitFor(() => expect(location.hash).toBe("#/"));
+  await waitFor(() => expect(location.hash).toBe("#/projects/first-project"));
+  await screen.findByRole("heading", { name: "First project", level: 1 });
   expect(bridge.projects.create).toHaveBeenCalledExactlyOnceWith({ type: "writing", name: "First project", writingType: "blog", audience: "", description: "Shared brief", additionalContext: "" });
-  const region = within(screen.getByRole("complementary")).getByRole("region", { name: S.nav.projects });
-  expect(within(region).getByRole("heading", { name: "First project" })).toBeTruthy();
-  expect(within(region).getByText("Writing")).toBeTruthy();
+  await user.click(navLink(S.nav.home));
   const home = within(screen.getByRole("main")).getByRole("region", { name: S.nav.projects });
   expect(within(home).getByRole("link", { name: "First project" })).toBeTruthy();
-  expect(within(home).queryByRole("list")).toBeNull();
-  expect(screen.getAllByRole("heading", { name: "First project", level: 3 })).toHaveLength(1);
+  expect(within(home).getByText("Writing")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(S.home.noProjects)).toBeNull();
-  expect(screen.getByRole("link", { name: S.home.newProject })).toBeTruthy();
   expect(await bridge.projectStore.list()).toHaveLength(1);
+  await user.click(navLink(S.nav.projects));
+  const card = within(screen.getByRole("heading", { name: "First project", level: 3 }).closest("li")!);
+  expect(card.getByText("Writing")).toBeTruthy();
 });
 
 it.each(["storage", "invalid", "keychain", "rejection"] as const)("keeps the form and input on a bridge %s failure, then allows retry", async (kind) => {
@@ -127,7 +127,7 @@ it.each(["storage", "invalid", "keychain", "rejection"] as const)("keeps the for
   expect(location.hash).toBe(NEW_PROJECT_ROUTE);
   expect(await bridge.projectStore.list()).toEqual([]);
   await user.click(screen.getByRole("button", { name: S.projects.save }));
-  await waitFor(() => expect(location.hash).toBe("#/"));
+  await waitFor(() => expect(location.hash).toBe("#/projects/keep-my-draft"));
   expect(bridge.projects.create).toHaveBeenCalledTimes(2);
 });
 
@@ -136,7 +136,7 @@ it("cancels a filled form without saving or showing a prompt", async () => {
   await user.click(screen.getByRole("radio", { name: S.types.code }));
   await user.type(textbox(S.projects.fields.name), "Discard me");
   await user.click(screen.getByRole("button", { name: S.builder.cancel }));
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/projects");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.create).not.toHaveBeenCalled();
   expect(await bridge.projectStore.list()).toEqual([]);
@@ -187,18 +187,18 @@ it("prompts after typing an optional field even when switching to a type without
   expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
 });
 
-it("loads projects with type badges below agents on startup, linking to their detail pages", async () => {
+it("lists projects with type badges, linking to their detail pages", async () => {
   const bridge = await installFakeBridge([savedAgent()], ITEM_TYPE_IDS.map((type) => ({ type, name: `${type} sample` })));
+  history.replaceState(null, "", "#/projects");
   render(createElement(App));
-  const sidebar = within(screen.getByRole("complementary"));
-  const projects = within(await sidebar.findByRole("region", { name: S.nav.projects }));
+  await screen.findByRole("heading", { name: `${ITEM_TYPE_IDS[0]} sample` });
+  const projects = within(within(screen.getByRole("main")).getByRole("region", { name: S.nav.projects }));
   for (const type of ITEM_TYPE_IDS) {
     const heading = projects.getByRole("heading", { name: `${type} sample` });
-    expect(heading.closest("a")?.getAttribute("href")).toBe(`#/project/${type}-sample`);
+    expect(heading.closest("a")?.getAttribute("href")).toBe(`#/projects/${type}-sample`);
     expect(within(heading.closest("li")!).getByText(S.types[type])).toBeTruthy();
   }
-  expect(await sidebar.findByRole("heading", { name: "Ada" })).toBeTruthy();
-  expect(sidebar.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby"))).toEqual(["sidebar-library-title", "sidebar-projects-title"]);
+  expect(projects.queryByText(S.home.noProjects)).toBeNull();
   expect(bridge.projects.list).toHaveBeenCalledOnce();
 });
 
@@ -207,6 +207,7 @@ it("shows a project load failure while retaining the agent library", async () =>
   bridge.projects.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   render(createElement(App));
   expect((await screen.findByRole("alert")).textContent).toBe(S.projects.loadError);
+  await userEvent.setup().click(navLink(S.nav.agents));
   expect(await screen.findByRole("heading", { name: "Ada" })).toBeTruthy();
   expect(bridge.projects.create).not.toHaveBeenCalled();
 });
@@ -221,8 +222,10 @@ it("retains a newly saved project when the startup list finishes later", async (
   await user.click(screen.getByRole("radio", { name: S.types.other }));
   await user.type(textbox(S.projects.fields.name), "Keep the new project");
   await user.click(screen.getByRole("button", { name: S.projects.save }));
-  await waitFor(() => expect(location.hash).toBe("#/"));
+  await waitFor(() => expect(location.hash).toBe("#/projects/keep-the-new-project"));
   await act(async () => { load.resolve({ ok: true, value: [] }); });
+  await screen.findByRole("heading", { name: "Keep the new project", level: 1 });
+  await user.click(navLink(S.nav.projects));
   expect(screen.getAllByRole("heading", { name: "Keep the new project" })).toHaveLength(1);
 });
 
@@ -247,7 +250,9 @@ it("blocks duplicate saves and keeps a new draft open when an earlier save finis
   });
   expect(location.hash).toBe(NEW_PROJECT_ROUTE);
   expect(textbox(S.projects.fields.name).value).toBe("New draft");
-  expect(within(screen.getByRole("complementary")).getByRole("heading", { name: "Earlier draft" })).toBeTruthy();
+  await user.click(navLink(S.nav.projects));
+  await user.click(await screen.findByRole("button", { name: S.builder.discard }));
+  expect(await screen.findByRole("heading", { name: "Earlier draft" })).toBeTruthy();
 });
 
 it("takes all creator labels and messages from strings.ts", async () => {

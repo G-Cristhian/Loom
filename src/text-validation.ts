@@ -51,6 +51,8 @@ export function savedDates(raw: unknown): { createdAt: string; updatedAt?: strin
 }
 
 export function nameSlug(name: string, fallback: string): string {
-  return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "")
+  const slug = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "")
     .replace(/-+/g, "-").replace(/^-/, "").slice(0, 64).replace(/-$/, "") || fallback;
+  // "new" is the address of each section's create page, so an item with that id could not be opened.
+  return slug === "new" ? `new-${fallback}` : slug;
 }

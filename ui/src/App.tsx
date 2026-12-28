@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Calendar, ChartColumn, Files, Folder, House, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Settings, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, Calendar, ChartColumn, Files, Folder, House, PanelLeftClose, PanelLeftOpen, Plus, Settings, SquarePlay, Users, Workflow, type LucideIcon } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -24,7 +24,7 @@ import { SchedulesScreen } from "./schedules/schedules-screen";
 import { SessionShareBanner } from "./sessions/session-share-banner";
 import { SessionsScreen } from "./sessions/sessions-screen";
 import { SessionCompare } from "./sessions/session-compare";
-import { parseSessionCompareRoute, parseSessionContinueRoute } from "./lib/hash-router";
+import { parseNewSessionRoute, parseSessionCompareRoute, parseSessionContinueRoute } from "./lib/hash-router";
 import { UsageScreen } from "./usage/usage-screen";
 import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
@@ -45,12 +45,15 @@ import { modelLabel } from "../../src/agents/agent-data.js";
 import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, parseWorkflowRoute, parseScheduleRoute, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint, LibraryLink, NotFoundCard } from "./shared";
-import { HomeScreen } from "./home-screen";
+import { CreateMenu } from "./create-menu";
+import { HomeGreeting, HomeScreen } from "./home-screen";
+import { WorkspaceSearch } from "./workspace-search";
 import { SIDEBAR_KEY } from "./lib/storage-keys";
+import { useVisit } from "./lib/last-visit";
 
 type DeleteDescriptor = {
   name: string; title: string; description: string; confirmLabel: string; cancelLabel: string;
-  errorMessage: string; busyErrorMessage?: () => Promise<string>; run: () => Promise<void>; returnTo?: string;
+  errorMessage: string; busyErrorMessage?: () => Promise<string>; run: () => Promise<void>; returnTo: string;
 };
 
 function findRouted<T extends { id: string }>(items: T[], route: { id: string } | null): T | undefined {
@@ -59,32 +62,38 @@ function findRouted<T extends { id: string }>(items: T[], route: { id: string } 
 
 const sections = [
   { route: "#/", label: S.nav.home, icon: House },
-  { route: "#/agents", label: S.nav.agents, icon: BookOpen },
+  { route: "#/agents", label: S.nav.agents, icon: Bot },
   { route: "#/projects", label: S.nav.projects, icon: Folder },
   { route: "#/teams", label: S.nav.teams, icon: Users },
-  { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
+  { route: "#/sessions", label: S.nav.sessions, icon: SquarePlay },
   { route: "#/schedules", label: S.nav.schedules, icon: Calendar },
   { route: "#/workflows", label: S.nav.workflows, icon: Workflow },
   { route: "#/usage", label: S.nav.usage, icon: ChartColumn },
   { route: "#/files", label: S.nav.files, icon: Files },
 ];
 
+function isCurrentSection(current: string, route: string): boolean {
+  return current === route || (route !== "#/" && current.startsWith(`${route}/`));
+}
+
 function readSidebarCollapsed(): boolean {
   try { return localStorage.getItem(SIDEBAR_KEY) === "true"; } catch { return false; }
 }
 
-function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: Icon }: {
+function HomeSection({ id, title, hint, empty, newRoute, newLabel, count, icon: Icon, list }: {
   id: string; title: string; hint: string; empty: string;
-  newRoute: string; newLabel: string; count: number; icon: LucideIcon;
+  newRoute: string; newLabel: string; count: number; icon: LucideIcon; list: ReactNode;
 }) {
   return <section aria-labelledby={id}>
     <Card className="gap-4 p-5">
-      <h1 id={id}>{title}</h1>
-      {count > 0 ? <Hint>{hint}</Hint> : <EmptyState>
+      <div className="page-head">
+        <h1 id={id}>{title}</h1>
+        <Button asChild><a href={newRoute}><Plus aria-hidden="true" />{newLabel}</a></Button>
+      </div>
+      {count > 0 ? <><Hint>{hint}</Hint>{list}</> : <EmptyState>
         <Icon aria-hidden="true" className="empty-icon" />
         <p>{empty}</p>
       </EmptyState>}
-      <Button asChild className="self-start"><a href={newRoute}><Plus aria-hidden="true" />{newLabel}</a></Button>
     </Card>
   </section>;
 }
@@ -106,7 +115,9 @@ export function App() {
     return () => { canceled = true; };
   }, []);
   const sessionTurns = useSessionEvents();
+  const visit = useVisit();
   const sessionRoute = parseSessionRoute(router.route);
+  const sessionPreset = parseNewSessionRoute(router.route);
   const sessionCompareRoute = parseSessionCompareRoute(router.route);
   const sessionContinueRoute = parseSessionContinueRoute(router.route);
   const workflowRoute = parseWorkflowRoute(router.route);
@@ -121,7 +132,7 @@ export function App() {
     if (previousTemplateRoute.current === router.route) return;
     const wasSchedules = !!parseScheduleRoute(previousTemplateRoute.current);
     previousTemplateRoute.current = router.route;
-    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE || parseSessionContinueRoute(router.route) || (!wasSchedules && parseScheduleRoute(router.route))) reloadTemplates();
+    if (router.route === "#/files" || router.route === NEW_SESSION_ROUTE || parseNewSessionRoute(router.route) || parseSessionContinueRoute(router.route) || (!wasSchedules && parseScheduleRoute(router.route))) reloadTemplates();
   }, [router.route, reloadTemplates]);
   const projectAgentSaves = useRef(new Map<string, Promise<SavedProject | undefined>>());
   const { items: teams, add: addTeams, remove: removeTeam,
@@ -149,9 +160,9 @@ export function App() {
     setDeleteOpen(true);
   }
 
-  function openItemDelete(name: string, copy: { deleteTitle: string; deleteDescription: string; deleteError: string }, run: () => Promise<void>) {
+  function openItemDelete(name: string, copy: { deleteTitle: string; deleteDescription: string; deleteError: string }, returnTo: string, run: () => Promise<void>) {
     openDelete({ name, title: copy.deleteTitle, description: copy.deleteDescription, errorMessage: copy.deleteError,
-      confirmLabel: S.common.delete, cancelLabel: S.builder.cancel, run });
+      confirmLabel: S.common.delete, cancelLabel: S.builder.cancel, returnTo, run });
   }
 
   async function confirmDelete() {
@@ -161,29 +172,50 @@ export function App() {
     try {
       await pendingDelete.run();
       setDeleteOpen(false);
-      router.leave(pendingDelete.returnTo ?? "#/");
+      router.leave(pendingDelete.returnTo);
     } catch (error) { setDeleteError(error instanceof StorageError && error.code === "busy" && pendingDelete.busyErrorMessage
       ? await pendingDelete.busyErrorMessage().catch(() => pendingDelete.errorMessage) : pendingDelete.errorMessage); }
     finally { setDeleting(false); }
   }
 
-  const agentRoute = router.route === "#/agents" ? null : parseAgentRoute(router.route);
+  // A section's list and create pages share its prefix but do not name a saved item.
+  const itemRoute = (parse: typeof parseAgentRoute, list: string, create: string) =>
+    router.route === list || router.route === create ? null : parse(router.route);
+  const agentRoute = itemRoute(parseAgentRoute, "#/agents", NEW_AGENT_ROUTE);
   const activeAgent = findRouted(agents, agentRoute);
-  const projectRoute = parseProjectRoute(router.route);
+  const projectRoute = itemRoute(parseProjectRoute, "#/projects", NEW_PROJECT_ROUTE);
   const activeProject = findRouted(projects, projectRoute);
-  const teamRoute = parseTeamRoute(router.route);
+  const teamRoute = itemRoute(parseTeamRoute, "#/teams", NEW_TEAM_ROUTE);
   const activeTeam = findRouted(teams, teamRoute);
   const homeResources = [
-    { route: "#/agents", id: "agent-library-title", title: S.nav.agentLibrary, icon: BookOpen,
-      hint: S.library.saved, empty: S.home.noAgents, newRoute: NEW_AGENT_ROUTE, newLabel: S.home.newAgent, count: agents.length },
+    { route: "#/agents", id: "agent-library-title", title: S.nav.agentLibrary, icon: Bot,
+      hint: S.library.saved, empty: S.home.noAgents, newRoute: NEW_AGENT_ROUTE, newLabel: S.home.newAgent, count: agents.length,
+      list: <ul className="library-list library-grid">
+        {agents.map((agent) => <li key={agent.id}>
+          <LibraryLink href={agentPath(agent.id)}>
+            <Card className="library-card">
+              <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
+              <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
+              <Badge>{modelLabel(agent.backend)}</Badge>
+              {agent.imported && <Badge>{S.transfer.imported}</Badge>}
+            </Card>
+          </LibraryLink>
+        </li>)}
+      </ul> },
     { route: "#/projects", id: "projects-title", title: S.nav.projects, icon: Folder,
-      hint: S.projects.saved, empty: S.home.noProjects, newRoute: NEW_PROJECT_ROUTE, newLabel: S.home.newProject, count: projects.length },
+      hint: S.projects.saved, empty: S.home.noProjects, newRoute: NEW_PROJECT_ROUTE, newLabel: S.home.newProject, count: projects.length,
+      list: <TypedItemList items={projects} href={projectPath} /> },
     { route: "#/teams", id: "teams-title", title: S.nav.teams, icon: Users,
-      hint: S.teams.saved, empty: S.home.noTeams, newRoute: NEW_TEAM_ROUTE, newLabel: S.home.newTeam, count: teams.length },
+      hint: S.teams.saved, empty: S.home.noTeams, newRoute: NEW_TEAM_ROUTE, newLabel: S.home.newTeam, count: teams.length,
+      list: <TypedItemList items={teams} href={teamPath} /> },
   ];
 
+  // The create handlers open the saved item themselves. The form then calls onExit,
+  // which router.leave ignores because the form's page is no longer the active one.
   async function persistAgent(agent: AgentInput, apiKey?: string) {
-    upsertAgent(await saveAgent(agent, apiKey));
+    const saved = await saveAgent(agent, apiKey);
+    upsertAgent(saved);
+    return saved;
   }
 
   function upsertAgent(saved: SavedAgent) {
@@ -195,6 +227,8 @@ export function App() {
   async function persistProject(input: ProjectInput) {
     const saved = await createProject(input);
     addProjects([saved]);
+    // Without the project list the detail page shows a load error, so show the saved item in the list.
+    router.leave(projectLoadError ? "#/projects" : projectPath(saved.id));
   }
 
   async function persistProjectAgents(id: string, change: (ids: string[]) => string[]) {
@@ -215,6 +249,7 @@ export function App() {
   async function persistTeam(input: TeamInput) {
     const saved = await createTeam(input);
     addTeams([saved]);
+    router.leave(teamLoadError ? "#/teams" : teamPath(saved.id));
   }
 
   function retryResources() {
@@ -225,6 +260,7 @@ export function App() {
   let content: ReactNode;
   let showsAgentLoadError = false;
   let showsProjectLoadError = false;
+  let showsTeamLoadError = !!teamRoute;
   if (router.route === "#/settings") {
     content = <SettingsScreen sessionBusy={Object.values(sessionTurns).some((turn) => turn.running)} />;
   } else if (router.route === "#/profile") {
@@ -266,21 +302,22 @@ export function App() {
     }} />;
   } else if (sessionCompareRoute) {
     content = <SessionCompare {...sessionCompareRoute} projects={projects} navigate={router.leave} />;
-  } else if (sessionRoute || sessionContinueRoute) {
+  } else if (sessionRoute || sessionPreset || sessionContinueRoute) {
     showsAgentLoadError = true;
     showsProjectLoadError = true;
-    content = <SessionsScreen profile={profile} id={(sessionContinueRoute ?? sessionRoute)!.id} continuing={!!sessionContinueRoute} agents={agents} projects={projects} templates={templates}
+    content = <SessionsScreen profile={profile} id={sessionPreset ? "new" : (sessionContinueRoute ?? sessionRoute)!.id} preset={sessionPreset ?? undefined} continuing={!!sessionContinueRoute} agents={agents} projects={projects} templates={templates}
       loadingResources={loading || projectLoading} resourcesError={loadError || projectLoadError}
       turns={sessionTurns} navigate={router.leave} />;
   } else if (router.route === NEW_AGENT_ROUTE) {
-    content = <NewAgent onDirtyChange={onDirtyChange} onSave={persistAgent}
-      onExit={() => router.leave("#/")} />;
+    content = <NewAgent onDirtyChange={onDirtyChange}
+      onSave={async (draft, apiKey) => router.leave(agentPath((await persistAgent(draft, apiKey)).id))}
+      onExit={() => router.leave("#/agents")} />;
   } else if (router.route === NEW_PROJECT_ROUTE) {
-    content = <ProjectCreator onDirtyChange={onDirtyChange} onSave={persistProject} onExit={() => router.leave("#/")} />;
+    content = <ProjectCreator onDirtyChange={onDirtyChange} onSave={persistProject} onExit={() => router.leave("#/projects")} />;
   } else if (router.route === NEW_TEAM_ROUTE) {
     showsAgentLoadError = true;
     content = <TeamCreator agents={agents} loading={loading} loadError={loadError}
-      onDirtyChange={onDirtyChange} onSave={persistTeam} onExit={() => router.leave("#/")} />;
+      onDirtyChange={onDirtyChange} onSave={persistTeam} onExit={() => router.leave("#/teams")} />;
   } else if (projectRoute) {
     showsAgentLoadError = !!activeProject && !projectLoading && !projectLoadError && !projectRoute.editing;
     showsProjectLoadError = true;
@@ -291,7 +328,7 @@ export function App() {
         onExit={() => router.leave(projectPath(project.id))} />}
       detail={(project) => <ProjectDetail key={project.id} project={project} agents={agents} loading={loading} loadError={loadError}
         onChangeAgents={(change) => persistProjectAgents(project.id, change)} onSaved={(saved) => addProjects([saved])}
-        onDelete={() => openItemDelete(project.name, S.projects.detail, async () => {
+        onDelete={() => openItemDelete(project.name, S.projects.detail, "#/projects", async () => {
           await deleteProject(project.id); removeProject(project.id); projectAgentSaves.current.delete(project.id);
         })} />} />;
   } else if (teamRoute) {
@@ -302,7 +339,7 @@ export function App() {
         onDirtyChange={onDirtyChange} onSave={async (input) => { addTeams([await updateTeam(team.id, input)]); }}
         onExit={() => router.leave(teamPath(team.id))} />}
       detail={(team) => <TeamDetail team={team} agents={agents} loading={loading} loadError={loadError}
-        onDelete={() => openItemDelete(team.name, S.teams.detail, async () => {
+        onDelete={() => openItemDelete(team.name, S.teams.detail, "#/teams", async () => {
           await deleteTeam(team.id); removeTeam(team.id);
         })} />} />;
   } else if (agentRoute && !activeAgent) {
@@ -310,26 +347,26 @@ export function App() {
   } else if (activeAgent && agentRoute?.editing) {
     content = <AgentEdit key={activeAgent.id} agent={activeAgent} onDirtyChange={onDirtyChange}
       onExit={() => router.leave(agentPath(activeAgent.id))}
-      onSave={(draft, apiKey) => persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey)} />;
+      onSave={async (draft, apiKey) => { await persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey); }} />;
   } else if (activeAgent) {
     showsProjectLoadError = true;
+    showsTeamLoadError = true;
     content = <AgentProfile onDirtyChange={onDirtyChange} key={activeAgent.id} agent={activeAgent} projects={projects}
-      projectsLoading={projectLoading} projectsLoadError={projectLoadError} onSaved={upsertAgent}
+      projectsLoading={projectLoading} projectsLoadError={projectLoadError} teams={teams} teamsLoading={teamLoading} teamsLoadError={teamLoadError} onSaved={upsertAgent}
       onDelete={() => openDelete({
         name: activeAgent.identity.name, title: S.library.deleteTitle, description: S.library.deleteDescription,
-        confirmLabel: S.library.delete, cancelLabel: S.library.keep, errorMessage: S.library.deleteError,
+        confirmLabel: S.library.delete, cancelLabel: S.library.keep, errorMessage: S.library.deleteError, returnTo: "#/agents",
         run: async () => {
           await deleteAgent(activeAgent.id);
           setAgents((current) => current.filter((agent) => agent.id !== activeAgent.id));
         },
       })} />;
   } else if (router.route === "#/") {
-    content = <HomeScreen profile={profile} agents={agents} projects={projects} teams={teams} turns={sessionTurns} />;
+    content = <HomeScreen agents={agents} projects={projects} turns={sessionTurns} visit={visit}
+      ready={!loading && !loadError && !projectLoading && !projectLoadError} />;
   } else {
-    content = <>
-      {homeResources.filter((resource) => router.route === resource.route)
-        .map((resource) => <HomeSection key={resource.route} {...resource} />)}
-    </>;
+    const resource = homeResources.find((item) => router.route === item.route);
+    content = resource ? <HomeSection key={resource.route} {...resource} /> : <NotFoundCard loading={false} message={S.common.pageNotFound} />;
   }
 
   if (router.route === "#/agents") content = <ImportAgents onImported={async () => {
@@ -337,63 +374,45 @@ export function App() {
   }}>{content}</ImportAgents>;
 
   return (
-    <div className="app-shell" data-sidebar={sidebarCollapsed ? "collapsed" : "expanded"}>
-      <header className="app-topbar">
-        <span className="wordmark">{S.app.name}</span>
-        <div className="topbar-actions">
-          <Button asChild variant="ghost" size="icon-sm">
-            <a href="#/settings" aria-label={S.nav.settings} title={S.nav.settings}
-              aria-current={router.route === "#/settings" || router.route.startsWith("#/settings/") ? "page" : undefined}>
-              <Settings size={18} className="size-[18px]" aria-hidden="true" />
-            </a>
-          </Button>
-          <TopbarAvatar name={profile?.displayName} active={router.route === "#/profile"} />
-        </div>
-      </header>
+    <div className="app-shell" data-sidebar={sidebarCollapsed ? "collapsed" : "expanded"} data-home={router.route === "#/" || undefined}>
       <aside className="app-sidebar">
-        <Button type="button" variant="ghost" size="icon-sm" className="sidebar-toggle"
-          aria-label={sidebarToggleLabel} title={sidebarToggleLabel} onClick={toggleSidebar}>
-          {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
-        </Button>
+        <div className="sidebar-head">
+          {!sidebarCollapsed && <span className="wordmark">{S.app.name}</span>}
+          <Button type="button" variant="ghost" size="icon-sm" className="sidebar-toggle"
+            aria-label={sidebarToggleLabel} title={sidebarToggleLabel} onClick={toggleSidebar}>
+            {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+          </Button>
+        </div>
         <nav className="main-nav">
           {sections.map(({ route, label, icon: Icon }) => (
             <Button key={route} asChild variant="ghost" size="sm">
-              <a href={route} title={sidebarCollapsed ? label : undefined} aria-current={router.route === route || (route !== "#/" && router.route.startsWith(route + "/")) ? "page" : undefined}>
+              <a href={route} title={sidebarCollapsed ? label : undefined} aria-current={isCurrentSection(router.route, route) ? "page" : undefined}>
                 <Icon aria-hidden="true" />
                 <span className={sidebarCollapsed ? "sr-only" : undefined}>{label}</span>
               </a>
             </Button>
           ))}
         </nav>
-        {!sidebarCollapsed && agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
-          <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
-          <ul className="library-list">
-            {agents.map((agent) => <li key={agent.id}>
-              <LibraryLink href={agentPath(agent.id)} active={activeAgent?.id === agent.id}>
-                <Card className="library-card">
-                  <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
-                  <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
-                  <Badge>{modelLabel(agent.backend)}</Badge>
-                  {agent.imported && <Badge>{S.transfer.imported}</Badge>}
-                </Card>
-              </LibraryLink>
-            </li>)}
-          </ul>
-        </section>}
-        {!sidebarCollapsed && projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
-          <h2 id="sidebar-projects-title">{S.nav.projects}</h2>
-          <TypedItemList items={projects} href={projectPath} activeId={activeProject?.id} />
-        </section>}
-        {!sidebarCollapsed && teams.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-teams-title">
-          <h2 id="sidebar-teams-title">{S.nav.teams}</h2>
-          <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
-        </section>}
       </aside>
-      <main className={`page-content${sessionRoute || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : router.route === "#/" ? " home-page" : ""}`}>
+      <header className="app-topbar">
+        {router.route === "#/" && <HomeGreeting name={profile?.displayName} />}
+        <div className="topbar-actions">
+          <WorkspaceSearch agents={agents} projects={projects} teams={teams} />
+          <CreateMenu />
+          <Button asChild variant="ghost" size="icon-sm">
+            <a href="#/settings" aria-label={S.nav.settings} title={S.nav.settings}
+              aria-current={router.route === "#/settings" || router.route.startsWith("#/settings/") ? "page" : undefined}>
+              <Settings size={20} className="size-5" aria-hidden="true" />
+            </a>
+          </Button>
+          <TopbarAvatar name={profile?.displayName} active={router.route === "#/profile"} />
+        </div>
+      </header>
+      <main className={`page-content${sessionRoute || sessionPreset || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : router.route === "#/" ? " home-page" : ""}`}>
         <SessionShareBanner />
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}
-        {teamLoadError && !teamRoute && <Hint error>{S.teams.loadError}</Hint>}
+        {teamLoadError && !showsTeamLoadError && <Hint error>{S.teams.loadError}</Hint>}
         {content}
         {pendingDelete && <DeleteConfirmation {...pendingDelete} open={deleteOpen} deleting={deleting} error={deleteError}
           onClose={() => setDeleteOpen(false)} onConfirm={confirmDelete} />}

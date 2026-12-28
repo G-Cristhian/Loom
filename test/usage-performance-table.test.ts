@@ -14,7 +14,7 @@ const labels: Record<PerformanceColumn, string> = { name: S.usage.agent, runs: S
 const order = () => within(screen.getByRole("table", { name: S.usage.performance })).getAllByRole("rowheader").map((cell) => cell.textContent);
 
 it("defaults to tokens descending with formatted metrics and a labelled table", () => {
-  render(createElement(UsagePerformanceTable, { rows }));
+  render(createElement(UsagePerformanceTable, { href: () => undefined, rows }));
   expect(order()).toEqual(["Delta", "Gamma", "Beta", "Alpha"]);
   expect(screen.getByRole("columnheader", { name: S.usage.totalTokens }).getAttribute("aria-sort")).toBe("descending");
   const beta = screen.getByRole("rowheader", { name: "Beta" }).closest("tr")!;
@@ -24,7 +24,7 @@ it("defaults to tokens descending with formatted metrics and a labelled table", 
 
 it.each(performanceSortCases)("sorts %s both ways with buttons and aria-sort only on the active header", async (column, ascending, descending) => {
   const user = userEvent.setup();
-  render(createElement(UsagePerformanceTable, { rows }));
+  render(createElement(UsagePerformanceTable, { href: () => undefined, rows }));
   const button = screen.getByRole("button", { name: labels[column] });
   button.focus(); await user.keyboard("{Enter}");
   expect(order()).toEqual(ascending);
@@ -37,7 +37,7 @@ it.each(performanceSortCases)("sorts %s both ways with buttons and aria-sort onl
 
 it("shows No data for missing duration and keeps it last when sorting duration in either direction", async () => {
   const user = userEvent.setup();
-  render(createElement(UsagePerformanceTable, { rows: [...rows, { id: "none", name: "Aardvark", runs: 1, failureRate: 1, totalTokens: 0 }] }));
+  render(createElement(UsagePerformanceTable, { href: () => undefined, rows: [...rows, { id: "none", name: "Aardvark", runs: 1, failureRate: 1, totalTokens: 0 }] }));
   expect(screen.getByText(S.usage.noData)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: S.usage.averageDuration }));
   expect(order()).toEqual(["Delta", "Alpha", "Beta", "Gamma", "Aardvark"]);
@@ -46,14 +46,14 @@ it("shows No data for missing duration and keeps it last when sorting duration i
 });
 
 it.each([{ rows: [] }, { rows: [{ ...rows[0], runs: 0 }] }])("shows an empty state if no agent has finished runs: %j", ({ rows }) => {
-  render(createElement(UsagePerformanceTable, { rows }));
+  render(createElement(UsagePerformanceTable, { href: () => undefined, rows }));
   expect(screen.getByText("No finished runs in this period.")).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
 });
 
 it.each(["averageDurationMs", "failureRate"] as const)("keeps token-only rows visible and last via the %s header in both directions", async (column) => {
   const user = userEvent.setup();
-  render(createElement(UsagePerformanceTable, { rows: [...rows, { id: "tokens", name: "Aardvark", runs: 0, failureRate: 0, totalTokens: 5000 }] }));
+  render(createElement(UsagePerformanceTable, { href: () => undefined, rows: [...rows, { id: "tokens", name: "Aardvark", runs: 0, failureRate: 0, totalTokens: 5000 }] }));
   const tokenRow = screen.getByRole("rowheader", { name: "Aardvark" }).closest("tr")!;
   expect(within(tokenRow).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["0", S.usage.noData, S.usage.noData, "5,000"]);
   const [, ascending, descending] = performanceSortCases.find(([key]) => key === column)!;

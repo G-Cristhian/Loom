@@ -6,7 +6,8 @@ import { Card } from "./components/ui/card";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { AgentLabel, Breadcrumb, Hint, ProfileCard, ProfileHeader } from "./shared";
-import { projectPath } from "./lib/hash-router";
+import { newSessionPath, projectPath } from "./lib/hash-router";
+import { RecentSessions } from "./sessions/recent-sessions";
 import { useFormSubmit } from "./lib/use-form-submit";
 import { addContextFiles, removeContextFile } from "./lib/project-store";
 import { ContextFileList } from "./context-file-list";
@@ -69,9 +70,9 @@ export function ProjectDetail({ project, agents, loading, loadError, onChangeAge
     { invalid: S.projects.assigned.invalidError, storage: S.projects.assigned.saveError });
 
   return <div className="item-detail">
-    <Breadcrumb name={project.name} />
+    <Breadcrumb name={project.name} href="#/projects" label={S.nav.projects} />
     <ProfileHeader title={project.name} badge={S.types[project.type]} createdAt={project.createdAt}
-      editHref={projectPath(project.id, true)} onDelete={onDelete} />
+      startHref={newSessionPath("project", project.id)} editHref={projectPath(project.id, true)} onDelete={onDelete} />
     <div className="profile-grid">
       {fields.length ? fields.map((field) => <ProfileCard key={field.key} title={field.label}>
         <p className="profile-text">{field.options?.[project[field.key]!] ?? project[field.key]}</p>
@@ -84,6 +85,7 @@ export function ProjectDetail({ project, agents, loading, loadError, onChangeAge
           saving={saving} onChangeAgents={submit} />
         {error && <Hint error>{error}</Hint>}
       </ProfileCard>
+      <RecentSessions matches={(session) => session.projectId === project.id} empty={S.sessions.noneInProject} />
     </div>
   </div>;
 }

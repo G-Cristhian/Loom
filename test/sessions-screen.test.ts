@@ -49,6 +49,20 @@ it("shows list loading, a safe error and a working retry", async () => {
   expect(await screen.findByRole("heading", { name: S.sessions.empty })).toBeTruthy();
   expect(f.sessions.list).toHaveBeenCalledTimes(2);
 });
+it("links the session's agent and project from its header, and leaves deleted ones out", async () => {
+  const f = await fixture([savedAgent()], [{ type: "code", name: "App" }]);
+  const saved = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", projectId: "app", text: "Linked" });
+  const orphan = await f.sessionStore.create({ agentId: "gone", agentName: "Gone", agentBackend: "claude", projectId: "removed", text: "Orphan" });
+  const view = f.open(sessionPath(saved.id));
+  const header = async (name: string) => within((await screen.findByRole("heading", { name, level: 1 })).closest("header")!);
+  const linked = await header("Linked");
+  expect((await linked.findByRole("link", { name: "Ada" })).getAttribute("href")).toBe("#/agents/ada");
+  expect((await linked.findByRole("link", { name: "App" })).getAttribute("href")).toBe("#/projects/app");
+  view.unmount(); f.open(sessionPath(orphan.id));
+  const unlinked = await header("Orphan");
+  expect(unlinked.getByText("Gone")).toBeTruthy();
+  expect(unlinked.queryByRole("link")).toBeNull();
+});
 it("shows saved agent names, previews, active rows and the unselected prompt", async () => {
   const f = await fixture(); const saved = await f.saved(); f.open();
   expect(await screen.findByText(S.sessions.pickSession)).toBeTruthy();
@@ -61,7 +75,7 @@ it("shows saved agent names, previews, active rows and the unselected prompt", a
 it("offers creation when the agent library is empty", async () => {
   const f = await fixture([]); f.open(NEW_SESSION_ROUTE);
   expect(await screen.findByText(S.sessions.noAgents)).toBeTruthy();
-  expect(screen.getByRole("link", { name: S.sessions.createAgent }).getAttribute("href")).toBe("#/new-agent");
+  expect(screen.getByRole("link", { name: S.sessions.createAgent }).getAttribute("href")).toBe("#/agents/new");
   expect(screen.queryByRole("combobox", { name: S.sessions.agent })).toBeNull();
 });
 it("requires an agent and nonblank text, disables GPT, and hides an empty project picker", async () => {

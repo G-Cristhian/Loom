@@ -4,11 +4,12 @@ import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
+import { VISIT_KEY } from "../ui/src/lib/storage-keys";
 import { S } from "../src/strings";
 import { App } from "../ui/src/App";
 import { listAgents } from "../ui/src/lib/agent-store";
 import { deferred } from "./agent-fixtures.js";
-import { attachedNames, button, installFakeBridge, section, select, textbox } from "./fake-bridge.js";
+import { attachedNames, button, chooseCreate, installFakeBridge, section, select, textbox } from "./fake-bridge.js";
 
 import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
@@ -21,7 +22,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localS
 async function openBuilder() {
   const user = userEvent.setup();
   const view = render(createElement(App));
-  await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await chooseCreate(user, S.home.newAgent);
   await user.click(button(S.builder.templatePicker.blank));
   return { user, ...view };
 }
@@ -76,7 +77,7 @@ it.each([
   expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual(models);
   expect(select(S.backend.model).value).toBe(models[0][0]);
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: "Ada" });
+  await screen.findByRole("heading", { name: "Ada", level: 1 });
   expect(bridge.save.mock.calls[0][0].backend.model).toBe(models[0][0]);
 });
 
@@ -261,7 +262,7 @@ it("simulates a response containing the prompt and the current harness without a
   expect(screen.getByRole("status", { name: S.preview.response }).textContent).toBe(response.textContent);
 });
 
-it("saves a card with name, role, and model, hides the home empty state, and reloads from storage", async () => {
+it("opens the saved agent, completes its home step, hides the home empty state, and reloads from storage", async () => {
   const { user, unmount } = await openBuilder();
   await user.type(textbox(S.identity.name), " Ada ");
   await user.type(textbox(S.identity.role), "Code helper");
@@ -269,27 +270,23 @@ it("saves a card with name, role, and model, hides the home empty state, and rel
   await user.selectOptions(select(S.backend.picker), "codex");
   await user.selectOptions(select(S.backend.model), "gpt-6.3-astra");
   await user.click(button(S.builder.save));
-  await waitFor(() => expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull());
+  await screen.findByRole("heading", { name: "Ada", level: 1 });
+  expect(location.hash).toBe("#/agents/ada");
+  await user.click(screen.getByRole("link", { name: S.nav.home }));
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
   const saved = (await listAgents())[0];
   expect(saved.identity.name).toBe("Ada");
   expect(saved.backend).toEqual({ id: "codex", model: "gpt-6.3-astra", authMethod: "cli" });
   expect(saved.id).toBeTruthy();
   expect(Number.isFinite(Date.parse(saved.createdAt))).toBe(true);
-  function checkCard() {
-    const library = within(screen.getByRole("complementary"));
-    expect(library.getByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
-    const card = library.getByRole("heading", { name: "Ada" }).closest("li")!;
-    expect(within(card).getByText("Code helper")).toBeTruthy();
-    expect(within(card).getByText(S.backend.models.astra63)).toBeTruthy();
-  }
-  checkCard();
+  // Home ticks off the first step, now and after a restart.
+  const checkStep = async () => expect(within((await screen.findByRole("heading", { name: S.home.start.agent })).closest("li")!).getByText(S.home.start.done)).toBeTruthy();
+  await checkStep();
   unmount();
   render(createElement(App));
-  await screen.findByRole("heading", { name: "Ada" });
-  checkCard();
+  await checkStep();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await chooseCreate(user, S.home.newAgent);
   await user.click(button(S.builder.templatePicker.blank));
   await user.type(textbox(S.identity.name), "Second agent");
   await user.click(button(S.builder.save));
@@ -304,7 +301,7 @@ it("cancels without saving and opens a fresh draft next time", async () => {
   await user.click(button(S.builder.cancel));
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
   expect(bridge.save).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await chooseCreate(user, S.home.newAgent);
   await user.click(button(S.builder.templatePicker.blank));
   expect(textbox(S.identity.name).value).toBe("");
   await user.click(section("harness"));
@@ -324,7 +321,7 @@ it("keeps the draft open after a failed save and allows retry", async () => {
 
 it("opens home with an empty library when the file store returns no usable agents", async () => {
   render(createElement(App));
-  expect(screen.getByText(S.home.noAgents)).toBeTruthy();
+  expect(await screen.findByRole("link", { name: S.home.start.agent })).toBeTruthy();
   await waitFor(() => expect(bridge.list).toHaveBeenCalledOnce());
 });
 
@@ -408,7 +405,7 @@ it("guards browser Back, restores a declined draft, and follows Back after confi
   history.back();
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(button(S.builder.discard));
-  expect(screen.getByText(S.home.noAgents)).toBeTruthy();
+  expect(await screen.findByRole("link", { name: S.home.start.agent })).toBeTruthy();
   history.forward();
   await screen.findByRole("heading", { name: S.builder.templatePicker.title });
   await user.click(button(S.builder.templatePicker.blank));
@@ -427,7 +424,7 @@ it("guards direct hash changes containing invalid raw edits", async () => {
   await waitFor(() => expect(location.hash).toBe(NEW_AGENT_ROUTE));
   await user.click(button(S.builder.cancel));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/agents");
   expect(await listAgents()).toEqual([]);
 });
 
@@ -436,7 +433,7 @@ it("allows Back without confirmation after a draft is restored to its initial va
   await user.type(textbox(S.identity.name), "Removed");
   await user.clear(textbox(S.identity.name));
   history.back();
-  await screen.findByText(S.home.noAgents);
+  await screen.findByRole("link", { name: S.home.start.agent });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -452,7 +449,7 @@ it("sends an optional password only through the bridge and keeps it out of agent
   expect(screen.getByText(S.backend.apiKeyHint)).toBeTruthy();
   await user.type(input, "private-test-key");
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: "Keyed agent" });
+  await screen.findByRole("heading", { name: "Keyed agent", level: 1 });
   expect(bridge.save).toHaveBeenCalledTimes(1);
   const [agent, apiKey] = bridge.save.mock.calls[0];
   expect(apiKey).toBe("private-test-key");
@@ -462,7 +459,8 @@ it("sends an optional password only through the bridge and keeps it out of agent
   expect((await listAgents())[0].hasApiKey).toBe(true);
   expect(JSON.stringify(await listAgents())).not.toContain(apiKey);
   expect(write).not.toHaveBeenCalled();
-  expect(localStorage.length).toBe(0);
+  expect(JSON.stringify({ ...localStorage })).not.toContain(apiKey);
+  expect(Object.keys(localStorage)).toEqual([VISIT_KEY]);
 });
 
 it("shows a keychain error, retains the draft, and lets the user retry without a key", async () => {
@@ -480,7 +478,7 @@ it("shows a keychain error, retains the draft, and lets the user retry without a
   expect(log).not.toHaveBeenCalled();
   await user.clear(screen.getByLabelText(S.backend.apiKey));
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: "Ada" });
+  await screen.findByRole("heading", { name: "Ada", level: 1 });
   expect(bridge.save.mock.calls[1][1]).toBeUndefined();
 });
 
@@ -526,7 +524,7 @@ it("awaits a pending save and prevents duplicate submissions", async () => {
   await user.click(save);
   expect(bridge.save).toHaveBeenCalledTimes(1);
   await act(async () => { finish(); });
-  await screen.findByRole("heading", { name: "Ada" });
+  await screen.findByRole("heading", { name: "Ada", level: 1 });
   expect(bridge.list).toHaveBeenCalledOnce();
 });
 
@@ -542,7 +540,7 @@ it("does not close a newer draft when a pending save from an earlier builder fin
   await user.click(button(S.builder.templatePicker.blank));
   await user.type(textbox(S.identity.name), "New draft");
   await act(async () => { finish(); });
-  await screen.findByRole("heading", { name: "Ada" });
+  await waitFor(async () => expect((await listAgents()).map((agent) => agent.identity.name)).toEqual(["Ada"]));
   expect(textbox(S.identity.name).value).toBe("New draft");
   expect(location.hash).toBe(NEW_AGENT_ROUTE);
 });
@@ -552,7 +550,7 @@ it("uses the saved result without another library load", async () => {
   await user.type(textbox(S.identity.name), "Ada");
   bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: "Ada" });
+  await screen.findByRole("heading", { name: "Ada", level: 1 });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(bridge.list).toHaveBeenCalledOnce();
   expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
@@ -573,7 +571,7 @@ it("offers Gemini's two stable models and shared connection panel without a per-
   expect(screen.queryByText(S.backend.apiKeyHint)).toBeNull();
   await user.selectOptions(select(S.backend.model), "gemini-3.5-flash-lite");
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: "Gemini Agent" });
+  await screen.findByRole("heading", { name: "Gemini Agent", level: 1 });
   expect(bridge.save).toHaveBeenCalledOnce();
   expect(bridge.save.mock.calls[0][0].backend).toEqual({ id: "gemini", model: "gemini-3.5-flash-lite", authMethod: "cli" });
   expect(bridge.save.mock.calls[0][1]).toBeUndefined();

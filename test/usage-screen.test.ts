@@ -85,6 +85,19 @@ it("renders real tables with headers, current names, grouped counts and estimate
   expect(screen.queryByText(/session.*(?:no usage data|without a price)/)).toBeNull();
 });
 
+it("links saved agents and projects to their pages, but not deleted ones", async () => {
+  const usage = { tokensIn: 1, tokensOut: 1, model: "fixture-model" };
+  const runs = [{ started: new Date(usageNow).toISOString(), failed: false }];
+  f.sessions.list.mockResolvedValue({ ok: true, value: [usageSession({ projectId: "app", usage, runs }),
+    usageSession({ id: "gone", agentId: "gone", agentName: "Gone", projectId: "removed", usage, runs }), usageSession({ id: "none", usage })] });
+  render(createElement(UsageScreen, usageProps()));
+  const links = async (name: string) => within(await screen.findByRole("table", { name })).queryAllByRole("link")
+    .map((link) => [link.textContent, link.getAttribute("href")]);
+  expect(await links(S.usage.byAgent)).toEqual([["Ada", "#/agents/ada"]]);
+  expect(await links(S.usage.byProject)).toEqual([["Current project", "#/projects/app"]]);
+  expect(await links(S.usage.performance)).toEqual([["Ada", "#/agents/ada"]]);
+});
+
 it("distinguishes small, zero and missing estimates in rows and totals", async () => {
   f.sessions.list.mockResolvedValue({ ok: true, value: [
     usageSession({ usage: { tokensIn: 1, tokensOut: 0, model: "fixture-model", estimatedCost: 0.001 } }),

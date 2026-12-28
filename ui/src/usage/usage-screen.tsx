@@ -5,6 +5,7 @@ import { S } from "../../../src/strings";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { EmptyState, Hint, RetryHint } from "../shared";
+import { agentPath, projectPath } from "../lib/hash-router";
 import { listSessions } from "../lib/session-store";
 import { summarizeUsage, type UsagePeriod, type UsageRow } from "./usage-summary";
 import { forecastUsage } from "./usage-forecast";
@@ -12,11 +13,12 @@ import { UsageForecastCard } from "./usage-forecast-card";
 import { summarizePerformance } from "./usage-performance";
 import { UsagePerformanceTable } from "./usage-performance-table";
 import { countFormat, formatCost } from "./usage-format";
+import { UsageRowName, type RowHref } from "./usage-row-name";
 
 const text = S.usage;
 const periods = Object.keys(text.periods) as UsagePeriod[];
 
-function UsageTable({ title, rows }: { title: string; rows: UsageRow[] }) {
+function UsageTable({ title, rows, href }: { title: string; rows: UsageRow[]; href: RowHref }) {
   const titleId = useId();
   return <section>
     <Card className="panel">
@@ -28,7 +30,7 @@ function UsageTable({ title, rows }: { title: string; rows: UsageRow[] }) {
               <th key={label} scope="col" className="whitespace-nowrap">{label}</th>)}
           </tr></thead>
           <tbody>{rows.map((row) => <tr key={row.id}>
-            <th scope="row" className="break-words">{row.name}</th>
+            <UsageRowName name={row.name} href={href(row.id)} />
             <td>{countFormat.format(row.sessions)}</td><td>{countFormat.format(row.tokensIn)}</td>
             <td>{countFormat.format(row.tokensOut)}</td><td className="whitespace-nowrap">{formatCost(row.estimatedCost)}</td>
           </tr>)}</tbody>
@@ -66,6 +68,9 @@ export function UsageScreen({ agents, projects, loadingResources, resourcesError
   const forecast = useMemo(() => sessions ? forecastUsage(sessions, now, agents) : undefined, [sessions, now, agents]);
   const performance = useMemo(() => sessions && summary ? summarizePerformance(sessions, period, now, agents, summary.byAgent) : [],
     [sessions, period, now, agents, summary]);
+  // Deleted agents and projects keep their usage row but have no page to open.
+  const agentHref: RowHref = (id) => agents.some((agent) => agent.id === id) ? agentPath(id) : undefined;
+  const projectHref: RowHref = (id) => projects.some((project) => project.id === id) ? projectPath(id) : undefined;
   return <>
     <header className="page-head">
       <div><h1>{text.title}</h1><Hint>{text.hint}</Hint></div>
@@ -92,13 +97,13 @@ export function UsageScreen({ agents, projects, loadingResources, resourcesError
         </Card>)}
       </dl>
       {summary.totals.sessions === 0 ? <EmptyState><p>{text.empty}</p></EmptyState> : <>
-        <UsageTable title={text.byAgent} rows={summary.byAgent} />
-        <UsageTable title={text.byProject} rows={summary.byProject} />
+        <UsageTable title={text.byAgent} rows={summary.byAgent} href={agentHref} />
+        <UsageTable title={text.byProject} rows={summary.byProject} href={projectHref} />
         {summary.missingUsage > 0 && <Hint>{text.missingUsage(summary.missingUsage)}</Hint>}
         {summary.missingPrice > 0 && <Hint>{text.missingPrice(summary.missingPrice)}</Hint>}
       </>}
       <UsageForecastCard forecast={forecast} />
-      <UsagePerformanceTable rows={performance} />
+      <UsagePerformanceTable rows={performance} href={agentHref} />
     </>}
   </>;
 }

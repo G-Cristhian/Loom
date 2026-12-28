@@ -8,7 +8,7 @@ import { NEW_TEAM_ROUTE, agentPath, teamPath } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings.js";
 import type { TeamInput } from "../src/teams/team.js";
 import { deferred, draft, savedAgent } from "./agent-fixtures.js";
-import { installFakeBridge, openProfile, select, textbox } from "./fake-bridge.js";
+import { GREETING, installFakeBridge, navLink, openProfile, select, textbox } from "./fake-bridge.js";
 
 afterEach(() => {
   cleanup();
@@ -30,7 +30,7 @@ async function openTeam(input = sample, deletedAgent?: string) {
   const bridge = await installFakeBridge(library, [], [input]);
   const team = (await bridge.teamStore.list())[0];
   if (deletedAgent) await bridge.store.delete(deletedAgent);
-  const user = await openProfile(input.name);
+  const user = await openProfile(input.name, S.nav.teams);
   return { bridge, team, user };
 }
 
@@ -41,14 +41,12 @@ async function openEdit(deletedAgent?: string) {
   return result;
 }
 
-it("opens a sidebar team with its active state, metadata, ordered members, agent links and actions", async () => {
+it("opens a team with its active section, metadata, ordered members, agent links and actions", async () => {
   const { bridge, team, user } = await openTeam();
   expect(location.hash).toBe(teamPath(team.id));
   expect(main().getByRole("heading", { name: team.name, level: 1 })).toBeTruthy();
   expect(main().getByText(S.types.code)).toBeTruthy();
-  const sidebarLink = within(screen.getByRole("complementary")).getByRole("link", { name: /Builders/ });
-  expect(sidebarLink.getAttribute("href")).toBe(teamPath(team.id));
-  expect(sidebarLink.getAttribute("aria-current")).toBe("page");
+  expect(navLink(S.nav.teams).getAttribute("aria-current")).toBe("page");
   const description = main().getByRole("region", { name: S.common.description }).querySelector(".profile-text");
   expect(description?.textContent).toBe(sample.description);
   const rows = memberRows();
@@ -156,24 +154,25 @@ it("keeps the agent load error visible when a created team's edit route cannot l
   await user.selectOptions(select(S.teams.type), "other");
   await user.type(textbox(S.projects.fields.name), "Created");
   await user.click(main().getByRole("button", { name: S.teams.save }));
-  await screen.findByRole("heading", { name: "Created", level: 3 });
+  await main().findByRole("link", { name: /Created/ });
+  expect(location.hash).toBe("#/teams");
   await act(async () => { location.hash = teamPath("created", true); });
   await main().findByText(S.teams.loadError);
   expect(main().getAllByText(S.library.loadError)).toHaveLength(1);
   expect(main().queryByRole("heading", { name: S.teams.detail.editTitle, level: 1 })).toBeNull();
 });
 
-it("omits a blank description, shows the no-members hint and follows the breadcrumb home", async () => {
+it("omits a blank description, shows the no-members hint and follows the breadcrumb to the list", async () => {
   const { user } = await openTeam({ ...sample, description: " \n ", members: [] });
   expect(main().queryByRole("region", { name: S.common.description })).toBeNull();
   expect(main().getByText(S.teams.detail.empty)).toBeTruthy();
   expect(main().queryByRole("listitem")).toBeNull();
   const breadcrumb = within(main().getByRole("navigation", { name: S.profile.breadcrumb }));
   expect(breadcrumb.getByText(sample.name)).toBeTruthy();
-  await user.click(breadcrumb.getByRole("link", { name: S.common.home }));
-  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
-  expect(location.hash).toBe("#/");
-  expect(within(screen.getByRole("complementary")).getByRole("link", { name: /Builders/ }).getAttribute("aria-current")).toBeNull();
+  await user.click(breadcrumb.getByRole("link", { name: S.nav.teams }));
+  await screen.findByRole("heading", { name: S.nav.teams, level: 1 });
+  expect(location.hash).toBe("#/teams");
+  expect(navLink(S.nav.teams).getAttribute("aria-current")).toBe("page");
 });
 
 it.each([false, true])("waits for the team list on direct routes (editing: %s)", async (editing) => {
@@ -202,8 +201,8 @@ it.each([false, true])("shows a team load error with a home link (editing: %s)",
   expect(main().getByRole("link", { name: S.common.home })).toBeTruthy();
 });
 
-it.each(["#/team/missing", "#/team/missing/edit", "#/team/UPPER", "#/team/two--parts", "#/team/",
-  "#/team", "#/team/%2F", "#/team/builders/extra", "#/team/builders/extra/edit"])("shows not-found for %s", async (route) => {
+it.each(["#/teams/missing", "#/teams/missing/edit", "#/teams/UPPER", "#/teams/two--parts", "#/teams/",
+  "#/teams/%2F", "#/teams/builders/extra", "#/teams/builders/extra/edit"])("shows not-found for %s", async (route) => {
   await installFakeBridge(library, [], [sample]);
   const user = userEvent.setup();
   history.replaceState(null, "", route);
@@ -212,11 +211,11 @@ it.each(["#/team/missing", "#/team/missing/edit", "#/team/UPPER", "#/team/two--p
   expect(main().queryByRole("link", { name: S.common.edit })).toBeNull();
   expect(main().queryByRole("button", { name: S.common.delete })).toBeNull();
   await user.click(main().getByRole("link", { name: S.common.home }));
-  await main().findByRole("heading", { name: S.home.welcome, level: 1 });
+  await screen.findByRole("heading", { name: GREETING, level: 1 });
   expect(location.hash).toBe("#/");
 });
 
-it("pre-fills and edits all team fields, updating the detail page and sidebar without reloading", async () => {
+it("pre-fills and edits all team fields, updating the detail page and list without reloading", async () => {
   const { bridge, team, user } = await openEdit();
   expect(location.hash).toBe(teamPath(team.id, true));
   expect(textbox(S.projects.fields.name).value).toBe(sample.name);
@@ -224,7 +223,7 @@ it("pre-fills and edits all team fields, updating the detail page and sidebar wi
   expect(select(S.teams.type).value).toBe(sample.type);
   expect(main().getAllByRole("textbox", { name: S.teams.roleLabel }).map((input) => (input as HTMLInputElement).value))
     .toEqual(["Reviewer", "Lead Dev"]);
-  expect(screen.getByRole("link", { name: /Builders/ }).getAttribute("aria-current")).toBe("page");
+  expect(navLink(S.nav.teams).getAttribute("aria-current")).toBe("page");
   await user.clear(textbox(S.projects.fields.name));
   await user.type(textbox(S.projects.fields.name), "  Researchers  ");
   await user.selectOptions(select(S.teams.type), "research");
@@ -242,9 +241,6 @@ it("pre-fills and edits all team fields, updating the detail page and sidebar wi
   expect(main().getByText(S.types.research)).toBeTruthy();
   expect(main().getByText("New description")).toBeTruthy();
   expect(memberRows().map((row) => row.textContent)).toEqual(["GraceResearcher", "LinWriter"]);
-  const sidebarLink = within(screen.getByRole("complementary")).getByRole("link", { name: /Researchers/ });
-  expect(sidebarLink.getAttribute("href")).toBe(teamPath(team.id));
-  expect(within(sidebarLink).getByText(S.types.research)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.teams.update).toHaveBeenCalledExactlyOnceWith(team.id, {
     name: "Researchers", type: "research", description: "New description",
@@ -253,6 +249,10 @@ it("pre-fills and edits all team fields, updating the detail page and sidebar wi
   expect(bridge.teams.create).not.toHaveBeenCalled();
   expect(bridge.teams.list).toHaveBeenCalledOnce();
   expect(await bridge.teamStore.list()).toEqual([expect.objectContaining({ id: team.id, name: "Researchers", createdAt: team.createdAt })]);
+  await user.click(navLink(S.nav.teams));
+  const card = main().getByRole("link", { name: /Researchers/ });
+  expect(card.getAttribute("href")).toBe(teamPath(team.id));
+  expect(within(card).getByText(S.types.research)).toBeTruthy();
 });
 
 it.each([false, true])("edits a deleted member row and can save with or without it (remove: %s)", async (remove) => {
@@ -323,9 +323,10 @@ it.each(["name", "type", "description", "add", "remove", "role", "order"])("prom
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.stay }));
   expect(location.hash).toBe(teamPath(team.id, true));
-  await user.click(screen.getByRole("link", { name: /Builders/ }));
+  await user.click(navLink(S.nav.teams));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
+  await user.click(main().getByRole("link", { name: /Builders/ }));
   await main().findByRole("heading", { name: sample.name, level: 1 });
   expect(bridge.teams.update).not.toHaveBeenCalled();
 });
@@ -344,7 +345,7 @@ it.each(["invalid", "storage"] as const)("keeps edits after an update %s error a
   expect(bridge.teams.update).toHaveBeenCalledTimes(2);
 });
 
-it("confirms deletion, removes the sidebar team and goes home while retaining its agents", async () => {
+it("confirms deletion, removes the sidebar team and returns to the list while retaining its agents", async () => {
   const { bridge, team, user } = await openTeam();
   await user.click(main().getByRole("button", { name: S.common.delete }));
   let dialog = within(await screen.findByRole("dialog", { name: S.teams.detail.deleteTitle }));
@@ -357,17 +358,18 @@ it("confirms deletion, removes the sidebar team and goes home while retaining it
   dialog = within(await screen.findByRole("dialog", { name: S.teams.detail.deleteTitle }));
   await user.click(dialog.getByRole("button", { name: S.common.delete }));
   await screen.findByText(S.home.noTeams);
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/teams");
   expect(screen.queryByRole("link", { name: /Builders/ })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.teams.delete).toHaveBeenCalledExactlyOnceWith(team.id);
   expect(bridge.teams.list).toHaveBeenCalledOnce();
   expect(await bridge.teamStore.list()).toEqual([]);
   expect((await bridge.store.list()).map((agent) => agent.id)).toEqual(["ada", "grace", "lin"]);
-  expect(within(screen.getByRole("complementary")).getByRole("link", { name: /Grace/ })).toBeTruthy();
+  await user.click(navLink(S.nav.agents));
+  expect(main().getByRole("heading", { name: "Grace" })).toBeTruthy();
 });
 
-it("goes home and removes the sidebar entry when the team was already deleted", async () => {
+it("returns to the list and removes the entry when the team was already deleted", async () => {
   const { bridge, team, user } = await openTeam();
   await bridge.teamStore.delete(team.id);
   await user.click(main().getByRole("button", { name: S.common.delete }));
@@ -376,7 +378,7 @@ it("goes home and removes the sidebar entry when the team was already deleted", 
   await screen.findByText(S.home.noTeams);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("link", { name: /Builders/ })).toBeNull();
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/teams");
 });
 
 it("keeps a failed delete dialog open with an error and allows retry", async () => {
