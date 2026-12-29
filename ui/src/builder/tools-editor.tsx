@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { S } from "../../../src/strings";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
@@ -10,12 +10,20 @@ function ToolRow({ children }: { children: ReactNode }) {
   return <div className="tool-row">{children}</div>;
 }
 
-export function ToolsEditor({ tools, onChange, directoryError, directoryRef }: {
+export function ToolsEditor({ tools, onChange, directoryError, directoryRef, isCodex, isClaude }: {
   tools: Agent["tools"];
+  isCodex: boolean;
+  isClaude: boolean;
   onChange: (tools: Partial<Agent["tools"]>) => void;
   directoryError: boolean;
   directoryRef: Ref<HTMLInputElement>;
 }) {
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    window.loom.claude.folderLock().then((result) => { if (live) setLocked(result.ok && result.value.locked); }).catch(() => { if (live) setLocked(false); });
+    return () => { live = false; };
+  }, []);
   function update<K extends Exclude<keyof Agent["tools"], "custom">>(key: K, patch: Partial<Agent["tools"][K]>) {
     onChange({ [key]: { ...tools[key], ...patch } });
   }
@@ -47,13 +55,16 @@ export function ToolsEditor({ tools, onChange, directoryError, directoryRef }: {
       </ToolRow>
       <ToolRow>
         <h3>{S.tools.names.terminal}</h3>
+        {isCodex && <Hint>{S.tools.codexTerminalHint}</Hint>}
         <Field label={S.tools.terminalPermission}>
           <NativeSelect value={tools.terminal.permission}
             onChange={(event) => update("terminal", { permission: event.target.value as "allowed" | "full" | "none" })}>
             {(["none", "allowed", "full"] as const).map((value) => <option key={value} value={value}>{S.tools.permissions[value]}</option>)}
           </NativeSelect>
         </Field>
-        {tools.terminal.permission === "allowed" && <Field label={S.tools.allowedCommands}>
+        {!(isCodex && tools.terminal.permission === "allowed") && <Hint>{S.tools.terminalHints[tools.terminal.permission]}</Hint>}
+        {isClaude && tools.terminal.permission === "full" && <Hint>{locked ? "Full is locked to the project folder on this computer." : "Full is not locked to the project folder on this computer: commands can change files anywhere you can."}</Hint>}
+        {!isCodex && tools.terminal.permission === "allowed" && <Field label={S.tools.allowedCommands}>
           <Textarea rows={3} value={tools.terminal.allowedCommands} placeholder={S.tools.commandsPlaceholder}
             onChange={(event) => update("terminal", { allowedCommands: event.target.value })} />
         </Field>}

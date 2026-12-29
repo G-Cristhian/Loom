@@ -15,7 +15,9 @@ export function useFormSubmit<Args extends unknown[]>(onSave: (...args: Args) =>
     try {
       await onSave(...args);
     } catch (error) {
-      if (error instanceof StorageError && (error.code === "invalid" || error.code === "storage")) {
+      if (error instanceof StorageError && error.code === "desktopOnly") {
+        setError(error.message);
+      } else if (error instanceof StorageError && (error.code === "invalid" || error.code === "storage")) {
         setError(messages[error.code]);
       } else {
         setError(S.common.error);

@@ -33,7 +33,7 @@ it("omits saved record ids, keys, key markers, memory file text, project ids, we
   for (const forbidden of [agent.id, schedule.id, workflow.id, "private-project", "projectId", "hasApiKey", "apiKey", "imported", "webhook", "keychain", "DO-NOT-EXPORT", "createdAt", "updatedAt", "context.md contents"]) {
     expect(text).not.toContain(forbidden);
   }
-  expect(Object.keys(file.agents[0].agent)).toEqual(["identity", "backend", "harness", "skills", "memory", "tools"]);
+  expect(Object.keys(file.agents[0].agent)).toEqual(["identity", "backend", "harness", "skills", "memory", "tools", "knowledgeSearch"]);
   expect(file.agents[0].schedules[0].output).toEqual({ file: "reports/result.md", notify: true });
   expect(parseImport(text, "/fake-app-data").ok).toBe(true);
 });
@@ -186,4 +186,26 @@ it("accepts 50 schedules per agent and refuses 51", () => {
   expect(parseImport(JSON.stringify(file), "/fake-app-data").ok).toBe(true);
   file.agents[0].schedules.push(file.agents[0].schedules[0]);
   expect(parseImport(JSON.stringify(file), "/fake-app-data")).toEqual({ ok: false, errors: [S.transfer.tooManySchedules(1)] });
+});
+
+it("exports helper references using portable ids", () => {
+  const f = transferFile(); f.agents[0].helpers = { agentIds: ["grace", "missing"], maxCalls: 7 };
+  const { file } = buildExport(f.agents, [], [], scheduleDate);
+  expect(file.agents[0].agent.helpers).toEqual({ agentIds: ["a2"], maxCalls: 7 });
+  expect(parseImport(JSON.stringify(file), "/fake-app-data").ok).toBe(true);
+});
+
+ it.each(["every", "first", "off"] as const)("round trips knowledge search %s", (setting) => {
+  const f = transferFile(); f.agents[0].knowledgeSearch = setting;
+  const { file } = buildExport(f.agents, [], [], scheduleDate);
+  const result = parseImport(JSON.stringify(file), "/fake-app-data");
+  expect(result.ok).toBe(true);
+  if (result.ok) expect(result.plan.agents[0].agent.knowledgeSearch).toBe(setting);
+});
+
+it("defaults old and unknown stored knowledge settings to every", async () => {
+  const { recoverAgent } = await import("../src/agents/agent-validation.js");
+  const agent = transferFile().agents[0];
+  expect(recoverAgent({ ...agent, knowledgeSearch: undefined })?.knowledgeSearch).toBe("every");
+  expect(recoverAgent({ ...agent, knowledgeSearch: "unexpected" })?.knowledgeSearch).toBe("every");
 });

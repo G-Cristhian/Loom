@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { S } from "../src/strings.js";
 import { StorageError } from "../src/storage-result.js";
-import { ipcFixture, savedAgent } from "./agent-fixtures.js";
+import { ipcFixture, savedAgent, unsupportedAgent } from "./agent-fixtures.js";
 
 const input = { name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] } as const;
 function fixture() {
@@ -66,4 +67,30 @@ it.each(["storage", "invalid", "unexpected"])("returns safe team errors for %s f
   expect(await f.invoke("teams:list")).toEqual(expected);
   expect(await f.invoke("teams:update", "builders", input)).toEqual(expected);
   expect(await f.invoke("teams:delete", "builders")).toEqual(expected);
+});
+
+it("starts with the saved lead and available teammates, falling back when members are missing", async () => {
+  const { registerTeamRunHandler } = await import("../src/team-ipc.js");
+  const f = ipcFixture();
+  const team = { id: "builders", name: "Builders", type: "code" as const, description: "", createdAt: new Date().toISOString(), leadAgentId: "grace", members: [
+    { agentSlug: "ada", roleLabel: "Writer" }, { agentSlug: "grace", roleLabel: "Lead" }, { agentSlug: "missing", roleLabel: "Other" },
+  ] };
+  const teams = { list: vi.fn(async () => [team]) };
+  const ada = savedAgent(), grace = savedAgent({ id: "grace" });
+  const agents = { list: vi.fn(async () => [ada, grace]) };
+  const send = vi.fn(async () => ({ sessionId: "session" }));
+  registerTeamRunHandler(f.ipcMain, f.contents as unknown as import("electron").WebContents, teams, agents, { send: send as unknown as Parameters<typeof registerTeamRunHandler>[4]["send"] }, vi.fn());
+  expect(await f.invoke("teams:start", "builders", "Do it", "project")).toEqual({ ok: true, value: { sessionId: "session" } });
+  expect(send).toHaveBeenLastCalledWith(null, { agentId: "grace", text: "Do it", projectId: "project" }, expect.any(Function), { tools: true, teamAgentIds: ["ada"], teamNotices: [S.teams.missing("missing")] });
+  agents.list.mockResolvedValue([ada]);
+  expect(await f.invoke("teams:start", "builders", "Do it", undefined)).toEqual({ ok: true, value: { sessionId: "session" } });
+  expect(send).toHaveBeenLastCalledWith(null, { agentId: "ada", text: "Do it" }, expect.any(Function), { tools: true, teamAgentIds: [], teamNotices: [S.teams.missing("grace"), S.teams.missing("missing"), S.teams.alone] });
+  agents.list.mockResolvedValue([ada, { ...unsupportedAgent(), id: "grace" }]);
+  expect(await f.invoke("teams:start", "builders", "Do it", undefined)).toEqual({ ok: true, value: { sessionId: "session" } });
+  expect(send).toHaveBeenLastCalledWith(null, { agentId: "ada", text: "Do it" }, expect.any(Function), { tools: true, teamAgentIds: [], teamNotices: [S.teams.missing("API"), S.teams.missing("missing"), S.teams.alone] });
+  team.members.splice(1);
+  expect(await f.invoke("teams:start", "builders", "Solo", undefined)).toEqual({ ok: true, value: { sessionId: "session" } });
+  expect(send).toHaveBeenLastCalledWith(null, { agentId: "ada", text: "Solo" }, expect.any(Function), { tools: true, teamAgentIds: [], teamNotices: [S.teams.alone] });
+  expect(await f.invoke("teams:start", "builders", "  ", undefined)).toEqual({ ok: false, code: "invalid" });
+  expect(send).toHaveBeenCalledTimes(4);
 });

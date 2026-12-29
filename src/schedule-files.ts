@@ -1,3 +1,4 @@
+import { SECRET_MASK } from "./secret-mask.js";
 import type { ProjectFileStore } from "./project-files.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -116,7 +117,24 @@ export class ScheduleFileStore extends SafeDirectory {
       throw error;
     }
   }
-  async create(input: unknown): Promise<SavedSchedule> {
+  private browserSchedule(input: unknown, saved: Schedule | undefined): unknown {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+    const copy = structuredClone(input) as Record<string, unknown>;
+    const trigger = copy.trigger as Record<string, unknown> | undefined;
+    const output = copy.output as Record<string, unknown> | undefined;
+    const hook = output?.webhook as Record<string, unknown> | undefined;
+    const oldHook = saved?.output?.webhook;
+    if (hook?.url === "https://masked.invalid/" && oldHook) hook.url = oldHook.url;
+    if (hook?.secret === SECRET_MASK && oldHook?.secret) delete hook.secret;
+    const folder = trigger?.kind === "watch" ? trigger.folder : undefined;
+    const oldFolder = saved?.trigger.kind === "watch" ? saved.trigger.folder : undefined;
+    if (folder !== oldFolder || (output?.file || undefined) !== saved?.output?.file
+      || (hook?.url || undefined) !== oldHook?.url || hook?.secret !== undefined
+      || (!!saved?.output?.file && copy.projectId !== saved.projectId)) throw new StorageError("desktopOnly");
+    return copy;
+  }
+  async create(input: unknown, browser = false): Promise<SavedSchedule> {
+    if (browser) this.browserSchedule(input, undefined);
     const normalized = normalizeSchedule(input);
     await this.validateOutputProject(normalized);
     return this.createNormalized(normalized);
@@ -152,12 +170,14 @@ export class ScheduleFileStore extends SafeDirectory {
     await this.replaceFiles(this.directory, join(this.directory, id), { "schedule.json": json(schedule) }, { "schedule.json": undefined });
     return { ...schedule, id };
   }
-  async update(rawId: unknown, input: unknown): Promise<SavedSchedule> {
+  async update(rawId: unknown, input: unknown, browser = false): Promise<SavedSchedule> {
     const id = scheduleId(rawId);
-    const normalized = normalizeSchedule(input);
-    await this.validateOutputProject(normalized);
+    const desktopInput = browser ? undefined : normalizeSchedule(input);
+    if (desktopInput) await this.validateOutputProject(desktopInput);
     return this.queued(async () => {
       const saved = await this.read(id);
+      const normalized = desktopInput ?? normalizeSchedule(this.browserSchedule(input, saved));
+      if (browser) await this.validateOutputProject(normalized);
       return this.saveOutput(id, normalized, saved, (fields) => this.write(id, { ...fields, createdAt: saved.createdAt, updatedAt: new Date().toISOString() }));
     });
   }

@@ -173,10 +173,10 @@ it.each(["binary", "tooLarge"] as const)("shows the %s notice without creating a
 it.each(["light", "dark", "auto"] as const)("maps %s theme and follows auto media changes with listener cleanup", async (theme) => {
   const f = await fixture();
   f.settings.get.mockResolvedValue({ ok: true, value: { theme } }); await act(async () => loadTheme());
-  await f.open(); expect(editor().dataset.theme).toBe(theme === "dark" ? "vs-dark" : "vs");
+  await f.open(); expect(editor().dataset.theme).toBe(theme === "dark" ? "loom-dark" : "loom-light");
   if (theme === "auto") {
     await act(async () => { Object.assign(media, { matches: true }); mediaChanged!(); });
-    expect(editor().dataset.theme).toBe("vs-dark");
+    expect(editor().dataset.theme).toBe("loom-dark");
     f.unmount(); expect(media.removeEventListener).toHaveBeenCalledWith("change", mediaChanged);
   } else expect(media.addEventListener).not.toHaveBeenCalled();
 });

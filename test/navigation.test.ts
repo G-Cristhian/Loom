@@ -13,15 +13,17 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-it("keeps the Home link first in the sidebar and the first steps on Home", async () => {
+it("keeps the Home link first and all ten sidebar links in order", async () => {
   render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
   const links = within(sidebar.getByRole("navigation")).getAllByRole("link");
   expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
     ["Home", "#/"], ["Agents", "#/agents"], ["Projects", "#/projects"], ["Teams", "#/teams"],
-    ["Sessions", "#/sessions"], ["Schedules", "#/schedules"], ["Workflows", "#/workflows"], ["Usage", "#/usage"], ["Files", "#/files"],
+    ["Sessions", "#/sessions"], ["Review", "#/review"], ["Schedules", "#/schedules"], ["Workflows", "#/workflows"], ["Usage", "#/usage"], ["Files", "#/files"],
   ]);
-  expect(sidebar.queryByRole("link", { name: S.nav.settings })).toBeNull();
+  expect(sidebar.getByRole("link", { name: S.nav.settings }).getAttribute("href")).toBe("#/settings");
+  expect(sidebar.getByRole("link", { name: S.profile.open }).getAttribute("href")).toBe("#/profile");
+  for (const link of links) expect(link.getAttribute("title")).toBe(link.textContent);
   expect(sidebar.queryByRole("radiogroup", { name: S.theme.label })).toBeNull();
   expect(await screen.findByRole("heading", { name: S.home.start.title })).toBeTruthy();
 });
@@ -41,9 +43,9 @@ it("collapses the sidebar to icons from its top button and remembers the choice"
   expect(screen.getByRole("button", { name: S.nav.collapseSidebar })).toBeTruthy();
 });
 
-it("opens Settings from the banner and marks its link current", async () => {
+it("opens Settings from the rail and marks its link current", async () => {
   const user = userEvent.setup(); render(createElement(App));
-  const settings = within(screen.getByRole("banner")).getByRole("link", { name: S.nav.settings });
+  const settings = within(screen.getByRole("complementary")).getByRole("link", { name: S.nav.settings });
   expect(settings.getAttribute("title")).toBe(S.nav.settings);
   expect(settings.getAttribute("aria-current")).toBeNull();
   await user.click(settings);
@@ -58,7 +60,7 @@ it.each([
   ["#/settings/general", "page"], ["#/settings-other", null],
 ])("marks Settings current only for its route prefix: %s", (route, current) => {
   history.replaceState(null, "", route); render(createElement(App));
-  expect(within(screen.getByRole("banner")).getByRole("link", { name: S.nav.settings })
+  expect(within(screen.getByRole("complementary")).getByRole("link", { name: S.nav.settings })
     .getAttribute("aria-current")).toBe(current);
   expect(within(screen.getByRole("main")).getByText(S.common.pageNotFound)).toBeTruthy();
 });
@@ -80,9 +82,9 @@ it.each([
   expect(links.filter((link) => link.getAttribute("aria-current") === "page").map((link) => link.textContent)).toEqual([label]);
 });
 
-it("opens the profile page and its Theme card from the banner avatar", async () => {
+it("opens the profile page and its Theme card from the rail avatar", async () => {
   const user = userEvent.setup(); render(createElement(App));
-  const profile = within(screen.getByRole("banner")).getByRole("link", { name: S.profile.open });
+  const profile = within(screen.getByRole("complementary")).getByRole("link", { name: S.profile.open });
   expect(profile.getAttribute("title")).toBe(S.profile.open);
   expect(profile.getAttribute("aria-current")).toBeNull();
   expect(profile.querySelector("svg")).toBeTruthy();

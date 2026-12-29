@@ -22,7 +22,7 @@ it.each([{ tags: ["draft", "bug"] }, { tags: [] }])("keeps a mid-stream tag edit
   await sessions.setTags(saved.id, ["old"]);
   const child = sessionSpawnFixture();
   runner = createSessionRunner({ sessions, agents: { list: async () => [agent], readMemory: async () => ({ text: "", overLimit: false }),
-    appendMemory: async () => "added" }, projects: { list: async () => [] }, claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli,
+    claimCodexModelNotice: async () => false, appendMemory: async () => "added" }, projects: { list: async () => [] }, claudeCli: claude.cli, codexCli: codex.cli, geminiCli: gemini.cli,
     workspace: await sessions.ensureWorkspace(), spawn: child.start, kill: vi.fn<typeof process.kill>(() => true) });
   const events: SessionEvent[] = [];
   await runner.send(saved.id, { agentId: agent.id, text: "Next" }, (event) => events.push(event));

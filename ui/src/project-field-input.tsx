@@ -11,7 +11,7 @@ export function ProjectFieldInput({ field, value, onChange, inputRef, error }: {
 }) {
   const props = {
     value, onChange: (event: { target: { value: string } }) => onChange(event.target.value),
-    required: field.required, "aria-required": field.required,
+    required: field.required, "aria-required": field.required, readOnly: field.key === "localPath" && !!window.loom?.isWebBrowser,
   };
   let input: ReactElement;
   switch (field.kind) {
@@ -29,5 +29,5 @@ export function ProjectFieldInput({ field, value, onChange, inputRef, error }: {
       input = <Input {...props} type={field.kind} maxLength={field.maxLength} ref={inputRef} />;
       break;
   }
-  return <Field label={field.label} error={error}>{input}</Field>;
+  return <Field label={field.label} hint={field.key === "localPath" && window.loom?.isWebBrowser ? S.browserAccess.desktopOnly : undefined} error={error}>{input}</Field>;
 }

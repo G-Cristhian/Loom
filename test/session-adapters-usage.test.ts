@@ -89,3 +89,11 @@ describe.each([
     expect(adapter.parse(JSON.stringify(result(models)))).toContainEqual({ type: "usage", tokensIn: 12, tokensOut: 7 });
   });
 });
+
+it("parses each provider's tool events", () => {
+  expect(claude.parse(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "1", name: "Read", input: { path: "a" } }] } }))).toEqual([{ type: "toolStart", id: "1", name: "Read", input: { path: "a" } }]);
+  expect(claude.parse(JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "1", content: "ok" }] } }))).toEqual([{ type: "toolEnd", id: "1", output: "ok" }]);
+  expect(codex.parse(JSON.stringify({ type: "item.completed", item: { id: "2", type: "command_execution", command: "ls", aggregated_output: "ok" } }))).toEqual([{ type: "toolStart", id: "2", name: "command_execution", input: "ls" }, { type: "toolEnd", id: "2", output: "ok" }]);
+  expect(gemini.parse(JSON.stringify({ type: "tool_use", tool_id: "3", tool_name: "Read", parameters: "a" }))).toEqual([{ type: "toolStart", id: "3", name: "Read", input: "a" }]);
+  expect(gemini.parse(JSON.stringify({ type: "tool_result", tool_id: "3", output: "ok" }))).toEqual([{ type: "toolEnd", id: "3", output: "ok" }]);
+});

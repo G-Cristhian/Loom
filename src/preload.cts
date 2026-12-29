@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
 
-const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired"] satisfies readonly SessionErrorCode[];
+const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired", "projectFolderUnavailable"] satisfies readonly SessionErrorCode[];
 
 // Sandboxed preloads can require Electron only. Other imports must be types or inlined const enums.
 function validId(value: unknown): value is string {
@@ -17,11 +17,16 @@ function validSessionEvent(input: unknown): input is import("./sessions/session.
   if (e.type === "started") return true;
   if (e.type === "delta") return typeof e.text === "string" && e.text.length <= 200_000 && (e.replace === undefined || e.replace === true);
   if (e.type === "error") return sessionErrorCodes.includes(e.code as SessionErrorCode);
-  if (e.type !== "done" || !e.message || typeof e.message !== "object") return false;
+  if ((e.type !== "done" && e.type !== "message") || !e.message || typeof e.message !== "object") return false;
   const m = e.message as Record<string, unknown>;
-  return validId(m.id) && m.role === "agent" && typeof m.text === "string" && !!m.text.trim() && m.text.length <= 200_000
-    && typeof m.createdAt === "string" && Number.isFinite(Date.parse(m.createdAt))
-    && (m.failed === undefined || m.failed === true);
+  if (!validId(m.id) || typeof m.text !== "string" || typeof m.createdAt !== "string" || !Number.isFinite(Date.parse(m.createdAt))) return false;
+  if (m.role === "notice") return !!m.text.trim() && m.text.length <= 1000;
+  if (m.role === "agent") return !!m.text.trim() && m.text.length <= 200_000 && (m.failed === undefined || m.failed === true);
+  if (e.type === "message" && m.role === "tool") {
+    const tool = m.tool as Record<string, unknown> | undefined;
+    return m.text.length <= 200_000 && !!tool && typeof tool === "object" && typeof tool.name === "string";
+  }
+  return false;
 }
 function validKnowledgeEvent(value: unknown): value is import("./agents/knowledge-index.js").KnowledgeBaseEvent {
   if (!value || typeof value !== "object") return false;
@@ -39,6 +44,43 @@ function validKnowledgeEvent(value: unknown): value is import("./agents/knowledg
     && typeof e.updatedAt === "string" && Number.isFinite(Date.parse(e.updatedAt)) && typeof e.truncated === "boolean";
 }
 const bridge: LoomBridge = {
+  browserAccess: {
+    get: () => ipcRenderer.invoke("browserAccess:get"),
+    set: (value) => ipcRenderer.invoke("browserAccess:set", value),
+    newPasscode: () => ipcRenderer.invoke("browserAccess:newPasscode"),
+    createLink: () => ipcRenderer.invoke("browserAccess:createLink"),
+    revealPasscode: () => ipcRenderer.invoke("browserAccess:revealPasscode"),
+    onChanged: (callback) => {
+      const listener = (_event: unknown, value: import("./bridge.js").BrowserAccessStatus) => callback(value);
+      ipcRenderer.on("browserAccess:changed", listener);
+      return () => { ipcRenderer.removeListener("browserAccess:changed", listener); };
+    },
+  },
+  agentTests: {
+    list: (id) => ipcRenderer.invoke("agentTests:list", id),
+    save: (id, cases) => ipcRenderer.invoke("agentTests:save", id, cases),
+    history: (id) => ipcRenderer.invoke("agentTests:history", id),
+    run: (id, cases) => ipcRenderer.invoke("agentTests:run", id, cases),
+    status: (id) => ipcRenderer.invoke("agentTests:status", id),
+    cancel: (id) => ipcRenderer.invoke("agentTests:cancel", id),
+    onProgress: (callback) => {
+      const listener = (_event: unknown, value: { agentId: string; run: import("./agent-tests/agent-tests.js").TestRun; running: boolean; total: number }) => callback(value);
+      ipcRenderer.on("agentTests:progress", listener);
+      return () => { ipcRenderer.removeListener("agentTests:progress", listener); };
+    },
+  },
+  guardrails: {
+    validateRegex: (pattern) => ipcRenderer.invoke("guardrails:validateRegex", pattern),
+    saveAgentRules: (id, rules) => ipcRenderer.invoke("guardrails:saveAgentRules", id, rules),
+    onHeldChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on("guardrails:heldChanged", listener);
+      return () => { ipcRenderer.removeListener("guardrails:heldChanged", listener); };
+    },
+    listHeld: () => ipcRenderer.invoke("guardrails:listHeld"),
+    approve: (id) => ipcRenderer.invoke("guardrails:approve", id),
+    discard: (id) => ipcRenderer.invoke("guardrails:discard", id),
+  },
   links: { open: (url) => ipcRenderer.invoke("links:open", url) },
   editor: {
     list: (id, dir) => ipcRenderer.invoke("editor:list", id, dir),
@@ -53,6 +95,7 @@ const bridge: LoomBridge = {
   },
   settings: {
     get: () => ipcRenderer.invoke("settings:get"),
+    setGuardrails: (rules) => ipcRenderer.invoke("settings:setGuardrails", rules),
     setTheme: (theme) => ipcRenderer.invoke("settings:setTheme", theme),
     chooseCliPath: (backend) => ipcRenderer.invoke("settings:chooseCliPath", backend),
     resetCliPath: (backend) => ipcRenderer.invoke("settings:resetCliPath", backend),
@@ -151,6 +194,7 @@ const bridge: LoomBridge = {
     },
   },
   teams: {
+    start: (id, text, projectId) => ipcRenderer.invoke("teams:start", id, text, projectId),
     list: () => ipcRenderer.invoke("teams:list"),
     create: (input) => ipcRenderer.invoke("teams:create", input),
     update: (id, input) => ipcRenderer.invoke("teams:update", id, input),
@@ -158,6 +202,7 @@ const bridge: LoomBridge = {
   },
   contextFiles: { status: (scope, id) => ipcRenderer.invoke("contextFiles:status", scope, id) },
   claude: {
+    folderLock: () => ipcRenderer.invoke("claude:folderLock"),
     status: () => ipcRenderer.invoke("claude:status"),
     login: () => ipcRenderer.invoke("claude:login"),
     cancelLogin: () => ipcRenderer.invoke("claude:cancelLogin"),
@@ -187,11 +232,13 @@ const bridge: LoomBridge = {
     list: () => ipcRenderer.invoke("sessions:list"),
     search: (query) => ipcRenderer.invoke("sessions:search", query),
     get: (id) => ipcRenderer.invoke("sessions:get", id),
+    trace: (id) => ipcRenderer.invoke("sessions:trace", id),
     export: (input) => ipcRenderer.invoke("sessions:export", input),
     setTags: (id, tags) => ipcRenderer.invoke("sessions:setTags", id, tags),
     attachment: (id, file) => ipcRenderer.invoke("sessions:attachment", id, file),
     updateMemory: (id) => ipcRenderer.invoke("sessions:updateMemory", id),
     send: (id, input) => ipcRenderer.invoke("sessions:send", id, input),
+    stop: (id) => ipcRenderer.invoke("sessions:stop", id),
     onEvent: (callback) => {
       const listener = (_event: unknown, value: unknown) => { if (validSessionEvent(value)) callback(value); };
       ipcRenderer.on("sessions:event", listener);
@@ -199,6 +246,7 @@ const bridge: LoomBridge = {
     },
   },
   codex: {
+    models: () => ipcRenderer.invoke("codex:models"),
     status: () => ipcRenderer.invoke("codex:status"),
     login: () => ipcRenderer.invoke("codex:login"),
     cancelLogin: () => ipcRenderer.invoke("codex:cancelLogin"),

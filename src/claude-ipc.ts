@@ -1,3 +1,4 @@
+import { folderLock } from "./sessions/folder-lock.js";
 import type { IpcMain, WebContents, shell } from "electron";
 import type { ClaudeCli } from "./claude-cli.js";
 import { storageHandler } from "./storage-ipc.js";
@@ -11,6 +12,7 @@ export function registerClaudeHandlers(
   external: Pick<typeof shell, "openExternal">,
 ): void {
   const handle = storageHandler(ipcMain, contents);
+  handle("claude:folderLock", 0, async () => ({ locked: folderLock.locked }));
   handle("claude:status", 0, () => cli.status());
   handle("claude:login", 0, () => cli.login());
   handle("claude:cancelLogin", 0, () => cli.cancelLogin());

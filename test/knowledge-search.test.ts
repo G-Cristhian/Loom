@@ -65,9 +65,9 @@ it.each([0, NaN, Infinity])("skips a query with invalid norm (%s)", async (value
   expect(await search.search("ada", "prompt")).toEqual([]);
 });
 
-it.each(["readKnowledgeIndex", "readKnowledgeVectors", "embed"] as const)("silently ignores errors from %s", async (method) => {
+it.each(["readKnowledgeIndex", "readKnowledgeVectors", "embed"] as const)("reports errors from %s to the session boundary", async (method) => {
   (method === "embed" ? embedder.embed : store[method]).mockRejectedValueOnce(new Error("fake failure"));
-  expect(await search.search("ada", "prompt")).toEqual([]);
+  await expect(search.search("ada", "prompt")).rejects.toThrow("fake failure");
 });
 
 it("times out a hanging embed, aborts it and allows the next search", async () => {

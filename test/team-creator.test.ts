@@ -200,7 +200,7 @@ it("saves each member role, opens the team and shows one list item with a type b
   await user.click(screen.getByRole("button", { name: S.teams.save }));
   await waitFor(() => expect(location.hash).toBe(teamPath("builders")));
   expect(bridge.teams.create).toHaveBeenCalledExactlyOnceWith({
-    name: "Builders", type: "code", description: "Build together\nReview changes",
+    name: "Builders", type: "code", description: "Build together\nReview changes", leadAgentId: "ada",
     members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }, { agentSlug: "grace", roleLabel: "Code Reviewer" }],
   });
   await user.click(navLink(S.nav.teams));

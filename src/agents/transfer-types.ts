@@ -1,3 +1,4 @@
+import type { AgentTestCase } from "../agent-tests/agent-tests.js";
 import type { AgentDraft } from "./agent.js";
 import type { ScheduleInput } from "../schedules/schedule.js";
 import type { WorkflowInput } from "../workflows/workflow.js";
@@ -10,7 +11,7 @@ export const MAX_TRANSFER_NAME = 100;
 export type TransferSchedule = Omit<ScheduleInput, "agentId" | "projectId" | "output"> & {
   output?: { file?: string; notify?: boolean };
 };
-export interface TransferAgent { ref: string; agent: AgentDraft; contextFiles: string[]; schedules: TransferSchedule[] }
+export interface TransferAgent { ref: string; agent: AgentDraft; contextFiles: string[]; schedules: TransferSchedule[]; tests?: AgentTestCase[] }
 export interface AgentTransfer {
   format: "loom-agents"; version: 1; exportedAt: string;
   agents: TransferAgent[]; workflows: WorkflowInput[];

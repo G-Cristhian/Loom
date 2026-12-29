@@ -1,3 +1,8 @@
+import { prepareAgentSave } from "./browser-agent-guard.js";
+import { DEFAULT_KNOWLEDGE_SEARCH } from "./agents/agent.js";
+const MAX_TEST_FILE_SIZE = 25 * 1024 * 1024;
+import { MAX_TEST_RUNS, validTestCases, type AgentTestCase, type TestRun } from "./agent-tests/agent-tests.js";
+import { guardrailRulesError, validGuardrailRules } from "./guardrails/guardrails.js";
 import { parseKnowledgeIndex, type KnowledgeIndex } from "./agents/knowledge-index.js";
 import { KNOWLEDGE_DIMENSIONS, knowledgeVectorMetadata, parseKnowledgeVectorMetadata, type KnowledgeVectors } from "./agents/knowledge-vectors.js";
 import { S } from "./strings.js";
@@ -41,9 +46,9 @@ function createdAt(identity: unknown): string {
 function needsReview(metadata: unknown): boolean {
   return metadata === null || typeof metadata !== "object" || Array.isArray(metadata) || record(metadata).imported === true;
 }
-type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "imported">;
+type AgentMetadata = Pick<SavedAgent, "contextFiles" | "knowledgeBase" | "knowledgeSearch" | "imported" | "guardrails" | "helpers">;
 function agentMetadata(agent: AgentMetadata): string {
-  return json({ contextFiles: agent.contextFiles, ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
+  return json({ contextFiles: agent.contextFiles, ...(agent.knowledgeSearch && agent.knowledgeSearch !== DEFAULT_KNOWLEDGE_SEARCH ? { knowledgeSearch: agent.knowledgeSearch } : {}), ...(agent.helpers === undefined ? {} : { helpers: agent.helpers }), ...(agent.guardrails === undefined ? {} : { guardrails: agent.guardrails }), ...(agent.knowledgeBase ? { knowledgeBase: agent.knowledgeBase } : {}),
     ...(agent.imported ? { imported: true } : {}) });
 }
 
@@ -222,13 +227,24 @@ export class AgentFileStore extends SafeDirectory {
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
       createdAt: createdAt(identity), hasApiKey: keyReference(backend),
-      imported: needsReview(metadata),
+      knowledgeSearch: record(metadata).knowledgeSearch, imported: needsReview(metadata), guardrails: record(metadata).guardrails, helpers: record(metadata).helpers,
     });
     if (!agent) return null;
     let updatedAt = agent.createdAt;
     try { updatedAt = newestMtime(files, agent.createdAt); }
     catch { /* Display metadata must not hide an otherwise readable agent. */ }
-    return this.metadata({ ...agent, contextFiles, ...(knowledgeBase ? { knowledgeBase } : {}) }, updatedAt);
+    return { ...this.metadata({ ...agent, contextFiles, ...(knowledgeBase ? { knowledgeBase } : {}) }, updatedAt), ...(agent.backend.id === "codex" && typeof record(backend).model === "string" && record(backend).model !== agent.backend.model ? { codexSavedModel: record(backend).model as string } : {}) };
+  }
+
+  claimCodexModelNotice(id: string, model: string): Promise<boolean> {
+    return this.queued(async () => {
+      const agent = await this.readAgent(id);
+      if (!agent || agent.backend.id !== "codex" || (agent.codexSavedModel ?? agent.backend.model) !== model || agent.backend.modelNotice === model) return false;
+      const file = await this.readFile(join(this.folder(id), "backend.json"));
+      const backend = record(parseJson(file?.content));
+      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "backend.json": json({ ...backend, modelNotice: model }) }, { "backend.json": file?.content });
+      return true;
+    });
   }
 
   list(): Promise<SavedAgent[]> {
@@ -262,6 +278,61 @@ export class AgentFileStore extends SafeDirectory {
     try {
       return (await this.readAgent(id)) !== null;
     } catch { return false; }
+  }
+
+  readTests(id: unknown): Promise<AgentTestCase[]> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.readAgent(id))) throw new StorageError("invalid");
+      const path = join(this.folder(id), "tests.json");
+      const info = await this.stat(path);
+      if (!info) return [];
+      if (!info.isFile() || info.size > MAX_TEST_FILE_SIZE) throw new StorageError("storage");
+      return this.readJson(path, (value) => { if (!validTestCases(value)) throw new StorageError("invalid"); return value; });
+    });
+  }
+
+  saveTests(id: unknown, tests: unknown): Promise<void> {
+    if (!validSlugId(id) || !validTestCases(tests)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.readAgent(id))) throw new StorageError("invalid");
+      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "tests.json": json(tests) }, { "tests.json": undefined });
+    });
+  }
+
+  private async testRuns(id: string): Promise<TestRun[]> {
+    const path = join(this.folder(id), "test-runs.json");
+    const info = await this.stat(path);
+    if (!info) return [];
+    if (!info.isFile() || info.size > MAX_TEST_FILE_SIZE) throw new StorageError("storage");
+    return this.readJson(path, (value) => {
+      if (!Array.isArray(value) || value.length > MAX_TEST_RUNS || !value.every((run) =>
+        run && typeof run === "object" && typeof run.id === "string" && typeof run.startedAt === "string" && Array.isArray(run.results) && run.results.every((result: unknown) => {
+          if (!result || typeof result !== "object" || Array.isArray(result)) return false;
+          const item = result as Record<string, unknown>;
+          return typeof item.caseId === "string" && typeof item.name === "string" && ["passed", "failed", "flagged", "skipped"].includes(item.status as string)
+            && typeof item.answer === "string" && typeof item.durationMs === "number" && Array.isArray(item.checks)
+            && item.checks.every((check: unknown) => !!check && typeof check === "object" && typeof (check as Record<string, unknown>).passed === "boolean" && typeof (check as Record<string, unknown>).reason === "string" && validTestCases([{ id: "check", name: "check", prompt: "check", checks: [(check as Record<string, unknown>).check] }]))
+            && (item.sessionId === undefined || typeof item.sessionId === "string");
+        }))) throw new StorageError("invalid");
+      return value as TestRun[];
+    });
+  }
+  readTestRuns(id: unknown): Promise<TestRun[]> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.readAgent(id))) throw new StorageError("invalid");
+      return this.testRuns(id);
+    });
+  }
+  saveTestRun(id: unknown, run: TestRun): Promise<TestRun[]> {
+    if (!validSlugId(id)) throw new StorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.readAgent(id))) throw new StorageError("invalid");
+      const runs = [run, ...await this.testRuns(id)];
+      await this.replaceFiles(this.agentsDirectory, this.folder(id), { "test-runs.json": json(runs.slice(0, MAX_TEST_RUNS)) }, { "test-runs.json": undefined });
+      return runs.slice(MAX_TEST_RUNS);
+    });
   }
 
   private async memorySnapshot(id: string): Promise<AgentMemory> {
@@ -336,9 +407,31 @@ export class AgentFileStore extends SafeDirectory {
     // Context paths are owned by the main-process picker, including on updates.
     const { contextFiles: _ignored, imported: _imported, knowledgeBase: _knowledgeBase, ...editable } = object(rawInput);
     const input: unknown = editable;
-    if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid");
+    if (!validAgentInput(input) || !validApiKey(apiKey)) throw new StorageError("invalid", undefined, "invalid", guardrailRulesError(record(input).guardrails));
     const importedPaths = transfer ? validateContextFiles(transfer.contextFiles) : undefined;
     return this.queued(() => this.saveQueued(input, apiKey, transfer ? { contextFiles: importedPaths!, imported: true } : undefined));
+  }
+
+  saveFromBrowser(rawInput: unknown, apiKey?: unknown): Promise<SavedAgent> {
+    if (apiKey != null && apiKey !== "") throw new StorageError("desktopOnly");
+    return this.queued(async () => {
+      const raw = object(rawInput);
+      const stored = validSlugId(raw.id) ? await this.readAgent(raw.id) : undefined;
+      const safe = prepareAgentSave(rawInput, stored as unknown as Record<string, unknown> | undefined);
+      if (safe === undefined) throw new StorageError("desktopOnly");
+      const { contextFiles: _contextFiles, imported: _imported, knowledgeBase: _knowledgeBase, ...editable } = object(safe);
+      if (!validAgentInput(editable)) throw new StorageError("invalid", undefined, "invalid", guardrailRulesError(record(editable).guardrails));
+      return this.saveQueued(editable);
+    });
+  }
+
+  updateGuardrails(id: unknown, rules: unknown): Promise<SavedAgent> {
+    if (!validSlugId(id) || !validGuardrailRules(rules)) throw new StorageError("invalid", undefined, "invalid", guardrailRulesError(rules));
+    return this.queued(async () => {
+      const current = await this.readAgent(id);
+      if (!current || current.imported) throw new StorageError("invalid");
+      return this.saveQueued({ ...agentDraft(current), id: current.id, createdAt: current.createdAt, hasApiKey: current.hasApiKey, guardrails: structuredClone(rules) });
+    });
   }
 
   // Restore calls this within the same queue, avoiding nested queued() calls.
@@ -365,13 +458,14 @@ export class AgentFileStore extends SafeDirectory {
       id = slug;
       for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
     }
+    if (input.helpers?.agentIds.includes(id)) throw new StorageError("invalid");
     const hadKey = keyReference(parseJson(current["backend.json"]));
     const metadata = parseJson(current["agent.json"]);
     const reviewing = !transfer && !restore && updating && needsReview(metadata);
     const knowledgeBase = restore ? restore.knowledgeBase : previous?.knowledgeBase;
     const agent: Agent & AgentMetadata = {
       ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
-      backend: backendFor(input.backend.id, input.backend.model),
+      backend: { ...backendFor(input.backend.id, input.backend.model), ...(input.backend.id === "codex" && (previous?.backend.modelNotice ?? input.backend.modelNotice) ? { modelNotice: previous?.backend.modelNotice ?? input.backend.modelNotice } : {}) },
       hasApiKey: !!apiKey || hadKey,
       contextFiles: restore?.contextFiles ?? transfer?.contextFiles ?? normalizeContextFiles(record(metadata).contextFiles),
       ...(knowledgeBase ? { knowledgeBase } : {}),

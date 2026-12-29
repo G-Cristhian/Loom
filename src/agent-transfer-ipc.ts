@@ -21,7 +21,8 @@ export function registerAgentTransferHandlers(ipcMain: Pick<IpcMain, "handle">, 
     const agents = id === null ? all : all.filter((agent) => agent.id === id);
     if (id !== null && !agents.length) throw new StorageError("invalid");
     const now = new Date();
-    const { file, skippedWorkflows } = buildExport(agents, await options.schedules.list(), await options.workflows.list(), now.toISOString());
+    const tests = new Map(await Promise.all(agents.map(async (agent) => [agent.id, await options.agents.readTests?.(agent.id) ?? []] as const)));
+    const { file, skippedWorkflows } = buildExport(agents, await options.schedules.list(), await options.workflows.list(), now.toISOString(), tests);
     const counts = { agents: agents.length, schedules: file.agents.reduce((sum, entry) => sum + entry.schedules.length, 0), workflows: file.workflows.length, skippedWorkflows };
     const text = json(file);
     if (Buffer.byteLength(text, "utf8") > MAX_TRANSFER_BYTES) throw new StorageError("invalid");

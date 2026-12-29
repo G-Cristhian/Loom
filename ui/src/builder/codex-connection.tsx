@@ -26,7 +26,7 @@ export function CodexConnection(props: CliConnectionProps = {}) {
     messages: { login: text.loginError, logout: text.logoutError },
   });
 
-  const disabled = busy !== null;
+  const disabled = busy !== null || !!window.loom?.isWebBrowser;
   return <CliConnectionPanel checking={text.checking} busy={busy} status={statusText(status)}
     error={error} cancelDisabled={cancelDisabled}
     onCancel={() => void cancel()} onRecheck={() => void run("checking")}

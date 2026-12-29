@@ -21,14 +21,14 @@ afterEach(async () => {
 });
 async function fixture(backend: "claude" | "gemini" | "codex" = "gemini") {
   const agent = savedAgent({ backend: { id: backend, model: "unknown-model" } });
-  const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "", overLimit: false })), appendMemory: vi.fn(async () => "added" as const) };
+  const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "", overLimit: false })), claimCodexModelNotice: async () => false, appendMemory: vi.fn(async () => "added" as const) };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const child = sessionSpawnFixture();
   const resolve = vi.fn(async () => ({ command: "/fake/cli", env: {} }));
   const kill = vi.fn<typeof process.kill>(() => true);
   const runner = createSessionRunner({ agents, projects: { list: async () => [] }, sessions, workspace: root, spawn: child.start, kill,
     claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve },
-    codexCli: { status: async () => ({ installed: true, signedIn: true }), resolve },
+    codexCli: { status: async () => ({ installed: true, signedIn: true }), models: async () => ({ models: [{ id: "gpt-6-astra", label: "Astra" }], defaultModel: "gpt-6-astra" }), resolve },
     geminiCli: { status: async () => ({ installed: true, ready: true }), resolve }, timeoutMs: 60_000 });
   runners.push(runner);
   const events: SessionEvent[] = [];
@@ -67,7 +67,7 @@ it.each(["claude", "gemini"] as const)("continues an image session with only its
   expect(saved.continuedFrom).toEqual({ sessionId: original.id, title: original.title, context: `${S.sessions.continue.user}\nEarlier prompt` });
   expect(saved.messages).toHaveLength(1);
   expect(saved.messages[0]).not.toHaveProperty("attachments");
-  expect(await fs.readdir(join(root, "sessions", saved.id))).toEqual(["session.json"]);
+  expect((await fs.readdir(join(root, "sessions", saved.id))).filter((name) => name !== "trace.json")).toEqual(["session.json"]);
   expect(await f.sessions.get(original.id)).toEqual(original);
   await f.spawned();
   const input = (f.children[0].stdin as PassThrough).read().toString();

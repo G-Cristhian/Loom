@@ -66,12 +66,12 @@ export function GeminiConnection() {
       : <p role="status" aria-live="polite">{text.loading}</p>}
   </>;
 
-  const disabled = busy || !status.keychainAvailable;
+  const disabled = busy || !status.keychainAvailable || !!window.loom?.isWebBrowser;
   const removeError = failed === "remove" ? text.removeError : undefined;
   return <>
     <p ref={statusLine} tabIndex={-1} role="status" aria-live="polite">{status.connected ? text.connected : text.disconnected}</p>
     {status.connected
-      ? <Button type="button" variant="outline" className="self-start" disabled={busy} onClick={() => {
+      ? <Button type="button" variant="outline" className="self-start" disabled={busy || window.loom?.isWebBrowser} onClick={() => {
         setFailed(undefined); setConfirm(true);
       }}>{text.remove}</Button>
       : <>

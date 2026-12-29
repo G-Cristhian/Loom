@@ -85,7 +85,7 @@ let originalSignals: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "loom-desktop-"));
   vi.spyOn(embedModule, "createWorkerEmbedder").mockReturnValue(fakeEmbedder());
-  vi.spyOn(imageFiles, "sweepImageDirectories").mockResolvedValue();
+  vi.spyOn(imageFiles, "sweepSessionTempDirectories").mockResolvedValue();
   vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
   vi.spyOn(claudeModule, "createClaudeCli").mockReturnValue(claudeFixture().cli);
   vi.spyOn(codexModule, "createCodexCli").mockReturnValue(codexFixture().cli);
@@ -145,26 +145,29 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(S.app.name).toBe(manifest.productName);
   expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
   expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
-  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "scheduler.json", "schedules", "session-workspace", "sessions", "teams", "templates", "workflows"]);
+  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "held", "projects", "scheduler.json", "schedules", "session-workspace", "sessions", "teams", "templates", "workflows"]);
   expect(await fs.readdir(join(root, "Loom", "projects"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "teams"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "schedules"))).toEqual([]);
   expect(await fs.readdir(join(root, "Loom", "templates"))).toEqual([]);
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual([
+    "agentTests:list", "agentTests:save", "agentTests:history", "agentTests:run", "agentTests:status", "agentTests:cancel",
+    "guardrails:validateRegex", "guardrails:saveAgentRules", "guardrails:listHeld", "guardrails:approve", "guardrails:discard",
     "agents:versions", "agents:version", "agents:restore", "agents:list", "agents:save", "agents:delete", "agents:readMemory", "agents:saveMemory", "agents:addContextFiles", "agents:removeContextFile",
     "agents:chooseKnowledgeBase", "agents:removeKnowledgeBase", "agents:knowledgeBaseFiles", "agents:knowledgeBaseStatus", "agents:checkKnowledgeBase", "agents:reindexKnowledgeBase", "agents:export", "agents:pickImport", "agents:previewImport", "agents:import", "projects:list", "projects:create", "projects:update", "projects:setAgents", "projects:delete", "projects:addContextFiles", "projects:removeContextFile", "editor:list", "editor:read", "editor:write", "contextFiles:status",
     "templates:list", "templates:save", "templates:delete",
     "profile:get", "profile:save", "profile:storage", "profile:export",
-    "teams:list", "teams:create", "teams:update", "teams:delete",
+    "teams:list", "teams:create", "teams:update", "teams:delete", "teams:start",
     "workflows:run", "workflows:continue", "workflows:stop", "workflows:listRuns", "workflows:list", "workflows:create", "workflows:update", "workflows:delete",
     "schedules:chooseFolder", "schedules:notificationsSupported", "schedules:keychainAvailable", "schedules:list", "schedules:create", "schedules:update", "schedules:setEnabled", "schedules:delete", "schedules:listRuns", "schedules:runNow", "schedules:skipNext", "schedules:status",
-    "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
-    "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
+    "claude:folderLock", "claude:status", "claude:login", "claude:cancelLogin", "claude:saveToken", "claude:removeToken", "claude:openInstallGuide",
+    "codex:models", "codex:status", "codex:login", "codex:cancelLogin", "codex:logout", "codex:openInstallGuide",
     "gemini:status", "gemini:save", "gemini:remove", "gemini:openKeyPage", "gemini:openInstallGuide",
-    "sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:attachment", "sessions:updateMemory", "sessions:send", "sessions:setTags", "sessions:export",
+    "sessions:clear", "sessions:list", "sessions:search", "sessions:get", "sessions:trace", "sessions:attachment", "sessions:updateMemory", "sessions:stop", "sessions:send", "sessions:setTags", "sessions:export",
     "share:start", "share:stop", "share:status",
     "links:open",
-    "settings:get", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
+    "settings:get", "settings:setGuardrails", "settings:setTheme", "settings:chooseCliPath", "settings:resetCliPath", "settings:info", "settings:openDataFolder", "settings:openReleases",
+    "browserAccess:get", "browserAccess:revealPasscode", "browserAccess:createLink", "browserAccess:set", "browserAccess:newPasscode",
   ]);
   expect(Math.max(...f.ipcMain.handle.mock.invocationCallOrder)).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   const openLink = f.ipcMain.handle.mock.calls.find(([channel]) => channel === "links:open")![1];
@@ -411,8 +414,8 @@ it.each(["before-quit", "SIGINT", "SIGTERM"] as const)("exits immediately on %s 
   expect(scheduler.stop).toHaveBeenCalledOnce();
 });
 
-function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status" | "scheduleChanged" | "idle"> {
-  return { idle: vi.fn(async () => {}), scheduleChanged: vi.fn(async () => {}), runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
+function schedulerControls(): Pick<ReturnType<typeof schedulerModule.createScheduler>, "runNow" | "skipNext" | "status" | "scheduleChanged" | "idle" | "deliverHeld"> {
+  return { deliverHeld: vi.fn(async () => undefined), idle: vi.fn(async () => {}), scheduleChanged: vi.fn(async () => {}), runNow: vi.fn(async () => ({ ok: true } as const)), skipNext: vi.fn(async () => ({ ok: false, reason: "noUpcomingSlot" } as const)), status: vi.fn(async () => ({ running: false })) };
 }
 
 it.each([false, true])("notification clicks restore the window and route to history, deleted: %s", async (deleted) => {
@@ -521,11 +524,11 @@ it.each(["quit", "window"])("stops sharing on %s and waits for shutdown before q
   if (kind === "quit") await vi.waitFor(() => expect(f.app.quit).toHaveBeenCalledOnce());
 });
 
-it("starts the image sweep without waiting for cleanup", async () => {
+it("starts the session temp sweep without waiting for cleanup", async () => {
   let finish!: () => void;
-  vi.mocked(imageFiles.sweepImageDirectories).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  vi.mocked(imageFiles.sweepSessionTempDirectories).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
   const f = fixture(); await runDesktop(f.electron);
-  expect(imageFiles.sweepImageDirectories).toHaveBeenCalledOnce();
+  expect(imageFiles.sweepSessionTempDirectories).toHaveBeenCalledOnce();
   expect(f.Window.instances[0].show).toHaveBeenCalledOnce();
   expect(f.dialog.showErrorBox).not.toHaveBeenCalled();
   finish();

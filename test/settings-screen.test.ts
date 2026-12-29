@@ -264,3 +264,14 @@ it("chooses, validates and resets the Gemini CLI path alongside the other paths 
   await form.findByText(text.invalidPath);
   expect(f.geminiFake.execute).not.toHaveBeenCalled();
 });
+
+it("hides desktop settings and the data folder control in a browser", async () => {
+  await installFakeBridge();
+  window.loom.isWebBrowser = true;
+  location.hash = "#/settings";
+  render(createElement(App));
+  await screen.findByRole("region", { name: text.storage });
+  expect(screen.queryByRole("region", { name: S.browserAccess.title })).toBeNull();
+  expect(screen.queryByRole("region", { name: text.providers })).toBeNull();
+  expect(screen.queryByRole("button", { name: text.openFolder })).toBeNull();
+});

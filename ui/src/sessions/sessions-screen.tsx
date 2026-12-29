@@ -1,3 +1,4 @@
+import { requestError } from "../lib/bridge-request";
 import { useEffect, useRef, useState } from "react";
 import type { Profile } from "../../../src/profile/profile";
 import { S } from "../../../src/strings";
@@ -13,7 +14,7 @@ import { EmptyState, Field, Hint, LibraryLink, mediumDateFormat } from "../share
 import { MAX_SESSION_SEARCH_QUERY } from "../../../src/sessions/session-search";
 import { NEW_SESSION_ROUTE, sessionContinuePath, sessionPath, type SessionPreset } from "../lib/hash-router";
 import { StorageError } from "../../../src/storage-result";
-import { getSession, listSessions, onSessionEvent, sendSession } from "../lib/session-store";
+import { getSession, listSessions, onSessionEvent, sendSession, stopSession } from "../lib/session-store";
 import { SessionReplies } from "./session-replies";
 import { SessionChat } from "./session-chat";
 import { SessionLauncher } from "./session-launcher";
@@ -25,9 +26,10 @@ import { sessionComparePath } from "../lib/hash-router";
 import { SessionTagBadges, SessionTagFilter, useSessionTagFilter } from "./session-tag-filter";
 
 function withReplies(session: Session, messages: SessionMessage[] = []): Session {
-  const ids = new Set(session.messages.map((item) => item.id));
-  const added = messages.filter((message) => !ids.has(message.id));
-  return added.length ? { ...session, messages: [...session.messages, ...added], updatedAt: added.at(-1)!.createdAt } : session;
+  if (!messages.length) return session;
+  const merged = [...session.messages];
+  for (const message of messages) { const index = merged.findIndex((item) => item.id === message.id); if (index < 0) merged.push(message); else if (merged[index].role === "tool" && merged[index].tool.status === "running" && message.role === "tool" && message.tool.status !== "running") merged[index] = message; }
+  return { ...session, messages: merged, updatedAt: messages.at(-1)!.createdAt };
 }
 function sortItems(items: SessionSummary[]) {
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
@@ -81,6 +83,7 @@ export function SessionsScreen({ profile, id, preset, continuing = false, agents
   const isNew = id === "new" && !continuing;
   const isLauncher = isNew || continuing;
   function patchRow(saved: Session) {
+    if (saved.hidden) return;
     setItems((current) => sortItems([...current.filter((item) => item.id !== saved.id), sessionSummary(saved)]));
   }
   useEffect(() => {
@@ -152,8 +155,8 @@ export function SessionsScreen({ profile, id, preset, continuing = false, agents
       }
       return true;
     } catch (error) {
-      if (route.current === previousRoute) setSendError(error instanceof StorageError && error.code === "imagesUnsupported" ? S.sessions.images.unsupported
-        : error instanceof StorageError && error.code === "continuationUnavailable" ? S.sessions.continue.loadError : S.sessions.errors.failed);
+      if (route.current === previousRoute) setSendError(requestError(error, error instanceof StorageError && error.code === "imagesUnsupported" ? S.sessions.images.unsupported
+        : error instanceof StorageError && error.code === "continuationUnavailable" ? S.sessions.continue.loadError : S.sessions.errors.failed));
       return false;
     }
     finally { pending.current = false; setSending(false); }
@@ -181,6 +184,7 @@ export function SessionsScreen({ profile, id, preset, continuing = false, agents
     agentsReady={!loadingResources && !resourcesError} turn={turns[id]} sending={sending} error={!!sendError} sendError={sendError}
     onCompare={(button) => { compareTrigger.current = button; setCompareOpen(true); }}
     onContinue={() => navigate(sessionContinuePath(id))}
+    onStop={() => { void stopSession(id).catch(() => setSendError(S.sessions.errors.failed)); }}
     onReload={(saved) => { if (route.current === saved.id) setSession(saved); patchRow(saved); }}
     onSend={(text, images) => send({ agentId: session.agentId, ...(session.projectId ? { projectId: session.projectId } : {}), text,
       ...(images?.length ? { images } : {}) })} />;

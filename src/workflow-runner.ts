@@ -1,3 +1,6 @@
+import { heldAgentName } from "./guardrails/held-store.js";
+import type { GuardrailSummary } from "./guardrails/guardrails.js";
+import type { HeldStore } from "./guardrails/held-store.js";
 import { randomUUID } from "node:crypto";
 import vm from "node:vm";
 import type { AgentFileStore } from "./agent-files.js";
@@ -14,7 +17,7 @@ import { runReasons } from "./agents/import-review.js";
 const errors = S.workflows.runErrors;
 const conditionTest = new vm.Script('new RegExp(pattern, ignoreCase ? "i" : "").test(previous)');
 const conditionContext = vm.createContext({ pattern: "", ignoreCase: false, previous: "" });
-type Outcome = { response: string } | { error: string };
+type Outcome = { response: string; guardrail?: GuardrailSummary } | { error: string };
 
 function abortedPromise(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -28,6 +31,7 @@ export function createWorkflowRunner(options: {
   runner: Pick<ReturnType<typeof createSessionRunner>, "send">;
   agents: Pick<AgentFileStore, "get">;
   projects: Pick<ProjectFileStore, "get">;
+  held?: Pick<HeldStore, "add">;
   now?: () => number;
   onRunChanged?: (change: WorkflowRunChanged) => void;
   onSessionEvent?: (event: SessionEvent) => void;
@@ -36,6 +40,7 @@ export function createWorkflowRunner(options: {
   const active = new Map<string, number>();
   const slotsInUse = () => [...active.values()].reduce((total, slots) => total + slots, 0);
   const pending = new Set<Promise<unknown>>();
+  const running = new Map<string, { run: WorkflowRun; requested: boolean; persisted?: boolean; interrupt?: () => void; work?: Promise<void> }>();
   const controlling = new Set<string>();
   let stopped = false;
   const interruptions = new Set<() => void>();
@@ -64,7 +69,7 @@ export function createWorkflowRunner(options: {
     const setup = options.runner.send(null, { agentId: step.agentId, projectId: step.projectId, text: step.prompt }, (event) => {
       try { options.onSessionEvent?.(event); } catch { /* A renderer failure must not lose the result. */ }
       if (outcome) return;
-      if (event.type === "done") outcome = { response: event.message.text };
+      if (event.type === "done") outcome = { response: event.message.text, ...(event.message.role === "agent" && event.message.guardrail ? { guardrail: event.message.guardrail } : {}) };
       else if (event.type === "error") outcome = { error: runReasons[event.code === "busy" ? "failed" : event.code] };
       if (outcome && !sending) resolve(outcome);
     }, { timeoutMs: RUN_TIMEOUT_MS, signal,
@@ -95,6 +100,19 @@ export function createWorkflowRunner(options: {
     const controllers = new Set<AbortController>();
     const interrupt = () => { close(); controllers.forEach((controller) => controller.abort()); };
     interruptions.add(interrupt);
+    const control = running.get(workflow.id)!;
+    control.interrupt = interrupt;
+    if (control.requested) interrupt();
+    async function finishStopped() {
+      for (const step of run.steps) if (step.status === "running" || step.status === "pending") {
+        step.status = "cancelled";
+        if (step.sessionId) step.error = S.sessions.stopped;
+        delete step.response;
+      }
+      run.status = "stopped"; run.finishedAt = new Date(now()).toISOString();
+      if (!await write(workflow, run)) throw new Error();
+      control.persisted = true;
+    }
     let current = run.steps.find((step) => step.status === "pending")!;
     function finishIfComplete() {
       if (!run.steps.some((step) => step.status === "pending")) {
@@ -125,6 +143,7 @@ export function createWorkflowRunner(options: {
         }
         if (step.status !== "pending") continue;
         current = step;
+        if (control.requested) { await finishStopped(); return; }
         if (stopped) { await fail(errors.closedDuringRun); return; }
         if (step.condition) {
           const { mode, pattern, ignoreCase, onMatch, onNoMatch } = step.condition;
@@ -173,7 +192,7 @@ export function createWorkflowRunner(options: {
         if (!await write(workflow, run)) throw new Error();
         const memberControllers = members.map(() => new AbortController());
         memberControllers.forEach((controller) => controllers.add(controller));
-        if (stopped) controllers.forEach((controller) => controller.abort());
+        if (stopped || control.requested) controllers.forEach((controller) => controller.abort());
         let failure: { step: WorkflowRunStep; error: string } | undefined;
         const responses: (string | undefined)[] = [];
         const outcomes = await Promise.all(members.map(async (member, offset): Promise<Outcome> => {
@@ -196,12 +215,38 @@ export function createWorkflowRunner(options: {
           return outcome;
         }));
         active.set(workflow.id, 1);
+        outcomes.forEach((outcome, offset) => { if ("response" in outcome && outcome.guardrail) members[offset].guardrail = outcome.guardrail; });
+        const holds = outcomes.map((outcome, offset) => ({ outcome, member: members[offset] }))
+          .filter((entry): entry is { outcome: Extract<Outcome, { response: string }>; member: WorkflowRunStep } => "response" in entry.outcome && entry.outcome.guardrail?.held === true);
+        if (holds.length && !stopped && !control.requested) {
+          for (const { outcome, member } of holds) {
+            if (!options.held) throw new Error();
+            await options.held.add({ agentId: member.agentId, agentName: await heldAgentName(options.agents, member.agentId),
+              source: workflow.name, createdAt: new Date(now()).toISOString(), response: outcome.response,
+              rules: outcome.guardrail!.rules, ...(member.sessionId ? { sessionId: member.sessionId } : {}) });
+            member.status = "held";
+          }
+          members.forEach((member, offset) => {
+            if (member.status !== "held" && responses[offset] !== undefined) {
+              member.response = responses[offset]!.slice(0, MAX_REPLY_TEXT); member.status = "done";
+            }
+          });
+          if (failure) { failure.step.status = "failed"; failure.step.error = failure.error; }
+          for (const member of run.steps) if (member.status === "pending" || member.status === "running") {
+            member.status = "cancelled";
+            if (member.sessionId) member.error = errors.parallelCancelled(run.steps.indexOf(step) + 1);
+          }
+          run.status = "held"; run.finishedAt = new Date(now()).toISOString();
+          await write(workflow, run);
+          return;
+        }
         members.forEach((member, offset) => {
           const response = responses[offset];
           if (response !== undefined) {
             member.response = response.slice(0, MAX_REPLY_TEXT); member.status = "done";
           }
         });
+        if (control.requested) { await finishStopped(); return; }
         if (stopped) { current = members.find((member) => member.status === "running") ?? step; await fail(errors.closedDuringRun); return; }
         if (failure) { current = failure.step; await fail(failure.error); return; }
         previous = parallelOutput(outcomes.map((outcome) => (outcome as { response: string }).response), index);
@@ -211,14 +256,17 @@ export function createWorkflowRunner(options: {
         if (run.status === "paused") return;
       }
     } catch {
-      try { await fail(errors.storage); } catch { /* Startup recovery retries a run that could not be saved. */ }
+      try { if (control.requested) await finishStopped(); else await fail(errors.storage); } catch { /* Startup recovery retries a run that could not be saved. */ }
     } finally { interruptions.delete(interrupt); controllers.forEach((controller) => controller.abort()); }
   }
   function start(workflow: SavedWorkflow, run: WorkflowRun): Promise<boolean> {
     active.set(workflow.id, 1);
+    const control = { run, requested: false } as { run: WorkflowRun; requested: boolean; persisted?: boolean; interrupt?: () => void; work?: Promise<void> };
+    running.set(workflow.id, control);
     const started = write(workflow, run);
     const work = started.then(async (written) => { if (written) await execute(workflow, run); })
-      .catch(() => {}).finally(() => { active.delete(workflow.id); pending.delete(work); });
+      .catch(() => {}).finally(() => { active.delete(workflow.id); running.delete(workflow.id); pending.delete(work); });
+    control.work = work;
     pending.add(work);
     return started;
   }
@@ -241,6 +289,12 @@ export function createWorkflowRunner(options: {
     }));
   }
   async function stopRun(id: string, runId: string): Promise<WorkflowControlResult> {
+    const current = running.get(id);
+    if (current && current.run.id === runId) {
+      current.requested = true; current.interrupt?.();
+      await current.work;
+      return current.run.status === "stopped" && current.persisted ? { ok: true } : { ok: false, reason: "notRunning" };
+    }
     return control(id, "notPaused", () => withLatest(id, async (workflow, latest): Promise<WorkflowControlResult> => {
       if (latest?.id !== runId || latest.status !== "paused") return { ok: false, reason: "notPaused" };
       const run = structuredClone(latest);

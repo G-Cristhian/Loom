@@ -113,7 +113,7 @@ function Export() {
   }
   return <ProfileCard title={text.export}>
     <Hint>{text.exportHint}</Hint>
-    <Button className="self-start" disabled={state === "busy"} onClick={() => void run()}>{state === "busy" ? text.exporting : text.exportButton}</Button>
+    <Button className="self-start" disabled={state === "busy" || window.loom?.isWebBrowser} onClick={() => void run()}>{state === "busy" ? text.exporting : text.exportButton}</Button>
     <Hint aria-live="polite">{state === "done" ? text.exportDone : ""}</Hint>
     {state === "error" && <Hint error>{text.exportError}</Hint>}
     <ExportAgents />
@@ -128,10 +128,10 @@ function Version() {
     {version && <p>{text.versionLabel}{" "}<span className="select-text">{version}</span></p>}
     {loading && <Hint>{text.versionLoading}</Hint>}
     {error && <RetryHint onRetry={load}>{text.versionError}</RetryHint>}
-    <Button variant="outline" className="self-start" onClick={() => {
+    {!window.loom?.isWebBrowser && <Button variant="outline" className="self-start" onClick={() => {
       setReleasesError(false);
       void request(() => window.loom.settings.openReleases()).catch(() => setReleasesError(true));
-    }}>{text.releasesLink}</Button>
+    }}>{text.releasesLink}</Button>}
     {releasesError && <Hint error>{text.releasesError}</Hint>}
   </Disclosure>;
 }

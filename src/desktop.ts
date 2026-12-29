@@ -1,3 +1,5 @@
+import { createAgentTestRunner } from "./agent-tests/runner.js";
+import { registerAgentTestsHandlers } from "./agent-tests/ipc.js";
 import { KnowledgeJobs } from "./knowledge-jobs.js";
 import { createWorkerEmbedder } from "./knowledge-embed.js";
 import { KnowledgeSearch } from "./knowledge-search.js";
@@ -5,6 +7,8 @@ import { createWorkflowRunner } from "./workflow-runner.js";
 import { WorkflowFileStore } from "./workflow-files.js";
 import { registerWorkflowHandlers } from "./workflow-ipc.js";
 import { createScheduleOutput } from "./schedule-output.js";
+import { HeldStore } from "./guardrails/held-store.js";
+import { registerGuardrailHandlers } from "./guardrails/guardrails-ipc.js";
 import { createScheduler } from "./scheduler.js";
 import { SchedulerStateStore } from "./scheduler-state.js";
 import { TemplateFileStore } from "./template-files.js";
@@ -14,7 +18,7 @@ import { registerTemplateHandlers } from "./template-ipc.js";
 import { SettingsFileStore } from "./settings-files.js";
 import { registerSettingsHandlers } from "./settings-ipc.js";
 import { SessionFileStore } from "./session-files.js";
-import { sweepImageDirectories } from "./session-image-files.js";
+import { sweepSessionTempDirectories } from "./session-image-files.js";
 import { createSessionRunner } from "./session-runner.js";
 import { registerSessionHandlers } from "./session-ipc.js";
 import { createSessionShareServer } from "./session-share-server.js";
@@ -35,7 +39,7 @@ import { registerContextFilesHandlers } from "./context-files-ipc.js";
 import { ScheduleFileStore } from "./schedule-files.js";
 import { registerScheduleHandlers } from "./schedule-ipc.js";
 import { TeamFileStore } from "./team-files.js";
-import { registerTeamHandlers } from "./team-ipc.js";
+import { registerTeamHandlers, registerTeamRunHandler } from "./team-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
 import { createClaudeCli } from "./claude-cli.js";
 import { registerClaudeHandlers } from "./claude-ipc.js";
@@ -45,6 +49,9 @@ import { createGeminiKey } from "./gemini-key.js";
 import { createGeminiCli } from "./gemini-cli.js";
 import { registerGeminiHandlers } from "./gemini-ipc.js";
 import { S } from "./strings.js";
+import { createWebAccessServer } from "./web-access-server.js";
+import { registerBrowserAccessHandlers } from "./browser-access-ipc.js";
+import { storageRegistry } from "./storage-ipc.js";
 import { allowAudioPermission } from "./media-permission.js";
 
 type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell" | "Notification">;
@@ -55,7 +62,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     app.quit();
     return;
   }
-  void sweepImageDirectories();
+  void sweepSessionTempDirectories();
   let window: Electron.BrowserWindow | undefined;
   const notifications = new Set<Electron.Notification>();
   let closing = false;
@@ -74,11 +81,11 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
   try {
     await app.whenReady();
     const root = app.getPath("userData");
-    const settings = new SettingsFileStore(root);
+    const keychain = createSystemKeychain();
+    const settings = new SettingsFileStore(root, keychain);
     await settings.initialize();
     const profile = new ProfileFileStore(root);
     await profile.initialize();
-    const keychain = createSystemKeychain();
     const store = new AgentFileStore(root, keychain);
     const claude = createClaudeCli({ keychain, override: () => settings.loadFailed ? null : settings.current.claudePath });
     const codex = createCodexCli({ override: () => settings.loadFailed ? null : settings.current.codexPath });
@@ -93,17 +100,22 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     const schedules = new ScheduleFileStore(root, { projects, keychain });
     const sessions = new SessionFileStore(root);
     const state = new SchedulerStateStore(root);
+    const web = createWebAccessServer({ registry: storageRegistry(ipcMain), uiDirectory: fileURLToPath(new URL("./ui/", import.meta.url)) });
+    let browserAccess: ReturnType<typeof registerBrowserAccessHandlers> | undefined;
     const send = (channel: string, payload: unknown) => {
       if (window && !window.webContents.isDestroyed()) window.webContents.send(channel, payload);
+      web.broadcast(channel, payload);
     };
+    const held = new HeldStore(root, sessions, () => send("guardrails:heldChanged", undefined));
     const embedder = createWorkerEmbedder(join(root, "models"));
     const knowledge = new KnowledgeJobs(store, embedder, (event) => send("agents:knowledgeBaseChanged", event));
     const search = new KnowledgeSearch(store, embedder, { check: (id) => knowledge.check(id) });
     const sessionRunner = createSessionRunner({ claudeCli: claude, codexCli: codex, geminiCli: gemini, agents: store, projects, sessions,
-      workspace: await sessions.ensureWorkspace(),
+      workspace: await sessions.ensureWorkspace(), settings,
       knowledge: search });
+    const testRunner = createAgentTestRunner({ agents: store, sessions, runner: sessionRunner, onProgress: (agentId, run, running, total) => send("agentTests:progress", { agentId, run, running, total }) });
     const share = createSessionShareServer({ onChanged: (status) => send("share:changed", status) });
-    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state,
+    const scheduler = createScheduler({ schedules, runner: sessionRunner, agents: store, projects, state, held,
       appendOutput: createScheduleOutput(root, projects),
       notify: ({ scheduleId, title, body }) => {
         if (!Notification.isSupported()) return;
@@ -126,7 +138,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       onRunsChanged: (id) => send("schedules:runsChanged", id),
       onStatusChanged: (id) => send("schedules:statusChanged", id),
     });
-    const workflowRunner = createWorkflowRunner({ workflows, runner: sessionRunner, agents: store, projects,
+    const workflowRunner = createWorkflowRunner({ workflows, runner: sessionRunner, agents: store, projects, held,
       onRunChanged: (change) => send("workflows:run-changed", change),
       onSessionEvent: (event) => send("sessions:event", event),
     });
@@ -136,7 +148,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       event.preventDefault();
       if (closing) { app.exit(0); return; }
       closing = true;
-      const servicesStopped = [scheduler.stop(), workflowRunner.stop(), share.stop(), knowledge.close(), embedder.close()];
+      const servicesStopped = [scheduler.stop(), workflowRunner.stop(), share.stop(), browserAccess?.stop() ?? web.stop(), knowledge.close(), embedder.close()];
       sessionRunner.stopAll();
       let idleTimer: ReturnType<typeof setInterval> | undefined;
       const sessionsStopped = new Promise<void>((resolve) => {
@@ -151,7 +163,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       const quit = () => { clearInterval(idleTimer); clearTimeout(timer); readyToQuit = true; app.quit(); };
       void Promise.race([stopped, timeout]).then(quit, quit);
     });
-    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), workflows.initialize(), schedules.initialize(), sessions.initialize(), state.initialize()]);
+    await Promise.all([store.initialize(), projects.initialize(), templates.initialize(), teams.initialize(), workflows.initialize(), schedules.initialize(), sessions.initialize(), state.initialize(), held.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -169,6 +181,8 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       },
     });
     const page = new URL("./ui/index.html", import.meta.url);
+    registerAgentTestsHandlers(ipcMain, window.webContents, store, testRunner);
+    registerGuardrailHandlers(ipcMain, window.webContents, store, held, scheduler.deliverHeld);
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog }, knowledge);
     registerAgentTransferHandlers(ipcMain, window.webContents, { agents: store, schedules, workflows, root, window, dialog });
     registerProjectHandlers(ipcMain, window.webContents, projects, { window, dialog });
@@ -177,12 +191,13 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerTemplateHandlers(ipcMain, window.webContents, templates);
     registerProfileHandlers(ipcMain, window.webContents, { profile, root, window, dialog });
     registerTeamHandlers(ipcMain, window.webContents, teams);
+    registerTeamRunHandler(ipcMain, window.webContents, teams, store, sessionRunner, send);
     registerWorkflowHandlers(ipcMain, window.webContents, workflows, workflowRunner);
     registerScheduleHandlers(ipcMain, window.webContents, schedules, scheduler, () => Notification.isSupported(), { window, dialog });
     registerClaudeHandlers(ipcMain, window.webContents, claude, shell);
     registerCodexHandlers(ipcMain, window.webContents, codex, shell);
     registerGeminiHandlers(ipcMain, window.webContents, geminiKey, shell);
-    registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner);
+    registerSessionHandlers(ipcMain, window.webContents, sessions, sessionRunner, send);
     registerSessionExportHandler(ipcMain, window.webContents, { sessions, window, dialog, BrowserWindow });
     registerSessionShareHandlers(ipcMain, window.webContents, { sessions, share,
       isClosing: () => closing || !window || window.isDestroyed() });
@@ -190,6 +205,8 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     registerLinksHandlers(ipcMain, window.webContents, shell);
     registerSettingsHandlers(ipcMain, window.webContents, { settings, window, dialog, root,
       version: app.getVersion(), platform: process.platform, claude, codex, gemini, shell });
+    browserAccess = registerBrowserAccessHandlers(ipcMain, window.webContents, settings, web);
+    await browserAccess.start();
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

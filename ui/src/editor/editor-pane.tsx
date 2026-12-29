@@ -10,7 +10,7 @@ import { readEditorFile } from "../lib/editor-store";
 import { documentKey, EditorDocument, pendingDocument } from "./editor-document";
 import { EmptyState, Hint, LoadingSkeleton, RetryHint } from "../shared";
 import { FileTree } from "./file-tree";
-import { useEditorTheme } from "./use-editor-theme";
+import { defineEditorThemes, useEditorTheme } from "./use-editor-theme";
 import { editorUri, languageForFile } from "./monaco";
 
 const editorOptions = { minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, automaticLayout: true };
@@ -95,7 +95,7 @@ export default function EditorPane({ project, root, onUnavailable }: {
       {file?.notice && <EmptyState className="empty-state-fill"><Hint>{file.notice === "binary" ? S.editor.binaryFile : S.editor.tooLarge}</Hint></EmptyState>}
       {doc && <div className="monaco-editor-fill"><Editor key={doc.path}
         path={editorUri(project.localPath!, doc.path)}
-        value={snapshot.content} language={language} theme={theme} loading={<LoadingSkeleton />}
+        value={snapshot.content} language={language} theme={theme} beforeMount={defineEditorThemes} loading={<LoadingSkeleton />}
         onChange={(value) => doc.edit(value ?? "")} options={options} /></div>}
     </Panel>
   </Group>;

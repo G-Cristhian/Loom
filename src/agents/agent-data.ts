@@ -12,8 +12,8 @@ export const BACKENDS = {
     { id: "claude-opus-5-5", label: S.backend.models.opus55 },
   ] },
   codex: { label: S.backend.names.codex, authMethod: "cli", models: [
-    { id: "gpt-6.2-sol", label: S.backend.models.sol62 },
-    { id: "gpt-6.3-astra", label: S.backend.models.astra63 },
+    { id: "auto", label: S.backend.codex.automatic },
+    { id: "gpt-6-astra", label: S.backend.models.astra6 },
   ] },
   gemini: { label: S.backend.names.gemini, authMethod: "cli", models: [
     { id: "gemini-3.8-flash", label: S.backend.models.gemini38Flash },
@@ -34,11 +34,20 @@ export function supportsImages(backend: BackendId, _model: string): boolean {
 export const RETIRED_MODELS: Readonly<Record<string, (typeof BACKENDS)[BackendId]["models"][number]["id"]>> = {
   "claude-sonnet-4": "claude-sonnet-5-5",
   "claude-opus-4": "claude-opus-5-5",
-  "gpt-5-codex": "gpt-6.2-sol",
-  "gpt-5.1-codex": "gpt-6.2-sol",
+  "gpt-6.2-sol": "gpt-6-astra",
+  "gpt-6.3-astra": "gpt-6-astra",
+  "gpt-5-codex": "gpt-6-astra",
+  "gpt-5.1-codex": "gpt-6-astra",
   "gemini-2.5-pro": "gemini-3.8-flash",
   "gemini-2.5-flash": "gemini-3.5-flash-lite",
 };
+
+export function migrateModel(backend: BackendId, model: unknown): unknown {
+  if (typeof model !== "string") return model;
+  if (backend === "codex" && /^gpt-5.*-codex(?:-.+)?$/.test(model)) return "gpt-6-astra";
+  const migrated = Object.hasOwn(RETIRED_MODELS, model) ? RETIRED_MODELS[model] : model;
+  return backend === "codex" && !BACKENDS.codex.models.some((item) => item.id === migrated) ? model : migrated;
+}
 
 export function backendFor(id: BackendId, model: string): { id: BackendId; model: string; authMethod?: "cli" } {
   const backend: BackendDefinition = BACKENDS[id];

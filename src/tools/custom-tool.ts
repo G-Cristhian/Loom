@@ -12,7 +12,7 @@ export const MAX_TOOL_OUTPUT = 64 * 1024;
 export const TOOL_TIMEOUT_MS = 10_000;
 export const MAX_TOOL_CALLS = 5;
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-export type ToolStatus = "ok" | "failed" | "timeout" | "refused";
+export type ToolStatus = "ok" | "failed" | "timeout" | "refused" | "running" | "stopped";
 export interface ToolResult { status: ToolStatus; detail?: string; output: string; durationMs: number }
 export type ToolErrors = Partial<Record<"id" | "name" | "description" | "type" | "url" | "method" | "headers" | "path" | "args" | "shape", true>>;
 

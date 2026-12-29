@@ -60,6 +60,7 @@ export function ImportAgents({ children, onImported }: { children: ReactNode; on
     finally { pending.current = false; if (alive.current) setBusy(false); }
   };
   useEffect(() => {
+    if (window.loom?.isWebBrowser) return;
     let depth = 0;
     const files = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
     const enter = (event: DragEvent) => { if (files(event)) { event.preventDefault(); depth++; if (!opened.current) setDragging(true); } };
@@ -97,7 +98,7 @@ export function ImportAgents({ children, onImported }: { children: ReactNode; on
   const skipped = preview?.ok ? skippedWorkflowNames(preview.plan, choices) : [];
   return <div className={`form min-h-full rounded-lg ${dragging ? "outline-2 outline-dashed outline-primary outline-offset-4" : ""}`}>
     {children}
-    <Button ref={trigger} className="self-start" variant="outline" disabled={busy} onClick={() => void pick()}>{text.importButton}</Button>
+    <Button ref={trigger} className="self-start" variant="outline" disabled={busy || window.loom?.isWebBrowser} onClick={() => void pick()}>{text.importButton}</Button>
     {dragging && <p className="hint" role="status">{text.dropHint}</p>}
     {busy && !open && !result && <p className="hint" role="status">{text.previewLoading}</p>}
     {readError && !open && <Errors errors={[readError]} />}

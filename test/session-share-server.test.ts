@@ -167,3 +167,17 @@ it("does not let an old server error stop a queued replacement", async () => {
   expect(f.share.status()).toEqual(status);
   expect((await getShare(status.url)).code).toBe(200);
 });
+
+it("hides held replies in Markdown, HTML exports, and the served share", async () => {
+  const { sessionMarkdown } = await import("../src/sessions/session-export.js");
+  const { sessionHtml } = await import("../ui/src/sessions/session-export-html");
+  const session = exportSession();
+  session.messages.push({ id: "held", role: "agent", text: "TOP SECRET REPLY", createdAt: session.createdAt,
+    guardrail: { held: true, rules: ["Private", "Contact"] } });
+  const share = fixture().share;
+  const { url } = await share.start({ ...shareInput, content: sharedSessionHtml(session) });
+  for (const output of [sessionMarkdown(session, new Date()), sessionHtml(session, new Date()), (await getShare(url)).body]) {
+    expect(output).toContain(S.guardrails.held("Private, Contact"));
+    expect(output).not.toContain("TOP SECRET REPLY");
+  }
+});

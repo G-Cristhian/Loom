@@ -201,13 +201,13 @@ it("advances after a tick failure and fires at the next aligned minute", async (
   await vi.waitFor(async () => expect((await f.state.get()).lastTick).toBe("2026-12-16T12:01:00.250Z"), { interval: 1 });
   await f.tick(); expect(f.runner.send).toHaveBeenCalledOnce();
 });
-it.each(["notConnected", "notInstalled", "unsupported", "failed", "timeout", "busy"] satisfies SessionErrorCode[])("maps runner %s errors to plain Failed reasons", async (code) => {
+it.each(["notConnected", "notInstalled", "unsupported", "failed", "timeout", "busy", "projectFolderUnavailable"] satisfies SessionErrorCode[])("maps runner %s errors to plain Failed reasons", async (code) => {
   const f = await fixture();
   f.runner.send.mockImplementationOnce(async (_id, _input, emit) => {
     emit({ type: "error", sessionId: "failed-session", code }); return { sessionId: "failed-session" };
   });
   await f.engine.start(); await f.tick();
-  expect(await f.runs()).toMatchObject([{ status: "failed", sessionId: "failed-session", error: code === "busy" ? S.schedules.reasons.failed : S.schedules.reasons[code] }]);
+  expect(await f.runs()).toMatchObject([{ status: "failed", sessionId: "failed-session", error: code === "busy" ? S.schedules.reasons.failed : S.schedules.reasons[code === "projectFolderUnavailable" ? "projectUnavailable" : code] }]);
 });
 it.each(["unsupported", "storage"])("logs send setup %s failures", async (kind) => {
   const f = await fixture();
@@ -249,6 +249,7 @@ it.each([false, true])("uses the real runner with fake spawn and fails at the 15
   await vi.advanceTimersByTimeAsync(MINUTE);
   await vi.waitFor(async () => expect(await f.runs()).toMatchObject([{ status: "failed", error: "Timed out after 15 minutes", sessionId: expect.any(String) }]), { interval: 1 });
   expect((await f.runs())[0].trigger).toBe(manual ? "manual" : undefined);
+  expect(await f.sessions.trace((await f.runs())[0].sessionId!)).toMatchObject({ end: { reason: "limit", limit: S.sessions.trace.timeLimit }, steps: expect.arrayContaining([expect.objectContaining({ kind: "model" })]) });
   runner.stopAll();
 });
 it("continues evaluating other schedules after one read fails without repeating their slots", async () => {
@@ -737,4 +738,61 @@ it("records secret missing for a saved marker without a keychain entry and sends
   await f.engine.start(); await f.tick(); await f.done();
   expect(await f.runs()).toMatchObject([{ status: "ran", webhookError: S.schedules.webhook.missing }]);
   expect(f.fetch).not.toHaveBeenCalled();
+});
+
+it("holds scheduled file, webhook, and notification delivery until one approval", async () => {
+  const { HeldStore } = await import("../src/guardrails/held-store.js");
+  const f = await fixture();
+  const outputRoot = await fs.mkdtemp(join(tmpdir(), "loom-guardrails-output-")); outputFolders.push(outputRoot);
+  const project = await f.projects.create({ name: "App", type: "code", localPath: outputRoot });
+  await f.schedules.update(f.saved.id, scheduleInput({ projectId: project.id, trigger: f.saved.trigger,
+    output: { file: "report.md", notify: true, webhook: { url: "https://example.com/hook" } } }));
+  const held = new HeldStore(root, f.sessions); await held.initialize();
+  const engine = createScheduler({ ...f, held }); engines.push(engine);
+  await engine.start(); await engine.runNow(f.saved.id);
+  await vi.waitFor(() => expect(f.callbacks.size).toBe(1), { interval: 1 });
+  const id = [...f.callbacks.keys()][0];
+  f.callbacks.get(id)!({ type: "done", sessionId: id, message: { id: "reply", role: "agent", text: "private output", createdAt: new Date().toISOString(),
+    guardrail: { rules: ["Private"], held: true } } });
+  await vi.waitFor(() => expect(f.onRunsChanged).toHaveBeenCalledWith(f.saved.id), { interval: 1 });
+  expect(await f.runs()).toMatchObject([{ status: "held", guardrail: { held: true, rules: ["Private"] } }]);
+  expect(f.appendOutput).not.toHaveBeenCalled(); expect(f.fetch).not.toHaveBeenCalled(); expect(f.notify).not.toHaveBeenCalled();
+  const [item] = await held.list();
+  const reopened = new HeldStore(root, f.sessions); await reopened.initialize();
+  expect(await reopened.list()).toHaveLength(1);
+  expect(await reopened.approve(item.id, engine.deliverHeld)).toEqual({ ok: true });
+  expect(f.appendOutput).toHaveBeenCalledOnce(); expect(f.fetch).toHaveBeenCalledOnce(); expect(f.notify).toHaveBeenCalledOnce();
+  expect(await fs.readFile(join(outputRoot, "report.md"), "utf8")).toContain("private output");
+  expect(await reopened.list()).toEqual([]);
+  await expect(reopened.approve(item.id, engine.deliverHeld)).rejects.toMatchObject({ code: "invalid" });
+  expect(f.appendOutput).toHaveBeenCalledOnce(); expect(f.fetch).toHaveBeenCalledOnce(); expect(f.notify).toHaveBeenCalledOnce();
+});
+
+it("approves a held webhook after renaming or pausing, but rejects a changed target", async () => {
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  const schedule = (await f.schedules.get(f.saved.id))!;
+  const item = { id: "held", agentId: "ada", agentName: "Ada", source: schedule.name, createdAt: scheduleDate,
+    response: "Private", rules: ["Private"], schedule, deliveries: { webhook: "pending" as const } };
+  await f.schedules.update(schedule.id, scheduleInput({ name: "Renamed", enabled: false, trigger: schedule.trigger, output: { webhook: { url: webhookUrl } } }));
+  expect(await f.engine.deliverHeld(item, "webhook")).toBeUndefined();
+  expect(f.fetch).toHaveBeenCalledOnce();
+  await f.schedules.update(schedule.id, scheduleInput({ name: "Renamed", enabled: false, trigger: schedule.trigger, output: { webhook: { url: "https://example.com/other" } } }));
+  expect(await f.engine.deliverHeld(item, "webhook")).toBe(S.schedules.webhook.missing);
+  expect(f.fetch).toHaveBeenCalledOnce();
+});
+
+it("retries a held webhook when the schedule lookup fails before sending", async () => {
+  const { HeldStore } = await import("../src/guardrails/held-store.js");
+  const f = await fixture({ output: { webhook: { url: webhookUrl } } });
+  const schedule = (await f.schedules.get(f.saved.id))!;
+  const held = new HeldStore(root); await held.initialize();
+  const item = await held.add({ agentId: schedule.agentId, agentName: "Ada", source: schedule.name,
+    createdAt: scheduleDate, response: "private", rules: ["Private"], schedule });
+  const lookup = vi.spyOn(f.schedules, "get").mockRejectedValueOnce(new Error("unavailable"));
+  expect(await held.approve(item.id, f.engine.deliverHeld)).toEqual({ ok: false, error: S.schedules.webhook.network });
+  expect((await held.list())[0].deliveries.webhook).toBe("pending");
+  expect(f.fetch).not.toHaveBeenCalled();
+  lookup.mockRestore();
+  expect(await held.approve(item.id, f.engine.deliverHeld)).toEqual({ ok: true });
+  expect(f.fetch).toHaveBeenCalledOnce();
 });

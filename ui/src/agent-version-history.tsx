@@ -70,7 +70,7 @@ function VersionDialog({ id, entry, latest, onClose, onRestored, onRestoreStart,
             : <Hint>{detail.comparison === "first" ? text.noPrevious : detail.comparison === "unavailable" ? text.earlierUnavailable : text.unchanged}</Hint>}
       <DialogFooter>
         <DialogClose asChild><Button variant="outline" disabled={busy}>{text.close}</Button></DialogClose>
-        {!latest && detail && <Button disabled={busy} onClick={() => { setRestoreError(false); setConfirm(true); }}>{text.restore}</Button>}
+        {!window.loom?.isWebBrowser && !latest && detail && <Button disabled={busy} onClick={() => { setRestoreError(false); setConfirm(true); }}>{text.restore}</Button>}
       </DialogFooter>
       <ConfirmDialog open={confirm} title={text.restoreTitle} description={text.restoreDescription}
         confirmLabel={busy ? text.restoring : text.restore} cancelLabel={text.cancel} busy={busy}

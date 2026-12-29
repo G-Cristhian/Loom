@@ -1,4 +1,5 @@
 import { S } from "../strings.js";
+import { traceExportLines, type SessionTrace } from "./session-trace.js";
 import type { Session } from "./session.js";
 
 export type SessionExportFormat = "md" | "html" | "pdf";
@@ -26,7 +27,7 @@ function sessionMessageParts(session: Session) {
   return session.messages.map((message) => {
     if (message.role === "tool") return { role: message.role, text: text.tool(message.tool.name.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "), message.tool.status) };
     if (message.role === "notice") return { role: message.role, text: message.text };
-    return { role: message.role, heading: message.role === "user" ? text.you : session.agentName + (message.failed ? text.failed : ""), text: message.text };
+    return { role: message.role, heading: message.role === "user" ? text.you : session.agentName + (message.failed ? text.failed : ""), text: message.role === "agent" && message.guardrail?.held ? S.guardrails.held(message.guardrail.rules.join(", ")) : message.text };
   });
 }
 
@@ -54,7 +55,7 @@ export function sessionShareParts(session: Session) {
   };
 }
 
-export function sessionMarkdown(session: Session, now: Date): string {
+export function sessionMarkdown(session: Session, now: Date, trace?: SessionTrace | null): string {
   const parts = sessionExportParts(session, now);
   return [
     `# ${parts.title}`,
@@ -62,5 +63,6 @@ export function sessionMarkdown(session: Session, now: Date): string {
     "---",
     ...parts.messages.map((message) => message.role === "notice" ? `*${message.text}*`
       : message.role === "tool" ? message.text : `## ${message.heading}\n\n${message.text}`),
+    ...(trace ? [`## ${S.sessions.trace.label}\n\n${traceExportLines(trace).map((line) => "- " + line.replace(/\n/g, " ")).join("\n")}`] : []),
   ].join("\n\n") + "\n";
 }

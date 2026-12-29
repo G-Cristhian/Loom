@@ -22,7 +22,7 @@ afterEach(async () => {
   vi.useRealTimers(); vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true });
   for (const runs of producedRuns.splice(0)) for (const run of runs) expect(normalizeWorkflowRun(run)).toEqual(run);
 });
-function fixture() {
+function fixture(held?: Parameters<typeof createWorkflowRunner>[0]["held"]) {
   const saved: SavedWorkflow = { ...workflowInput({ steps: [
     workflowStep({ prompt: "Start {{output}} and {{output}}" }),
     workflowStep({ id: "two", prompt: "{{output}} then {{output}}" }),
@@ -46,7 +46,7 @@ function fixture() {
   const agents = { get: vi.fn(async () => savedAgent()) };
   const projects = { get: vi.fn(async () => ({ id: "app", name: "App", type: "code" as const, localPath: root, additionalContext: "", contextFiles: [], agents: [], createdAt: workflowDate })) };
   const onRunChanged = vi.fn(); const onSessionEvent = vi.fn();
-  const engine = createWorkflowRunner({ workflows, runner: { send }, agents, projects, now: () => Date.now(), onRunChanged, onSessionEvent }); engines.push(engine);
+  const engine = createWorkflowRunner({ workflows, runner: { send }, agents, projects, held, now: () => Date.now(), onRunChanged, onSessionEvent }); engines.push(engine);
   const latest = () => writes.at(-1)!;
   const waitSend = async (count: number) => { await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(count), { interval: 1 }); };
   const waitEnd = async () => { await vi.waitFor(() => expect(engine.isRunning(saved.id)).toBe(false), { interval: 1 }); };
@@ -98,10 +98,10 @@ it("fails a first prompt made empty by substitution", async () => {
   const f = fixture(); f.saved.steps[0].prompt = "  {{output}}  "; await f.engine.run(f.saved.id); await f.waitEnd();
   expect(f.send).not.toHaveBeenCalled(); expect(f.latest().steps[0]).toMatchObject({ prompt: "    ", status: "failed", error: S.workflows.runErrors.promptEmpty });
 });
-it.each(["failed", "timeout", "busy", "notInstalled", "notConnected", "unsupported"] as const)("maps %s on step two and cancels step three", async (code) => {
+it.each(["failed", "timeout", "busy", "notInstalled", "notConnected", "unsupported", "projectFolderUnavailable"] as const)("maps %s on step two and cancels step three", async (code) => {
   const f = fixture(); await f.engine.run(f.saved.id); await f.waitSend(1); f.done(0); await f.waitSend(2);
   f.callbacks[1]({ type: "error", sessionId: "temporary", code }); await f.waitEnd();
-  expect(f.latest()).toMatchObject({ status: "failed", steps: [{ status: "done" }, { status: "failed", error: S.schedules.reasons[code === "busy" ? "failed" : code] }, { status: "cancelled" }] });
+  expect(f.latest()).toMatchObject({ status: "failed", steps: [{ status: "done" }, { status: "failed", error: S.schedules.reasons[code === "busy" ? "failed" : code === "projectFolderUnavailable" ? "projectUnavailable" : code] }, { status: "cancelled" }] });
 });
 it.each(["agent", "project"] as const)("checks for a deleted %s before each step", async (resource) => {
   const f = fixture(); f.saved.steps[1].projectId = "app";
@@ -301,7 +301,7 @@ it("lets only one double Continue start the next session", async () => {
   await f.waitSend(2); expect(f.send.mock.calls[1][1]).toMatchObject({ text: "  First\nreply   then   First\nreply  " });
   f.done(1); await f.waitSend(3); f.done(2); await f.waitEnd();
 });
-it.each(["continue", "stopRun"] as const)("refuses %s for running, done, missing and older runs", async (method) => {
+it.each(["continue"] as const)("refuses %s for running, done, missing and older runs", async (method) => {
   const f = fixture(); f.saved.steps = [f.saved.steps[0]];
   await f.engine.run(f.saved.id); await f.waitSend(1); const id = f.latest().id;
   expect(await f.engine[method](f.saved.id, id)).toEqual({ ok: false, reason: "notPaused" });
@@ -742,4 +742,27 @@ it("records an aborted setup that throws failed as cancelled without a session i
   ] });
   expect(f.latest().steps[0].sessionId).toBeUndefined();
   expect(f.latest().steps.some((step) => step.status === "running" || step.response !== undefined)).toBe(false);
+});
+
+
+it("stops at a held step without passing its reply to the next step", async () => {
+  const held = { add: vi.fn(async (input: import("../src/guardrails/held-store.js").HeldInput) => ({ ...input, id: "hold-one", deliveries: {} })) };
+  const f = fixture(held); await f.engine.run(f.saved.id); await f.waitSend(1);
+  f.callbacks[0]({ type: "done", sessionId: "session-1", message: { id: "reply", role: "agent", text: "private", createdAt: workflowDate, guardrail: { rules: ["Secret"], held: true } } });
+  await f.waitEnd();
+  expect(f.send).toHaveBeenCalledTimes(1);
+  expect(f.latest()).toMatchObject({ status: "held", steps: [{ status: "held", sessionId: "session-1" }, { status: "cancelled" }, { status: "cancelled" }] });
+  expect(f.latest().steps[0].response).toBeUndefined();
+  expect(held.add).toHaveBeenCalledWith(expect.objectContaining({ source: f.saved.name, response: "private", rules: ["Secret"] }));
+});
+
+it("stops a running workflow, aborts the step and cancels the remaining steps", async () => {
+  const f = fixture(); const started = await f.engine.run(f.saved.id);
+  if (!started.ok) throw Error("workflow did not start");
+  await f.waitSend(1);
+  const signal = f.send.mock.calls[0][3]!.signal!;
+  expect(await f.engine.stopRun(f.saved.id, started.runId)).toEqual({ ok: true });
+  expect(signal.aborted).toBe(true);
+  expect(f.latest()).toMatchObject({ status: "stopped", steps: [{ status: "cancelled", sessionId: "session-1" }, { status: "cancelled" }, { status: "cancelled" }] });
+  expect(f.send).toHaveBeenCalledTimes(1);
 });

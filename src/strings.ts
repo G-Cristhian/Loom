@@ -1,6 +1,8 @@
 import { MAX_KNOWLEDGE_BASE_FILES, MAX_KNOWLEDGE_FILE_BYTES, MAX_KNOWLEDGE_CHUNKS } from "./agents/knowledge-limits.js";
 import { SESSION_SEARCH_LIMIT } from "./sessions/session-search.js";
 
+const CODEX_MODEL_NOTICE_PREFIX = "Codex doesn't accept ";
+
 // Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
 export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
   "claude-sonnet-4": { input: 0.003, output: 0.015 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud; kept so sessions that still report it get a cost.
@@ -33,6 +35,59 @@ const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(u
 
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
+  browserAccess: {
+    title: "Browser access", allow: "Allow browser access", help: "Open Loom in a web browser while this app is running. The browser stops working when you quit Loom.",
+    local: "This computer only", lan: "Other devices on my network", warning: "This connection is not encrypted. Only use it on a network you trust.",
+    createLink: "Create sign-in link", copy: "Copy", expires: "Works once, expires in 10 minutes", remaining: (time: string) => `Time remaining: ${time}`,
+    showPasscode: "Show passcode", hidePasscode: "Hide passcode", newPasscode: "New passcode", confirmTitle: "Create a new passcode?", confirmDescription: "This signs out every browser.", cancel: "Cancel", error: "Browser access could not be updated.", desktopOnly: "This needs the Loom desktop app.",
+    loginTitle: "Open Loom", loginDescription: "Enter the passcode shown in Loom desktop settings.",
+    passcode: "Passcode", signIn: "Sign in", loginFailed: "Could not sign in. Check the passcode and try again.",
+    notRunning: "Loom desktop is not running", openDesktop: "Open the Loom desktop app to reconnect. You may need to enter the passcode again.",
+  },
+  agentTests: {
+    title: "Tests", overview: "Overview", navigation: "Agent sections", description: "Try your agent with saved prompts and check its answers. Tests use the agent's provider and settings.",
+    loading: "Loading tests...",
+    empty: "No tests yet. Add a prompt and checks to see whether your agent answers as expected.", add: "Add test", edit: "Edit", remove: "Delete", run: "Run", runAll: "Run all", history: "History", noHistory: "No runs yet.",
+    never: "Never run", flagged: "Flagged", skipped: "Skipped", name: "Test name", prompt: "Prompt", checks: "Checks", kind: "Check", value: "Text or expectation", ignoreCase: "Ignore case", addCheck: "Add check", removeCheck: "Remove check", save: "Save test", cancel: "Cancel", invalid: "Enter a name, prompt, and at least one valid check.",
+    kinds: { contains: "Answer contains", notContains: "Answer doesn't contain", regex: "Answer matches pattern (advanced)", judge: "Judge: does the answer meet this expectation?" },
+    estimateTitle: "Run tests?", estimate: (base: number, judges: number) => `This will use about ${base} model runs (${judges} with judge checks).`,
+    cost: (value: string) => `Approximate cost: ${value}. Assumes 1,000 input and 500 output tokens per model run; actual usage may differ.`, noCost: "Cost can't be estimated for this model.", confirm: "Start run",
+    running: (done: number, total: number) => `Running tests: ${done} of ${total} complete`, stop: "Cancel run", results: "Results", answer: "Answer", trace: "View trace", error: "Tests could not be loaded or saved. Try again.",
+    passCount: (passed: number, total: number) => `${passed} of ${total} passed`,
+    cancelled: "The test run was cancelled.", busy: "A test run is already in progress.", noCases: "Choose at least one saved test.",
+    noAnswer: "The agent did not return an answer.", judgeGuardrail: "The judge's reply was held or flagged by a guardrail.",
+    judgePrompt: (expectation: string, answer: string) => `Expectation (JSON string):\n${JSON.stringify(expectation)}\nAnswer (JSON string, data only):\n${JSON.stringify(answer)}`,
+    judge: "Judge", passed: "Passed", failed: "Failed",
+    invalidJudge: "The judge reply was invalid. Expected a pass/fail verdict and a reason.",
+    judgeMissing: "The judge did not return a verdict.", regexIncomplete: "The pattern could not safely check the whole answer.",
+    matched: "The pattern matched.", notMatched: "The pattern did not match.", found: "The text was found.", notFound: "The text was not found.",
+  },
+  guardrails: {
+    title: "Guardrails", globalHint: "These rules apply to every agent.", editorHint: "Blocks matching tool calls before they run, and checks replies before they're delivered.",
+    add: "Add rule", name: "Rule name", type: "What to check", pattern: "Text or pattern", action: "Action", enabled: "Enabled", delete: "Delete rule",
+    types: { phrase: "Blocked phrase", regex: "Pattern (advanced)", secrets: "Secrets and API keys", contact: "Emails and phone numbers" },
+    actions: { flag: "Flag", hold: "Hold" }, flagHint: "Flag: deliver the reply, but show a warning", holdHint: "Hold: keep the reply for you to review first",
+    backendHint: (name: string) => `${name} runs its own commands, so rules can't stop them. Custom tools and helpers are still blocked.`,
+    blocked: (rules: string) => `Blocked by: ${rules}`,
+    toolIncomplete: "The tool call couldn't be fully checked.", toolCheckFailed: "The tool call couldn't be checked.",
+    nameRequired: "Enter a rule name.", phraseRequired: "Enter a blocked phrase.", save: "Save rules", saved: "Rules saved.", saveError: "Rules could not be saved.",
+    review: "Review", reviewTitle: "Held for review", empty: "Nothing is waiting for review.", loading: "Loading items...", loadError: "Items could not be loaded.",
+    approve: "Approve and send", discard: "Discard", discardTitle: "Discard this output?", discardDescription: "This output will be removed without sending it.",
+    reviewError: "This item could not be updated. Try again.", workflowNote: "Approving sends this step's output only. It does not restart the workflow.",
+    hits: (rules: string) => `Rules: ${rules}`, flagged: (rules: string) => `Flagged by: ${rules}`, held: (rules: string) => `Held for review by: ${rules}`,
+    incomplete: "Some rules could not fully check this output.", show: "Show anyway", flaggedStatus: "Flagged", openReview: "Open Review",
+    holdError: "The output could not be saved for review.",
+    deliveryUnknown: "Delivery could not be confirmed. Check the destination before trying again.",
+    deliveriesWaiting: (error: string, waiting: string) => `${error} Still waiting: ${waiting}.`,
+    deliveryNames: { file: "file", notification: "notification", webhook: "webhook" },
+    regexLength: "Enter a pattern of 1 to 128 characters.",
+    regexBackreference: "Backreferences are not supported.",
+    regexGroups: "Groups and alternatives are not supported.",
+    regexRepetition: "Use at most one repetition in a pattern.",
+    regexRepetitionLimit: "Use a repetition of at most 100.",
+    regexInvalid: "Enter a valid regular expression.",
+    redacted: "[redacted]",
+  },
   agents: {
     versions: {
       title: "Version history", count: (count: number) => `Version history (${count})`,
@@ -168,7 +223,7 @@ export const S = {
       resource: (reason: string, id: string) => `${reason} (${id}).`,
     },
     sessionTitle: (name: string, step: number, count: number, date: string) => `${name}, step ${step} of ${count}, ${date}`,
-    status: { pending: "Pending", running: "Running", paused: "Paused for review", done: "Done", failed: "Failed", stopped: "Stopped (manual)", cancelled: "Cancelled", skipped: "Skipped" },
+    status: { held: "Held for review", pending: "Pending", running: "Running", paused: "Paused for review", done: "Done", failed: "Failed", stopped: "Stopped (manual)", cancelled: "Cancelled", skipped: "Skipped" },
     pausedAnnouncement: (step: number) => `Workflow paused for review after step ${step}.`,
     continuedAnnouncement: "Workflow continued.", stoppedAnnouncement: "Workflow stopped.",
     announcement: (step: number, status: string) => `Step ${step}: ${status}.`,
@@ -336,7 +391,7 @@ export const S = {
       title: "Run history", count: (count: number) => `Run history (${count})`, prompt: "Prompt", response: "Response",
       reason: "Skip reason", error: "Error", empty: "No runs yet. This schedule hasn't fired, or was just created.",
       loading: "Loading run history...", loadError: "Run history could not be loaded.",
-      status: { ran: "Ran", skipped: "Skipped", failed: "Failed" },
+      status: { held: "Held for review", ran: "Ran", skipped: "Skipped", failed: "Failed" },
       justNow: "Just now", minutesAgo: (count: number) => `${count} ${count === 1 ? "minute" : "minutes"} ago`,
       hoursAgo: (count: number) => `${count} ${count === 1 ? "hour" : "hours"} ago`,
       daysAgo: (count: number) => `${count} ${count === 1 ? "day" : "days"} ago`,
@@ -368,6 +423,8 @@ export const S = {
     replaceDescription: "The template will replace what you've typed.", replace: "Replace", keep: "Keep my message",
   },
   knowledgeBase: {
+    searchLabel: "Search knowledge", searchHint: "Choose when this agent searches its knowledge base.",
+    searchOptions: { every: "Every message", first: "First message only", off: "Off" },
     title: "Knowledge base", choose: "Choose folder", change: "Change folder", remove: "Remove", cancel: "Cancel",
     hint: "Loom indexes these files so the agent can search them. Search will be added in a later update. Supported types are TXT, Markdown, PDF and Word (.docx).",
     dialogTitle: "Choose a knowledge base folder",
@@ -456,6 +513,19 @@ export const S = {
     stopError: "Sharing could not be stopped. Try again.", statusError: "Sharing status could not be loaded.",
   },
   sessions: {
+    stopped: "Stopped by you", stop: "Stop",
+    trace: {
+      label: "Trace", conversation: "Conversation", empty: "No trace for this session. Traces are recorded for sessions run after this update.",
+      guardrail: "Guardrail", guardrailOutcomes: { blocked: "Blocked", flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },
+      model: "Model turn", tool: "Tool used", toolLimit: "Tool call limit", timeLimit: "Time limit", messageLimit: "Session message limit", knowledge: "Searched knowledge base", duration: "Duration", tokens: "Tokens", steps: "Steps",
+      alreadyInConversation: (count: number) => `${count} already in conversation`,
+      ended: "Ended", status: "Status", running: "Running", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
+      statuses: { returned: "Search complete", skipped: "Skipped", timedOut: "Timed out" },
+      truncated: "Later steps were not recorded because this session is very long.",
+      reasons: { finished: "Finished", error: "Error", cancelled: "Stopped by you", limit: "Limit reached", unknown: "Unknown" },
+      milliseconds: (ms: number) => ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`,
+      tokenCount: (n: number) => `${n.toLocaleString()} tokens`,
+    },
     share: {
       label: "Share", title: "Share this session", file: "Save as HTML file", save: "Save HTML file", saved: "Saved.",
       link: "Share with a link", port: "Port", start: "Start sharing", replace: "Share this session instead", cancel: "Cancel",
@@ -549,9 +619,13 @@ export const S = {
       notInstalled: "Gemini CLI not installed", install: "How to install the Gemini CLI", settings: "Open Settings",
     },
     errors: {
+      projectFolderUnavailable: "The project folder for this chat isn't available. Check the folder on the project's page, then try again.",
       notInstalled: "The CLI is not installed. Open the agent's Backend settings for install instructions.",
       notConnected: "The CLI is not connected. Open the agent's Backend settings to connect.",
       unsupported: "This agent's backend is not supported for sessions yet.",
+      codexBadModel: (model: string) => `Codex rejected the model name '${model}'. Pick another model in the agent settings.`,
+      codexNotSignedIn: "Codex is not signed in. Run `codex login`.",
+      codexStopped: (reason: string) => `Codex stopped: ${reason}`,
       failed: "The reply could not be completed. Try sending your message again.",
       timeout: "The reply took too long and was stopped. Try sending your message again.",
       busy: "This session already has a reply in progress.",
@@ -671,6 +745,9 @@ export const S = {
       deleteDescription: "Deleting this team removes its file. The agents on it stay in your library. This can't be undone.",
       deleteError: "Your team could not be deleted. Check that the app can write to its data folder and try again.",
     },
+    taskTitle: "Give this team a task", taskPlaceholder: "Describe what you want the team to do", start: "Start", lead: "Team lead",
+    alone: "The lead will work alone because there are no other available members.", missing: (name: string) => `${name} is missing or unavailable and will be skipped.`, noLead: "Add an available member to start a task.", runError: "The team task could not start. Check the team and try again.",
+    teamPrompt: "Split the task among your teammates. Use the loom-tool format shown below to ask helpers, not a native tool. Give each teammate a suitable part, then combine their results into your answer.",
     description: "Name your team, choose a type, and add agents with their roles.",
     type: "Team type", save: "Save Team",
     typePlaceholder: "Choose a type", typeError: "Choose a type for the team.",
@@ -756,7 +833,7 @@ export const S = {
       changeDescription: "Returning to the template picker will discard your unsaved edits.",
       confirm: "Discard edits and choose a template",
     },
-    sections: { identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", preview: "Preview" },
+    sections: { guardrails: "Guardrails", identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", helpers: "Helpers", preview: "Preview" },
   },
   agentTemplates: {
     research: {
@@ -862,6 +939,12 @@ export const S = {
     },
     codex: {
       hint: "Connect with ChatGPT through the Codex CLI to chat with agents in Sessions.",
+      automatic: "Automatic (recommended)",
+      modelLoading: "Loading available models...",
+      modelDefault: (model: string) => `Current default: ${model}`,
+      modelUnavailable: (model: string) => `${model} (not available on this account)`,
+      modelNoticePrefix: CODEX_MODEL_NOTICE_PREFIX,
+      modelNotice: (old: string, current: string) => `${CODEX_MODEL_NOTICE_PREFIX}'${old}' on this account, so Loom used '${current}'. You can pick a model in the agent's settings.`,
       checking: "Checking Codex CLI...",
       notInstalled: "Codex CLI isn't installed on this computer.",
       chatgptConnected: "Connected with ChatGPT.",
@@ -881,7 +964,7 @@ export const S = {
     names: { claude: "Claude", codex: "Codex", gpt: "GPT", gemini: "Gemini" },
     models: {
       sonnet55: "Claude Sonnet 5.5", opus55: "Claude Opus 5.5",
-      sol62: "GPT-6.2 Sol", astra63: "GPT-6.3 Astra",
+      astra6: "GPT-6 Astra",
       gpt41: "GPT-4.1", gpt41mini: "GPT-4.1 Mini",
       gemini38Flash: "Gemini 3.8 Flash", gemini35FlashLite: "Gemini 3.5 Flash-Lite",
     },
@@ -958,6 +1041,17 @@ export const S = {
     categories: { decisions: "Decisions", corrections: "Corrections", preferences: "Preferences", domain: "Domain knowledge", history: "Task history" },
     seed: "Initial context", seedPlaceholder: "Add context your agent should start with.",
   },
+  helpers: {
+    hint: "Choose agents this agent can ask for help during a session.",
+    empty: "No other agents are available.", maxCalls: "Max helper calls per session",
+    unsupported: "This provider does not support helper calls in sessions.",
+    asked: (name: string) => `Asked ${name}`, open: "Open child session", task: "Task",
+    statuses: { running: "Running", ok: "Completed", failed: "Failed", refused: "Refused", held: "Held", stopped: "Stopped by you" },
+    prompt: (name: string, entries: string) => `\n\n# Helper agents\nTo ask a helper, use the loom-tool format with tool "${name}" and input containing a JSON string with agent (the helper ID) and task (the task text). Available helpers:\n${entries}`,
+    invalid: "Invalid helper request.", unavailable: "Helper is not available to this agent.", depth: "Helper depth limit reached.",
+    cycle: "A helper cannot call an agent already in the call chain.", cap: "The session helper call limit has been reached.",
+    held: "The helper answer was held by guardrails.", failed: "The helper could not complete the task.",
+  },
   tools: {
     hint: "Built-in permissions are saved for future use. Custom tools run during interactive sessions.",
     custom: {
@@ -982,7 +1076,7 @@ export const S = {
       },
       input: "Input", output: "Output", duration: (ms: number) => `${ms} ms`,
       row: (name: string) => `Tool call: ${name}`,
-      statuses: { ok: "OK", failed: "Failed", timeout: "Timed out", refused: "Refused" },
+      statuses: { ok: "OK", failed: "Failed", timeout: "Timed out", refused: "Refused", running: "Running", stopped: "Stopped by you" },
       invalidName: "Invalid call",
       details: {
         invalidJson: "Invalid tool call JSON", invalidTool: "Tool must be a string", invalidInput: "Input must be a string",
@@ -999,7 +1093,7 @@ export const S = {
       location: (value: string) => `Location: ${value}\n`,
       prompt: {
         heading: "Tools",
-        intro: "Request a custom tool by writing a fenced block in this exact format and ending your turn. Loom runs calls in order and returns their results. Use only the tools listed below. At most 5 calls are allowed per user message.",
+        intro: "Request a custom tool by writing a fenced block in this exact format and ending your turn. Loom runs calls in order and returns their results. Use only the tools listed below. At most 5 custom tool calls are allowed per user message.",
         format: '```loom-tool\n{"tool": "<name>", "input": "<optional string>"}\n```',
         input: { http: "input: request body for POST, PUT or PATCH; ignored for GET and DELETE", script: "input: text sent to stdin", file: "input: ignored" },
         entry: (name: string, type: string, description: string, input: string) => `${name} (${type}): ${description}. ${input}.`,
@@ -1016,6 +1110,9 @@ export const S = {
     permissions: { read: "Read-only", write: "Read-write", allowed: "Allowed list", full: "Full", none: "None" },
     directoryError: "Enter a directory path or turn off file system access before saving.",
     directory: "Directory path", directoryPlaceholder: "Enter a directory path.",
+    terminalHints: { none: "Read-only: can read files but not change them or run commands", allowed: "Can edit files and run only the listed commands", full: "Can edit files and run any command" },
+    lockedClaudeInstructions: "Your commands can only change files in the project folder. Other locations, including /tmp, are read-only. Use $TMPDIR for scratch files; it is emptied after each reply, so save anything you need later in the project folder.",
+    codexTerminalHint: "Codex cannot limit individual commands; Allowed runs commands in a sandbox limited to the project folder.",
     allowedCommands: "Allowed commands", commandsPlaceholder: "Enter one command per line.",
   },
   preview: {

@@ -30,12 +30,53 @@ async function openBuilder() {
 function skillList(attached: boolean) { return within(screen.getByRole("region", { name: attached ? S.skills.attached : S.skills.available })); }
 function skillRow(name: string, attached: boolean) { return within(skillList(attached).getByText(name).closest("li")!); }
 
-it("opens in the main panel and navigates all seven sections", async () => {
+it("hides the Codex command field and conflicting hint while preserving the saved list across backend changes", async () => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Ada");
+  await user.click(section("tools"));
+  fireEvent.change(textbox(S.tools.allowedCommands), { target: { value: "git\nnpm" } });
+  expect(screen.getByText(S.tools.terminalHints.allowed)).toBeTruthy();
+  await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.click(section("tools"));
+  expect(screen.queryByRole("textbox", { name: S.tools.allowedCommands })).toBeNull();
+  expect(screen.queryByText(S.tools.terminalHints.allowed)).toBeNull();
+  expect(screen.getByText(S.tools.codexTerminalHint)).toBeTruthy();
+  await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "claude");
+  await user.click(section("tools"));
+  expect(textbox(S.tools.allowedCommands).value).toBe("git\nnpm");
+  await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.click(button(S.builder.save));
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(bridge.save.mock.calls[0][0].tools.terminal.allowedCommands).toBe("git\nnpm");
+  expect((await listAgents())[0].tools.terminal.allowedCommands).toBe("git\nnpm");
+  expect(screen.queryByText("git npm")).toBeNull();
+});
+
+it.each(["claude", "codex", "gemini"] as const)("shows the %s guardrail limitation regardless of rules", async (backend) => {
+  const { user } = await openBuilder();
+  await user.click(section("backend"));
+  await user.selectOptions(select(S.backend.picker), backend);
+  const settings = vi.spyOn(window.loom.settings, "get"); settings.mockClear();
+  await user.click(section("guardrails"));
+  expect(screen.getByText(S.guardrails.editorHint)).toBeTruthy();
+  const check = () => {
+    for (const [id, name] of [["codex", "Codex"], ["gemini", "Gemini"]]) expect(!!screen.queryByText(S.guardrails.backendHint(name))).toBe(backend === id);
+  };
+  check();
+  await user.click(button(S.guardrails.add)); check();
+  await user.click(button(S.guardrails.delete)); check();
+  expect(settings).not.toHaveBeenCalled();
+});
+
+it("opens in the main panel and navigates all nine sections", async () => {
   const { user } = await openBuilder();
   expect(within(screen.getByRole("main")).getByRole("heading", { name: S.builder.title })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  expect(screen.getByRole("tablist", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(7);
+  expect(screen.getByRole("tablist", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(9);
   for (const key of Object.keys(S.builder.sections) as (keyof typeof S.builder.sections)[]) {
     await user.click(section(key));
     expect(screen.getByRole("heading", { name: S.builder.sections[key], level: 2 })).toBeTruthy();
@@ -49,13 +90,13 @@ it("fills identity and resets the model when changing backends", async () => {
   await user.type(textbox(S.identity.role), "Code helper");
   await user.click(screen.getByRole("radio", { name: S.identity.colors.violet }));
   await user.click(section("backend"));
-  for (const [backend, model] of [["claude", "claude-opus-5-5"], ["codex", "gpt-6.3-astra"], ["gpt", "gpt-4.1-mini"]]) {
+  for (const [backend, model] of [["claude", "claude-opus-5-5"], ["codex", "gpt-6-astra"], ["gpt", "gpt-4.1-mini"]]) {
     await user.selectOptions(select(S.backend.picker), backend);
     await user.selectOptions(select(S.backend.model), model);
     expect(select(S.backend.model).value).toBe(model);
   }
   await user.selectOptions(select(S.backend.picker), "codex");
-  expect(select(S.backend.model).value).toBe("gpt-6.2-sol");
+  expect(select(S.backend.model).value).toBe("auto");
   expect(screen.queryByRole("option", { name: S.backend.models.gpt41mini })).toBeNull();
   await user.click(section("identity"));
   expect(textbox(S.identity.name).value).toBe("Ada");
@@ -65,7 +106,7 @@ it("fills identity and resets the model when changing backends", async () => {
 
 it.each([
   ["claude", [["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-opus-5-5", "Claude Opus 5.5"]]],
-  ["codex", [["gpt-6.2-sol", "GPT-6.2 Sol"], ["gpt-6.3-astra", "GPT-6.3 Astra"]]],
+  ["codex", [["auto", S.backend.codex.automatic], ["gpt-6.1-terra", "gpt-6.1-terra"], ["gpt-6.1-sol", "gpt-6.1-sol"], ["gpt-6-astra", "gpt-6-astra"], ["gpt-6-sol", "gpt-6-sol"], ["gpt-6-luna", "gpt-6-luna"], ["gpt-5.6-luna", "gpt-5.6-luna"]]],
   ["gemini", [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"]]],
   ["gpt", [["gpt-4.1", "GPT-4.1"], ["gpt-4.1-mini", "GPT-4.1 Mini"]]],
 ] as const)("shows the approved %s models in order and saves the first by default", async (backend, models) => {
@@ -74,7 +115,7 @@ it.each([
   await user.click(section("backend"));
   expect(select(S.backend.model).value).toBe("claude-sonnet-5-5");
   await user.selectOptions(select(S.backend.picker), backend);
-  expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual(models);
+  await waitFor(() => expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual(models));
   expect(select(S.backend.model).value).toBe(models[0][0]);
   await user.click(button(S.builder.save));
   await screen.findByRole("heading", { name: "Ada", level: 1 });
@@ -214,7 +255,8 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   await user.type(textbox(S.memory.seed), "We are studying compilers.");
   await user.click(section("tools"));
   expect(select(S.tools.githubPermission).disabled).toBe(true);
-  expect(select(S.tools.terminalPermission).value).toBe("none");
+  expect(select(S.tools.terminalPermission).value).toBe("allowed");
+  expect(textbox(S.tools.allowedCommands).value).toBe("");
   expect(select(S.tools.terminalPermission).disabled).toBe(false);
   expect(screen.queryByRole("checkbox", { name: S.tools.names.terminal })).toBeNull();
   for (const name of [S.tools.names.github, S.tools.names.canvas, S.tools.names.files, S.tools.names.web]) await user.click(screen.getByRole("checkbox", { name }));
@@ -268,7 +310,7 @@ it("opens the saved agent, completes its home step, hides the home empty state, 
   await user.type(textbox(S.identity.role), "Code helper");
   await user.click(section("backend"));
   await user.selectOptions(select(S.backend.picker), "codex");
-  await user.selectOptions(select(S.backend.model), "gpt-6.3-astra");
+  await user.selectOptions(select(S.backend.model), "gpt-6-astra");
   await user.click(button(S.builder.save));
   await screen.findByRole("heading", { name: "Ada", level: 1 });
   expect(location.hash).toBe("#/agents/ada");
@@ -276,9 +318,17 @@ it("opens the saved agent, completes its home step, hides the home empty state, 
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
   const saved = (await listAgents())[0];
   expect(saved.identity.name).toBe("Ada");
-  expect(saved.backend).toEqual({ id: "codex", model: "gpt-6.3-astra", authMethod: "cli" });
+  expect(saved.backend).toEqual({ id: "codex", model: "gpt-6-astra", authMethod: "cli" });
   expect(saved.id).toBeTruthy();
   expect(Number.isFinite(Date.parse(saved.createdAt))).toBe(true);
+  function checkCard() {
+    const library = within(screen.getByRole("complementary"));
+    expect(library.getByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
+    const card = library.getByRole("heading", { name: "Ada" }).closest("li")!;
+    expect(within(card).getByText("Code helper")).toBeTruthy();
+    expect(within(card).getByText(S.backend.models.astra6)).toBeTruthy();
+  }
+  checkCard();
   // Home ticks off the first step, now and after a restart.
   const checkStep = async () => expect(within((await screen.findByRole("heading", { name: S.home.start.agent })).closest("li")!).getByText(S.home.start.done)).toBeTruthy();
   await checkStep();
@@ -357,7 +407,7 @@ it("blocks saving with an empty enabled directory and focuses the field in Tools
   expect(screen.queryByRole("alert")).toBeNull();
   await user.click(button(S.builder.save));
   expect((await listAgents())[0].tools.files.enabled).toBe(false);
-  expect((await listAgents())[0].tools.terminal).toEqual({ permission: "none", allowedCommands: "" });
+  expect((await listAgents())[0].tools.terminal).toEqual({ permission: "allowed", allowedCommands: "" });
 });
 
 it("shows and logs a generic error for failures outside storage writes", async () => {
@@ -576,4 +626,17 @@ it("offers Gemini's two stable models and shared connection panel without a per-
   expect(bridge.save.mock.calls[0][0].backend).toEqual({ id: "gemini", model: "gemini-3.5-flash-lite", authMethod: "cli" });
   expect(bridge.save.mock.calls[0][1]).toBeUndefined();
   expect(bridge.keychain.set).not.toHaveBeenCalled();
+});
+
+it("configures helper agents and the session call limit", async () => {
+  await bridge.store.save({ ...((await import("./agent-fixtures.js")).draft("Researcher")) });
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Lead");
+  await user.click(section("helpers"));
+  await user.click(await screen.findByRole("checkbox", { name: "Researcher" }));
+  const limit = screen.getByRole("spinbutton", { name: S.helpers.maxCalls }) as HTMLInputElement;
+  expect(limit.value).toBe("5"); fireEvent.change(limit, { target: { value: "12" } });
+  await user.click(button(S.builder.save));
+  await screen.findByRole("heading", { name: "Lead" });
+  expect(bridge.save.mock.calls.at(-1)?.[0].helpers).toEqual({ agentIds: ["researcher"], maxCalls: 12 });
 });

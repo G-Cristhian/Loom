@@ -111,6 +111,8 @@ it("serves only attachments belonging to the requested session through IPC", asy
   for (const unsafe of ["../" + file, "/" + file, "folder/" + file, "folder\\" + file, `${one.id}/attachments/${file}`, "other-1.png", "session.json"]) {
     expect(await f.invoke("sessions:attachment", one.id, unsafe)).toEqual({ ok: false, code: "invalid" });
   }
+  await fs.mkdir(join(root, "sessions", two.id, "attachments"));
+  await fs.copyFile(join(root, "sessions", one.id, "attachments", file), join(root, "sessions", two.id, "attachments", file));
   expect(await f.invoke("sessions:attachment", two.id, file)).toEqual({ ok: false, code: "invalid" });
   expect(await f.invoke("sessions:attachment", "../" + one.id, file)).toEqual({ ok: false, code: "invalid" });
   expect(await f.invoke("sessions:attachment", one.id)).toEqual({ ok: false, code: "invalid" });
@@ -133,13 +135,10 @@ it.each(["large", "wrong magic", "short"])("refuses %s saved attachment contents
   await expect(store.attachment(saved.id, file)).rejects.toMatchObject({ code: "invalid" });
 });
 
-it("reads thumbnails without reading session history or joining the write queue", async () => {
+it("requires readable session metadata before serving attachments", async () => {
   const saved = await store.create({ ...input, images: [imageInput()] });
-  const reads = vi.spyOn(fs, "readFile");
-  const before = store.operations;
   await fs.writeFile(join(root, "sessions", saved.id, "session.json"), "unreadable history");
-  expect(await store.attachment(saved.id, attachment(saved).file)).toBe(`data:image/png;base64,${imageInput().data}`);
-  expect(reads).not.toHaveBeenCalled(); expect(store.operations).toBe(before);
+  await expect(store.attachment(saved.id, attachment(saved).file)).rejects.toMatchObject({ code: "invalid" });
 });
 it("returns invalid when an attachment disappears between stat and open", async () => {
   const saved = await store.create({ ...input, images: [imageInput()] });

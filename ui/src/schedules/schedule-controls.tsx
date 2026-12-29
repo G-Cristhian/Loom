@@ -1,3 +1,4 @@
+import { requestError } from "../lib/bridge-request";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ScheduleView, ScheduleStatus } from "../../../src/schedules/schedule.js";
 import { S } from "../../../src/strings.js";
@@ -40,7 +41,7 @@ export function ScheduleControls({ schedule }: { schedule: ScheduleView }) {
         setStatus((current) => ({ ...current, running: true }));
       } else setError(text[result.reason]);
       reload.current();
-    } catch { setError(text.runError); }
+    } catch (error) { setError(requestError(error, text.runError)); }
     finally { setRunningCall(false); }
   }
   async function skip(expectedSlot: string) {
@@ -51,7 +52,7 @@ export function ScheduleControls({ schedule }: { schedule: ScheduleView }) {
         setStatus((current) => ({ running: false, ...current, skippedRun: result.slot }));
       } else setError(result.reason === "notRunning" ? text.skipError : text[result.reason]);
       reload.current();
-    } catch { setError(text.skipError); }
+    } catch (error) { setError(requestError(error, text.skipError)); }
     finally { setSkippingCall(false); }
   }
   const watch = schedule.trigger.kind === "watch";

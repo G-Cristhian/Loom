@@ -61,7 +61,7 @@ it.each([[0, "0%"], [1 / 3, "33%"], [2 / 3, "67%"], [1 / 8, "13%"], [1, "100%"]]
 });
 
 it.each<[number | undefined, string]>([[undefined, S.usage.noData], [NaN, S.usage.noData], [-1, S.usage.noData], [0, "0s"],
-  [42_000, "42s"], [42_500, "43s"], [60_000, "1m"], [190_000, "3m 10s"], [3_600_000, "1h"], [3_900_000, "1h 5m"], [59_500, "1m"]])(
+  [333.3333333333333, "333 ms"], [42_000, "42s"], [42_500, "43s"], [60_000, "1m"], [190_000, "3m 10s"], [3_600_000, "1h"], [3_900_000, "1h 5m"], [59_500, "1m"]])(
   "formats duration %s as %s", (duration, expected) => expect(formatDuration(duration)).toBe(expected),
 );
 

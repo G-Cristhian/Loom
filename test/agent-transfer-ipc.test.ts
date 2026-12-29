@@ -143,3 +143,11 @@ it.each([String.raw`\\host\share\file.md`, "//host/share/file.md", "app-data"])(
   expect(await f.invoke("agents:import", text, {})).toMatchObject({ ok: true, value: { agents: 0, errors } });
   expect(await f.agents.list()).toEqual([]);
 });
+
+it.each(["weird", null, 42, {}])("imports an invalid knowledge setting %j as every", async (setting) => {
+  const f = await fixture(); const { file } = transferFile();
+  (file.agents[0].agent as Record<string, unknown>).knowledgeSearch = setting;
+  const result = await importAgents(JSON.stringify(file), {}, f);
+  expect(result).toMatchObject({ agents: 2, errors: [] });
+  expect((await f.agents.list()).find((agent) => agent.identity.name === "Ada")?.knowledgeSearch).toBe("every");
+});

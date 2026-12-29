@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createWorkflowRunner } from "../src/workflow-runner.js";
+import { workflowInput, workflowStep, workflowDate } from "./workflow-fixtures.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import { SessionFileStore } from "../src/session-files.js";
 import { MAX_SESSION_MESSAGES, type SessionEvent } from "../src/sessions/session.js";
@@ -32,7 +34,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", timeou
   const agent = savedAgent({ backend: { id: backend, model: "fixture-model" } });
   agent.tools.custom = [{ id: "read", name: "read", description: "Read fixture", type: "file", path: join(root, "fixture.txt") }];
   agent.memory.enabled = true;
-  const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "Remembered fact", overLimit: false })), appendMemory: vi.fn(async () => "added" as const) };
+  const agents = { list: vi.fn(async () => [agent]), readMemory: vi.fn(async () => ({ text: "Remembered fact", overLimit: false })), claimCodexModelNotice: async () => false, appendMemory: vi.fn(async () => "added" as const) };
   const sessions = new SessionFileStore(root); await sessions.initialize();
   const spawned = sessionSpawnFixture();
   const resolve = async () => ({ command: "/fake/fixture-cli", env: {} });
@@ -41,7 +43,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", timeou
   const knowledge = { search: vi.fn<() => Promise<KnowledgeMatch[]>>(async () => []), check: vi.fn() };
   const runner = createSessionRunner({ agents, projects: { list: async () => [project] }, sessions, workspace: root, spawn: spawned.start, kill: vi.fn<typeof process.kill>(() => true),
     claudeCli: { status: async () => ({ installed: true, signedIn: true, tokenSaved: false }), resolve },
-    codexCli: { status: async () => ({ installed: true, signedIn: true }), resolve },
+    codexCli: { status: async () => ({ installed: true, signedIn: true }), models: async () => ({ models: [{ id: "gpt-6-astra", label: "Astra" }], defaultModel: "gpt-6-astra" }), resolve },
     geminiCli: { status: async () => ({ installed: true, ready: true }), resolve }, executeTool: execute, timeoutMs, knowledge, platform: "linux" });
   runners.push(runner);
   const events: SessionEvent[] = [];
@@ -93,13 +95,18 @@ it.each(["claude", "codex", "gemini"] as const)("%s stores ordered messages live
   expect(results).toContain(S.tools.custom.results.heading); expect(results).toContain("Fixture result");
   if (backend === "gemini") expect(results).not.toContain("<agent_instructions>");
   if (backend === "claude") {
-    expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep"]));
-  } else if (backend === "codex") expect(f.start.mock.calls[1][1]).toContain('sandbox_mode="read-only"');
+    expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Write,Edit"]));
+  } else if (backend === "codex") expect(f.start.mock.calls[1][1]).toContain('sandbox_mode="workspace-write"');
   else expect(f.start.mock.calls[1][1]).toEqual(expect.arrayContaining(["--approval-mode", "plan", "--extensions", "none"]));
   f.finish("Final answer"); await f.done();
   const saved = await f.sessions.get(id);
   expect(saved.messages.map(({ role }) => role)).toEqual(["user", "agent", "tool", "tool", "agent"]);
   expect(saved.usage).toMatchObject({ tokensIn: 24, tokensOut: 14 });
+  const trace = await f.sessions.trace(id);
+  expect(trace?.steps.filter((step) => step.kind === "tool")).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: "read", input: "input text", output: "Fixture result", durationMs: expect.any(Number) }),
+  ]));
+  expect(trace?.steps.filter((step) => step.kind === "model")).toHaveLength(2);
   expect((await f.sessions.list())[0].runs).toHaveLength(1);
   expect(f.runner.busy()).toBe(false);
 });
@@ -112,7 +119,7 @@ for (const backend of ["claude", "codex"] as const) {
     f.knowledge.search.mockResolvedValue(matches);
     const argument = backend === "codex" ? developerInstructions : (value: string) => value;
     const id = await f.send(); await f.waitSpawn();
-    expect(f.start.mock.calls[0][1].join(" ")).toContain("Highest scoring chunk");
+    expect(f.input(0)).toContain("Highest scoring chunk");
     if (refit) {
       const base = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
       f.agent.harness.does += "h".repeat(promptLimit("linux") - promptSize(knowledgeBlock(matches.slice(0, 1)) + base, "linux", argument));
@@ -121,8 +128,11 @@ for (const backend of ["claude", "codex"] as const) {
     const args = f.start.mock.calls[1][1];
     const prompt = backend === "claude" ? args[args.indexOf("--system-prompt") + 1]
       : JSON.parse(args.find((arg) => arg.startsWith("developer_instructions="))!.slice("developer_instructions=".length));
-    expect(prompt).toContain(knowledgeBlock(refit ? matches.slice(0, 1) : matches));
-    if (refit) expect(prompt).not.toContain("Lower scoring chunk");
+    expect(prompt).not.toContain("<knowledge>");
+    const followup = f.input(1);
+    expect(followup).toContain("Highest scoring chunk");
+    if (refit) expect(followup).not.toContain("Lower scoring chunk");
+    else expect(followup).toContain("Lower scoring chunk");
     expect(promptSize(prompt, "linux", argument)).toBeLessThanOrEqual(promptLimit("linux"));
     expect(args).toContain("same-thread");
     expect(f.knowledge.search).toHaveBeenCalledOnce(); expect(f.knowledge.check).toHaveBeenCalledOnce();
@@ -132,20 +142,20 @@ for (const backend of ["claude", "codex"] as const) {
     expect(f.events.filter((event) => event.type === "message" && event.message.role === "notice")).toHaveLength(1);
     await f.send(id); await f.waitSpawn(3);
     expect(f.start.mock.calls[2][1].join(" ")).not.toContain("<knowledge>");
-    expect(f.knowledge.search).toHaveBeenCalledOnce();
+    expect(f.knowledge.search).toHaveBeenCalledTimes(2);
     f.finish("Next user answer"); await f.done(2);
   });
 }
 
-it.each([2, 3, 4])("preserves the chain reservation with %i slots before a retry", async (slots) => {
+it.each([3, 4, 5])("preserves the chain reservation with %i slots before a retry", async (slots) => {
   const f = await fixture(); f.agent.knowledgeBase = { folder: join(root, "docs") };
   f.knowledge.search.mockResolvedValue([{ file: "answer.txt", text: "Reference answer", score: 1 }]);
   const original = await f.sessions.create({ agentId: f.agent.id, agentName: "Ada", agentBackend: "claude", projectId: f.project.id, text: "Earlier attempt" });
   const messages = Array.from({ length: MAX_SESSION_MESSAGES - slots }, (_, index) => ({ ...original.messages[0], id: `old-${index}` }));
   await fs.writeFile(join(root, "sessions", original.id, "session.json"), JSON.stringify({ ...original, messages }));
   await f.send(original.id); await f.waitSpawn();
-  expect(f.start.mock.calls[0][1].join(" ")).toContain("<knowledge>");
-  const notices = slots === 4 ? 1 : 0;
+  expect(f.input(0)).toContain("<knowledge>");
+  const notices = slots === 5 ? 1 : 0;
   expect((await f.sessions.get(original.id)).messages.filter((message) => message.role === "notice")).toHaveLength(notices);
   f.finish("Final answer"); await f.done();
   expect(f.events.at(-1)?.type).toBe("done");
@@ -167,6 +177,7 @@ it.each([true, false])("runs at most five calls and allows only one final follow
   expect(f.execute).toHaveBeenCalledTimes(5);
   f.finish("Answer without further execution\n" + block()); await f.done();
   expect(f.start).toHaveBeenCalledTimes(finalIndex + 1); expect(f.execute).toHaveBeenCalledTimes(5);
+  expect((await f.sessions.trace(id))?.end).toEqual({ reason: "limit", limit: S.sessions.trace.toolLimit });
   const rows = (await f.sessions.get(id)).messages.filter((message) => message.role === "tool");
   expect(rows).toHaveLength(together ? 6 : 5);
   if (together) for (const row of rows.slice(5)) expect(row.tool).toMatchObject({ status: "refused", detail: S.tools.custom.details.skipped(45) });
@@ -267,10 +278,10 @@ it("an agent without custom tools preserves the original turn path even with too
 it("never executes a call for which the session has no room to store a tool row", async () => {
   const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish("Initial"); await f.done();
   const saved = await f.sessions.get(id);
-  saved.messages = Array.from({ length: MAX_SESSION_MESSAGES - 2 }, (_, i) => ({ id: `message-${i}`, role: "agent", text: "Old", createdAt: saved.createdAt }));
+  saved.messages = Array.from({ length: MAX_SESSION_MESSAGES - 3 }, (_, i) => ({ id: `message-${i}`, role: "agent", text: "Old", createdAt: saved.createdAt }));
   await fs.writeFile(join(root, "sessions", id, "session.json"), JSON.stringify(saved));
   await f.send(id); await f.waitSpawn(2); f.finish("Reading\n" + block()); await f.done(2);
-  expect(f.execute).not.toHaveBeenCalled(); expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES);
+  expect(f.execute).not.toHaveBeenCalled(); expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES - 1);
   expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
 });
 
@@ -298,14 +309,14 @@ it("fails the chain if a tool row cannot be saved and does not run subsequent ca
   expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" }); expect(f.runner.busy()).toBe(false);
 });
 
-it.each([3, 4, 5])("reserves two message slots and ends without follow-up when only %i slots remain", async (remaining) => {
+it.each([4, 5, 6])("reserves three message slots and ends without follow-up when only %i slots remain", async (remaining) => {
   const f = await fixture(); const id = await f.send(); await f.waitSpawn(); f.finish("Initial"); await f.done();
   const saved = await f.sessions.get(id);
   saved.messages = Array.from({ length: MAX_SESSION_MESSAGES - remaining }, (_, i) => ({ id: `message-${i}`, role: "agent", text: "Old", createdAt: saved.createdAt }));
   await fs.writeFile(join(root, "sessions", id, "session.json"), JSON.stringify(saved));
   await f.send(id); await f.waitSpawn(2); f.finish(Array(50).fill(block()).join("\n")); await f.done(2);
-  expect(f.execute).toHaveBeenCalledTimes(remaining - 3);
-  expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES - 2);
+  expect(f.execute).toHaveBeenCalledTimes(remaining - 4);
+  expect((await f.sessions.get(id)).messages).toHaveLength(MAX_SESSION_MESSAGES - 3);
   expect(f.start).toHaveBeenCalledTimes(2);
   expect(f.events.at(-1)).toMatchObject({ type: "error", code: "failed" });
   expect(f.runner.busy()).toBe(false);
@@ -341,4 +352,67 @@ it.each(["failed", "stopped"])("strips tool blocks from a %s follow-up's stored 
   await f.done();
   expect((await f.sessions.get(id)).messages.at(-1)).toMatchObject({ role: "agent", text: "Partial answer", failed: true });
   expect(f.execute).toHaveBeenCalledOnce(); expect(f.start).toHaveBeenCalledTimes(2);
+});
+
+it.each(["claude", "codex", "gemini"] as const)("%s retains retrieved knowledge throughout a tool chain and records it only on success", async (backend) => {
+  const f = await fixture(backend);
+  f.agent.knowledgeBase = { folder: root };
+  f.knowledge.search.mockResolvedValue([{ file: "guide.txt", text: "Retained passage", score: 1 }]);
+  const id = await f.send(); await f.waitSpawn();
+  expect(f.input(0)).toContain("Retained passage");
+  expect((await f.sessions.get(id)).knowledgeKeys ?? []).toEqual([]);
+  f.finish(block()); await f.waitSpawn(2);
+  expect(f.input(1)).toContain("Retained passage");
+  expect(f.knowledge.search).toHaveBeenCalledTimes(1);
+  expect((await f.sessions.get(id)).knowledgeKeys ?? []).toEqual([]);
+  f.finish("Done"); await f.done();
+  expect((await f.sessions.get(id)).knowledgeKeys).toHaveLength(1);
+});
+
+it.each(["claude", "codex", "gemini"] as const)("%s does not record knowledge when a tool follow-up fails", async (backend) => {
+  const f = await fixture(backend);
+  f.agent.knowledgeBase = { folder: root };
+  f.knowledge.search.mockResolvedValue([{ file: "guide.txt", text: "Retained passage", score: 1 }]);
+  const id = await f.send(); await f.waitSpawn(); f.finish(block()); await f.waitSpawn(2);
+  f.finish("Failure", true); await f.done();
+  expect((await f.sessions.get(id)).knowledgeKeys ?? []).toEqual([]);
+});
+
+it("records passages newly fitted on a tool follow-up", async () => {
+  const f = await fixture(); f.agent.knowledgeBase = { folder: root };
+  const matches = [{ file: "high.txt", text: "Highest scoring chunk", score: 1 },
+    { file: "low.txt", text: "Lower scoring chunk", score: 0.5 }];
+  f.knowledge.search.mockResolvedValue(matches);
+  const base = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
+  const original = f.agent.harness.does;
+  f.agent.harness.does += "h".repeat(promptLimit("linux") - promptSize(knowledgeBlock(matches.slice(0, 1)) + base, "linux"));
+  const id = await f.send(); await f.waitSpawn();
+  const initial = f.input(0);
+  expect(initial).toContain("Highest scoring chunk");
+  expect(initial).not.toContain("Lower scoring chunk");
+  f.agent.harness.does = original;
+  f.finish(block()); await f.waitSpawn(2);
+  expect(f.input(1)).toContain("Lower scoring chunk");
+  expect(f.knowledge.search).toHaveBeenCalledOnce();
+  f.finish("Done"); await f.done();
+  expect((await f.sessions.get(id)).knowledgeKeys).toHaveLength(2);
+});
+
+
+it("passes a workflow agent's terminal setting to provider arguments", async () => {
+  const f = await fixture();
+  f.agent.tools.terminal = { permission: "allowed", allowedCommands: "git,npm" };
+  const workflow = { ...workflowInput({ steps: [workflowStep({ agentId: f.agent.id, projectId: f.project.id })] }), id: "review", createdAt: workflowDate, updatedAt: workflowDate };
+  const engine = createWorkflowRunner({
+    workflows: { get: async () => workflow, latestRun: async () => undefined, writeRun: async () => true },
+    runner: f.runner, agents: { get: async () => f.agent }, projects: { get: async () => f.project },
+  });
+  try {
+    expect(await engine.run(workflow.id)).toMatchObject({ ok: true });
+    await f.waitSpawn();
+    const args = f.start.mock.calls[0][1];
+    expect(args[args.indexOf("--allowedTools") + 1]).toContain("Bash(git:*),Bash(npm:*)");
+    f.finish("Finished");
+    await vi.waitFor(() => expect(engine.isRunning(workflow.id)).toBe(false));
+  } finally { await engine.stop(); }
 });

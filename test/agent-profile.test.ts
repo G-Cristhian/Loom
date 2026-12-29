@@ -188,7 +188,7 @@ it("loads saved values into every section of the single-page edit form, with an 
   expect(location.hash).toBe("#/agents/ada/edit");
   expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
     S.builder.sections.identity, S.builder.sections.backend, S.builder.sections.harness,
-    S.builder.sections.skills, S.builder.sections.memory, S.builder.sections.tools,
+    S.builder.sections.skills, S.builder.sections.memory, S.builder.sections.tools, S.builder.sections.helpers, S.builder.sections.guardrails,
   ]);
   expect(main().queryByRole("tablist")).toBeNull();
   expect(main().queryByRole("heading", { name: S.builder.sections.preview })).toBeNull();
@@ -216,8 +216,9 @@ it("saves all edited sections into the same folder after a rename, preserves the
   fireEvent.change(textbox(S.identity.name), { target: { value: "  Grace  " } });
   fireEvent.change(textbox(S.identity.role), { target: { value: "  Reviews software.  " } });
   await user.click(screen.getByRole("radio", { name: S.identity.colors.green }));
+  fireEvent.change(textbox(S.tools.allowedCommands), { target: { value: "npm run typecheck" } });
   await user.selectOptions(select(S.backend.picker), "codex");
-  await user.selectOptions(select(S.backend.model), "gpt-6.3-astra");
+  await user.selectOptions(select(S.backend.model), "gpt-6-astra");
   const harness = { does: "Review software.", always: "Run tests.", never: "Guess.", communicates: "Be clear." };
   for (const key of HARNESS_BLOCKS) fireEvent.change(textbox(S.harness.blocks[key]), { target: { value: harness[key] } });
   const attached = within(main().getByRole("region", { name: S.skills.attached }));
@@ -229,14 +230,15 @@ it("saves all edited sections into the same folder after a rename, preserves the
   await user.click(screen.getByRole("checkbox", { name: S.tools.names.web }));
   const directory = join(bridge.root, "workspace");
   fireEvent.change(textbox(S.tools.directory), { target: { value: directory } });
-  fireEvent.change(textbox(S.tools.allowedCommands), { target: { value: "npm run typecheck" } });
+  expect(screen.queryByRole("textbox", { name: S.tools.allowedCommands })).toBeNull();
   await user.click(main().getByRole("button", { name: S.edit.save }));
   await main().findByRole("heading", { name: "Grace", level: 1 });
+  expect(main().queryByText("npm run typecheck")).toBeNull();
   expect(location.hash).toBe("#/agents/ada");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(await fs.readdir(join(bridge.root, "agents"))).toEqual(["ada"]);
   expect(await readJson(bridge.root, agent.id, "identity.json")).toEqual({ name: "Grace", role: "Reviews software.", color: "green", createdAt: agent.createdAt });
-  expect(await readJson(bridge.root, agent.id, "backend.json")).toEqual({ id: "codex", model: "gpt-6.3-astra", authMethod: "cli", apiKey: "keychain" });
+  expect(await readJson(bridge.root, agent.id, "backend.json")).toEqual({ id: "codex", model: "gpt-6-astra", authMethod: "cli", apiKey: "keychain" });
   expect(await fs.readFile(filePath("harness.md"), "utf8")).toBe(harnessToConfig(harness));
   expect(await readJson(bridge.root, agent.id, "skills.json")).toEqual(["debug", "testing", "review"]);
   expect(await readJson(bridge.root, agent.id, "memory/config.json")).toEqual({ enabled: false, categories: { ...agent.memory.categories, corrections: true }, seed: "Updated context." });
@@ -252,7 +254,7 @@ it("saves all edited sections into the same folder after a rename, preserves the
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("updatedAt");
   expect(bridge.save.mock.calls[0][0]).not.toHaveProperty("folder");
   expect(bridge.list).toHaveBeenCalledOnce();
-  expect(main().getByText(S.backend.models.astra63)).toBeTruthy();
+  expect(main().getByText(S.backend.models.astra6)).toBeTruthy();
   expect(navLink(S.nav.agents).getAttribute("aria-current")).toBe("page");
   const updated = (await bridge.store.list())[0];
   expect(main().getByLabelText(S.profile.folder).textContent).toBe(updated.folder);
