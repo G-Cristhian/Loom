@@ -19,7 +19,7 @@ export function SidebarList({ items, href, activeId }: { items: SidebarItem[]; h
     {items.map((item) => <li key={item.id}>
       <LibraryLink href={href(item.id)} active={item.id === activeId}><div className="sidebar-row">
         {item.color && <span className="agent-dot" data-color={item.color} aria-hidden="true" />}
-        <div className="sidebar-row-text"><h3>{item.name}</h3><span className="sidebar-row-detail">{item.detail}</span></div>
+        <div className="sidebar-row-text"><h3 className="truncate">{item.name}</h3><span className="sidebar-row-detail truncate">{item.detail}</span></div>
       </div></LibraryLink>
     </li>)}
   </ul>;
