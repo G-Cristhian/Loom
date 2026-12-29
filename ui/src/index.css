@@ -356,6 +356,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-height: 180px;
   padding: 18px 10px 14px 4px;
   overflow-y: auto;
 }
@@ -1027,15 +1028,6 @@ input:focus-visible {
   overflow: auto;
   gap: 16px;
 }
-.library-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
-}
-.library-grid .library-link,
-.library-grid .library-card {
-  height: 100%;
-}
 .sidebar-library h2 {
   font-size: 11px;
   text-transform: uppercase;
@@ -1115,7 +1107,6 @@ input:focus-visible {
 .profile-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .form-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 480px; }
 @media (max-width: 900px) {
-  .sidebar-lists { width: 152px; }
   .profile-grid { grid-template-columns: minmax(0, 1fr); }
 }
 

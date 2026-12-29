@@ -7,7 +7,7 @@ import { LibraryLink } from "./shared";
 type TypedItem = { id: string; name: string; type: ItemType };
 
 export function TypedItemList({ items, href, activeId }: { items: TypedItem[]; href: (id: string) => string; activeId?: string }) {
-  return <ul className="library-list library-grid">
+  return <ul className="library-list">
     {items.map((item) => <li key={item.id}>
       <LibraryLink href={href(item.id)} active={item.id === activeId}><Card className="library-card">
         <h3>{item.name}</h3>
