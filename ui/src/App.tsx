@@ -3,8 +3,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Bot, BookOpen, Calendar, ChartColumn, Files, Folder, House, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Users, Workflow } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
-import { Card } from "./components/ui/card";
-import { Badge } from "./components/ui/badge";
 import { ReviewPage } from "./guardrails/review-page";
 import { useHeldItems } from "./guardrails/use-held-items";
 import { NewAgent } from "./new-agent";
@@ -35,7 +33,7 @@ import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
 import { TeamCover } from "./teams/team-card";
 import { TeamsPage } from "./teams/teams-page";
-import { TypedItemList } from "./typed-item-list";
+import { SidebarList, typedItem } from "./sidebar-list";
 import { createTeam, deleteTeam, listTeams, updateTeam } from "./lib/team-store";
 import type { SavedTeam, TeamInput } from "../../src/teams/team.js";
 import { createProject, deleteProject, listProjects, setProjectAgents, updateProject } from "./lib/project-store";
@@ -48,10 +46,9 @@ import { listTemplates, saveTemplate, deleteTemplate } from "./lib/template-stor
 import { useSavedList } from "./lib/use-saved-list";
 import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
-import { modelLabel } from "../../src/agents/agent-data.js";
 import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, NEW_SESSION_ROUTE, parseWorkflowRoute, parseScheduleRoute, agentPath, parseAgentRoute, parseSessionRoute, parseProjectRoute, parseTeamRoute, projectPath, teamPath, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
-import { Hint, LibraryLink, NotFoundCard } from "./shared";
+import { Hint, NotFoundCard } from "./shared";
 import { CreateMenu } from "./create-menu";
 import { HomeGreeting, HomeScreen } from "./home-screen";
 import { WorkspaceSearch } from "./workspace-search";
@@ -394,26 +391,16 @@ export function App() {
           && (agents.length > 0 || projects.length > 0 || teams.length > 0) && <div className="sidebar-lists">
           {agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
             <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
-            <ul className="library-list">
-              {agents.map((agent) => <li key={agent.id}>
-                <LibraryLink href={agentPath(agent.id)} active={activeAgent?.id === agent.id}>
-                  <Card className="library-card">
-                    <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
-                    <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
-                    <Badge>{modelLabel(agent.backend)}</Badge>
-                    {agent.imported && <Badge>{S.transfer.imported}</Badge>}
-                  </Card>
-                </LibraryLink>
-              </li>)}
-            </ul>
+            <SidebarList href={agentPath} activeId={activeAgent?.id} items={agents.map(({ id, identity }) =>
+              ({ id, name: identity.name, detail: identity.role || S.library.noRole, color: identity.color }))} />
           </section>}
           {projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
             <h2 id="sidebar-projects-title">{S.nav.projects}</h2>
-            <TypedItemList items={projects} href={projectPath} activeId={activeProject?.id} />
+            <SidebarList items={projects.map(typedItem)} href={projectPath} activeId={activeProject?.id} />
           </section>}
           {teams.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-teams-title">
             <h2 id="sidebar-teams-title">{S.nav.teams}</h2>
-            <TypedItemList items={teams} href={teamPath} activeId={activeTeam?.id} />
+            <SidebarList items={teams.map(typedItem)} href={teamPath} activeId={activeTeam?.id} />
           </section>}
         </div>}
         <div className="rail-actions">

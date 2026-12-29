@@ -1086,6 +1086,14 @@ input:focus-visible {
 }
 
 .library-link { display: block; border-radius: var(--radius); }
+.sidebar-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.sidebar-row { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-radius: var(--radius); }
+.sidebar-row-text { display: flex; flex-direction: column; min-width: 0; }
+.sidebar-row h3, .sidebar-row-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; }
+.sidebar-row h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.sidebar-row-detail { font-size: 12px; color: var(--muted-foreground); }
+.library-link:hover .sidebar-row { background: var(--muted); }
+.library-link[aria-current="page"] .sidebar-row { background: var(--accent); color: var(--accent-foreground); }
 .library-link:hover .library-card { background: var(--muted); }
 .library-link[aria-current="page"] .library-card { border-color: var(--primary); background: var(--accent); }
 .library-name, .profile-title { display: flex; align-items: center; gap: 8px; }
