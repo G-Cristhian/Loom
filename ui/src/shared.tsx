@@ -25,9 +25,10 @@ export function AgentLabel({ agent, linked = false }: { agent: SavedAgent; linke
   </>;
 }
 
-export function Breadcrumb({ name, href, label }: { name: string; href: string; label: string }) {
+export function Breadcrumb({ name, href, label, parent }: { name: string; href: string; label: string; parent?: { name: string; href: string } }) {
+  const separator = <span aria-hidden="true">{S.profile.breadcrumbSeparator}</span>;
   return <nav aria-label={S.profile.breadcrumb} className="breadcrumb">
-    <a href={href}>{label}</a><span aria-hidden="true">{S.profile.breadcrumbSeparator}</span><span>{name}</span>
+    <a href={href}>{label}</a>{separator}{parent && <><a href={parent.href}>{parent.name}</a>{separator}</>}<span>{name}</span>
   </nav>;
 }
 

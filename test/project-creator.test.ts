@@ -146,12 +146,12 @@ it("uses the existing unsaved prompt for sidebar navigation and clears it on dis
   const { user, bridge } = await openCreator();
   await user.click(screen.getByRole("radio", { name: S.types.research }));
   await user.type(textbox(S.projects.fields.name), "Unsaved research");
-  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  await user.click(navLink(S.nav.projects));
   expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: S.builder.stay }));
   expect(location.hash).toBe(NEW_PROJECT_ROUTE);
   expect(textbox(S.projects.fields.name).value).toBe("Unsaved research");
-  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  await user.click(navLink(S.nav.projects));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
   expect(location.hash).toBe("#/projects");
@@ -171,7 +171,7 @@ it.each(["type only", "whitespace", "cleared"])("leaves a %s draft without an un
   }
   await user.click(screen.getByRole("radio", { name: S.types.other }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  await user.click(navLink(S.nav.projects));
   expect(location.hash).toBe("#/projects");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.create).not.toHaveBeenCalled();
@@ -183,7 +183,7 @@ it("prompts after typing an optional field even when switching to a type without
   await user.type(textbox(S.projects.fields.framework), "TypeScript");
   await user.click(screen.getByRole("radio", { name: S.types.other }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  await user.click(navLink(S.nav.projects));
   expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
 });
 
@@ -239,7 +239,7 @@ it("blocks duplicate saves and keeps a new draft open when an earlier save finis
   await user.dblClick(save);
   expect(bridge.projects.create).toHaveBeenCalledOnce();
   expect(save.hasAttribute("disabled")).toBe(true);
-  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  await user.click(navLink(S.nav.projects));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
   await user.click(screen.getByRole("link", { name: S.home.newProject }));

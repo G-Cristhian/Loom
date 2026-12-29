@@ -11,6 +11,7 @@ import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
 import { Breadcrumb } from "../shared";
 import { AgentFormSection, EDIT_SECTIONS, type EditSection } from "./agent-form-section";
+import { coverFor } from "../../../src/agents/agent-covers.js";
 import { CoverPicker } from "./cover-picker";
 import { FormHeader } from "./form-header";
 import type { AgentForm } from "./use-agent-form";
@@ -89,7 +90,8 @@ function Appearance({ form }: { form: AgentForm }) {
         })}
       </ToggleGroup.Root>
     </div>
-    <CoverPicker identity={identity} onChange={(cover) => patch("identity", { cover })} />
+    <CoverPicker cover={identity.cover} autoCover={coverFor({ ...identity, cover: "" })} autoLabel={text.autoCover} hint={text.coverHint}
+      onChange={(cover) => patch("identity", { cover })} />
   </Card>;
 }
 

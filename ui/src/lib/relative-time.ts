@@ -19,6 +19,10 @@ export function dayLabel(value: string): string {
   if (days === 1) return text.tomorrow;
   return (date.getFullYear() === new Date().getFullYear() ? dayFormat : dayYearFormat).format(date);
 }
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+export function dateTimeLabel(value: string): string {
+  return text.dayAndTime(dayLabel(value), timeFormat.format(new Date(value)));
+}
 /** Recent times read as "2h ago"; older ones as a day. */
 export function ago(value: string): string {
   const minutes = Math.floor((Date.now() - Date.parse(value)) / 60_000);

@@ -30,16 +30,17 @@ const agents = [
   agent("atlas", "Atlas", "Developer", "Writes code and reviews changes.", "green", "code", "codex", "gpt-6.2-sol"),
   agent("nova", "Nova", "Writer", "Drafts and refines content.", "violet", "feather", "gemini", "gemini-3.8-flash"),
 ];
-const project = (id: string, name: string, type: ItemType, members: string[], hours: number): SavedProject =>
-  ({ id, name, type, agents: members, contextFiles: [], additionalContext: "", createdAt: ago(500), updatedAt: ago(hours) });
+const project = (id: string, name: string, type: ItemType, members: string[], hours: number, details: Partial<SavedProject>): SavedProject =>
+  ({ id, name, type, agents: members, contextFiles: [], additionalContext: "", ...details, createdAt: ago(500), updatedAt: ago(hours) });
 const projects = [
-  project("loom", "Loom", "code", ["ada", "atlas", "nova"], 0),
-  project("thesis-research", "Thesis Research", "academic", ["ada", "nova"], 24),
-  project("product-launch", "Product Launch", "writing", ["nova"], 120),
+  project("loom", "Loom", "code", ["ada", "atlas", "nova"], 0, { description: "Build, iterate, and ship the core Loom platform and developer experience.", framework: "TypeScript / React",
+    repoUrl: "https://github.com/example/loom", contextFiles: ["C:\\Projects\\Loom\\README.md", "C:\\Projects\\Loom\\docs\\architecture.md"] }),
+  project("thesis-research", "Thesis Research", "academic", ["ada", "nova"], 24, { course: "Human-AI Interaction", brief: "Research, analyze, and synthesize sources for a thesis on human-AI collaboration." }),
+  project("product-launch", "Product Launch", "writing", ["nova"], 120, { audience: "Customers" }),
 ];
-const team = (id: string, name: string, type: ItemType, members: string[]): SavedTeam =>
-  ({ id, name, type, description: "", members: members.map((agentSlug) => ({ agentSlug, roleLabel: "Member" })), createdAt: ago(300) });
-const teams = [team("product", "Product", "code", ["ada", "atlas", "nova"]), team("research", "Research", "research", ["ada", "nova"])];
+const team = (id: string, name: string, type: ItemType, description: string, members: string[]): SavedTeam =>
+  ({ id, name, type, description, members: members.map((agentSlug, index) => ({ agentSlug, roleLabel: index ? "Contributor" : "Coordinator" })), createdAt: ago(300) });
+const teams = [team("product", "Product", "code", "Build and ship core product experiences, tooling, and platforms.", ["ada", "atlas", "nova"]), team("research", "Research", "research", "Explore ideas, run experiments, and turn insights into opportunities.", ["ada", "nova"])];
 
 function session(id: string, title: string, agentId: string, agentBackend: Session["agentBackend"], hours: number, projectId: string, failed?: true): Session {
   return { id, title, projectId, agentId, agentBackend, agentName: agents.find((item) => item.id === agentId)!.identity.name,
@@ -112,12 +113,14 @@ const values: Record<string, (...args: never[]) => unknown> = {
     return { ok: true };
   },
   "schedules.skipNext": (id: string, slot: string) => { skippedRuns[id] = slot; return { ok: true, slot }; },
-  "schedules.listRuns": (id: string) => scheduleRuns[id] ?? [], "contextFiles.status": () => [],
+  "schedules.listRuns": (id: string) => scheduleRuns[id] ?? [],
   "templates.list": () => [{ id: "review.md", name: "Review", text: "Review these changes.", updatedAt: ago(48) }],
   "sessions.list": () => sessions.map((item) => sessionSummary(item)),
   "sessions.get": (id: string) => sessions.find((item) => item.id === id),
   "sessions.search": (query: string) => ({ more: false, results: sessions.flatMap((item) =>
     matchSessionSearch(sessionSearchDocument(item), foldSessionSearchText(query.trim())) ?? []) }),
+  "contextFiles.status": (_scope: string, id: string) => (projects.find((item) => item.id === id)?.contextFiles ?? [])
+    .map((path, index) => ({ path, state: "ok", size: 12_700 * (index + 1), modifiedAt: ago(500) })),
   "sessions.test": (draft: AgentDraft) => new Promise((resolve) => {
     finishTest = () => resolve(undefined);
     setTimeout(() => resolve({ text: "This is a **sample reply**. The desktop app sends your prompt to the real model.", prompt: agentPrompt(draft) }), 1500);
@@ -139,7 +142,10 @@ function onSessionEvent(callback: (event: SessionEvent) => void) {
   const timer = setTimeout(() => callback({ sessionId: "prototype", type: "started" }), 0);
   return () => clearTimeout(timer);
 }
-window.loom = new Proxy({}, { get: (_, area: string) => new Proxy({}, { get: (_, name: string) => {
+// The preview shows the desktop screens, so it must not look like Loom's web browser mode.
+window.loom = new Proxy({}, { get: (_, area: string) => area === "isWebBrowser" ? undefined : new Proxy({}, { get: (_, name: string | symbol) => {
+  // React's development tools inspect objects through symbols.
+  if (typeof name === "symbol") return undefined;
   if (area === "sessions" && name === "onEvent") return onSessionEvent;
   if (/^on[A-Z]/.test(name)) return (callback: (value: unknown) => void) => {
     const group = listeners[`${area}.${name}`] ??= new Set();

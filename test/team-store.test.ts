@@ -463,3 +463,15 @@ it.each([undefined, null, "yesterday", "2026-01-01", "2026-01-01T00:00:00Z", "20
     expect(saved.createdAt).toBe(timestamp);
   },
 );
+
+it("saves a built-in cover, rejects others and still loads a team whose cover is unknown", async () => {
+  const saved = await store.create({ ...input, cover: "tall-ship" });
+  expect(saved.cover).toBe("tall-ship");
+  expect(await store.list()).toEqual([saved]);
+  for (const cover of ["", "missing-cover", "__proto__", null, 1]) {
+    await expect(store.create({ ...input, cover })).rejects.toMatchObject({ code: "invalid" });
+  }
+  const { id, cover: _cover, ...team } = saved;
+  await fs.writeFile(join(root, "teams", id, "team.json"), json({ ...team, cover: "from-a-newer-version" }));
+  expect(await store.list()).toEqual([{ ...team, id }]);
+});

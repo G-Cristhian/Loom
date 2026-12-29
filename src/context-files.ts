@@ -4,7 +4,7 @@ import { StorageError, type StorageResult } from "./storage-result.js";
 export const MAX_CONTEXT_FILES = 100;
 export const MAX_CONTEXT_BYTES = 512_000;
 export type ContextFileScope = "agent" | "project";
-export type ContextFileStatus = { path: string } & ({ state: "ok"; size: number } | { state: "missing" | "unreadable" });
+export type ContextFileStatus = { path: string } & ({ state: "ok"; size: number; modifiedAt: string } | { state: "missing" | "unreadable" });
 export interface ContextFilesBridge {
   status(scope: ContextFileScope, id: string): Promise<StorageResult<ContextFileStatus[]>>;
 }

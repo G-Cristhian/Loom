@@ -180,7 +180,7 @@ it.each(["agents", "projects"] as const)("stats only the pinned %s paths selecte
   const read = vi.spyOn(fs, "readFile");
   const requestScope = scope === "agents" ? "agent" : "project";
   expect(await f.invoke("contextFiles:status", requestScope, f.item.id)).toEqual({ ok: true, value: [
-    { path: file, state: "ok", size: 2 }, { path: missing, state: "missing" }, { path: root, state: "unreadable" },
+    { path: file, state: "ok", size: 2, modifiedAt: (await stat(file)).mtime.toISOString() }, { path: missing, state: "missing" }, { path: root, state: "unreadable" },
     { path: denied, state: "unreadable" }, { path: unc, state: "unreadable" },
   ] });
   expect(stats.mock.calls.map(([path]) => path)).toEqual([file, missing, root, denied]);
