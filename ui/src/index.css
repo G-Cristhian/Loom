@@ -356,7 +356,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  min-height: 180px;
+  min-height: 140px;
   padding: 18px 10px 14px 4px;
   overflow-y: auto;
 }
@@ -1086,8 +1086,8 @@ input:focus-visible {
 }
 
 .library-link { display: block; border-radius: var(--radius); }
-.sidebar-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.sidebar-row { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-radius: var(--radius); }
+.sidebar-list { gap: 2px; }
+.sidebar-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: var(--radius); }
 .sidebar-row-text { display: flex; flex-direction: column; min-width: 0; }
 .sidebar-row h3, .sidebar-row-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; }
 .sidebar-row h3 { margin: 0; font-size: 13px; font-weight: 600; }

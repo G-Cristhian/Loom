@@ -33,7 +33,7 @@ import { useSessionEvents } from "./sessions/use-session-events";
 import { SavedItemPage } from "./saved-item-page";
 import { TeamCover } from "./teams/team-card";
 import { TeamsPage } from "./teams/teams-page";
-import { SidebarList, typedItem } from "./sidebar-list";
+import { SidebarList, agentItem, typedItem } from "./sidebar-list";
 import { createTeam, deleteTeam, listTeams, updateTeam } from "./lib/team-store";
 import type { SavedTeam, TeamInput } from "../../src/teams/team.js";
 import { createProject, deleteProject, listProjects, setProjectAgents, updateProject } from "./lib/project-store";
@@ -391,8 +391,7 @@ export function App() {
           && (agents.length > 0 || projects.length > 0 || teams.length > 0) && <div className="sidebar-lists">
           {agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
             <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
-            <SidebarList href={agentPath} activeId={activeAgent?.id} items={agents.map(({ id, identity }) =>
-              ({ id, name: identity.name, detail: identity.role || S.library.noRole, color: identity.color }))} />
+            <SidebarList href={agentPath} activeId={activeAgent?.id} items={agents.map(agentItem)} />
           </section>}
           {projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
             <h2 id="sidebar-projects-title">{S.nav.projects}</h2>
