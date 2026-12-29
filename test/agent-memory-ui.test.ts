@@ -21,7 +21,7 @@ afterEach(() => {
 async function fixture(enabled = true) {
   const agent = savedAgent(); agent.memory.enabled = enabled; agent.memory.seed = "Seed";
   const f = await installFakeBridge([agent]); fixtures.push(f);
-  const profile = () => render(createElement(AgentProfile, { agent, projects: [], projectsLoading: false, projectsLoadError: false, onDelete: vi.fn(), onSaved: vi.fn() }));
+  const profile = () => render(createElement(AgentProfile, { agent, projects: [], projectsLoading: false, projectsLoadError: false, teams: [], teamsLoading: false, teamsLoadError: false, onDelete: vi.fn(), onSaved: vi.fn() }));
   const session = async (cliId = true) => {
     const saved = await f.sessionStore.create({ agentId: agent.id, agentName: "Ada", agentBackend: "claude", text: "Question" });
     if (cliId) await f.sessionStore.setCliSessionId(saved.id, "existing-thread");
@@ -129,7 +129,7 @@ it("shows the memory-off hint and edit link without reading memory or rendering 
 });
 
 it("defaults the builder toggle off and saves it with the categories and seed", async () => {
-  const f = await fixture(false); history.replaceState(null, "", "#/new-agent"); render(createElement(App));
+  const f = await fixture(false); history.replaceState(null, "", "#/agents/new"); render(createElement(App));
   const user = userEvent.setup(); await user.click(await screen.findByRole("button", { name: S.builder.templatePicker.blank }));
   fireEvent.change(textbox(S.identity.name), { target: { value: "Memory agent" } });
   await user.click(section("memory"));
@@ -137,7 +137,7 @@ it("defaults the builder toggle off and saves it with the categories and seed", 
   expect(screen.getByText(S.memory.privacy)).toBeTruthy(); expect(screen.getByText(S.memory.seedHint)).toBeTruthy();
   await user.click(toggle); await user.click(screen.getByRole("checkbox", { name: S.memory.categories.domain }));
   fireEvent.change(textbox(S.memory.seed), { target: { value: "Starting facts" } });
-  await user.click(button(S.builder.save)); await screen.findByRole("heading", { name: "Memory agent" });
+  await user.click(button(S.builder.save)); await screen.findByRole("heading", { name: "Memory agent", level: 1 });
   expect((await f.store.get("memory-agent"))?.memory).toMatchObject({ enabled: true, categories: { domain: true }, seed: "Starting facts" });
 });
 

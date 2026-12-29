@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useSessionTagFilter } from "../ui/src/sessions/session-tag-filter";
 import { sessionSummary, type SessionSummary } from "../src/sessions/session.js";
 import { App } from "../ui/src/App";
+import { VISIT_KEY } from "../ui/src/lib/storage-keys";
 import { S } from "../src/strings.js";
 import { sessionPath } from "../ui/src/lib/hash-router";
 import { installFakeBridge } from "./fake-bridge.js";
@@ -65,7 +66,7 @@ it("filters by ALL selected tags, toggles them off, clears, and announces counts
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement).toBe(filter().getAllByRole("button", { pressed: false })[0]);
   expect(rowIds()).toHaveLength(4); expect(sidebar().getByText(S.sessions.tags.matches(4))).toBeTruthy();
-  expect(location.hash).toBe("#/sessions"); expect(localStorage.length).toBe(0);
+  expect(location.hash).toBe("#/sessions"); expect(Object.keys(localStorage)).toEqual([VISIT_KEY]);
 });
 it("shows the empty-match message and Clear tags for disjoint selected tags", async () => {
   const f = await fixture(); await f.create("Draft", ["draft"]); await f.create("Bug", ["bug"]); await f.open();

@@ -24,14 +24,14 @@ export function AgentLabel({ agent, linked = false }: { agent: SavedAgent; linke
   </>;
 }
 
-export function Breadcrumb({ name, href = "#/", label = S.common.home }: { name: string; href?: string; label?: string }) {
+export function Breadcrumb({ name, href, label }: { name: string; href: string; label: string }) {
   return <nav aria-label={S.profile.breadcrumb} className="breadcrumb">
     <a href={href}>{label}</a><span aria-hidden="true">{S.profile.breadcrumbSeparator}</span><span>{name}</span>
   </nav>;
 }
 
-export function ProfileHeader({ title, badge, marker, createdAt, children, editHref, editLabel = S.common.edit, deleteLabel = S.common.delete, onDelete }: {
-  title: string; badge: string; marker?: ReactNode; createdAt?: string; children?: ReactNode; editHref: string;
+export function ProfileHeader({ title, badge, marker, createdAt, children, startHref, editHref, editLabel = S.common.edit, deleteLabel = S.common.delete, onDelete }: {
+  title: string; badge: string; marker?: ReactNode; createdAt?: string; children?: ReactNode; startHref?: string; editHref: string;
   editLabel?: string; deleteLabel?: string; onDelete: () => void;
 }) {
   return <header className="page-head">
@@ -43,6 +43,7 @@ export function ProfileHeader({ title, badge, marker, createdAt, children, editH
       {children}
     </div>
     <div className="button-row">
+      {startHref && <Button asChild><a href={startHref}>{S.sessions.startSession}</a></Button>}
       <Button asChild variant="outline"><a href={editHref}>{editLabel}</a></Button>
       <Button type="button" variant="destructive" onClick={onDelete}>{deleteLabel}</Button>
     </div>
@@ -56,7 +57,7 @@ export function NotFoundCard({ loading, error = false, message }: { loading: boo
   </EmptyState></Card>;
 }
 
-export function LibraryLink({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
+export function LibraryLink({ href, active = false, children }: { href: string; active?: boolean; children: ReactNode }) {
   return <a href={href} className="library-link" aria-current={active ? "page" : undefined}>{children}</a>;
 }
 

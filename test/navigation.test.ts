@@ -13,19 +13,34 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-it("keeps exactly nine sidebar links in order and the library heading unchanged", () => {
+it("keeps the Home link first and all ten sidebar links in order", async () => {
   render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
   const links = within(sidebar.getByRole("navigation")).getAllByRole("link");
   expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-    ["Agents", "#/agents"], ["Projects", "#/projects"], ["Teams", "#/teams"],
+    ["Home", "#/"], ["Agents", "#/agents"], ["Projects", "#/projects"], ["Teams", "#/teams"],
     ["Sessions", "#/sessions"], ["Review", "#/review"], ["Schedules", "#/schedules"], ["Workflows", "#/workflows"], ["Usage", "#/usage"], ["Files", "#/files"],
   ]);
   expect(sidebar.getByRole("link", { name: S.nav.settings }).getAttribute("href")).toBe("#/settings");
   expect(sidebar.getByRole("link", { name: S.profile.open }).getAttribute("href")).toBe("#/profile");
   for (const link of links) expect(link.getAttribute("title")).toBe(link.textContent);
   expect(sidebar.queryByRole("radiogroup", { name: S.theme.label })).toBeNull();
-  expect(screen.getByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: S.home.start.title })).toBeTruthy();
+});
+
+it("collapses the sidebar to icons from its top button and remembers the choice", async () => {
+  const user = userEvent.setup(); const view = render(createElement(App));
+  const sidebar = within(screen.getByRole("complementary"));
+  expect(sidebar.getByText(S.app.name)).toBeTruthy();
+  const toggle = sidebar.getByRole("button", { name: S.nav.collapseSidebar });
+  await user.click(toggle);
+  expect(sidebar.queryByText(S.app.name)).toBeNull();
+  expect(sidebar.getByRole("link", { name: S.nav.agents }).getAttribute("title")).toBe(S.nav.agents);
+
+  view.unmount(); render(createElement(App));
+  await user.click(screen.getByRole("button", { name: S.nav.expandSidebar }));
+  expect(screen.getByText(S.app.name)).toBeTruthy();
+  expect(screen.getByRole("button", { name: S.nav.collapseSidebar })).toBeTruthy();
 });
 
 it("opens Settings from the rail and marks its link current", async () => {
@@ -47,7 +62,24 @@ it.each([
   history.replaceState(null, "", route); render(createElement(App));
   expect(within(screen.getByRole("complementary")).getByRole("link", { name: S.nav.settings })
     .getAttribute("aria-current")).toBe(current);
-  expect(screen.getByRole("main").textContent).toBe("");
+  expect(within(screen.getByRole("main")).getByText(S.common.pageNotFound)).toBeTruthy();
+});
+
+it.each(["#/anything", "#/project/app", "#/sessions/a/b/c"])("shows a not-found page with a way home for %s", async (route) => {
+  history.replaceState(null, "", route); render(createElement(App));
+  const main = within(screen.getByRole("main"));
+  expect(main.getByText(S.common.pageNotFound)).toBeTruthy();
+  await userEvent.setup().click(main.getByRole("link", { name: S.common.home }));
+  expect(location.hash).toBe("#/");
+  expect(await main.findByRole("heading", { name: S.home.start.title })).toBeTruthy();
+});
+
+it.each([
+  ["#/agents/new", S.nav.agents], ["#/projects/new", S.nav.projects], ["#/teams/new", S.nav.teams],
+])("marks only the parent section current on a create page: %s", (route, label) => {
+  history.replaceState(null, "", route); render(createElement(App));
+  const links = within(within(screen.getByRole("complementary")).getByRole("navigation")).getAllByRole("link");
+  expect(links.filter((link) => link.getAttribute("aria-current") === "page").map((link) => link.textContent)).toEqual([label]);
 });
 
 it("opens the profile page and its Theme card from the rail avatar", async () => {

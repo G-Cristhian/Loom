@@ -10,7 +10,7 @@ import { S } from "../src/strings.js";
 import { MAX_TRANSFER_BYTES } from "../src/agents/transfer-types.js";
 import { transferFile } from "./agent-transfer-fixtures.js";
 import { savedAgent, deferred } from "./agent-fixtures.js";
-import { installFakeBridge } from "./fake-bridge.js";
+import { installFakeBridge, navLink } from "./fake-bridge.js";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); location.hash = ""; localStorage.clear(); });
 const text = S.transfer;
@@ -168,7 +168,8 @@ it("shows the imported banner in profile and editor and clears it and the badge 
   await f.user.click(main().getByRole("button", { name: S.edit.save }));
   await main().findByRole("heading", { name: "Ada", level: 1 });
   expect(main().queryByText(text.review)).toBeNull();
-  expect((await f.store.get("ada"))?.imported).toBeUndefined(); expect(within(screen.getByRole("complementary")).getAllByText(text.imported)).toHaveLength(1);
+  expect((await f.store.get("ada"))?.imported).toBeUndefined(); await f.user.click(navLink(S.nav.agents)); await screen.findByRole("heading", { level: 3, name: "Grace" });
+  expect(main().getAllByText(text.imported)).toHaveLength(1);
 });
 
 it.each(["agent", "workspace"])("exports the %s with a header warning and polite counts", async (kind) => {

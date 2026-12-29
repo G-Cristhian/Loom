@@ -11,7 +11,7 @@ import type { SavedTeam } from "../src/teams/team.js";
 import type { SavedAgent } from "../src/agents/agent.js";
 import type { StorageResult } from "../src/storage-result.js";
 import { deferred, draft, savedAgent } from "./agent-fixtures.js";
-import { installFakeBridge, select, textbox } from "./fake-bridge.js";
+import { chooseCreate, installFakeBridge, navLink, select, textbox } from "./fake-bridge.js";
 
 const library = [savedAgent(), savedAgent({ ...draft("Grace"), id: "grace" })];
 afterEach(() => {
@@ -26,7 +26,7 @@ async function openCreator(agents = library) {
   const bridge = await installFakeBridge(agents);
   const user = userEvent.setup();
   render(createElement(App));
-  await user.click(screen.getByRole("link", { name: S.home.newTeam }));
+  await chooseCreate(user, S.home.newTeam);
   if (agents.length) await screen.findByRole("combobox", { name: S.teams.agent });
   return { user, bridge };
 }
@@ -58,19 +58,18 @@ it.each(["#/", "#/teams"])("opens New Team from %s with all fields and shared ty
   expect(bridge.teams.create).not.toHaveBeenCalled();
 });
 
-it("shows the empty home card and the Teams nav opens its section", async () => {
+it("opens the empty Teams section from the sidebar", async () => {
   await installFakeBridge();
   const user = userEvent.setup();
   render(createElement(App));
-  const teams = within(screen.getByRole("region", { name: S.nav.teams }));
-  expect(teams.getByText(S.home.noTeams)).toBeTruthy();
-  expect(teams.queryByText(S.teams.saved)).toBeNull();
-  expect(teams.getByRole("link", { name: S.home.newTeam }).getAttribute("href")).toBe(NEW_TEAM_ROUTE);
   const nav = screen.getByRole("link", { name: S.nav.teams });
   expect(nav.getAttribute("href")).toBe("#/teams");
   await user.click(nav);
   expect(nav.getAttribute("aria-current")).toBe("page");
-  expect(screen.getByText(S.home.noTeams)).toBeTruthy();
+  const teams = within(screen.getByRole("region", { name: S.nav.teams }));
+  expect(teams.getByText(S.home.noTeams)).toBeTruthy();
+  expect(teams.queryByText(S.teams.saved)).toBeNull();
+  expect(teams.getByRole("link", { name: S.home.newTeam }).getAttribute("href")).toBe(NEW_TEAM_ROUTE);
   expect(screen.queryByText(S.home.noProjects)).toBeNull();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
 });
@@ -190,7 +189,7 @@ it("focuses the first empty role, shows row errors and preserves other member ro
   expect(await bridge.teamStore.list()).toEqual([]);
 });
 
-it("saves each member role, returns home and shows one sidebar item with a type badge", async () => {
+it("saves each member role, opens the team and shows one list item with a type badge", async () => {
   const { user, bridge } = await openCreator();
   await nameAndType(user, "  Builders  ");
   await user.type(textbox(S.common.description), "  Build together{Enter}Review changes  ");
@@ -199,20 +198,16 @@ it("saves each member role, returns home and shows one sidebar item with a type 
   await add(user, "grace");
   await user.type(row("Grace").getByRole("textbox", { name: S.teams.roleLabel }), "Code Reviewer");
   await user.click(screen.getByRole("button", { name: S.teams.save }));
-  await waitFor(() => expect(location.hash).toBe("#/"));
+  await waitFor(() => expect(location.hash).toBe(teamPath("builders")));
   expect(bridge.teams.create).toHaveBeenCalledExactlyOnceWith({
     name: "Builders", type: "code", description: "Build together\nReview changes", leadAgentId: "ada",
     members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }, { agentSlug: "grace", roleLabel: "Code Reviewer" }],
   });
-  const sidebar = within(screen.getByRole("complementary")).getByRole("region", { name: S.nav.teams });
-  const heading = within(sidebar).getByRole("heading", { name: "Builders" });
-  expect(heading.closest("a")?.getAttribute("href")).toBe(teamPath("builders"));
-  expect(within(sidebar).getByText(S.types.code)).toBeTruthy();
-  expect(screen.getAllByRole("heading", { name: "Builders" })).toHaveLength(1);
-  const home = within(screen.getByRole("main")).getByRole("region", { name: S.nav.teams });
-  expect(within(home).getByText(S.teams.saved)).toBeTruthy();
-  expect(within(home).queryByRole("list")).toBeNull();
+  await user.click(navLink(S.nav.teams));
   expect(screen.queryByText(S.home.noTeams)).toBeNull();
+  const heading = screen.getByRole("heading", { name: "Builders" });
+  expect(heading.closest("a")?.getAttribute("href")).toBe(teamPath("builders"));
+  expect(within(heading.closest("li")!).getByText(S.types.code)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(await bridge.teamStore.list()).toHaveLength(1);
 });
@@ -221,7 +216,7 @@ it("saves a team with zero members", async () => {
   const { user, bridge } = await openCreator([]);
   await nameAndType(user);
   await user.click(screen.getByRole("button", { name: S.teams.save }));
-  await waitFor(() => expect(location.hash).toBe("#/"));
+  await waitFor(() => expect(location.hash).toBe(teamPath("builders")));
   expect((await bridge.teamStore.list())[0].members).toEqual([]);
 });
 
@@ -230,7 +225,7 @@ it("cancels a filled team without saving or prompting", async () => {
   await nameAndType(user);
   await add(user);
   await user.click(screen.getByRole("button", { name: S.builder.cancel }));
-  expect(location.hash).toBe("#/");
+  expect(location.hash).toBe("#/teams");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.teams.create).not.toHaveBeenCalled();
   expect(await bridge.teamStore.list()).toEqual([]);
@@ -296,23 +291,22 @@ it.each(["storage", "invalid", "keychain", "rejection"] as const)("retains input
   await user.selectOptions(select(S.teams.type), "research");
   expect(screen.queryByRole("alert")).toBeNull();
   await user.click(screen.getByRole("button", { name: S.teams.save }));
-  await waitFor(() => expect(location.hash).toBe("#/"));
+  await waitFor(() => expect(location.hash).toBe(teamPath("builders")));
   expect(bridge.teams.create).toHaveBeenCalledTimes(2);
 });
 
-it("loads saved teams and shared type badges alongside projects and agents", async () => {
+it("lists saved teams with shared type badges", async () => {
   const bridge = await installFakeBridge(library, [{ name: "App", type: "code" }],
     ITEM_TYPE_IDS.map((type) => ({ name: `${type} team`, type, members: [] })));
+  history.replaceState(null, "", "#/teams");
   render(createElement(App));
-  const sidebar = within(screen.getByRole("complementary"));
-  const teams = within(await sidebar.findByRole("region", { name: S.nav.teams }));
+  await screen.findByRole("heading", { name: `${ITEM_TYPE_IDS[0]} team` });
+  const teams = within(within(screen.getByRole("main")).getByRole("region", { name: S.nav.teams }));
   for (const type of ITEM_TYPE_IDS) {
     const heading = teams.getByRole("heading", { name: `${type} team` });
     expect(heading.closest("a")?.getAttribute("href")).toBe(teamPath(`${type}-team`));
     expect(within(heading.closest("li")!).getByText(S.types[type])).toBeTruthy();
   }
-  expect(await sidebar.findByRole("heading", { name: "App" })).toBeTruthy();
-  expect(await sidebar.findByRole("heading", { name: "Ada" })).toBeTruthy();
   expect(bridge.teams.list).toHaveBeenCalledOnce();
 });
 
@@ -321,8 +315,9 @@ it("shows a team load error while retaining agents and projects", async () => {
   bridge.teams.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   render(createElement(App));
   expect((await screen.findByRole("alert")).textContent).toBe(S.teams.loadError);
+  expect(await screen.findByRole("link", { name: "App" })).toBeTruthy();
+  await userEvent.setup().click(navLink(S.nav.agents));
   expect(await screen.findByRole("heading", { name: "Ada" })).toBeTruthy();
-  expect(await screen.findByRole("heading", { name: "App" })).toBeTruthy();
 });
 
 it("merges a late startup list with newly saved teams, deduplicating and sorting", async () => {
@@ -334,12 +329,13 @@ it("merges a late startup list with newly saved teams, deduplicating and sorting
   render(createElement(App));
   await nameAndType(user, "Zebra");
   await user.click(screen.getByRole("button", { name: S.teams.save }));
-  await waitFor(() => expect(location.hash).toBe("#/"));
+  await waitFor(() => expect(location.hash).toBe(teamPath("zebra")));
   const saved = (await bridge.teamStore.list())[0];
   await act(async () => { load.resolve({ ok: true, value: [saved,
     { ...saved, id: "apple", name: "Apple" }, { ...saved, id: "first", name: "First", createdAt: "2020-01-01T00:00:00.000Z" },
   ] }); });
-  const region = within(screen.getByRole("complementary")).getByRole("region", { name: S.nav.teams });
+  await user.click(navLink(S.nav.teams));
+  const region = within(screen.getByRole("main")).getByRole("region", { name: S.nav.teams });
   expect(within(region).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["First", "Apple", "Zebra"]);
 });
 
@@ -362,7 +358,9 @@ it("blocks double saves and keeps a newer draft open when an earlier save finish
   });
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   expect(textbox(S.projects.fields.name).value).toBe("New draft");
-  expect(within(screen.getByRole("complementary")).getByRole("heading", { name: "Earlier draft" })).toBeTruthy();
+  await user.click(navLink(S.nav.teams));
+  await user.click(await screen.findByRole("button", { name: S.builder.discard }));
+  expect(await screen.findByRole("heading", { name: "Earlier draft" })).toBeTruthy();
 });
 
 it("takes labels, hints, placeholders and errors from strings.ts", async () => {

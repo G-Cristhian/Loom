@@ -34,7 +34,7 @@ export function TeamDetail({ team, agents, loading, loadError, onDelete, project
     } catch { setError(true); } finally { setBusy(false); }
   }
   return <div className="item-detail">
-    <Breadcrumb name={team.name} />
+    <Breadcrumb name={team.name} href="#/teams" label={S.nav.teams} />
     <ProfileHeader title={team.name} badge={S.types[team.type]} createdAt={team.createdAt}
       editHref={teamPath(team.id, true)} onDelete={onDelete} />
     <div className="profile-grid">

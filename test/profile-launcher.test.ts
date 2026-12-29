@@ -9,6 +9,7 @@ import type { SavedProject } from "../src/projects/project.js";
 import type { StorageResult } from "../src/storage-result.js";
 import { SessionLauncher } from "../ui/src/sessions/session-launcher";
 import { App } from "../ui/src/App";
+import { NEW_SESSION_ROUTE, newSessionPath } from "../ui/src/lib/hash-router";
 import { deferred, savedAgent, unsupportedAgent } from "./agent-fixtures.js";
 import { installFakeBridge, select, textbox, button } from "./fake-bridge.js";
 
@@ -58,6 +59,17 @@ it.each(["neither", "agent", "project", "both"])("applies a late profile only to
   f.rerender(createElement(SessionLauncher, { ...f.props, profile: { defaultAgentId: "ada", defaultProjectId: "app" } }));
   expect(select(S.sessions.agent).value).toBe(touched === "agent" || touched === "both" ? "" : "ada");
   expect(select(S.sessions.project).value).toBe(touched === "project" || touched === "both" ? "" : "app");
+});
+
+it("prefers the agent or project of the start link over the profile defaults", async () => {
+  const f = await installFakeBridge([savedAgent(), second], [{ name: "App", type: "code" }, { name: "Other", type: "code" }]);
+  f.profile.get.mockResolvedValue({ ok: true, value: { defaultAgentId: "ada", defaultProjectId: "app" } });
+  location.hash = newSessionPath("agent", "grace"); render(createElement(App));
+  await waitFor(() => expect(select(S.sessions.agent).value).toBe("grace")); expect(select(S.sessions.project).value).toBe("app");
+  act(() => { location.hash = newSessionPath("project", "other"); });
+  await waitFor(() => expect(select(S.sessions.project).value).toBe("other")); expect(select(S.sessions.agent).value).toBe("ada");
+  act(() => { location.hash = NEW_SESSION_ROUTE; });
+  await waitFor(() => expect(select(S.sessions.project).value).toBe("app"));
 });
 
 it("applies the profile loaded by App after the launcher mounts", async () => {

@@ -3,6 +3,9 @@ import { request } from "./bridge-request";
 import type { SessionSearchResponse } from "../../../src/sessions/session-search";
 import type { MemoryUpdateResult } from "../../../src/agents/agent-memory";
 
+/** Newest first. */
+export const compareSessionSummaries = (a: SessionSummary, b: SessionSummary): number =>
+  b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
 export const listSessions = (): Promise<SessionSummary[]> => request(() => window.loom.sessions.list());
 export const searchSessions = (query: string): Promise<SessionSearchResponse> => request(() => window.loom.sessions.search(query));
 export const getSession = (id: string): Promise<Session> => request(() => window.loom.sessions.get(id));

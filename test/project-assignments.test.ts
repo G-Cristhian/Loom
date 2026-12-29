@@ -8,7 +8,7 @@ import { MAX_PROJECT_AGENTS } from "../src/projects/project.js";
 import { App } from "../ui/src/App";
 import { NEW_PROJECT_ROUTE, agentPath, projectPath } from "../ui/src/lib/hash-router";
 import { deferred, savedAgent } from "./agent-fixtures.js";
-import { installFakeBridge, textbox } from "./fake-bridge.js";
+import { installFakeBridge, openFromList, textbox } from "./fake-bridge.js";
 
 const agents = [
   savedAgent({ identity: { name: "Ada", role: "Builder", color: "blue" } }),
@@ -81,7 +81,7 @@ it("lists assigned agents in saved order with color dots, profile links and name
   const user = await openProject();
   const region = main().getByRole("region", { name: S.projects.assigned.title });
   expect(region.classList.contains("profile-wide")).toBe(true);
-  expect(main().getAllByRole("heading", { level: 2 }).at(-1)?.textContent).toBe(S.projects.assigned.title);
+  expect(main().getAllByRole("heading", { level: 2 }).at(-2)?.textContent).toBe(S.projects.assigned.title);
   const rows = assigned().getAllByRole("listitem");
   expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["Grace", "Ada"]);
   for (const [index, id, name, color] of [[0, "grace", "Grace", "violet"], [1, "ada", "Ada", "blue"]] as const) {
@@ -173,8 +173,8 @@ it.each(["failed", "loading"])("keeps the agent load error visible when a create
   await user.click(main().getByRole("radio", { name: S.types.other }));
   await user.type(textbox(S.projects.fields.name), "Created");
   await user.click(main().getByRole("button", { name: S.projects.save }));
-  const heading = await screen.findByRole("heading", { name: "Created", level: 3 });
-  await user.click(heading.closest("a")!);
+  await waitFor(() => expect(location.hash).toBe(state === "failed" ? "#/projects" : "#/projects/created"));
+  if (state === "failed") await user.click(await main().findByRole("link", { name: /Created/ }));
   await main().findByText(state === "failed" ? S.projects.loadError : S.projects.detail.loading);
   expect(main().getAllByText(S.library.loadError)).toHaveLength(1);
   expect(main().queryByRole("region", { name: S.projects.assigned.title })).toBeNull();
@@ -213,7 +213,7 @@ it("removes an agent immediately and updates its profile assignment note", async
   await assigned().findByText(S.projects.assigned.empty);
   expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", []);
   expect((await bridge.projectStore.list())[0].agents).toEqual([]);
-  await user.click(screen.getByRole("heading", { name: "Ada", level: 3 }).closest("a")!);
+  await openFromList(user, S.nav.agents, "Ada");
   await main().findByRole("heading", { name: "Ada", level: 1 });
   expect(assignedProjects().getByText(S.profile.assignmentNote)).toBeTruthy();
   expect(assignedProjects().queryByRole("link")).toBeNull();
@@ -275,7 +275,7 @@ it("allows a different project's assignments to save while one project is paused
   const paused = pauseNext(bridge.projects.setAgents);
   const user = await openProject();
   await user.click(removeButton("Ada"));
-  await user.click(screen.getByRole("heading", { name: "Other", level: 3 }).closest("a")!);
+  await openFromList(user, S.nav.projects, "Other");
   await main().findByRole("heading", { name: "Other", level: 1 });
   await user.click(removeButton("Grace"));
   await assigned().findByText(S.projects.assigned.empty);
@@ -352,7 +352,7 @@ it("preserves new and hidden assignments when the project is edited afterward", 
   expect(bridge.projects.list).toHaveBeenCalledOnce();
 });
 
-it("lists only assigned projects on the agent profile in the sidebar order and follows their links", async () => {
+it("lists only assigned projects on the agent profile in the library order and follows their links", async () => {
   const bridge = await installFakeBridge(agents);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-01-02T00:00:00.000Z"));
