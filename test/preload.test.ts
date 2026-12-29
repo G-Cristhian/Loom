@@ -241,7 +241,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [project.value] });
     dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [executable] });
     expect(await bridge.projects.addContextFiles(project.value.id)).toMatchObject({ ok: true, value: { contextFiles: [executable] } });
-    expect(await bridge.contextFiles.status("project", project.value.id)).toEqual({ ok: true, value: [{ path: executable, state: "ok", size: 4 }] });
+    expect(await bridge.contextFiles.status("project", project.value.id)).toEqual({ ok: true, value: [{ path: executable, state: "ok", size: 4, modifiedAt: (await fs.stat(executable)).mtime.toISOString() }] });
     expect(await bridge.projects.removeContextFile(project.value.id, executable)).toMatchObject({ ok: true, value: { contextFiles: [] } });
     const updatedProject = await bridge.projects.update(project.value.id, { type: "code", name: "Renamed" });
     expect(updatedProject).toMatchObject({ ok: true, value: {
