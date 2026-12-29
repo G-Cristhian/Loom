@@ -11,7 +11,7 @@ import type { CustomTool } from "../src/tools/custom-tool.js";
 import { createAgentDraft } from "../src/agents/agent.js";
 import { S } from "../src/strings.js";
 import { agentInput, deferred, savedAgent } from "./agent-fixtures.js";
-import { button, installFakeBridge, select, textbox } from "./fake-bridge.js";
+import { button, installFakeBridge, openSection, select, textbox } from "./fake-bridge.js";
 import type { Session, SessionMessage } from "../src/sessions/session.js";
 
 const s = S.tools.custom;
@@ -99,6 +99,7 @@ it.each([
 it("saves custom tools through the agent form and lists them with the warning on the profile", async () => {
   const f = await bridge(); const user = userEvent.setup(); history.replaceState(null, "", "#/agents/ada/edit"); render(createElement(App));
   await screen.findByRole("heading", { name: S.common.editAgent, level: 1 });
+  await openSection(user, "tools");
   await user.click(button(s.add));
   change(s.name, "read_fixture"); change(s.description, "Read fixture file"); await user.selectOptions(select(s.type), "file"); change(s.path, join(f.root, "fixture.txt"));
   await user.click(button(s.save)); await user.click(button(S.edit.save));

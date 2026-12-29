@@ -6,7 +6,7 @@ import { KeychainError } from "../src/keychain.js";
 import { AgentFileStore } from "../src/agent-files.js";
 import { createAgentDraft, type Agent } from "../src/agents/agent.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
-import { agentInput, deferred, draft, fakeKeychain, files, ipcFixture, readJson, savedAgent } from "./agent-fixtures.js";
+import { agentInput, deferred, draft, fakeKeychain, files, ipcFixture, readJson, savedAgent, identity } from "./agent-fixtures.js";
 import { claudeFixture, fakeToken, tokenAccount } from "./cli-fixtures.js";
 
 let root: string;
@@ -237,7 +237,7 @@ it("recovers fields independently with the existing recovery rules", async () =>
   const recovered = (await store.list())[0];
   expect(recovered).toEqual({
     ...createAgentDraft(), contextFiles: [], folder: path(partial.id), updatedAt: "2025-01-01T00:00:00.000Z", id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
-    identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "retired", authMethod: "cli" },
+    identity: identity({ name: "Recovered", role: "", color: "blue" }), backend: { id: "codex", model: "retired", authMethod: "cli" },
     skills: ["debug", "testing"],
     memory: { ...createAgentDraft().memory, categories: { ...createAgentDraft().memory.categories, domain: true } },
     tools: { ...createAgentDraft().tools, github: { enabled: true, permission: "read" }, canvas: { enabled: true }, terminal: { permission: "none", allowedCommands: "npm test" } },

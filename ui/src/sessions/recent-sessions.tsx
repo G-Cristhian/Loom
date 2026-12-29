@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import { S } from "../../../src/strings";
 import type { SessionSummary } from "../../../src/sessions/session";
 import { sessionPath } from "../lib/hash-router";
@@ -23,6 +24,6 @@ function SessionLinks({ matches, empty }: { matches: (session: SessionSummary) =
 }
 
 /** The latest sessions of one agent or project, for its detail page. */
-export function RecentSessions(props: Parameters<typeof SessionLinks>[0]) {
-  return <ProfileCard title={S.nav.sessions}><SessionLinks {...props} /></ProfileCard>;
+export function RecentSessions({ icon, ...props }: Parameters<typeof SessionLinks>[0] & { icon?: LucideIcon }) {
+  return <ProfileCard title={S.nav.sessions} icon={icon}><SessionLinks {...props} /></ProfileCard>;
 }

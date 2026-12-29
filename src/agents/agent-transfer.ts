@@ -31,6 +31,11 @@ function portableAgent(value: unknown): unknown {
   const rawAgent = record(value);
   if (Object.hasOwn(rawAgent, "guardrails")) draft.guardrails = rawAgent.guardrails;
   if (Object.hasOwn(rawAgent, "helpers")) draft.helpers = rawAgent.helpers;
+  // Files exported before these fields existed do not have them.
+  if (Object.hasOwn(draft, "identity") && draft.identity && typeof draft.identity === "object") {
+    const { description, icon, cover } = createAgentDraft().identity;
+    draft.identity = { description, icon, cover, ...draft.identity };
+  }
   if (Object.hasOwn(draft, "backend")) draft.backend = pick(draft.backend, ["id", "model", "authMethod"]);
   const tools = record(draft.tools);
   if (Array.isArray(tools.custom)) tools.custom = tools.custom.map((value) => {

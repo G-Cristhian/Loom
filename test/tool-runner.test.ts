@@ -13,7 +13,7 @@ import { MAX_TOOL_CALLS } from "../src/tools/custom-tool.js";
 import type { executeTool } from "../src/tools/tool-executor.js";
 import { knowledgeBlock } from "../src/agents/knowledge-prompt.js";
 import { promptLimit, promptSize } from "../src/agents/agent-memory.js";
-import { harnessToConfig } from "../src/agents/harness-config.js";
+import { agentPrompt } from "../src/agents/agent-prompt.js";
 import { projectContext } from "../src/projects/context.js";
 import { developerInstructions } from "../src/sessions/codex-session.js";
 import type { KnowledgeMatch } from "../src/knowledge-search.js";
@@ -121,7 +121,7 @@ for (const backend of ["claude", "codex"] as const) {
     const id = await f.send(); await f.waitSpawn();
     expect(f.input(0)).toContain("Highest scoring chunk");
     if (refit) {
-      const base = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
+      const base = agentPrompt(f.agent) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
       f.agent.harness.does += "h".repeat(promptLimit("linux") - promptSize(knowledgeBlock(matches.slice(0, 1)) + base, "linux", argument));
     }
     f.finish(block()); await f.waitSpawn(2);
@@ -383,7 +383,7 @@ it("records passages newly fitted on a tool follow-up", async () => {
   const matches = [{ file: "high.txt", text: "Highest scoring chunk", score: 1 },
     { file: "low.txt", text: "Lower scoring chunk", score: 0.5 }];
   f.knowledge.search.mockResolvedValue(matches);
-  const base = harnessToConfig(f.agent.harness) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
+  const base = agentPrompt(f.agent) + "\n\n" + projectContext(f.project) + toolsPrompt(f.agent.tools.custom, true);
   const original = f.agent.harness.does;
   f.agent.harness.does += "h".repeat(promptLimit("linux") - promptSize(knowledgeBlock(matches.slice(0, 1)) + base, "linux"));
   const id = await f.send(); await f.waitSpawn();

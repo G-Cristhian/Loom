@@ -26,6 +26,11 @@ const main = () => within(screen.getByRole("main"));
 const memberRows = () => within(main().getByRole("region", { name: S.teams.members })).getAllByRole("listitem");
 const editRow = (name: string) => within(main().getByRole("heading", { name, level: 3 }).closest("li")!);
 
+async function chooseDelete(user: Awaited<ReturnType<typeof openProfile>>, name: string) {
+  await user.click(main().getByRole("button", { name: S.library.actions(name) }));
+  await user.click(await screen.findByRole("menuitem", { name: S.teams.detail.delete }));
+}
+
 async function openTeam(input = sample, deletedAgent?: string) {
   const bridge = await installFakeBridge(library, [], [input]);
   const team = (await bridge.teamStore.list())[0];
@@ -36,7 +41,7 @@ async function openTeam(input = sample, deletedAgent?: string) {
 
 async function openEdit(deletedAgent?: string) {
   const result = await openTeam(sample, deletedAgent);
-  await result.user.click(main().getByRole("link", { name: S.common.edit }));
+  await result.user.click(main().getByRole("link", { name: S.teams.detail.editTitle }));
   await main().findByRole("heading", { name: S.teams.detail.editTitle, level: 1 });
   return result;
 }
@@ -51,18 +56,19 @@ it("opens a team with its active section, metadata, ordered members, agent links
   expect(description?.textContent).toBe(sample.description);
   const rows = memberRows();
   expect(rows).toHaveLength(2);
-  expect(within(rows[0]).getByRole("link", { name: "Grace" }).getAttribute("href")).toBe(agentPath("grace"));
+  expect(within(rows[0]).getByRole("link", { name: S.teams.viewProfileOf("Grace") }).getAttribute("href")).toBe(agentPath("grace"));
   expect(within(rows[0]).getByText("Reviewer")).toBeTruthy();
-  expect(within(rows[1]).getByRole("link", { name: "Ada" }).getAttribute("href")).toBe(agentPath("ada"));
+  expect(within(rows[1]).getByRole("link", { name: S.teams.viewProfileOf("Ada") }).getAttribute("href")).toBe(agentPath("ada"));
   expect(within(rows[1]).getByText("Lead Dev")).toBeTruthy();
-  expect(main().getByRole("region", { name: S.teams.members }).classList.contains("profile-wide")).toBe(true);
+  // Without a chosen lead, the first member leads.
+  expect(within(rows[0]).getByText(S.teams.leadBadge)).toBeTruthy();
+  expect(within(rows[1]).queryByText(S.teams.leadBadge)).toBeNull();
   const time = screen.getByRole("main").querySelector("time");
   expect(time?.getAttribute("datetime")).toBe(team.createdAt);
   expect(time?.textContent).toBe(new Date(team.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" }));
-  expect(main().getByRole("link", { name: S.common.edit }).getAttribute("href")).toBe(teamPath(team.id, true));
-  expect(main().getByRole("button", { name: S.common.delete }).getAttribute("data-variant")).toBe("destructive");
+  expect(main().getByRole("link", { name: S.teams.detail.editTitle }).getAttribute("href")).toBe(teamPath(team.id, true));
   expect(bridge.teams.list).toHaveBeenCalledOnce();
-  await user.click(within(rows[0]).getByRole("link", { name: "Grace" }));
+  await user.click(within(rows[0]).getByRole("link", { name: S.teams.viewProfileOf("Grace") }));
   await main().findByRole("heading", { name: "Grace", level: 1 });
   expect(location.hash).toBe(agentPath("grace"));
 });
@@ -74,20 +80,16 @@ it("shows a muted deleted member without a link, retaining its role and position
   expect(deleted.classList.contains("hint")).toBe(true);
   expect(within(rows[0]).queryByRole("link")).toBeNull();
   expect(within(rows[0]).getByText("Reviewer")).toBeTruthy();
-  expect(within(rows[1]).getByRole("link", { name: "Ada" })).toBeTruthy();
+  expect(within(rows[1]).getByRole("link", { name: S.teams.viewProfileOf("Ada") })).toBeTruthy();
 });
 
-it("nests the member name and role heading inside each tool row", async () => {
-  await openTeam(sample, "grace");
-  const names = [S.teams.detail.deleted, "Ada"];
-  for (const [index, row] of memberRows().entries()) {
-    expect(row.classList.contains("tool-row")).toBe(true);
-    expect(row.classList.contains("profile-tool-heading")).toBe(false);
-    const heading = row.querySelector(":scope > .profile-tool-heading");
-    expect(heading).not.toBeNull();
-    expect(within(row).getByText(names[index]).parentElement).toBe(heading);
-    expect(within(row).getByText(sample.members[index].roleLabel).parentElement).toBe(heading);
-  }
+it("marks the chosen lead and shows each agent's own role beside its team role", async () => {
+  await openTeam({ ...sample, leadAgentId: "ada" });
+  const rows = memberRows();
+  expect(within(rows[0]).queryByText(S.teams.leadBadge)).toBeNull();
+  expect(within(rows[1]).getByText(S.teams.leadBadge)).toBeTruthy();
+  expect(within(rows[1]).getByText("Lead Dev")).toBeTruthy();
+  expect(within(rows[1]).getByText(library[0].identity.role)).toBeTruthy();
 });
 
 it.each([false, true])("shows muted slugs while agents load without flashing deleted names (editing: %s)", async (editing) => {
@@ -103,9 +105,9 @@ it.each([false, true])("shows muted slugs while agents load without flashing del
     expect(editing ? main().getByDisplayValue(roleLabel) : main().getByText(roleLabel)).toBeTruthy();
   }
   expect(main().queryByText(S.teams.detail.deleted)).toBeNull();
-  expect(main().queryByRole("link", { name: "Grace" })).toBeNull();
+  expect(main().queryByRole("link", { name: S.teams.viewProfileOf("Grace") })).toBeNull();
   await act(async () => paused.resolve());
-  await main().findByRole(editing ? "heading" : "link", { name: "Grace" });
+  await main().findByRole("heading", { name: "Grace" });
   expect(main().queryByText("grace")).toBeNull();
   expect(main().queryByText(S.teams.detail.deleted)).toBeNull();
 });
@@ -208,8 +210,8 @@ it.each(["#/teams/missing", "#/teams/missing/edit", "#/teams/UPPER", "#/teams/tw
   history.replaceState(null, "", route);
   render(createElement(App));
   await main().findByText(S.teams.detail.notFound);
-  expect(main().queryByRole("link", { name: S.common.edit })).toBeNull();
-  expect(main().queryByRole("button", { name: S.common.delete })).toBeNull();
+  expect(main().queryByRole("link", { name: S.teams.detail.editTitle })).toBeNull();
+  expect(main().queryByRole("button", { name: /^Actions for/ })).toBeNull();
   await user.click(main().getByRole("link", { name: S.common.home }));
   await screen.findByRole("heading", { name: GREETING, level: 1 });
   expect(location.hash).toBe("#/");
@@ -231,16 +233,16 @@ it("pre-fills and edits all team fields, updating the detail page and list witho
   await user.type(textbox(S.common.description), "New description");
   await user.clear(editRow("Grace").getByRole("textbox", { name: S.teams.roleLabel }));
   await user.type(editRow("Grace").getByRole("textbox", { name: S.teams.roleLabel }), "  Researcher  ");
-  await user.click(editRow("Ada").getByRole("button", { name: S.common.remove }));
-  await user.selectOptions(select(S.teams.agent), "lin");
-  await user.click(main().getByRole("button", { name: S.teams.add }));
+  await user.click(editRow("Ada").getByRole("button", { name: S.teams.removeMember("Ada") }));
+  await user.click(main().getByRole("button", { name: S.agentPicker.add("Lin") }));
   await user.type(editRow("Lin").getByRole("textbox", { name: S.teams.roleLabel }), "Writer");
   await user.click(main().getByRole("button", { name: S.edit.save }));
   await main().findByRole("heading", { name: "Researchers", level: 1 });
   expect(location.hash).toBe(teamPath(team.id));
   expect(main().getByText(S.types.research)).toBeTruthy();
   expect(main().getByText("New description")).toBeTruthy();
-  expect(memberRows().map((row) => row.textContent)).toEqual(["GraceResearcher", "LinWriter"]);
+  expect(memberRows().map((row) => [within(row).getByRole("heading").textContent, row.querySelector(".member-card-role")?.textContent]))
+    .toEqual([["Grace", "Researcher"], ["Lin", "Writer"]]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.teams.update).toHaveBeenCalledExactlyOnceWith(team.id, {
     name: "Researchers", type: "research", description: "New description", leadAgentId: "grace",
@@ -250,7 +252,7 @@ it("pre-fills and edits all team fields, updating the detail page and list witho
   expect(bridge.teams.list).toHaveBeenCalledOnce();
   expect(await bridge.teamStore.list()).toEqual([expect.objectContaining({ id: team.id, name: "Researchers", createdAt: team.createdAt })]);
   await user.click(navLink(S.nav.teams));
-  const card = main().getByRole("link", { name: /Researchers/ });
+  const card = main().getByRole("heading", { name: "Researchers", level: 3 }).closest("a")!;
   expect(card.getAttribute("href")).toBe(teamPath(team.id));
   expect(within(card).getByText(S.types.research)).toBeTruthy();
 });
@@ -259,7 +261,7 @@ it.each([false, true])("edits a deleted member row and can save with or without 
   const { bridge, team, user } = await openEdit("grace");
   const row = editRow(S.teams.detail.deleted);
   expect((row.getByRole("textbox", { name: S.teams.roleLabel }) as HTMLInputElement).value).toBe("Reviewer");
-  if (remove) await user.click(row.getByRole("button", { name: S.common.remove }));
+  if (remove) await user.click(row.getByRole("button", { name: S.teams.removeMember(S.teams.detail.deleted) }));
   await user.type(textbox(S.projects.fields.name), " renamed");
   await user.click(main().getByRole("button", { name: S.edit.save }));
   await main().findByRole("heading", { name: "Builders renamed", level: 1 });
@@ -291,11 +293,10 @@ it.each(["untouched", "restored", "whitespace"])("leaves an %s edit without prom
     await user.keyboard("{Backspace}");
     await user.selectOptions(select(S.teams.type), "writing");
     await user.selectOptions(select(S.teams.type), "code");
-    await user.selectOptions(select(S.teams.agent), "lin");
-    await user.click(main().getByRole("button", { name: S.teams.add }));
-    await user.click(editRow("Lin").getByRole("button", { name: S.common.remove }));
+    await user.click(main().getByRole("button", { name: S.agentPicker.add("Lin") }));
+    await user.click(editRow("Lin").getByRole("button", { name: S.teams.removeMember("Lin") }));
   }
-  await user.click(screen.getByRole("link", { name: S.nav.teams }));
+  await user.click(navLink(S.nav.teams));
   await main().findByText(S.teams.saved);
   expect(location.hash).toBe("#/teams");
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -308,25 +309,23 @@ it.each(["name", "type", "description", "add", "remove", "role", "order"])("prom
   if (kind === "type") await user.selectOptions(select(S.teams.type), "writing");
   if (kind === "description") await user.clear(textbox(S.common.description));
   if (kind === "add") {
-    await user.selectOptions(select(S.teams.agent), "lin");
-    await user.click(main().getByRole("button", { name: S.teams.add }));
+    await user.click(main().getByRole("button", { name: S.agentPicker.add("Lin") }));
   }
-  if (kind === "remove") await user.click(editRow("Grace").getByRole("button", { name: S.common.remove }));
+  if (kind === "remove") await user.click(editRow("Grace").getByRole("button", { name: S.teams.removeMember("Grace") }));
   if (kind === "role") await user.type(editRow("Grace").getByRole("textbox", { name: S.teams.roleLabel }), " changed");
   if (kind === "order") {
-    await user.click(editRow("Grace").getByRole("button", { name: S.common.remove }));
-    await user.selectOptions(select(S.teams.agent), "grace");
-    await user.click(main().getByRole("button", { name: S.teams.add }));
+    await user.click(editRow("Grace").getByRole("button", { name: S.teams.removeMember("Grace") }));
+    await user.click(main().getByRole("button", { name: S.agentPicker.add("Grace") }));
     await user.type(editRow("Grace").getByRole("textbox", { name: S.teams.roleLabel }), "Reviewer");
   }
-  await user.click(screen.getByRole("link", { name: S.nav.teams }));
+  await user.click(navLink(S.nav.teams));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.stay }));
   expect(location.hash).toBe(teamPath(team.id, true));
   await user.click(navLink(S.nav.teams));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
-  await user.click(main().getByRole("link", { name: /Builders/ }));
+  await user.click(main().getByRole("heading", { name: "Builders", level: 3 }));
   await main().findByRole("heading", { name: sample.name, level: 1 });
   expect(bridge.teams.update).not.toHaveBeenCalled();
 });
@@ -347,16 +346,16 @@ it.each(["invalid", "storage"] as const)("keeps edits after an update %s error a
 
 it("confirms deletion, removes the sidebar team and returns to the list while retaining its agents", async () => {
   const { bridge, team, user } = await openTeam();
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user, team.name);
   let dialog = within(await screen.findByRole("dialog", { name: S.teams.detail.deleteTitle }));
   expect(dialog.getByText(S.teams.detail.deleteDescription)).toBeTruthy();
   expect(dialog.getByText(team.name)).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: S.builder.cancel }));
   expect(bridge.teams.delete).not.toHaveBeenCalled();
   expect(location.hash).toBe(teamPath(team.id));
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user, team.name);
   dialog = within(await screen.findByRole("dialog", { name: S.teams.detail.deleteTitle }));
-  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await user.click(dialog.getByRole("button", { name: S.teams.detail.delete }));
   await screen.findByText(S.home.noTeams);
   expect(location.hash).toBe("#/teams");
   expect(screen.queryByRole("link", { name: /Builders/ })).toBeNull();
@@ -372,9 +371,9 @@ it("confirms deletion, removes the sidebar team and returns to the list while re
 it("returns to the list and removes the entry when the team was already deleted", async () => {
   const { bridge, team, user } = await openTeam();
   await bridge.teamStore.delete(team.id);
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user, team.name);
   const dialog = within(await screen.findByRole("dialog", { name: S.teams.detail.deleteTitle }));
-  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await user.click(dialog.getByRole("button", { name: S.teams.detail.delete }));
   await screen.findByText(S.home.noTeams);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("link", { name: /Builders/ })).toBeNull();
@@ -384,13 +383,13 @@ it("returns to the list and removes the entry when the team was already deleted"
 it("keeps a failed delete dialog open with an error and allows retry", async () => {
   const { bridge, team, user } = await openTeam();
   bridge.teams.delete.mockResolvedValueOnce({ ok: false, code: "storage" });
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user, team.name);
   const dialog = within(await screen.findByRole("dialog", { name: S.teams.detail.deleteTitle }));
-  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await user.click(dialog.getByRole("button", { name: S.teams.detail.delete }));
   expect((await dialog.findByRole("alert")).textContent).toBe(S.teams.detail.deleteError);
   expect(location.hash).toBe(teamPath(team.id));
   expect(await bridge.teamStore.list()).toEqual([team]);
-  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await user.click(dialog.getByRole("button", { name: S.teams.detail.delete }));
   await screen.findByText(S.home.noTeams);
   expect(bridge.teams.delete).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -416,4 +415,90 @@ it("disables an empty task and notices missing and solo members", async () => {
   expect(start.disabled).toBe(true);
   await user.type(main().getByRole("textbox", { name: S.teams.taskTitle }), "Task");
   expect(start.disabled).toBe(false);
+});
+
+async function pick(user: Awaited<ReturnType<typeof openProfile>>, name: string) {
+  await user.click(main().getByRole("button", { name: S.teams.addMember.open }));
+  const dialog = within(await screen.findByRole("dialog", { name: S.teams.addMember.title }));
+  await user.click(dialog.getByRole("button", { name: S.agentPicker.add(name) }));
+  return dialog;
+}
+
+it("adds a member with a required role, keeping the lead, cover and other members", async () => {
+  const input: TeamInput = { ...sample, leadAgentId: "ada", cover: "tall-ship" };
+  const { bridge, team, user } = await openTeam(input);
+  const dialog = await pick(user, "Lin");
+  const role = dialog.getByRole("textbox", { name: S.teams.roleLabel });
+  expect(document.activeElement).toBe(role);
+  await user.click(dialog.getByRole("button", { name: S.teams.addMember.save }));
+  expect(dialog.getByRole("alert").textContent).toBe(S.teams.roleError);
+  expect(bridge.teams.update).not.toHaveBeenCalled();
+  await user.type(role, "  Writer {Enter}");
+  await main().findByRole("heading", { name: "Lin", level: 3 });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(bridge.teams.update).toHaveBeenCalledExactlyOnceWith(team.id, { ...input, members: [...sample.members, { agentSlug: "lin", roleLabel: "Writer" }] });
+  expect((await bridge.teamStore.list())[0]).toMatchObject({ leadAgentId: "ada", cover: "tall-ship" });
+  expect(main().getByText(S.teams.allAdded)).toBeTruthy();
+  expect((main().getByRole("button", { name: S.teams.addMember.open }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("keeps the add-member dialog and its text after a failed save, and can go back to the list", async () => {
+  const { bridge, team, user } = await openTeam();
+  bridge.teams.update.mockResolvedValueOnce({ ok: false, code: "storage" });
+  const dialog = await pick(user, "Lin");
+  await user.type(dialog.getByRole("textbox", { name: S.teams.roleLabel }), "Writer{Enter}");
+  expect((await dialog.findByRole("alert")).textContent).toBe(S.teams.saveError);
+  expect((dialog.getByRole("textbox", { name: S.teams.roleLabel }) as HTMLInputElement).value).toBe("Writer");
+  expect(await bridge.teamStore.list()).toEqual([team]);
+  await user.click(dialog.getByRole("button", { name: S.teams.addMember.back }));
+  await user.click(dialog.getByRole("button", { name: S.agentPicker.add("Lin") }));
+  await user.click(dialog.getByRole("button", { name: S.teams.addMember.save }));
+  await main().findByRole("heading", { name: "Lin", level: 3 });
+  expect((await bridge.teamStore.list())[0].members).toHaveLength(3);
+});
+
+it("adds a second member on top of a first one that is still saving", async () => {
+  const { bridge, user } = await openTeam({ ...sample, members: [sample.members[0]] });
+  const paused = deferred();
+  const update = bridge.teams.update.getMockImplementation()!;
+  bridge.teams.update.mockImplementationOnce(async (...args) => { await paused.promise; return update(...args); });
+  let dialog = await pick(user, "Ada");
+  await user.type(dialog.getByRole("textbox", { name: S.teams.roleLabel }), "Lead Dev{Enter}");
+  await user.keyboard("{Escape}");
+  dialog = await pick(user, "Lin");
+  await user.type(dialog.getByRole("textbox", { name: S.teams.roleLabel }), "Writer{Enter}");
+  expect(bridge.teams.update).toHaveBeenCalledOnce();
+  await act(async () => paused.resolve());
+  await main().findByRole("heading", { name: "Lin", level: 3 });
+  expect((await bridge.teamStore.list())[0].members.map((member) => member.agentSlug)).toEqual(["grace", "ada", "lin"]);
+});
+
+it("lists each team's member count and every member's teams on the Teams page", async () => {
+  await installFakeBridge(library, [], [sample, { name: "Writers", type: "writing", members: [{ agentSlug: "ada", roleLabel: "Editor" }] }]);
+  history.replaceState(null, "", "#/teams");
+  render(createElement(App));
+  const table = within(await main().findByRole("table"));
+  expect(table.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]))).toEqual([
+    [["Ada", agentPath("ada")], ["Builders", teamPath("builders")], ["Writers", teamPath("writers")]],
+    [["Grace", agentPath("grace")], ["Builders", teamPath("builders")]],
+  ]);
+  const card = (name: string) => within(main().getByRole("heading", { name, level: 3 }).closest("li")!);
+  expect(card("Builders").getByText(S.teams.list.count(2))).toBeTruthy();
+  expect(card("Writers").getByText(S.teams.list.count(1))).toBeTruthy();
+  expect(card("Writers").getByText(S.teams.list.noDescription)).toBeTruthy();
+});
+
+it("does not call a failed team load empty, and says when member names cannot load", async () => {
+  const bridge = await installFakeBridge(library, [], [sample]);
+  bridge.teams.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+  history.replaceState(null, "", "#/teams");
+  render(createElement(App));
+  expect((await main().findByRole("alert")).textContent).toBe(S.teams.loadError);
+  expect(main().queryByText(S.home.noTeams)).toBeNull();
+  expect(main().getByRole("link", { name: S.home.newTeam })).toBeTruthy();
+  cleanup();
+  bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+  render(createElement(App));
+  expect(await main().findByText(S.teams.detail.namesLoadError)).toBeTruthy();
+  expect(main().queryByText(S.teams.list.noMembers)).toBeNull();
 });

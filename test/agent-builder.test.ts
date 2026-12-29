@@ -9,9 +9,10 @@ import { S } from "../src/strings";
 import { App } from "../ui/src/App";
 import { listAgents } from "../ui/src/lib/agent-store";
 import { deferred } from "./agent-fixtures.js";
-import { attachedNames, button, chooseCreate, installFakeBridge, section, select, textbox } from "./fake-bridge.js";
+import { attachedNames, button, chooseCreate, installFakeBridge, navLink, select, textbox, openSection, sectionToggle, pickBackend, roleInput } from "./fake-bridge.js";
 
-import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
+import { BACKENDS, HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
+import { agentPrompt } from "../src/agents/agent-prompt.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
@@ -33,21 +34,18 @@ function skillRow(name: string, attached: boolean) { return within(skillList(att
 it("hides the Codex command field and conflicting hint while preserving the saved list across backend changes", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Ada");
-  await user.click(section("tools"));
+  await openSection(user, "tools");
   fireEvent.change(textbox(S.tools.allowedCommands), { target: { value: "git\nnpm" } });
   expect(screen.getByText(S.tools.terminalHints.allowed)).toBeTruthy();
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "codex");
-  await user.click(section("tools"));
+  await pickBackend(user, "codex");
+  await openSection(user, "tools");
   expect(screen.queryByRole("textbox", { name: S.tools.allowedCommands })).toBeNull();
   expect(screen.queryByText(S.tools.terminalHints.allowed)).toBeNull();
   expect(screen.getByText(S.tools.codexTerminalHint)).toBeTruthy();
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "claude");
-  await user.click(section("tools"));
+  await pickBackend(user, "claude");
+  await openSection(user, "tools");
   expect(textbox(S.tools.allowedCommands).value).toBe("git\nnpm");
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await pickBackend(user, "codex");
   await user.click(button(S.builder.save));
   await screen.findByRole("heading", { name: "Ada" });
   expect(bridge.save.mock.calls[0][0].tools.terminal.allowedCommands).toBe("git\nnpm");
@@ -57,10 +55,9 @@ it("hides the Codex command field and conflicting hint while preserving the save
 
 it.each(["claude", "codex", "gemini"] as const)("shows the %s guardrail limitation regardless of rules", async (backend) => {
   const { user } = await openBuilder();
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), backend);
+  await pickBackend(user, backend);
   const settings = vi.spyOn(window.loom.settings, "get"); settings.mockClear();
-  await user.click(section("guardrails"));
+  await openSection(user, "guardrails");
   expect(screen.getByText(S.guardrails.editorHint)).toBeTruthy();
   const check = () => {
     for (const [id, name] of [["codex", "Codex"], ["gemini", "Gemini"]]) expect(!!screen.queryByText(S.guardrails.backendHint(name))).toBe(backend === id);
@@ -71,36 +68,43 @@ it.each(["claude", "codex", "gemini"] as const)("shows the %s guardrail limitati
   expect(settings).not.toHaveBeenCalled();
 });
 
-it("opens in the main panel and navigates all nine sections", async () => {
+it("opens in the main panel and shows every section on one page", async () => {
   const { user } = await openBuilder();
   expect(within(screen.getByRole("main")).getByRole("heading", { name: S.builder.title })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  expect(screen.getByRole("tablist", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(9);
-  for (const key of Object.keys(S.builder.sections) as (keyof typeof S.builder.sections)[]) {
-    await user.click(section(key));
-    expect(screen.getByRole("heading", { name: S.builder.sections[key], level: 2 })).toBeTruthy();
-    expect(section(key).getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByRole("tablist")).toBeNull();
+  for (const key of ["identity", "harness"] as const) {
+    const heading = screen.getByRole("heading", { name: S.builder.sections[key], level: 2 });
+    expect(within(heading).queryByRole("button")).toBeNull();
   }
+  for (const key of ["memory", "skills", "tools", "helpers", "guardrails", "preview"] as const) {
+    const toggle = sectionToggle(key);
+    const body = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(body.hidden).toBe(true);
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(body.hidden).toBe(false);
+  }
+  await user.click(sectionToggle("memory"));
+  expect(sectionToggle("memory").getAttribute("aria-expanded")).toBe("false");
 });
 
 it("fills identity and resets the model when changing backends", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Ada");
-  await user.type(textbox(S.identity.role), "Code helper");
+  await user.type(roleInput(), "Code helper");
   await user.click(screen.getByRole("radio", { name: S.identity.colors.violet }));
-  await user.click(section("backend"));
-  for (const [backend, model] of [["claude", "claude-opus-5-5"], ["codex", "gpt-6-astra"], ["gpt", "gpt-4.1-mini"]]) {
-    await user.selectOptions(select(S.backend.picker), backend);
+  for (const [backend, model] of [["claude", "claude-opus-5-5"], ["codex", "gpt-6-astra"], ["gpt", "gpt-4.1-mini"]] as const) {
+    await pickBackend(user, backend);
     await user.selectOptions(select(S.backend.model), model);
     expect(select(S.backend.model).value).toBe(model);
   }
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await pickBackend(user, "codex");
   expect(select(S.backend.model).value).toBe("auto");
-  expect(screen.queryByRole("option", { name: S.backend.models.gpt41mini })).toBeNull();
-  await user.click(section("identity"));
   expect(textbox(S.identity.name).value).toBe("Ada");
-  expect(textbox(S.identity.role).value).toBe("Code helper");
+  expect(roleInput().value).toBe("Code helper");
   expect(screen.getByRole("radio", { name: S.identity.colors.violet }).getAttribute("aria-checked")).toBe("true");
 });
 
@@ -112,10 +116,10 @@ it.each([
 ] as const)("shows the approved %s models in order and saves the first by default", async (backend, models) => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Ada");
-  await user.click(section("backend"));
   expect(select(S.backend.model).value).toBe("claude-sonnet-5-5");
-  await user.selectOptions(select(S.backend.picker), backend);
-  await waitFor(() => expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual(models));
+  await pickBackend(user, backend);
+  const group = within(select(S.backend.model)).getByRole("group", { name: BACKENDS[backend].label });
+  await waitFor(() => expect(within(group).getAllByRole<HTMLOptionElement>("option").map((option) => [option.value, option.textContent])).toEqual(models));
   expect(select(S.backend.model).value).toBe(models[0][0]);
   await user.click(button(S.builder.save));
   await screen.findByRole("heading", { name: "Ada", level: 1 });
@@ -125,7 +129,7 @@ it.each([
 it("requires a name, jumps to Identity, and focuses the inline error field", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "   ");
-  await user.click(section("tools"));
+  await openSection(user, "tools");
   await user.click(button(S.builder.save));
   expect(screen.getByRole("alert").textContent).toBe(S.identity.nameError);
   expect(textbox(S.identity.name).getAttribute("aria-invalid")).toBe("true");
@@ -137,7 +141,6 @@ it("requires a name, jumps to Identity, and focuses the inline error field", asy
 
 it("applies all templates and confirms before replacing existing instructions", async () => {
   const { user } = await openBuilder();
-  await user.click(section("harness"));
   await user.click(button(S.harness.templates.coding));
   expect(screen.queryByRole("dialog")).toBeNull();
   for (const key of HARNESS_BLOCKS) expect(textbox(S.harness.blocks[key]).value).toBe(S.harness.templateText.coding[key]);
@@ -155,7 +158,6 @@ it("applies all templates and confirms before replacing existing instructions", 
 
 it("syncs the form and raw editor in both directions without losing whitespace", async () => {
   const { user } = await openBuilder();
-  await user.click(section("harness"));
   const harness = { does: "Build tools.\n\n", always: "\nRun tests.  ", never: "Guess.", communicates: "Use examples." };
   for (const key of HARNESS_BLOCKS) fireEvent.change(textbox(S.harness.blocks[key]), { target: { value: harness[key] } });
   await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
@@ -172,21 +174,20 @@ it("syncs the form and raw editor in both directions without losing whitespace",
 it("keeps invalid raw text, blocks form switching and saving, and preserves the last valid form", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Ada");
-  await user.click(section("harness"));
   await user.click(button(S.harness.templates.coding));
   await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   const valid = textbox(S.harness.rawLabel).value;
   const invalid = valid.replace(`## ${S.harness.blocks.always}`, "## Renamed heading");
   fireEvent.change(textbox(S.harness.rawLabel), { target: { value: invalid } });
-  expect(within(screen.getByRole("tabpanel", { name: S.builder.sections.harness })).getByRole("alert").textContent).toBe(S.harness.rawError);
+  expect(within(screen.getByRole("region", { name: S.builder.sections.harness })).getByRole("alert").textContent).toBe(S.harness.rawError);
   await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   expect(textbox(S.harness.rawLabel).value).toBe(invalid);
-  await user.click(section("preview"));
+  await openSection(user, "preview");
   await user.type(textbox(S.preview.prompt), "Hello.");
   expect(button(S.preview.send).disabled).toBe(true);
   await user.click(button(S.builder.save));
   expect(textbox(S.harness.rawLabel).value).toBe(invalid);
-  expect(section("harness").getAttribute("aria-selected")).toBe("true");
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: S.builder.sections.harness }));
   expect(await listAgents()).toEqual([]);
   await user.click(button(S.harness.templates.blank));
   await user.click(button(S.harness.keep));
@@ -198,7 +199,7 @@ it("keeps invalid raw text, blocks form switching and saving, and preserves the 
 
 it("adds, removes, and reorders skills by click and keyboard", async () => {
   const { user } = await openBuilder();
-  await user.click(section("skills"));
+  await openSection(user, "skills");
   await user.click(skillRow(S.skills.names.testing, false).getByRole("button", { name: S.skills.add }));
   skillRow(S.skills.names.review, false).getByRole("button", { name: S.skills.add }).focus();
   await user.keyboard("{Enter}");
@@ -210,7 +211,6 @@ it("adds, removes, and reorders skills by click and keyboard", async () => {
   await user.click(skillRow(S.skills.names.testing, true).getByRole("button", { name: S.skills.down }));
   await user.click(skillRow(S.skills.names.testing, true).getByRole("button", { name: S.skills.remove }));
   expect(attachedNames()).toEqual([S.skills.names.debug, S.skills.names.review]);
-  await user.click(section("identity"));
   await user.type(textbox(S.identity.name), "Ordered");
   await user.click(button(S.builder.save));
   expect((await listAgents())[0].skills).toEqual(["debug", "review"]);
@@ -218,7 +218,7 @@ it("adds, removes, and reorders skills by click and keyboard", async () => {
 
 it("supports native drag and drop to add, reorder, and remove skills", async () => {
   const { user } = await openBuilder();
-  await user.click(section("skills"));
+  await openSection(user, "skills");
   const values = new Map<string, string>();
   const dataTransfer = { setData: (key: string, value: string) => values.set(key, value), getData: (key: string) => values.get(key) ?? "", effectAllowed: "" };
   function drag(name: string, attached: boolean, target: Element) {
@@ -244,7 +244,7 @@ it("supports native drag and drop to add, reorder, and remove skills", async () 
 it("toggles all five memory categories, keeps seed context, and persists tool permissions", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Study helper");
-  await user.click(section("memory"));
+  await openSection(user, "memory");
   for (const key of MEMORY_CATEGORIES) {
     const toggle = screen.getByRole("checkbox", { name: S.memory.categories[key] });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -253,7 +253,7 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   }
   await user.click(screen.getByRole("checkbox", { name: S.memory.categories.corrections }));
   await user.type(textbox(S.memory.seed), "We are studying compilers.");
-  await user.click(section("tools"));
+  await openSection(user, "tools");
   expect(select(S.tools.githubPermission).disabled).toBe(true);
   expect(select(S.tools.terminalPermission).value).toBe("allowed");
   expect(textbox(S.tools.allowedCommands).value).toBe("");
@@ -272,7 +272,7 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   await user.selectOptions(select(S.tools.terminalPermission), "none");
   await user.selectOptions(select(S.tools.terminalPermission), "allowed");
   expect(textbox(S.tools.allowedCommands).value).toBe("npm test\nnpm run build");
-  await user.click(section("memory"));
+  await openSection(user, "memory");
   expect(textbox(S.memory.seed).value).toBe("We are studying compilers.");
   await user.click(button(S.builder.save));
   const saved = (await listAgents())[0];
@@ -285,31 +285,82 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   });
 }, 30_000);
 
-it("simulates a response containing the prompt and the current harness without a network call", async () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  const { user } = await openBuilder();
-  await user.click(section("harness"));
+async function openPreview() {
+  vi.spyOn(bridge.claudeFake.cli, "status").mockResolvedValue({ installed: true, signedIn: true, tokenSaved: false });
+  const f = await openBuilder();
+  await openSection(f.user, "preview");
+  return { ...f, bridge, reply: () => screen.getByRole("status", { name: S.preview.response }) };
+}
+it("tests the unsaved agent with the real runner, shows the reply and instructions, and saves nothing", async () => {
+  const { user, bridge, reply } = await openPreview();
+  await user.type(roleInput(), "Tutor");
   await user.click(button(S.harness.templates.study));
-  await user.click(section("preview"));
   expect(button(S.preview.send).disabled).toBe(true);
   await user.type(textbox(S.preview.prompt), "Explain parsing.{Enter}");
-  const response = screen.getByRole("status", { name: S.preview.response });
-  expect(response.textContent).toContain("Explain parsing.");
-  expect(response.textContent).toContain(harnessToConfig(S.harness.templateText.study));
-  expect(fetch).not.toHaveBeenCalled();
-  await user.click(section("identity"));
-  await user.click(section("preview"));
+  expect(within(reply()).getByText(S.preview.waiting)).toBeTruthy();
+  const [sent, text] = bridge.sessions.test.mock.calls[0];
+  expect(text).toBe("Explain parsing.");
+  expect(sent.identity).toMatchObject({ name: S.identity.previewName, role: "Tutor" });
+  await vi.waitFor(() => expect(bridge.sessionSpawn.start).toHaveBeenCalledTimes(1));
+  bridge.sessionSpawn.line({ type: "result", subtype: "success", is_error: false, result: "Parsing reads **tokens**.", session_id: "cli-thread" });
+  expect((await within(reply()).findByText("tokens", {}, { timeout: 15_000 })).tagName).toBe("STRONG");
+  expect(reply().textContent).toContain("Explain parsing.");
+  expect(reply().textContent).toContain(agentPrompt(sent));
+  expect(reply().textContent).toContain("Role: Tutor");
+  expect(await listAgents()).toEqual([]);
+  expect(await bridge.sessionStore.list()).toEqual([]);
+  await user.click(sectionToggle("preview"));
+  await user.click(sectionToggle("preview"));
   expect(textbox(S.preview.prompt).value).toBe("Explain parsing.");
-  expect(screen.getByRole("status", { name: S.preview.response }).textContent).toBe(response.textContent);
+  expect(reply().textContent).toContain("tokens");
+}, 30_000);
+it("runs one test at a time, keeps keyboard focus, and stops it on request", async () => {
+  const { user, bridge, reply } = await openPreview();
+  await user.type(textbox(S.preview.prompt), "Hi");
+  await user.dblClick(button(S.preview.send));
+  expect(bridge.sessions.test).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(button(S.preview.send));
+  await user.click(button(S.preview.stop));
+  expect(await within(reply()).findByText(S.preview.stopped)).toBeTruthy();
+  expect(document.activeElement).toBe(button(S.preview.send));
+  expect(screen.queryByRole("button", { name: S.preview.stop })).toBeNull();
+  expect(bridge.sessionRunner.busy()).toBe(false);
+});
+it("stops a running test when the page closes", async () => {
+  const { user, bridge, unmount } = await openPreview();
+  await user.type(textbox(S.preview.prompt), "Hi{Enter}");
+  unmount();
+  expect(bridge.sessions.stopTest).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(bridge.sessionRunner.busy()).toBe(false));
+});
+it.each(["notInstalled", "notConnected", "timeout", "busy", "failed"] as const)("explains a %s test failure and allows another try", async (code) => {
+  const { user, bridge, reply } = await openPreview();
+  bridge.sessions.test.mockResolvedValueOnce({ ok: false, code });
+  await user.type(textbox(S.preview.prompt), "Hi{Enter}");
+  expect(await within(reply()).findByText(S.preview.errors[code])).toBeTruthy();
+  bridge.sessions.test.mockResolvedValueOnce({ ok: true, value: { text: "Fine now", prompt: "Instructions" } });
+  await user.click(button(S.preview.send));
+  expect(await within(reply()).findByText("Fine now", {}, { timeout: 4_000 })).toBeTruthy();
+});
+it("blocks testing an API-only model and says why", async () => {
+  const { user } = await openPreview();
+  await user.type(textbox(S.preview.prompt), "Hi");
+  await pickBackend(user, "gpt");
+  expect(screen.getByText(S.preview.unsupported)).toBeTruthy();
+  expect(button(S.preview.send).disabled).toBe(true);
+});
+it("labels every built-in tool except the terminal permission as not active yet", async () => {
+  const { user } = await openPreview();
+  await openSection(user, "tools");
+  expect(screen.getAllByText(S.tools.inactive)).toHaveLength(4);
+  expect(within(screen.getByText(S.tools.names.terminal).closest<HTMLElement>(".tool-row")!).queryByText(S.tools.inactive)).toBeNull();
 });
 
 it("opens the saved agent, completes its home step, hides the home empty state, and reloads from storage", async () => {
   const { user, unmount } = await openBuilder();
   await user.type(textbox(S.identity.name), " Ada ");
-  await user.type(textbox(S.identity.role), "Code helper");
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await user.type(roleInput(), "Code helper");
+  await pickBackend(user, "codex");
   await user.selectOptions(select(S.backend.model), "gpt-6-astra");
   await user.click(button(S.builder.save));
   await screen.findByRole("heading", { name: "Ada", level: 1 });
@@ -346,7 +397,6 @@ it("opens the saved agent, completes its home step, hides the home empty state, 
 it("cancels without saving and opens a fresh draft next time", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Unsaved agent");
-  await user.click(section("harness"));
   await user.click(button(S.harness.templates.coding));
   await user.click(button(S.builder.cancel));
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
@@ -354,7 +404,6 @@ it("cancels without saving and opens a fresh draft next time", async () => {
   await chooseCreate(user, S.home.newAgent);
   await user.click(button(S.builder.templatePicker.blank));
   expect(textbox(S.identity.name).value).toBe("");
-  await user.click(section("harness"));
   expect(textbox(S.harness.blocks.does).value).toBe("");
 });
 
@@ -375,26 +424,24 @@ it("opens home with an empty library when the file store returns no usable agent
   await waitFor(() => expect(bridge.list).toHaveBeenCalledOnce());
 });
 
-it("focuses Name on opening, then leaves focus on section tabs during navigation", async () => {
+it("focuses Name on opening and opens a section from the keyboard", async () => {
   const { user } = await openBuilder();
   expect(document.activeElement).toBe(textbox(S.identity.name));
-  await user.click(section("backend"));
-  await user.click(section("identity"));
-  expect(document.activeElement).toBe(section("identity"));
-  await user.keyboard("{ArrowDown}");
-  expect(document.activeElement).toBe(section("backend"));
-  expect(section("backend").getAttribute("aria-selected")).toBe("true");
+  sectionToggle("memory").focus();
+  await user.keyboard("{Enter}");
+  expect(sectionToggle("memory").getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(sectionToggle("memory"));
 });
 
 it("blocks saving with an empty enabled directory and focuses the field in Tools", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Ada");
-  await user.click(section("tools"));
+  await openSection(user, "tools");
   await user.click(screen.getByRole("checkbox", { name: S.tools.names.files }));
   await user.type(textbox(S.tools.directory), "   ");
-  await user.click(section("memory"));
+  await user.click(sectionToggle("tools"));
   await user.click(button(S.builder.save));
-  expect(section("tools").getAttribute("aria-selected")).toBe("true");
+  expect(sectionToggle("tools").getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("alert").textContent).toBe(S.tools.directoryError);
   expect(document.activeElement).toBe(textbox(S.tools.directory));
   expect(textbox(S.tools.directory).getAttribute("aria-invalid")).toBe("true");
@@ -429,7 +476,7 @@ it.each([
 ])("confirms before a changed draft leaves for %s", async (destination, heading) => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Unsaved");
-  const link = within(screen.getByRole("navigation")).getByRole("link", { name: destination });
+  const link = navLink(destination);
   await user.click(link);
   const dialog = await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   expect(within(dialog).getByRole("button", { name: S.common.close })).toBeTruthy();
@@ -464,7 +511,6 @@ it("guards browser Back, restores a declined draft, and follows Back after confi
 
 it("guards direct hash changes containing invalid raw edits", async () => {
   const { user } = await openBuilder();
-  await user.click(section("harness"));
   await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   fireEvent.change(textbox(S.harness.rawLabel), { target: { value: "Unfinished instructions" } });
   location.hash = "#/unknown-route";
@@ -491,8 +537,7 @@ it("sends an optional password only through the bridge and keeps it out of agent
   const { user } = await openBuilder();
   const write = vi.spyOn(Storage.prototype, "setItem");
   await user.type(textbox(S.identity.name), "Keyed agent");
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   const input = screen.getByLabelText(S.backend.apiKey) as HTMLInputElement;
   expect(input.type).toBe("password");
   expect(input.required).toBe(false);
@@ -517,8 +562,7 @@ it("shows a keychain error, retains the draft, and lets the user retry without a
   const { user } = await openBuilder();
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   await user.type(textbox(S.identity.name), "Ada");
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "private-test-key");
   bridge.save.mockResolvedValueOnce({ ok: false, code: "keychain" });
   await user.click(button(S.builder.save));
@@ -534,8 +578,7 @@ it("shows a keychain error, retains the draft, and lets the user retry without a
 
 it("treats typing only an API key as an unsaved change", async () => {
   const { user } = await openBuilder();
-  await user.click(section("backend"));
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "private-test-key");
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   const dialog = await screen.findByRole("dialog", { name: S.builder.leaveTitle });
@@ -610,11 +653,8 @@ it("uses the saved result without another library load", async () => {
 it("offers Gemini's two stable models and shared connection panel without a per-agent key", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Gemini Agent");
-  await user.click(section("backend"));
-  expect(screen.getByRole("option", { name: S.backend.names.gemini }).getAttribute("value")).toBe("gemini");
-  await user.selectOptions(select(S.backend.picker), "gemini");
+  await pickBackend(user, "gemini");
   expect(select(S.backend.model).value).toBe("gemini-3.8-flash");
-  expect([...select(S.backend.model).options].map((option) => option.value)).toEqual(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
   await screen.findByText(S.settings.geminiKey.disconnected);
   expect(screen.getByRole("button", { name: S.settings.geminiKey.save })).toBeTruthy();
   expect(screen.getByRole("link", { name: S.settings.geminiKey.keyPage })).toBeTruthy();
@@ -632,7 +672,7 @@ it("configures helper agents and the session call limit", async () => {
   await bridge.store.save({ ...((await import("./agent-fixtures.js")).draft("Researcher")) });
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Lead");
-  await user.click(section("helpers"));
+  await openSection(user, "helpers");
   await user.click(await screen.findByRole("checkbox", { name: "Researcher" }));
   const limit = screen.getByRole("spinbutton", { name: S.helpers.maxCalls }) as HTMLInputElement;
   expect(limit.value).toBe("5"); fireEvent.change(limit, { target: { value: "12" } });

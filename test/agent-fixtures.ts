@@ -28,9 +28,14 @@ import { registerClaudeHandlers } from "../src/claude-ipc.js";
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import type { Keychain } from "../src/keychain.js";
 
+/** Fills the identity fields a test does not care about. */
+export function identity(value: Partial<AgentDraft["identity"]> = {}): AgentDraft["identity"] {
+  return { ...createAgentDraft().identity, ...value };
+}
+
 export function draft(name = "Ada"): AgentDraft {
   const value = createAgentDraft();
-  value.identity = { name, role: "Code helper", color: "blue" };
+  value.identity = identity({ name, role: "Code helper" });
   return value;
 }
 
@@ -40,7 +45,7 @@ export function savedAgent(overrides: Partial<SavedAgent> = {}): SavedAgent {
 }
 
 export function unsupportedAgent(): SavedAgent {
-  return savedAgent({ id: "api", identity: { name: "API", role: "", color: "blue" }, backend: { id: "gpt", model: "gpt-4.1" } });
+  return savedAgent({ id: "api", identity: identity({ name: "API" }), backend: { id: "gpt", model: "gpt-4.1" } });
 }
 
 export function agentInput(agent: Agent): Agent {
@@ -128,7 +133,8 @@ export function fakeSessionRunner(sessions?: Pick<SessionFileStore, "create">) {
   return { stop: vi.fn(), busy: vi.fn(() => false), updateMemory: vi.fn<Parameters<typeof registerSessionHandlers>[3]["updateMemory"]>(async (id) => {
     sessionInput({ agentId: id, text: "Memory" });
     return { outcome: "nothing" };
-  }), send: vi.fn<Parameters<typeof registerSessionHandlers>[3]["send"]>(async (_id, input, emit) => {
+  }), test: vi.fn<Parameters<typeof registerSessionHandlers>[3]["test"]>(async () => ({ text: "Test reply", prompt: "Instructions" })),
+  stopTest: vi.fn(async () => {}), send: vi.fn<Parameters<typeof registerSessionHandlers>[3]["send"]>(async (_id, input, emit) => {
     const session = sessions ? await sessions.create({ ...sessionInput(input), agentName: "Ada", agentBackend: "claude" }) : { id: "session" };
     emit({ sessionId: session.id, type: "started" });
     return { sessionId: session.id };

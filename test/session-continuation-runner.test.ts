@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import { fitMemoryPrompt, memoryBlock } from "../src/agents/agent-memory.js";
-import { harnessToConfig } from "../src/agents/harness-config.js";
+import { agentPrompt } from "../src/agents/agent-prompt.js";
 import { continuationBlock, continuationContext, fitContinuationBlock } from "../src/sessions/session-continuation.js";
 import { tomlString } from "../src/sessions/codex-session.js";
 import { projectContext } from "../src/projects/context.js";
@@ -62,7 +62,7 @@ async function fixture(backend: "claude" | "codex" | "gemini" = "claude", platfo
     await vi.waitFor(() => expect(runner.busy()).toBe(false));
   }
   const input = (index: number) => (child.children[index].stdin as PassThrough).read()?.toString();
-  const base = harnessToConfig(agent.harness) + "\n\n" + projectContext(project);
+  const base = agentPrompt(agent) + "\n\n" + projectContext(project);
   const argument = backend === "codex" ? (value: string) => `developer_instructions=${tomlString(value)}` : (value: string) => value;
   const prompt = (index: number) => {
     const args = child.start.mock.calls[index][1];

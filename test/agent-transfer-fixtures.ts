@@ -3,12 +3,12 @@ import { AgentFileStore } from "../src/agent-files.js";
 import { ScheduleFileStore } from "../src/schedule-files.js";
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import { buildExport } from "../src/agents/agent-transfer.js";
-import { savedAgent, fakeKeychain } from "./agent-fixtures.js";
+import { savedAgent, fakeKeychain, identity } from "./agent-fixtures.js";
 import { scheduleDate, scheduleInput } from "./schedule-fixtures.js";
 import { workflowInput, workflowStep } from "./workflow-fixtures.js";
 
 export function transferFile() {
-  const agents = [savedAgent(), savedAgent({ id: "grace", identity: { name: "Grace", role: "Review", color: "green" } })];
+  const agents = [savedAgent(), savedAgent({ id: "grace", identity: identity({ name: "Grace", role: "Review", color: "green" }) })];
   const schedules = [{ ...scheduleInput(), id: "daily-review", createdAt: scheduleDate, updatedAt: scheduleDate }];
   const workflows = [
     { ...workflowInput(), id: "review-workflow", createdAt: scheduleDate, updatedAt: scheduleDate },

@@ -31,9 +31,15 @@ async function openProject(input: ProjectInput = sample) {
   return { bridge, project, user };
 }
 
+async function chooseDelete(user: ReturnType<typeof userEvent.setup>) {
+  const name = main().getByRole("heading", { level: 1 }).textContent!;
+  await user.click(main().getByRole("button", { name: S.library.actions(name) }));
+  await user.click(await screen.findByRole("menuitem", { name: S.projects.detail.delete }));
+}
+
 async function openEdit() {
   const result = await openProject();
-  await result.user.click(main().getByRole("link", { name: S.common.edit }));
+  await result.user.click(main().getByRole("link", { name: S.projects.detail.editTitle }));
   await main().findByRole("heading", { name: S.projects.detail.editTitle, level: 1 });
   return result;
 }
@@ -77,16 +83,18 @@ it.each(examples)("opens $input.type from the list with its filled fields in ord
   expect(main().getByRole("heading", { name: project.name, level: 1 })).toBeTruthy();
   expect(main().getByText(S.types[project.type])).toBeTruthy();
   expect(navLink(S.nav.projects).getAttribute("aria-current")).toBe("page");
-  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([...labels, S.contextFiles.title, S.projects.assigned.title, S.nav.sessions]);
-  labels.forEach((label, index) => {
-    const text = main().getByRole("region", { name: label }).querySelector(".profile-text");
-    expect(text?.textContent).toBe(values[index]);
-  });
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.library.recentSessions, S.projects.detail.details, S.projects.assigned.title, S.contextFiles.title]);
+  // The description is in the header. Every other field is in Details, in form order.
+  const about = labels.indexOf(S.projects.fields.description);
+  const banner = main().getByRole("heading", { level: 1 }).closest("header")!;
+  expect(banner.querySelector(".profile-text")?.textContent).toBe(about < 0 ? undefined : values[about]);
+  const details = main().getByRole("region", { name: S.projects.detail.details });
+  expect([...details.querySelectorAll("dt")].map((item) => item.textContent)).toEqual(labels.filter((_, index) => index !== about));
+  expect([...details.querySelectorAll("dd")].map((item) => item.textContent)).toEqual(values.filter((_, index) => index !== about));
   const time = screen.getByRole("main").querySelector("time");
   expect(time?.getAttribute("datetime")).toBe(project.createdAt);
   expect(time?.textContent).toBe(new Date(project.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" }));
-  expect(main().getByRole("link", { name: S.common.edit }).getAttribute("href")).toBe(projectPath(project.id, true));
-  expect(main().getByRole("button", { name: S.common.delete }).getAttribute("data-variant")).toBe("destructive");
+  expect(main().getByRole("link", { name: S.projects.detail.editTitle }).getAttribute("href")).toBe(projectPath(project.id, true));
   expect(bridge.projects.list).toHaveBeenCalledOnce();
 });
 
@@ -96,9 +104,10 @@ it("lists only the project's sessions and starts a new one with the project chos
   const mine = await create("Mine", "project-notes"); await create("Elsewhere");
   history.replaceState(null, "", projectPath("project-notes"));
   const user = userEvent.setup(); render(createElement(App));
-  const card = within(await main().findByRole("region", { name: S.nav.sessions }));
-  expect((await card.findAllByRole("link")).map((link) => link.getAttribute("href"))).toEqual([`#/sessions/${mine.id}`]);
-  await user.click(main().getByRole("link", { name: S.sessions.startSession }));
+  const card = within(await main().findByRole("region", { name: S.library.recentSessions }));
+  expect((await card.findByRole("link", { name: "Mine" })).getAttribute("href")).toBe(`#/sessions/${mine.id}`);
+  expect(card.queryByRole("link", { name: "Elsewhere" })).toBeNull();
+  await user.click(card.getByRole("link", { name: S.sessions.newSession }));
   expect(location.hash).toBe("#/sessions/new/project/project-notes");
   await waitFor(() => expect(select(S.sessions.project).value).toBe("project-notes"));
   expect(select(S.sessions.agent).value).toBe("");
@@ -108,8 +117,7 @@ it("lists only the project's sessions and starts a new one with the project chos
 it("shows one hint card for a project with no details and follows its breadcrumb to the list", async () => {
   const { user } = await openProject({ type: "other", name: "Empty", description: "  ", additionalContext: "\n" });
   expect(main().getByText(S.projects.detail.empty)).toBeTruthy();
-  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.contextFiles.title, S.projects.assigned.title, S.nav.sessions]);
-  expect(screen.getByRole("main").querySelectorAll(".profile-grid > *")).toHaveLength(4);
+  expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.library.recentSessions, S.projects.detail.details, S.projects.assigned.title, S.contextFiles.title]);
   const breadcrumb = within(main().getByRole("navigation", { name: S.profile.breadcrumb }));
   expect(breadcrumb.getByText("Empty")).toBeTruthy();
   await user.click(breadcrumb.getByRole("link", { name: S.nav.projects }));
@@ -150,7 +158,7 @@ it.each(["#/projects/missing", "#/projects/missing/edit", "#/projects/UPPER", "#
   history.replaceState(null, "", route);
   render(createElement(App));
   await main().findByText(S.projects.detail.notFound);
-  expect(main().queryByRole("link", { name: S.common.edit })).toBeNull();
+  expect(main().queryByRole("link", { name: S.projects.detail.editTitle })).toBeNull();
   await user.click(main().getByRole("link", { name: S.common.home }));
   await screen.findByRole("heading", { name: GREETING, level: 1 });
   expect(location.hash).toBe("#/");
@@ -160,7 +168,8 @@ it("edits pre-filled fields with a fixed type and updates the detail page and li
   const { bridge, project, user } = await openEdit();
   expect(location.hash).toBe(projectPath(project.id, true));
   expect(main().queryByRole("radiogroup")).toBeNull();
-  expect(main().getByText(S.types.writing)).toBeTruthy();
+  // Beside the title and in the preview card.
+  expect(main().getAllByText(S.types.writing)).toHaveLength(2);
   expect(textbox(S.projects.fields.name).value).toBe(sample.name);
   expect(textbox(S.projects.fields.description).value).toBe(sample.description);
   expect(textbox(S.projects.fields.additionalContext).value).toBe(sample.additionalContext);
@@ -174,7 +183,7 @@ it("edits pre-filled fields with a fixed type and updates the detail page and li
   await main().findByRole("heading", { name: "Revised notes", level: 1 });
   expect(location.hash).toBe(projectPath(project.id));
   expect(main().getByText(S.projects.writingTypes.blog)).toBeTruthy();
-  expect(main().queryByRole("region", { name: S.projects.fields.audience })).toBeNull();
+  expect(main().queryByText(S.projects.fields.audience)).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.update).toHaveBeenCalledExactlyOnceWith(project.id, { ...sample, name: "Revised notes", writingType: "blog", audience: "" });
   expect(bridge.projects.create).not.toHaveBeenCalled();
@@ -200,8 +209,8 @@ it.each(["untouched", "restored"])("leaves an %s edit without prompting", async 
     await user.type(textbox(S.projects.fields.name), "x");
     await user.keyboard("{Backspace}");
   }
-  await user.click(screen.getByRole("link", { name: S.nav.projects }));
-  await main().findByText(S.projects.saved);
+  await user.click(navLink(S.nav.projects));
+  await main().findByRole("heading", { name: S.nav.projects, level: 1 });
   expect(location.hash).toBe("#/projects");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.update).not.toHaveBeenCalled();
@@ -210,7 +219,7 @@ it.each(["untouched", "restored"])("leaves an %s edit without prompting", async 
 it("prompts before leaving a changed edit and preserves the form when staying", async () => {
   const { user, project } = await openEdit();
   await user.clear(textbox(S.projects.fields.description));
-  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  await user.click(navLink(S.nav.projects));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.stay }));
   expect(location.hash).toBe(projectPath(project.id, true));
@@ -238,16 +247,16 @@ it.each(["invalid", "storage"] as const)("keeps edits after an update %s error a
 
 it("confirms project deletion, removes its entry and returns to the list", async () => {
   const { bridge, project, user } = await openProject();
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user);
   let dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
   expect(dialog.getByText(S.projects.detail.deleteDescription)).toBeTruthy();
   expect(dialog.getByText(project.name)).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: S.builder.cancel }));
   expect(bridge.projects.delete).not.toHaveBeenCalled();
   expect(location.hash).toBe(projectPath(project.id));
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user);
   dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
-  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await user.click(dialog.getByRole("button", { name: S.projects.detail.delete }));
   await screen.findByText(S.home.noProjects);
   expect(location.hash).toBe("#/projects");
   expect(screen.queryByRole("link", { name: /Project notes/ })).toBeNull();
@@ -259,9 +268,9 @@ it("confirms project deletion, removes its entry and returns to the list", async
 it("closes the dialog, removes the entry and returns to the list when the project is already gone", async () => {
   const { bridge, project, user } = await openProject();
   await bridge.projectStore.delete(project.id);
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user);
   const dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
-  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await user.click(dialog.getByRole("button", { name: S.projects.detail.delete }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await main().findByText(S.home.noProjects);
   expect(screen.queryByRole("link", { name: /Project notes/ })).toBeNull();
@@ -274,12 +283,12 @@ it("retains the project delete descriptor when cancelling the dialog", async () 
   const confirmation = vi.spyOn(deleteConfirmation, "DeleteConfirmation")
     .mockImplementation((props) => createElement(original, props));
   const { bridge, project, user } = await openProject();
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user);
   const dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
   await user.click(dialog.getByRole("button", { name: S.builder.cancel }));
   expect(confirmation.mock.calls.at(-1)?.[0]).toMatchObject({
     open: false, title: S.projects.detail.deleteTitle, description: S.projects.detail.deleteDescription,
-    name: project.name, confirmLabel: S.common.delete, cancelLabel: S.builder.cancel,
+    name: project.name, confirmLabel: S.projects.detail.delete, cancelLabel: S.builder.cancel,
   });
   expect(bridge.projects.delete).not.toHaveBeenCalled();
   expect(location.hash).toBe(projectPath(project.id));
@@ -288,13 +297,13 @@ it("retains the project delete descriptor when cancelling the dialog", async () 
 it("keeps the delete dialog open with an error on failure and allows retry", async () => {
   const { bridge, project, user } = await openProject();
   bridge.projects.delete.mockResolvedValueOnce({ ok: false, code: "storage" });
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user);
   const dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
-  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await user.click(dialog.getByRole("button", { name: S.projects.detail.delete }));
   expect((await dialog.findByRole("alert")).textContent).toBe(S.projects.detail.deleteError);
   expect(location.hash).toBe(projectPath(project.id));
   expect(await bridge.projectStore.list()).toEqual([project]);
-  await user.click(dialog.getByRole("button", { name: S.common.delete }));
+  await user.click(dialog.getByRole("button", { name: S.projects.detail.delete }));
   await screen.findByText(S.home.noProjects);
   expect(bridge.projects.delete).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -305,9 +314,9 @@ it("blocks duplicate deletes and keeps the confirmation open while deleting", as
   const paused = deferred();
   const remove = bridge.projects.delete.getMockImplementation()!;
   bridge.projects.delete.mockImplementationOnce(async (id) => { await paused.promise; return remove(id); });
-  await user.click(main().getByRole("button", { name: S.common.delete }));
+  await chooseDelete(user);
   const dialog = within(await screen.findByRole("dialog", { name: S.projects.detail.deleteTitle }));
-  const confirm = dialog.getByRole("button", { name: S.common.delete }) as HTMLButtonElement;
+  const confirm = dialog.getByRole("button", { name: S.projects.detail.delete }) as HTMLButtonElement;
   await user.dblClick(confirm);
   expect(confirm.disabled).toBe(true);
   expect((dialog.getByRole("button", { name: S.builder.cancel }) as HTMLButtonElement).disabled).toBe(true);

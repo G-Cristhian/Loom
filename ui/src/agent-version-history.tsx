@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ChevronDown, History } from "lucide-react";
 import type { SavedAgent } from "../../src/agents/agent";
 import { versionEqual, versionState, type VersionChange, type VersionDetail, type VersionEntry, type VersionList } from "../../src/agents/agent-versions";
 import { S } from "../../src/strings";
@@ -106,10 +107,10 @@ export function AgentVersionHistory({ agent, onSaved }: { agent: SavedAgent; onS
   useEffect(() => {
     if (list && focusRestored.current) (newestButton.current ?? summary.current)?.focus();
   }, [list]);
-  return <section className="panel p-4">
+  return <section className="version-history">
     <p role="status" aria-live="polite">{status && <span key={status.key}>{status.message}</span>}</p>
     <details>
-      <summary ref={summary} className="cursor-pointer font-medium">{list ? text.count(list.versions.length) : text.title}</summary>
+      <summary ref={summary}><History aria-hidden="true" />{list ? text.count(list.versions.length) : text.title}<ChevronDown aria-hidden="true" className="section-chevron" /></summary>
       {error ? <div><Hint error>{text.loadError}</Hint><Button variant="outline" onClick={() => setRetry((value) => value + 1)}>{text.retry}</Button></div>
         : !list ? <p role="status">{text.loading}</p> : <>
           {list.skipped > 0 && <Hint>{text.skipped(list.skipped)}</Hint>}

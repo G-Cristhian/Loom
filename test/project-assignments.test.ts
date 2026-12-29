@@ -7,19 +7,23 @@ import { S } from "../src/strings.js";
 import { MAX_PROJECT_AGENTS } from "../src/projects/project.js";
 import { App } from "../ui/src/App";
 import { NEW_PROJECT_ROUTE, agentPath, projectPath } from "../ui/src/lib/hash-router";
-import { deferred, savedAgent } from "./agent-fixtures.js";
+import { deferred, savedAgent, identity } from "./agent-fixtures.js";
 import { installFakeBridge, openFromList, textbox } from "./fake-bridge.js";
 
 const agents = [
-  savedAgent({ identity: { name: "Ada", role: "Builder", color: "blue" } }),
-  savedAgent({ identity: { name: "Grace", role: "Reviewer", color: "violet" } }),
-  savedAgent({ identity: { name: "Lin", role: "Writer", color: "green" } }),
+  savedAgent({ identity: identity({ name: "Ada", role: "Builder", color: "blue" }) }),
+  savedAgent({ identity: identity({ name: "Grace", role: "Reviewer", color: "violet" }) }),
+  savedAgent({ identity: identity({ name: "Lin", role: "Writer", color: "green" }) }),
 ];
 const main = () => within(screen.getByRole("main"));
 const assigned = () => within(main().getByRole("region", { name: S.projects.assigned.title }));
 const assignedProjects = () => within(main().getByRole("region", { name: S.profile.assignedTo }));
 const addButton = () => assigned().getByRole("button", { name: S.projects.assigned.add }) as HTMLButtonElement;
-const removeButton = (name: string) => assigned().getByRole("button", { name: `${S.common.remove} ${name}` }) as HTMLButtonElement;
+const menuButton = (name: string) => assigned().getByRole("button", { name: S.library.actions(name) }) as HTMLButtonElement;
+async function removeAgent(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(menuButton(name));
+  await user.click(await screen.findByRole("menuitem", { name: S.projects.assigned.remove }));
+}
 
 afterEach(() => {
   cleanup();
@@ -64,7 +68,7 @@ function pauseNext<Args extends unknown[], Result>(mock: Mock<(...args: Args) =>
 }
 
 async function remountProject(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(main().getByRole("link", { name: S.common.edit }));
+  await user.click(main().getByRole("link", { name: S.projects.detail.editTitle }));
   await main().findByRole("heading", { name: S.projects.detail.editTitle, level: 1 });
   await user.click(main().getByRole("button", { name: S.builder.cancel }));
   await main().findByRole("heading", { name: "App", level: 1 });
@@ -73,22 +77,21 @@ async function remountProject(user: ReturnType<typeof userEvent.setup>) {
 async function chooseAgent(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(addButton());
   const dialog = within(await screen.findByRole("dialog", { name: S.projects.assigned.dialogTitle }));
-  await user.click(dialog.getByRole("button", { name }));
+  await user.click(dialog.getByRole("button", { name: S.agentPicker.add(name) }));
 }
 
-it("lists assigned agents in saved order with color dots, profile links and named Remove buttons", async () => {
+it("lists assigned agents in saved order with colored icons, roles, profile links and a menu", async () => {
   await fixture(["grace", "ada"]);
   const user = await openProject();
   const region = main().getByRole("region", { name: S.projects.assigned.title });
-  expect(region.classList.contains("profile-wide")).toBe(true);
-  expect(main().getAllByRole("heading", { level: 2 }).at(-2)?.textContent).toBe(S.projects.assigned.title);
+  expect(within(region).getByText("Reviewer")).toBeTruthy();
   const rows = assigned().getAllByRole("listitem");
   expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["Grace", "Ada"]);
   for (const [index, id, name, color] of [[0, "grace", "Grace", "violet"], [1, "ada", "Ada", "blue"]] as const) {
     expect(within(rows[index]).getByRole("link", { name }).getAttribute("href")).toBe(agentPath(id));
-    expect(rows[index].querySelector(".agent-dot")?.getAttribute("data-color")).toBe(color);
-    expect(rows[index].querySelector(".agent-dot")?.getAttribute("aria-hidden")).toBe("true");
-    expect(removeButton(name).textContent).toBe(S.common.remove);
+    expect(rows[index].querySelector(".agent-icon")?.getAttribute("data-color")).toBe(color);
+    expect(rows[index].querySelector(".agent-icon")?.getAttribute("aria-hidden")).toBe("true");
+    expect(menuButton(name).disabled).toBe(false);
   }
   await user.click(assigned().getByRole("link", { name: "Grace" }));
   await main().findByRole("heading", { name: "Grace", level: 1 });
@@ -101,10 +104,12 @@ it("offers only unassigned agents and appends a choice without reloading either 
   await user.click(addButton());
   const dialog = within(await screen.findByRole("dialog", { name: S.projects.assigned.dialogTitle }));
   const rows = dialog.getAllByRole("listitem");
-  expect(rows.map((row) => within(row).getByRole("button").textContent)).toEqual(["Ada", "Lin"]);
-  expect(rows.map((row) => row.querySelector(".agent-dot")?.getAttribute("data-color"))).toEqual(["blue", "green"]);
-  expect(dialog.queryByRole("button", { name: "Grace" })).toBeNull();
-  await user.click(dialog.getByRole("button", { name: "Ada" }));
+  expect(rows.map((row) => within(row).getByRole("button").getAttribute("aria-label"))).toEqual([S.agentPicker.add("Ada"), S.agentPicker.add("Lin")]);
+  expect(rows.map((row) => row.querySelector(".agent-icon")?.getAttribute("data-color"))).toEqual(["blue", "green"]);
+  expect(dialog.queryByRole("button", { name: S.agentPicker.add("Grace") })).toBeNull();
+  await user.type(dialog.getByRole("searchbox", { name: S.library.search }), "build");
+  expect(dialog.getAllByRole("listitem")).toHaveLength(1);
+  await user.click(dialog.getByRole("button", { name: S.agentPicker.add("Ada") }));
   await assigned().findByRole("link", { name: "Ada" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Grace", "Ada"]);
@@ -124,7 +129,7 @@ it("silently skips deleted agents while preserving their ids during add and remo
   await chooseAgent(user, "Lin");
   await assigned().findByRole("link", { name: "Lin" });
   expect(bridge.projects.setAgents).toHaveBeenLastCalledWith("app", ["grace", "ada", "lin"]);
-  await user.click(removeButton("Ada"));
+  await removeAgent(user, "Ada");
   await waitFor(() => expect(assigned().queryByRole("link", { name: "Ada" })).toBeNull());
   expect(bridge.projects.setAgents).toHaveBeenLastCalledWith("app", ["grace", "lin"]);
   expect((await bridge.projectStore.list())[0].agents).toEqual(["grace", "lin"]);
@@ -186,7 +191,7 @@ it.each(["failed", "loading"])("keeps the agent load error visible when a create
 });
 
 const limitAgents = Array.from({ length: MAX_PROJECT_AGENTS }, (_, i) =>
-  savedAgent({ identity: { name: `Agent ${i}`, role: "Builder", color: "blue" } }));
+  savedAgent({ identity: identity({ name: `Agent ${i}`, role: "Builder" }) }));
 const limitIds = limitAgents.map((_, i) => `agent-${i}`);
 it.each([
   { kind: "all assigned", setup: () => fixture(["ada", "grace", "lin"]), hint: S.projects.assigned.allAssigned },
@@ -209,8 +214,10 @@ it.each([
 it("removes an agent immediately and updates its profile assignment note", async () => {
   const { bridge } = await fixture(["ada"]);
   const user = await openProject();
-  await user.click(removeButton("Ada"));
+  await removeAgent(user, "Ada");
   await assigned().findByText(S.projects.assigned.empty);
+  // Its row is gone, so focus moves to the next useful control.
+  await waitFor(() => expect(document.activeElement).toBe(addButton()));
   expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", []);
   expect((await bridge.projectStore.list())[0].agents).toEqual([]);
   await openFromList(user, S.nav.agents, "Ada");
@@ -223,9 +230,9 @@ it("serializes removals across an Edit and Cancel remount without reassigning th
   const { bridge } = await fixture(["ada", "grace"]);
   const paused = pauseNext(bridge.projects.setAgents);
   const user = await openProject();
-  await user.click(removeButton("Ada"));
+  await removeAgent(user, "Ada");
   await remountProject(user);
-  await user.click(removeButton("Grace"));
+  await removeAgent(user, "Grace");
   expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", ["grace"]);
   await act(async () => paused.resolve());
   await assigned().findByText(S.projects.assigned.empty);
@@ -253,11 +260,11 @@ it("continues queued changes from the last successful save after a failure", asy
   const paused = pauseNext(bridge.projects.setAgents);
   bridge.projects.setAgents.mockResolvedValueOnce({ ok: false, code: "storage" });
   const user = await openProject();
-  await user.click(removeButton("Ada"));
+  await removeAgent(user, "Ada");
   await remountProject(user);
-  await user.click(removeButton("Grace"));
+  await removeAgent(user, "Grace");
   await remountProject(user);
-  await user.click(removeButton("Lin"));
+  await removeAgent(user, "Lin");
   expect(bridge.projects.setAgents).toHaveBeenCalledOnce();
   await act(async () => paused.resolve());
   await waitFor(() => expect(addButton().disabled).toBe(false));
@@ -274,10 +281,10 @@ it("allows a different project's assignments to save while one project is paused
   await bridge.projectStore.setAgents(other.id, ["grace"]);
   const paused = pauseNext(bridge.projects.setAgents);
   const user = await openProject();
-  await user.click(removeButton("Ada"));
+  await removeAgent(user, "Ada");
   await openFromList(user, S.nav.projects, "Other");
   await main().findByRole("heading", { name: "Other", level: 1 });
-  await user.click(removeButton("Grace"));
+  await removeAgent(user, "Grace");
   await assigned().findByText(S.projects.assigned.empty);
   expect(bridge.projects.setAgents.mock.calls).toEqual([["app", []], ["other", []]]);
   await act(async () => paused.resolve());
@@ -289,13 +296,14 @@ it.each(["add", "remove"])("disables Add and Remove while an assignment %s is sa
   const paused = pauseNext(bridge.projects.setAgents);
   const user = await openProject();
   if (operation === "add") await chooseAgent(user, "Grace");
-  else await user.dblClick(removeButton("Ada"));
+  else await removeAgent(user, "Ada");
   expect(addButton().disabled).toBe(true);
-  expect(removeButton("Ada").disabled).toBe(true);
+  expect(menuButton("Ada").disabled).toBe(true);
   expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Ada"]);
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(addButton());
-  await user.click(removeButton("Ada"));
+  await user.click(menuButton("Ada"));
+  expect(screen.queryByRole("menu")).toBeNull();
   expect(bridge.projects.setAgents).toHaveBeenCalledOnce();
   await act(async () => paused.resolve());
   await waitFor(() => expect(addButton().disabled).toBe(false));
@@ -309,13 +317,13 @@ it.each([
   const { bridge, project } = await fixture(["ada"]);
   bridge.projects.setAgents.mockResolvedValueOnce({ ok: false, code });
   const user = await openProject();
-  const save = async () => operation === "add" ? chooseAgent(user, "Grace") : user.click(removeButton("Ada"));
+  const save = async () => operation === "add" ? chooseAgent(user, "Grace") : removeAgent(user, "Ada");
   await save();
   expect((await assigned().findByRole("alert")).textContent).toBe(code === "invalid" ? S.projects.assigned.invalidError : S.projects.assigned.saveError);
   expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Ada"]);
   expect(await bridge.projectStore.list()).toEqual([project]);
   expect(addButton().disabled).toBe(false);
-  expect(removeButton("Ada").disabled).toBe(false);
+  expect(menuButton("Ada").disabled).toBe(false);
   await save();
   await waitFor(() => expect(assigned().queryAllByRole("link").map((link) => link.textContent)).toEqual(operation === "add" ? ["Ada", "Grace"] : []));
   expect(assigned().queryByRole("alert")).toBeNull();
@@ -337,7 +345,7 @@ it("preserves new and hidden assignments when the project is edited afterward", 
   const user = await openProject();
   await chooseAgent(user, "Ada");
   await assigned().findByRole("link", { name: "Ada" });
-  await user.click(main().getByRole("link", { name: S.common.edit }));
+  await user.click(main().getByRole("link", { name: S.projects.detail.editTitle }));
   await main().findByRole("heading", { name: S.projects.detail.editTitle, level: 1 });
   await user.clear(textbox(S.projects.fields.name));
   await user.type(textbox(S.projects.fields.name), "Renamed app");

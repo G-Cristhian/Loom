@@ -10,7 +10,7 @@ import { App } from "../ui/src/App";
 import { CodexConnection } from "../ui/src/builder/codex-connection";
 import { deferred, readJson, savedAgent } from "./agent-fixtures.js";
 import { privateOutput } from "./cli-fixtures.js";
-import { button, installFakeBridge, select } from "./fake-bridge.js";
+import { button, installFakeBridge, select, pickBackend } from "./fake-bridge.js";
 
 const text = S.backend.codex;
 const disconnected = { installed: true, signedIn: false };
@@ -96,9 +96,9 @@ it("preserves a Codex agent's saved key and clears a GPT key typed before switch
   render(createElement(App));
   await screen.findByText(S.backend.cli.disconnected);
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "new-fixture-api-key");
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await pickBackend(user, "codex");
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
   await user.click(button(S.edit.save));
   await waitFor(() => expect(bridge.save).toHaveBeenCalledOnce());
@@ -120,7 +120,8 @@ it("shows only account models and marks an unavailable saved model while keeping
   expect(select(S.backend.model).value).toBe("not-on-account");
   expect(button(S.edit.save).disabled).toBe(false);
   await act(async () => pending.resolve({ ok: true, value: { models: [{ id: "allowed", label: "Allowed" }], defaultModel: "allowed" } }));
-  expect([...select(S.backend.model).options].map((option) => [option.value, option.textContent])).toEqual([
+  const group = within(select(S.backend.model)).getByRole("group", { name: S.backend.names.codex });
+  expect(within(group).getAllByRole<HTMLOptionElement>("option").map((option) => [option.value, option.textContent])).toEqual([
     ["auto", S.backend.codex.automatic], ["allowed", "Allowed"], ["not-on-account", S.backend.codex.modelUnavailable("not-on-account")],
   ]);
 });

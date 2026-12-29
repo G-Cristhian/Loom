@@ -7,7 +7,7 @@ import { SessionFileStore } from "../src/session-files.js";
 import type { SavedProject } from "../src/projects/project.js";
 import type { SessionEvent } from "../src/sessions/session.js";
 import { S } from "../src/strings.js";
-import { savedAgent } from "./agent-fixtures.js";
+import { identity, savedAgent } from "./agent-fixtures.js";
 import { sessionSpawnFixture } from "./cli-fixtures.js";
 
 let root: string;
@@ -16,7 +16,7 @@ beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-helpers-")
 afterEach(async () => { runners.splice(0).forEach((r) => r.stopAll()); vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
 const ask = (agent: string, task = "Research api_key=secret") => `\`\`\`loom-tool\n${JSON.stringify({ tool: "ask_helper", input: JSON.stringify({ agent, task }) })}\n\`\`\``;
 async function fixture(backend: "claude" | "codex" | "gemini" = "claude") {
-  const agents = ["lead", "one", "two", "three"].map((id) => savedAgent({ id, identity: { name: id, role: `${id} description`, color: "blue" }, backend: { id: backend, model: "claude-sonnet-5-5" } }));
+  const agents = ["lead", "one", "two", "three"].map((id) => savedAgent({ id, identity: identity({ name: id, role: `${id} description`, color: "blue" }), backend: { id: backend, model: "claude-sonnet-5-5" } }));
   agents[0].helpers = { agentIds: ["one"], maxCalls: 5 };
   agents[1].helpers = { agentIds: ["lead", "two"], maxCalls: 5 };
   agents[2].helpers = { agentIds: ["three"], maxCalls: 5 };

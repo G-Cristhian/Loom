@@ -47,3 +47,19 @@ it("accepts only absolute executable regular files, including the Windows existe
     expect(validExecutable(`${file}-directory.exe`)).toBe(false);
   } finally { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); }
 });
+
+it.each([["win32", "claude.exe"], ["linux", "claude"]] as const)("on %s finds %s by the plain command name", async (platform, name) => {
+  const root = await fs.mkdtemp(join(tmpdir(), "loom-path-name-"));
+  try {
+    const empty = join(root, "empty");
+    const bin = join(root, "bin");
+    await fs.mkdir(empty);
+    await fs.mkdir(bin);
+    await fs.writeFile(join(empty, "claude.cmd"), "batch files are skipped", { mode: 0o700 });
+    await fs.writeFile(join(bin, name), "fake", { mode: 0o700 });
+    vi.spyOn(process, "platform", "get").mockReturnValue(platform);
+    const env = { PATH: [empty, bin].join(delimiter) };
+    expect(onPath("claude", env)).toBe(join(bin, name));
+    expect(onPath("codex", env)).toBeUndefined();
+  } finally { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); }
+});

@@ -29,7 +29,7 @@ export async function contextFileStatus(paths: string[]): Promise<ContextFileSta
       if (path.startsWith("\\\\")) { statuses[index] = { path, state: "unreadable" }; continue; }
       try {
         const info = await withFileTimeout(() => fs.stat(path));
-        statuses[index] = info.isFile() ? { path, state: "ok", size: info.size } : { path, state: "unreadable" };
+        statuses[index] = info.isFile() ? { path, state: "ok", size: info.size, modifiedAt: info.mtime.toISOString() } : { path, state: "unreadable" };
       } catch (error) { statuses[index] = { path, state: missing(error) ? "missing" : "unreadable" }; }
     }
   }

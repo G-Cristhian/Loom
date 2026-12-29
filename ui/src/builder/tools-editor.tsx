@@ -1,13 +1,18 @@
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { S } from "../../../src/strings";
+import { Badge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import type { Agent } from "../../../src/agents/agent.js";
 import { CheckRow, Field, Hint, NativeSelect } from "../shared";
 import { CustomToolsEditor } from "./custom-tools-editor";
 
-function ToolRow({ children }: { children: ReactNode }) {
-  return <div className="tool-row">{children}</div>;
+/** A built-in tool. Only the terminal permission is used so far; the other settings are just saved. */
+function ToolRow({ heading, active, children }: { heading: ReactNode; active?: boolean; children?: ReactNode }) {
+  return <div className="tool-row">
+    <div className="profile-tool-heading">{heading}{!active && <Badge>{S.tools.inactive}</Badge>}</div>
+    {children}
+  </div>;
 }
 
 export function ToolsEditor({ tools, onChange, directoryError, directoryRef, isCodex, isClaude }: {
@@ -30,8 +35,7 @@ export function ToolsEditor({ tools, onChange, directoryError, directoryRef, isC
   return (
     <div className="form">
       <Hint>{S.tools.hint}</Hint>
-      <ToolRow>
-        <CheckRow label={S.tools.names.github} checked={tools.github.enabled} onCheckedChange={(enabled) => update("github", { enabled })} />
+      <ToolRow heading={<CheckRow label={S.tools.names.github} checked={tools.github.enabled} onCheckedChange={(enabled) => update("github", { enabled })} />}>
         <Field label={S.tools.githubPermission}>
           <NativeSelect disabled={!tools.github.enabled} value={tools.github.permission}
             onChange={(event) => update("github", { permission: event.target.value as "read" | "write" })}>
@@ -39,22 +43,17 @@ export function ToolsEditor({ tools, onChange, directoryError, directoryRef, isC
           </NativeSelect>
         </Field>
       </ToolRow>
-      <ToolRow>
-        <CheckRow label={S.tools.names.canvas} checked={tools.canvas.enabled} onCheckedChange={(enabled) => update("canvas", { enabled })} />
+      <ToolRow heading={<CheckRow label={S.tools.names.canvas} checked={tools.canvas.enabled} onCheckedChange={(enabled) => update("canvas", { enabled })} />}>
         <Hint>{S.tools.permissions.read}</Hint>
       </ToolRow>
-      <ToolRow>
-        <CheckRow label={S.tools.names.files} checked={tools.files.enabled} onCheckedChange={(enabled) => update("files", { enabled })} />
+      <ToolRow heading={<CheckRow label={S.tools.names.files} checked={tools.files.enabled} onCheckedChange={(enabled) => update("files", { enabled })} />}>
         <Field label={S.tools.directory} error={directoryError ? S.tools.directoryError : null}>
           <Input ref={directoryRef} disabled={!tools.files.enabled} value={tools.files.directory} placeholder={S.tools.directoryPlaceholder}
             onChange={(event) => update("files", { directory: event.target.value })} />
         </Field>
       </ToolRow>
-      <ToolRow>
-        <CheckRow label={S.tools.names.web} checked={tools.web.enabled} onCheckedChange={(enabled) => update("web", { enabled })} />
-      </ToolRow>
-      <ToolRow>
-        <h3>{S.tools.names.terminal}</h3>
+      <ToolRow heading={<CheckRow label={S.tools.names.web} checked={tools.web.enabled} onCheckedChange={(enabled) => update("web", { enabled })} />} />
+      <ToolRow active heading={<h3>{S.tools.names.terminal}</h3>}>
         {isCodex && <Hint>{S.tools.codexTerminalHint}</Hint>}
         <Field label={S.tools.terminalPermission}>
           <NativeSelect value={tools.terminal.permission}

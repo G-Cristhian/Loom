@@ -134,7 +134,9 @@
     "attachment": "sessions:attachment",
     "updateMemory": "sessions:updateMemory",
     "send": "sessions:send",
-    "stop": "sessions:stop"
+    "stop": "sessions:stop",
+    "test": "sessions:test",
+    "stopTest": "sessions:stopTest"
   },
   "codex": {
     "models": "codex:models",

@@ -40,6 +40,7 @@ export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "pro
 };
 export interface CachedSessionSummary { summary: SessionSummary; unansweredRunStarted?: string; unansweredRunUpdatedAt?: string }
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" | "importedReviewRequired" };
+export interface SessionTestResult { text: string; /** The exact instructions the model received. */ prompt: string }
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
 export interface SessionInput { agentId: string; projectId?: string; text: string; continueFrom?: string; images?: SessionImageInput[] }

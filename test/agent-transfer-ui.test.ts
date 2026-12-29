@@ -9,7 +9,7 @@ import { App } from "../ui/src/App";
 import { S } from "../src/strings.js";
 import { MAX_TRANSFER_BYTES } from "../src/agents/transfer-types.js";
 import { transferFile } from "./agent-transfer-fixtures.js";
-import { savedAgent, deferred } from "./agent-fixtures.js";
+import { savedAgent, deferred, identity } from "./agent-fixtures.js";
 import { installFakeBridge, navLink } from "./fake-bridge.js";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); location.hash = ""; localStorage.clear(); });
@@ -54,7 +54,7 @@ it("previews names, backends, models, counts and default Rename conflicts before
 });
 
 it("imports default renamed agents, refreshes badges and focuses the summary", async () => {
-  const f = await show([savedAgent(), savedAgent({ id: "ada-2", identity: { name: "Ada (2)", role: "", color: "blue" } })]);
+  const f = await show([savedAgent(), savedAgent({ id: "ada-2", identity: identity({ name: "Ada (2)", role: "", color: "blue" }) })]);
   await pick(f); await f.user.click(dialog().getByRole("button", { name: text.importConfirm }));
   const summary = await screen.findByText(text.importedSummary(2, 1, 2));
   await waitFor(() => expect(document.activeElement).toBe(summary.closest('[role="status"]')));
@@ -95,7 +95,7 @@ it("shows parse errors as a list and disables import", async () => {
 it("accepts a file anywhere on Agents, displays and clears the drag outline, and reads File.text once", async () => {
   const f = await show(); const file = dropFile(JSON.stringify(transferFile().file));
   fireEvent.dragEnter(document.body, { dataTransfer: file.dataTransfer });
-  expect(main().getByText(text.dropHint).parentElement?.className).toContain("outline-dashed");
+  expect(main().getByText(text.dropHint).closest(".outline-dashed")).toBeTruthy();
   fireEvent.dragEnter(screen.getByRole("complementary"), { dataTransfer: file.dataTransfer });
   fireEvent.dragLeave(screen.getByRole("complementary"), { dataTransfer: file.dataTransfer });
   expect(main().getByText(text.dropHint)).toBeTruthy();
@@ -197,7 +197,7 @@ it("handles export cancellation and errors without reporting success", async () 
 });
 
 it("offers Replace only for the first Bob and previews and saves both final names", async () => {
-  const f = await show([savedAgent({ id: "bob", identity: { name: "Bob", role: "", color: "blue" } })]);
+  const f = await show([savedAgent({ id: "bob", identity: identity({ name: "Bob", role: "", color: "blue" }) })]);
   const { file } = transferFile(); file.agents.forEach((entry) => { entry.agent.identity.name = "Bob"; });
   await pick(f, JSON.stringify(file));
   const selects = dialog().getAllByRole("combobox", { name: text.choice("Bob") }) as HTMLSelectElement[];

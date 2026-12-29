@@ -6,7 +6,8 @@ import type { GuardrailRule } from "../guardrails/guardrails.js";
 import type { CustomTool } from "../tools/custom-tool.js";
 import type { KnowledgeBase } from "./knowledge-base.js";
 export type { CustomTool } from "../tools/custom-tool.js";
-import { BACKENDS, backendFor, type AgentColor, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data.js";
+import type { AgentCover } from "./agent-covers.js";
+import { BACKENDS, backendFor, type AgentColor, type AgentIcon, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data.js";
 
 export const KNOWLEDGE_SEARCH_MODES = ["every", "first", "off"] as const;
 export type KnowledgeSearchMode = typeof KNOWLEDGE_SEARCH_MODES[number];
@@ -20,7 +21,7 @@ export interface Agent {
   helpers?: { agentIds: string[]; maxCalls: number };
   imported?: true;
   id: string;
-  identity: { name: string; role: string; color: AgentColor };
+  identity: { name: string; role: string; description: string; color: AgentColor; icon: AgentIcon; cover: AgentCover };
   backend: { id: BackendId; model: string; authMethod?: "cli"; modelNotice?: string };
   harness: Harness;
   skills: SkillId[];
@@ -58,7 +59,7 @@ export function agentDraft(agent: AgentDraft): AgentDraft {
 export function createAgentDraft(): AgentDraft {
   return {
     knowledgeSearch: DEFAULT_KNOWLEDGE_SEARCH,
-    identity: { name: "", role: "", color: "blue" },
+    identity: { name: "", role: "", description: "", color: "blue", icon: "bot", cover: "" },
     backend: backendFor("claude", BACKENDS.claude.models[0].id),
     harness: { ...S.harness.templateText.blank },
     skills: [],

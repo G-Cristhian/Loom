@@ -8,6 +8,8 @@ import type { AgentFormProps } from "./builder/use-agent-form";
 import { FormHeader } from "./builder/form-header";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
+import { AgentIconTile } from "./agent-card";
+import { Breadcrumb } from "./shared";
 
 const text = S.builder.templatePicker;
 
@@ -23,24 +25,25 @@ export function NewAgent(props: AgentFormProps) {
     }} />;
 
   return <div className="builder">
+    <Breadcrumb name={S.home.newAgent} href="#/agents" label={S.profile.agents} />
     <FormHeader title={text.title} titleId={titleId} description={text.description} saveLabel={S.builder.save}
       saving={false} error={null} showSave={false} onCancel={props.onExit} />
     <div role="group" aria-labelledby={titleId} className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       <Card className="gap-0 p-0">
-        <Button type="button" variant="ghost" autoFocus={previousTemplateId === null} className="h-full w-full flex-col items-stretch gap-3 whitespace-normal rounded-xl p-5 text-left"
+        <Button type="button" variant="ghost" autoFocus={previousTemplateId === null} className="h-full w-full flex-col items-stretch justify-start gap-3 whitespace-normal rounded-xl p-5 text-left"
           aria-labelledby="template-blank-name" aria-describedby="template-blank-description"
           onClick={() => setSelection({ draft: createAgentDraft() })}>
-          <span id="template-blank-name" className="text-base font-semibold">{text.blank}</span>
+          <span className="library-name text-base font-semibold"><AgentIconTile /><span id="template-blank-name">{text.blank}</span></span>
           <span id="template-blank-description" className="text-sm font-normal text-muted-foreground">{text.blankDescription}</span>
         </Button>
       </Card>
       {AGENT_TEMPLATES.map((template) => <Card key={template.id} className="gap-0 p-0">
         <Button type="button" variant="ghost" autoFocus={previousTemplateId === template.id}
-          className="h-full w-full flex-col items-stretch gap-3 whitespace-normal rounded-xl p-5 text-left"
+          className="h-full w-full flex-col items-stretch justify-start gap-3 whitespace-normal rounded-xl p-5 text-left"
           aria-labelledby={`template-${template.id}-name`} aria-describedby={`template-${template.id}-description`}
           onClick={() => setSelection({ draft: createAgentTemplateDraft(template.id), template })}>
-          <span id={`template-${template.id}-name`} className="library-name text-base font-semibold">
-            <span className="agent-dot" data-color={template.color} aria-hidden="true" />{template.name}
+          <span className="library-name text-base font-semibold">
+            <AgentIconTile identity={template} /><span id={`template-${template.id}-name`}>{template.name}</span>
           </span>
           <span id={`template-${template.id}-description`} className="flex flex-col gap-2 text-sm font-normal text-muted-foreground">
             <span>{template.description}</span>

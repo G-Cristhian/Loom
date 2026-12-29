@@ -5,7 +5,8 @@ import { hasControlCharacters, nameSlug, validSlugId } from "../text-validation.
 import { isAbsolute } from "node:path";
 import { recoverCustomTools } from "../tools/custom-tool.js";
 export { hasControlCharacters } from "../text-validation.js";
-import { AGENT_COLORS, BACKENDS, backendFor, migrateModel, SKILLS, type BackendId } from "./agent-data.js";
+import { AGENT_COVERS } from "./agent-covers.js";
+import { AGENT_COLORS, AGENT_ICONS, BACKENDS, backendFor, migrateModel, SKILLS, type BackendId } from "./agent-data.js";
 import { DEFAULT_KNOWLEDGE_SEARCH, KNOWLEDGE_SEARCH_MODES, MAX_HELPER_CALLS, agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
 
 export function record(value: unknown): Record<string, unknown> {
@@ -52,7 +53,8 @@ export function recoverAgent(value: unknown): Agent | null {
     id: saved.id,
     hasApiKey: saved.hasApiKey === true,
     createdAt: typeof saved.createdAt === "string" && Number.isFinite(Date.parse(saved.createdAt)) ? saved.createdAt : new Date(0).toISOString(),
-    identity: { ...fields(identity, draft.identity), color: choice(identity.color, AGENT_COLORS, draft.identity.color) },
+    identity: { ...fields(identity, draft.identity), color: choice(identity.color, AGENT_COLORS, draft.identity.color),
+      icon: choice(identity.icon, AGENT_ICONS, draft.identity.icon), cover: choice(identity.cover, AGENT_COVERS, draft.identity.cover) },
     backend: { ...backendFor(backendId, backendId === "codex" && typeof modelId === "string" && modelId.trim() ? modelId : models.find((model) => model.id === modelId)?.id ?? models[0].id), ...(backendId === "codex" && typeof backend.modelNotice === "string" ? { modelNotice: backend.modelNotice } : {}) },
     harness: fields(saved.harness, draft.harness),
     skills: Array.isArray(saved.skills) ? [...new Set(saved.skills.filter((id): id is Agent["skills"][number] => SKILLS.includes(id)))] : draft.skills,

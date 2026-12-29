@@ -8,7 +8,7 @@ import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
 import { BACKENDS, backendFor } from "../src/agents/agent-data.js";
 import { MAX_AGENT_MEMORY, memoryBlock, memoryEntry, memoryRequest } from "../src/agents/agent-memory.js";
-import { harnessToConfig } from "../src/agents/harness-config.js";
+import { agentPrompt } from "../src/agents/agent-prompt.js";
 import { MAX_SESSION_MESSAGES, type SessionEvent } from "../src/sessions/session.js";
 import { tomlString } from "../src/sessions/codex-session.js";
 import { S } from "../src/strings.js";
@@ -73,7 +73,7 @@ for (const enabled of [true, false]) {
     for (const [index, text] of ["Earlier fact", "Changed memory"].entries()) {
       if (index) await f.agents.saveMemory(f.agent.id, text);
       await f.send(); await f.spawned(index + 1);
-      const prompt = (enabled ? memoryBlock(text) : "") + harnessToConfig(f.agent.harness);
+      const prompt = (enabled ? memoryBlock(text) : "") + agentPrompt(f.agent);
       expect(f.start.mock.calls[index][1]).toContain(backend === "claude" ? prompt : `developer_instructions=${tomlString(prompt)}`);
       f.finish(); await f.done(index + 1);
     }
@@ -84,7 +84,7 @@ for (const enabled of [true, false]) {
 it("runs without memory if the memory file is unreadable", async () => {
   const f = await fixture(); await fs.symlink(join(root, "missing-fixture"), f.path);
   await f.send(); await f.spawned();
-  expect(f.start.mock.calls[0][1]).toContain(harnessToConfig(f.agent.harness));
+  expect(f.start.mock.calls[0][1]).toContain(agentPrompt(f.agent));
   f.finish(); await f.done();
   expect(f.events.at(-1)?.type).toBe("done");
 });
@@ -263,7 +263,7 @@ it("omits memory when the harness alone exceeds the prompt budget", async () => 
   for (const key of Object.keys(agent.harness) as (keyof typeof agent.harness)[]) agent.harness[key] = "x".repeat(6000);
   vi.spyOn(f.agents, "list").mockResolvedValue([agent]);
   await f.send(); await f.spawned();
-  expect(f.start.mock.calls[0][1]).toContain(harnessToConfig(agent.harness));
+  expect(f.start.mock.calls[0][1]).toContain(agentPrompt(agent));
   expect(f.start.mock.calls[0][1].join(" ")).not.toContain("<memory>");
   f.finish(); await f.done();
 });

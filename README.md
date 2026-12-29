@@ -2,8 +2,8 @@
 
 AI Agent Factory: build, configure, and deploy AI agents for your coding projects, academic work, and general tasks
 
-New Agent opens the Agent Builder, where you can configure and save an agent.
-Open a saved agent to view its profile, edit its settings, or delete it.
+New agent opens a template picker, then one page where you configure the agent and see its card as you type.
+The Agent Library searches and filters saved agents. Open one to view its profile, edit it, export it, or delete it.
 The New Project button is a placeholder.
 
 Agents are saved as readable files in one folder per agent under Electron's

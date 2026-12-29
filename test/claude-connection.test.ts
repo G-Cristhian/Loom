@@ -11,7 +11,7 @@ import { ClaudeConnection } from "../ui/src/builder/claude-connection";
 import { AgentEdit } from "../ui/src/agent-edit";
 import { deferred, readJson, savedAgent } from "./agent-fixtures.js";
 import { fakeToken, tokenAccount } from "./cli-fixtures.js";
-import { button, installFakeBridge, select } from "./fake-bridge.js";
+import { button, installFakeBridge, select, pickBackend } from "./fake-bridge.js";
 
 const text = S.backend.claude;
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
@@ -136,9 +136,9 @@ it("editing a Claude agent preserves its existing API key and sends no new key",
   render(createElement(App));
   await screen.findByText(S.backend.cli.disconnected);
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "new-fixture-api-key");
-  await user.selectOptions(select(S.backend.picker), "claude");
+  await pickBackend(user, "claude");
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
   await user.click(button(S.edit.save));
   await waitFor(() => expect(bridge.save).toHaveBeenCalledOnce());
@@ -155,10 +155,10 @@ it("clears a typed GPT key when switching back to Claude so it neither dirties n
   const user = userEvent.setup();
   render(createElement(AgentEdit, { ...props, agent: savedAgent() }));
   await screen.findByText(S.backend.cli.disconnected);
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "typed-fixture-key");
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(true);
-  await user.selectOptions(select(S.backend.picker), "claude");
+  await pickBackend(user, "claude");
   await screen.findByText(S.backend.cli.disconnected);
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(false);
   await user.click(button(S.edit.save));
@@ -169,11 +169,11 @@ it("clears a typed API key when switching between other backends", async () => {
   const props = { onSave: vi.fn(async () => {}), onExit: vi.fn(), onDirtyChange: vi.fn() };
   const user = userEvent.setup();
   render(createElement(AgentEdit, { ...props, agent: savedAgent() }));
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   await user.type(screen.getByLabelText(S.backend.apiKey), "typed-fixture-key");
-  await user.selectOptions(select(S.backend.picker), "codex");
+  await pickBackend(user, "codex");
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
-  await user.selectOptions(select(S.backend.picker), "gpt");
+  await pickBackend(user, "gpt");
   expect((screen.getByLabelText(S.backend.apiKey) as HTMLInputElement).value).toBe("");
   await user.click(button(S.edit.save));
   expect(props.onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ backend: { id: "gpt", model: "gpt-4.1" } }), undefined);
