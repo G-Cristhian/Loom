@@ -47,7 +47,7 @@ it("hides the Codex command field and conflicting hint while preserving the save
   expect(textbox(S.tools.allowedCommands).value).toBe("git\nnpm");
   await pickBackend(user, "codex");
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: "Ada" });
+  await screen.findByRole("heading", { name: "Ada", level: 1 });
   expect(bridge.save.mock.calls[0][0].tools.terminal.allowedCommands).toBe("git\nnpm");
   expect((await listAgents())[0].tools.terminal.allowedCommands).toBe("git\nnpm");
   expect(screen.queryByText("git npm")).toBeNull();
@@ -676,6 +676,6 @@ it("configures helper agents and the session call limit", async () => {
   const limit = screen.getByRole("spinbutton", { name: S.helpers.maxCalls }) as HTMLInputElement;
   expect(limit.value).toBe("5"); fireEvent.change(limit, { target: { value: "12" } });
   await user.click(button(S.builder.save));
-  await screen.findByRole("heading", { name: "Lead" });
+  await screen.findByRole("heading", { name: "Lead", level: 1 });
   expect(bridge.save.mock.calls.at(-1)?.[0].helpers).toEqual({ agentIds: ["researcher"], maxCalls: 12 });
 });

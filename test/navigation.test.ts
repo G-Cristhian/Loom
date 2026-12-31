@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
-import { agentPath, projectPath, teamPath } from "../ui/src/lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE, agentPath, projectPath, teamPath } from "../ui/src/lib/hash-router";
 import { identity, savedAgent } from "./agent-fixtures.js";
-import { installFakeBridge } from "./fake-bridge.js";
+import { installFakeBridge, textbox } from "./fake-bridge.js";
 
 beforeEach(async () => { await installFakeBridge(); });
 afterEach(() => {
@@ -131,4 +131,60 @@ it("opens the profile page and its Theme card from the rail avatar", async () =>
   await user.click(screen.getByRole("link", { name: S.nav.agents }));
   expect(profile.getAttribute("aria-current")).toBeNull();
   expect(main.queryByRole("radiogroup", { name: S.theme.label })).toBeNull();
+});
+
+describe("sidebar quick lists", () => {
+  const lists = () => document.querySelector(".sidebar-lists");
+  type Ids = { agent: string; project: string; team: string };
+  /** Saves one agent, project and team, then opens the app on `route` (a function of the saved ids). */
+  async function openAt(route: (ids: Ids) => string) {
+    const bridge = await installFakeBridge([savedAgent()], [{ name: "Website", type: "code" }], [{ name: "Writers", type: "writing", members: [] }]);
+    const [[project], [team]] = await Promise.all([bridge.projectStore.list(), bridge.teamStore.list()]);
+    const ids = { agent: savedAgent().id, project: project.id, team: team.id };
+    history.replaceState(null, "", route(ids));
+    const user = userEvent.setup();
+    render(createElement(App));
+    return { user, ids, sidebar: within(screen.getAllByRole("complementary")[0]) };
+  }
+
+  const savedItems = ([["agent", agentPath, "Ada"], ["project", projectPath, "Website"], ["team", teamPath, "Writers"]] as const)
+    .flatMap(([kind, path, name]) => [false, true].map((editing) => [`${kind} ${editing ? "edit page" : "page"}`, (ids: Ids) => path(ids[kind], editing), name] as const));
+  it.each(savedItems)("shows all three lists on the %s and marks the open item", async (_, route, name) => {
+    const { sidebar } = await openAt(route);
+    for (const row of ["Ada", "Website", "Writers"]) expect(await sidebar.findByRole("heading", { name: row })).toBeTruthy();
+    expect(sidebar.getByRole("heading", { name }).closest("a")!.getAttribute("aria-current")).toBe("page");
+  });
+
+  it.each(["#/", "#/sessions", "#/files"])("keeps showing the lists on %s", async (route) => {
+    const { sidebar } = await openAt(() => route);
+    expect(await sidebar.findByRole("heading", { name: "Website" })).toBeTruthy();
+  });
+
+  it.each(["#/agents", "#/projects", "#/teams", NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE])("hides the lists on %s", async (route) => {
+    const { sidebar } = await openAt(() => "#/");
+    await sidebar.findByRole("heading", { name: "Website" });
+    location.hash = route;
+    await waitFor(() => expect(lists()).toBeNull());
+  });
+
+  it("hides the lists on a saved item when the sidebar is collapsed", async () => {
+    const { user, sidebar } = await openAt(({ agent }) => agentPath(agent));
+    await sidebar.findByRole("heading", { name: "Website" });
+    await user.click(sidebar.getByRole("button", { name: S.nav.collapseSidebar }));
+    expect(lists()).toBeNull();
+  });
+
+  it("asks before leaving unsaved agent edits from a list link", async () => {
+    const { user, ids, sidebar } = await openAt(({ agent }) => agentPath(agent, true));
+    await screen.findByRole("heading", { name: S.common.editAgent, level: 1 });
+    const description = textbox(S.identity.description);
+    await user.type(description, " Edited.");
+    await user.click((await sidebar.findByRole("heading", { name: "Website" })).closest("a")!);
+    expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
+    expect(description.value).toMatch(/ Edited\.$/);
+    expect(screen.getByRole("heading", { name: S.common.editAgent, level: 1, hidden: true })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: S.builder.discard }));
+    expect(await screen.findByRole("heading", { name: "Website", level: 1 })).toBeTruthy();
+    expect(location.hash).toBe(projectPath(ids.project));
+  });
 });

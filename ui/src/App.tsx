@@ -77,6 +77,9 @@ const sections = [
   { route: "#/files", label: S.nav.files, icon: Files },
 ];
 
+/** The list and create pages already show (or start) these items, so the sidebar quick lists stay hidden there. */
+const NO_QUICK_LISTS = ["#/agents", "#/projects", "#/teams", NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE];
+
 function isCurrentSection(current: string, route: string): boolean {
   return current === route || (route !== "#/" && current.startsWith(`${route}/`));
 }
@@ -386,8 +389,7 @@ export function App() {
             </Button>
           ))}
         </nav>
-        {!sidebarCollapsed && !agentRoute && !projectRoute && !teamRoute
-          && router.route !== "#/agents" && !isCurrentSection(router.route, "#/projects") && !isCurrentSection(router.route, "#/teams")
+        {!sidebarCollapsed && !NO_QUICK_LISTS.includes(router.route)
           && (agents.length > 0 || projects.length > 0 || teams.length > 0) && <div className="sidebar-lists">
           {agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
             <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
