@@ -3,7 +3,8 @@ import type { TeamFileStore } from "./team-files.js";
 import { storageHandler } from "./storage-ipc.js";
 import { StorageError } from "./storage-result.js";
 import { S } from "./strings.js";
-import { isSessionBackend, sessionText } from "./sessions/session.js";
+import { sessionText } from "./sessions/session.js";
+import { runnableMembers, teamLead } from "./teams/team-lead.js";
 
 export function registerTeamHandlers(
   ipcMain: Pick<IpcMain, "handle">,
@@ -30,14 +31,13 @@ export function registerTeamRunHandler(
     const team = (await teams.list()).find((item) => item.id === id);
     if (!team) throw new StorageError("invalid");
     const agentsList = await agents.list();
-    const available = agentsList.filter((agent) => !agent.imported && isSessionBackend(agent.backend.id) && team.members.some((member) => member.agentSlug === agent.id));
-    const ordered = team.members.map((member) => available.find((agent) => agent.id === member.agentSlug)).filter((agent) => agent !== undefined);
-    const lead = ordered.find((agent) => agent.id === team.leadAgentId) ?? ordered[0];
+    const runnable = runnableMembers(team, agentsList);
+    const lead = teamLead(team, runnable);
     if (!lead) throw new StorageError("invalid");
-    const missing = team.members.filter((member) => !available.some((agent) => agent.id === member.agentSlug));
+    const missing = team.members.filter((member) => !runnable.includes(member));
     const notices = missing.map((member) => S.teams.missing(agentsList.find((agent) => agent.id === member.agentSlug)?.identity.name ?? member.agentSlug));
-    const teammates = ordered.filter((agent) => agent.id !== lead.id).map((agent) => agent.id);
+    const teammates = runnable.filter((member) => member !== lead).map((member) => member.agentSlug);
     if (!teammates.length) notices.push(S.teams.alone);
-    return runner.send(null, { agentId: lead.id, text, ...(projectId ? { projectId } : {}) }, (event) => broadcast("sessions:event", event), { tools: true, teamAgentIds: teammates, teamNotices: notices });
+    return runner.send(null, { agentId: lead.agentSlug, text, ...(projectId ? { projectId } : {}) }, (event) => broadcast("sessions:event", event), { tools: true, teamAgentIds: teammates, teamNotices: notices });
   });
 }

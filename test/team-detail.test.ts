@@ -2,12 +2,12 @@
 import { createElement } from "react";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
 import { NEW_TEAM_ROUTE, agentPath, teamPath } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings.js";
 import type { TeamInput } from "../src/teams/team.js";
-import { deferred, draft, savedAgent } from "./agent-fixtures.js";
+import { deferred, draft, savedAgent, unsupportedAgent } from "./agent-fixtures.js";
 import { GREETING, installFakeBridge, navLink, openProfile, select, textbox } from "./fake-bridge.js";
 
 afterEach(() => {
@@ -24,6 +24,9 @@ const sample: TeamInput = {
 };
 const main = () => within(screen.getByRole("main"));
 const memberRows = () => within(main().getByRole("region", { name: S.teams.members })).getAllByRole("listitem");
+/** The member names the Lead badge sits on. */
+const badgeNames = () => memberRows().filter((row) => within(row).queryByText(S.teams.leadBadge))
+  .map((row) => within(row).getByRole("heading", { level: 3 }).textContent);
 const editRow = (name: string) => within(main().getByRole("heading", { name, level: 3 }).closest("li")!);
 
 async function chooseDelete(user: Awaited<ReturnType<typeof openProfile>>, name: string) {
@@ -501,4 +504,47 @@ it("does not call a failed team load empty, and says when member names cannot lo
   render(createElement(App));
   expect(await main().findByText(S.teams.detail.namesLoadError)).toBeTruthy();
   expect(main().queryByText(S.teams.list.noMembers)).toBeNull();
+});
+
+describe("team lead", () => {
+  const bo = { ...unsupportedAgent(), ...draft("Bo"), id: "bo", backend: unsupportedAgent().backend };
+  const withBo: TeamInput = { ...sample, members: [{ agentSlug: "bo", roleLabel: "Planner" }, ...sample.members], leadAgentId: "bo" };
+  const formLead = (name: string) => main().getByText(`${S.teams.lead}: ${name}`);
+
+  it.each([
+    { saved: "can run sessions", input: { ...sample, leadAgentId: "ada" }, expected: "Ada" },
+    { saved: "can't run sessions", input: withBo, expected: "Grace" },
+    { saved: "was deleted", input: { ...sample, leadAgentId: "ada" }, deleted: "ada", expected: "Grace" },
+  ])("puts the badge on the agent the task starts with when the saved lead $saved", async ({ input, deleted, expected }) => {
+    const bridge = await installFakeBridge([...library, bo], [], [input]);
+    if (deleted) await bridge.store.delete(deleted);
+    await openProfile(input.name, S.nav.teams);
+    await main().findByRole("heading", { name: "Grace", level: 3 });
+    expect(badgeNames()).toEqual([expected]);
+    expect(formLead(expected)).toBeTruthy();
+    expect((await bridge.teamStore.list())[0].leadAgentId).toBe(input.leadAgentId);
+  });
+
+  it("keeps the badge on the saved lead while agents load, then moves it to the agent that can run", async () => {
+    const bridge = await installFakeBridge([...library, bo], [], [withBo]);
+    const paused = deferred();
+    const list = bridge.list.getMockImplementation()!;
+    bridge.list.mockImplementationOnce(async () => { await paused.promise; return list(); });
+    history.replaceState(null, "", teamPath("builders"));
+    render(createElement(App));
+    await main().findByRole("heading", { name: withBo.name, level: 1 });
+    expect(badgeNames()).toEqual(["bo"]);
+    await act(async () => paused.resolve());
+    await main().findByRole("heading", { name: "Grace", level: 3 });
+    expect(badgeNames()).toEqual(["Grace"]);
+  });
+
+  it("keeps the badge on the saved lead when no member can run", async () => {
+    const input: TeamInput = { ...withBo, members: [withBo.members[0]] };
+    await installFakeBridge([...library, bo], [], [input]);
+    await openProfile(input.name, S.nav.teams);
+    await main().findByRole("heading", { name: "Bo", level: 3 });
+    expect(badgeNames()).toEqual(["Bo"]);
+    expect(main().getByText(S.teams.noLead)).toBeTruthy();
+  });
 });

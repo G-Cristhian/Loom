@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, ListTodo, Pencil, Trash2, UserPlus } from "lucide-react";
-import { isSessionBackend } from "../../src/sessions/session";
 import type { SavedProject } from "../../src/projects/project";
 import type { SavedAgent } from "../../src/agents/agent.js";
 import { MAX_TEAM_MEMBERS, type SavedTeam, type TeamMember } from "../../src/teams/team.js";
+import { runnableMembers, teamLead } from "../../src/teams/team-lead.js";
 import { S } from "../../src/strings";
 import { AgentCoverImage, AgentIconTile } from "./agent-card";
 import { Badge } from "./components/ui/badge";
@@ -18,15 +18,14 @@ import { Breadcrumb, Field, Hint, NativeSelect, ProfileCard, formatMediumDate } 
 import { AddMemberDialog } from "./teams/add-member-dialog";
 import { TEAM_ICONS, TeamCover } from "./teams/team-card";
 
-function TeamMembers({ team, agents, loading, loadError, onAddMember }: {
-  team: SavedTeam; agents: SavedAgent[]; loading: boolean; loadError: boolean; onAddMember: (member: TeamMember) => Promise<void>;
+function TeamMembers({ team, agents, leadId, loading, loadError, onAddMember }: {
+  team: SavedTeam; agents: SavedAgent[]; leadId: string | undefined; loading: boolean; loadError: boolean; onAddMember: (member: TeamMember) => Promise<void>;
 }) {
   const [adding, setAdding] = useState(false);
   const agentNames = useAgentNames(agents);
   const agentsById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
   const memberIds = new Set(team.members.map((member) => member.agentSlug));
   const available = agents.filter((agent) => !memberIds.has(agent.id));
-  const leadId = memberIds.has(team.leadAgentId ?? "") ? team.leadAgentId : team.members[0]?.agentSlug;
   const ready = !loading && !loadError;
   const full = team.members.length >= MAX_TEAM_MEMBERS;
   return <section aria-label={S.teams.members}><Card className="panel team-members">
@@ -69,8 +68,8 @@ export function TeamDetail({ team, agents, loading, loadError, onDelete, onAddMe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   useEffect(() => { if (defaultProjectId) setProjectId(defaultProjectId); }, [defaultProjectId]);
-  const available = team.members.filter((member) => agents.some((agent) => agent.id === member.agentSlug && !agent.imported && isSessionBackend(agent.backend.id)));
-  const lead = available.find((member) => member.agentSlug === team.leadAgentId) ?? available[0];
+  const available = runnableMembers(team, agents);
+  const lead = teamLead(team, available);
   const Icon = TEAM_ICONS[team.type];
   async function start() {
     if (!task.trim() || !lead || busy) return;
@@ -100,7 +99,7 @@ export function TeamDetail({ team, agents, loading, loadError, onDelete, onAddMe
       </div>
     </header>
     {team.description.trim() && <section aria-label={S.common.description}><p className="profile-text project-description">{team.description}</p></section>}
-    <TeamMembers team={team} agents={agents} loading={loading} loadError={loadError} onAddMember={onAddMember} />
+    <TeamMembers team={team} agents={agents} leadId={(lead ?? teamLead(team, team.members))?.agentSlug} loading={loading} loadError={loadError} onAddMember={onAddMember} />
     <ProfileCard title={S.teams.taskTitle} icon={ListTodo}>
       <form className="form" onSubmit={(event) => { event.preventDefault(); void start(); }}>
         <Textarea aria-label={S.teams.taskTitle} placeholder={S.teams.taskPlaceholder} value={task} maxLength={20000} onChange={(event) => setTask(event.target.value)} />
