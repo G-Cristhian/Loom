@@ -99,8 +99,8 @@ it("allows changing both selections, sends continueFrom, and lists the new sessi
   expect(link.parentElement?.textContent).toBe(`${text.continuedFrom} ${f.original.title}`);
   expect(link.getAttribute("href")).toBe(sessionPath(f.original.id));
   const list = within(screen.getByRole("complementary", { name: S.sessions.list }));
-  expect(await list.findByRole("link", { name: "Grace Continue with a different agent" })).toBeTruthy();
-  expect(await list.findByRole("link", { name: "Ada Earlier prompt" })).toBeTruthy();
+  expect(await list.findByRole("link", { name: /^Continue with a different agent Grace / })).toBeTruthy();
+  expect(await list.findByRole("link", { name: /^Earlier title Ada Earlier prompt/ })).toBeTruthy();
 });
 
 it("starts fresh with normal profile defaults and sends no continuation", async () => {
