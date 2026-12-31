@@ -1,3 +1,6 @@
+import { Settings } from "lucide-react";
+import { ScreenHeading, SectionNav } from "./screen-layout";
+import { screenCopy } from "./screen-copy";
 import { BrowserAccessSettings } from "./browser-access-settings";
 import { RuleEditor } from "./guardrails/rule-editor";
 import { validGuardrailRules, type GuardrailRule } from "../../src/guardrails/guardrails";
@@ -97,21 +100,29 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
     } finally { setClearing(false); }
   }
 
-  if (!data) return <div className="form"><h1>{text.title}</h1>
+  if (!data) return <div className="screen-page settings-workspace"><ScreenHeading icon={Settings} title={text.title} description={screenCopy.settings} />
     <Hint error={loadError}>{loadError ? text.loadError : text.loading}</Hint>
     {loadError && <Button className="self-start" onClick={() => setRetry((value) => value + 1)}>{text.retry}</Button>}
   </div>;
   const { info, settings } = data;
-  return <div className="form">
-    <h1>{text.title}</h1>
+  return <div className="screen-page settings-workspace">
+    <ScreenHeading icon={Settings} title={text.title} description={screenCopy.settings} />
+    <SectionNav items={[
+      ...(!window.loom?.isWebBrowser && window.loom.browserAccess ? [{ id: "settings-browser", label: screenCopy.browserAccess }] : []),
+      ...(!window.loom?.isWebBrowser ? [{ id: "settings-connections", label: screenCopy.connections }] : []),
+      { id: "settings-protection", label: screenCopy.protection }, { id: "settings-data", label: screenCopy.localData },
+    ]} />
     {settings.loadFailed && <Hint error>{text.readError}</Hint>}
-    {!window.loom?.isWebBrowser && window.loom.browserAccess && <BrowserAccessSettings />}
+    {!window.loom?.isWebBrowser && window.loom.browserAccess && <section id="settings-browser" tabIndex={-1} className="settings-section"><BrowserAccessSettings /></section>}
+    <section id="settings-protection" tabIndex={-1} className="settings-section"><h2 className="settings-section-title">{screenCopy.protection}</h2>
     <ProfileCard title={S.guardrails.title}>
       <Hint>{S.guardrails.globalHint}</Hint>
       <RuleEditor rules={rules ?? settings.guardrails ?? []} onChange={(next) => { setRules(next); setRulesMessage(""); }} />
       <Button className="self-start" disabled={!rules || rulesBusy || !validGuardrailRules(rules)} onClick={() => { void saveRules(); }}>{S.guardrails.save}</Button>
       {rulesMessage && <Hint>{rulesMessage}</Hint>}
     </ProfileCard>
+    </section>
+    <section id="settings-data" tabIndex={-1} className="settings-section"><h2 className="settings-section-title">{screenCopy.localData}</h2>
     <ProfileCard title={text.storage}>
       <div><h3>{text.dataFolder}</h3><p className="select-text break-all">{info.dataFolder}</p></div>
       {!window.loom?.isWebBrowser && <Button variant="outline" className="self-start" onClick={() => {
@@ -127,7 +138,8 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
       {cleared && <Hint aria-live="polite">{text.cleared}</Hint>}
       {!confirm && clearError && <Hint error>{clearError}</Hint>}
     </ProfileCard>
-    {!window.loom?.isWebBrowser && <><ProfileCard title={text.providers}>
+    </section>
+    {!window.loom?.isWebBrowser && <section id="settings-connections" tabIndex={-1} className="settings-section"><h2 className="settings-section-title">{screenCopy.connections}</h2><ProfileCard title={text.providers}>
       <section aria-label={text.claude} className="form"><h3>{text.claude}</h3><ClaudeConnection refreshKey={connections.claude} onBusyChange={setClaudeBusy} /></section>
       <section aria-label={text.chatgpt} className="form"><h3>{text.chatgpt}</h3><CodexConnection refreshKey={connections.codex} onBusyChange={setCodexBusy} /></section>
       <section aria-label={text.gemini} className="form"><h3>{text.gemini}</h3><GeminiConnection /></section>
@@ -141,7 +153,7 @@ export function SettingsScreen({ sessionBusy }: { sessionBusy: boolean }) {
         onSaved={(settings) => refresh("gemini", settings)} />
       {infoError && <Hint error>{text.infoError}</Hint>}
     </ProfileCard>
-    </>}
+    </section>}
     <ConfirmDialog open={confirm} title={text.clearTitle} description={text.clearDescription}
       confirmLabel={text.clear} cancelLabel={text.cancel} busy={clearing} confirmDisabled={sessionBusy}
       error={sessionBusy ? text.running : clearError} onClose={() => setConfirm(false)} onConfirm={() => void clear()} />

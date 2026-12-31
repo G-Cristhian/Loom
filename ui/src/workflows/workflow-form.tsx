@@ -1,3 +1,4 @@
+import { screenCopy } from "../screen-copy";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
@@ -115,13 +116,13 @@ export function WorkflowForm({ initial, resources, onSave, onDelete, onDirtyChan
     change({ ...draft, steps });
     setAnnouncement((current) => ({ message: text.moved(index + 1, to + 1), sequence: current.sequence + 1 }));
   }
-  return <form ref={form} className="form schedule-form" noValidate onSubmit={(event) => {
+  return <form ref={form} className="form schedule-form workflow-form" noValidate onSubmit={(event) => {
     event.preventDefault();
     if (saving || resourcesUnavailable) return;
     setAttempt((current) => current + 1);
     if (valid) void submit();
   }}>
-    <h2>{initial ? text.edit : text.new}</h2>
+    <h2>{screenCopy.workflowSteps}</h2>
     {(agentsLoading || projectsLoading) && <Hint>{text.resourcesLoading}</Hint>}
     {(agentsError || projectsError) && <RetryHint onRetry={resources.onRetry}>{text.resourcesError}</RetryHint>}
     <fieldset className="form" disabled={saving}>

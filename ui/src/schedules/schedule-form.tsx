@@ -1,3 +1,4 @@
+import { screenCopy } from "../screen-copy";
 import { useEffect, useMemo, useState } from "react";
 import type { SavedAgent } from "../../../src/agents/agent.js";
 import type { SavedProject } from "../../../src/projects/project.js";
@@ -162,7 +163,8 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
     <form className="form schedule-form" onChange={() => setSaved(false)} onSubmit={(event) => {
       event.preventDefault(); setSaveAttempted(true); if (valid && input && !disabled) void submit(input);
     }}>
-      <fieldset className="form" disabled={disabled}>
+      <fieldset className="form automation-fields" disabled={disabled}>
+        <legend className="automation-legend">{screenCopy.scheduleTask}</legend>
         <Field label={text.form.name}><Input required maxLength={MAX_SCHEDULE_NAME} value={name} onChange={(event) => setName(event.target.value)} /></Field>
         {(agentsLoading || projectsLoading) && <Hint>{text.resourcesLoading}</Hint>}
         {(agentsError || projectsError) && <Hint error>{text.resourcesError}</Hint>}

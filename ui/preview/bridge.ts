@@ -116,6 +116,13 @@ const values: Record<string, (...args: never[]) => unknown> = {
   "schedules.listRuns": (id: string) => scheduleRuns[id] ?? [],
   "templates.list": () => [{ id: "review.md", name: "Review", text: "Review these changes.", updatedAt: ago(48) }],
   "sessions.list": () => sessions.map((item) => sessionSummary(item)),
+  "guardrails.listHeld": () => [{ id: "sample-held", agentId: "ada", agentName: "Ada", source: "Research summary", createdAt: ago(1),
+    response: "Sample response awaiting review. Check the source material and confirm that this summary is appropriate to deliver.", rules: ["Review before delivery"], deliveries: {} }],
+  "browserAccess.get": () => ({ enabled: false, network: "local", port: 4318, urls: [] }),
+  "sessions.trace": (id: string) => ({ version: 1, sessionId: id, startedAt: ago(1), end: { reason: "finished" }, steps: [
+    { kind: "model", startedAt: ago(1), durationMs: 3200, tokensIn: 1240, tokensOut: 480 },
+    { kind: "tool", name: "Read context", input: "Sample project notes", output: "Project context loaded.", startedAt: ago(1), durationMs: 120 },
+  ] }),
   "sessions.get": (id: string) => sessions.find((item) => item.id === id),
   "sessions.search": (query: string) => ({ more: false, results: sessions.flatMap((item) =>
     matchSessionSearch(sessionSearchDocument(item), foldSessionSearchText(query.trim())) ?? []) }),

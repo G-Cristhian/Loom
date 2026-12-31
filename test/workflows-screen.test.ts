@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
+import { screenCopy } from "../ui/src/screen-copy";
 import { S } from "../src/strings.js";
 import { MAX_WORKFLOW_NAME, MAX_WORKFLOW_PROMPT, MAX_WORKFLOW_STEPS, type WorkflowInput } from "../src/workflows/workflow.js";
 import { NEW_WORKFLOW_ROUTE, parseWorkflowRoute, workflowPath } from "../ui/src/lib/hash-router";
@@ -221,8 +222,8 @@ it("shows loading, retries a list error, and shows not found only after loading 
 });
 it("lists a saved workflow without selecting it and opens it for editing", async () => {
   const f = await fixture(); const saved = await f.workflowStore.create(workflowInput()); f.open();
-  await screen.findByText(text.select); expect(list().getByText(/1 step/)).toBeTruthy();
-  await f.user.click(list().getByRole("link", { name: saved.name })); await screen.findByRole("heading", { name: text.edit });
+  await screen.findByText(screenCopy.allWorkflows); expect(list().getByText(/1 step/)).toBeTruthy();
+  await f.user.click(list().getByRole("link", { name: saved.name })); await screen.findByRole("heading", { name: screenCopy.workflowSteps });
   expect(prompt(1).value).toBe(saved.steps[0].prompt);
 });
 it.each(["agents", "projects"] as const)("retries %s load errors without treating unknown references as deleted", async (kind) => {

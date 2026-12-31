@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import cronstrue from "cronstrue";
 import { App } from "../ui/src/App";
+import { screenCopy } from "../ui/src/screen-copy";
 import { S } from "../src/strings.js";
 import { NEW_SCHEDULE_ROUTE, parseScheduleRoute, schedulePath } from "../ui/src/lib/hash-router";
 import { relativeRunTime } from "../ui/src/schedules/run-history";
@@ -51,7 +52,7 @@ it("renders the empty screen and create links with an active nav item", async ()
 });
 it.each(["#/schedules", "#/schedules/unknown", "#/schedules/a/b"])("shows the selection hint for %s", async (route) => {
   const f = await fixture(); await f.scheduleStore.create(scheduleInput()); f.open(route);
-  expect(await screen.findByText(text.select)).toBeTruthy(); expect(screen.queryByRole("textbox", { name: text.form.name })).toBeNull();
+  expect(await screen.findByText(route === "#/schedules" ? screenCopy.allSchedules : text.select)).toBeTruthy(); expect(screen.queryByRole("textbox", { name: text.form.name })).toBeNull();
   expect(await list().findByText("Ada · Every day")).toBeTruthy();
 });
 it("retries schedule loading after a safe error", async () => {
@@ -932,7 +933,7 @@ it("routes notification open events to the schedule with Run history and null to
   await screen.findByRole("textbox", { name: text.form.name });
   expect(location.hash).toBe(schedulePath(saved.id)); expect(await screen.findByText(text.history.count(0))).toBeTruthy();
   await act(async () => f.emitScheduleOpen(null));
-  await screen.findByText(text.select); expect(location.hash).toBe("#/schedules");
+  await screen.findByText(screenCopy.allSchedules); expect(location.hash).toBe("#/schedules");
 });
 
 it.each(["clear URL", "remove secret"])("allows %s with a saved secret and an unavailable keychain", async (kind) => {

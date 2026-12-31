@@ -25,10 +25,11 @@ export async function installWebBridge(): Promise<void> {
     removeOverlay();
     const outer = document.createElement("div");
     outer.className = "fixed inset-0 z-[2147483647] flex items-center justify-center bg-background text-foreground p-6";
-    const inner = document.createElement("div"); inner.className = "panel w-full max-w-md rounded-xl border bg-card p-8 shadow-sm form";
+    const inner = document.createElement("div"); inner.className = "browser-entry-panel panel w-full max-w-md rounded-xl border bg-card p-8 shadow-sm form";
     const heading = document.createElement("h1"); heading.className = "text-2xl font-semibold"; heading.textContent = title;
     const description = document.createElement("p"); description.className = "hint"; description.textContent = detail;
-    inner.append(heading, description); outer.append(inner); document.body.append(outer); overlay = outer; return inner;
+    const brand = document.createElement("p"); brand.className = "browser-entry-brand"; brand.textContent = S.app.name;
+    inner.append(brand, heading, description); outer.append(inner); document.body.append(outer); overlay = outer; return inner;
   }
   async function login(credentials: { passcode: string } | { code: string }): Promise<boolean> {
     try {
