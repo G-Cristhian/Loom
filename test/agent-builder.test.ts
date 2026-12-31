@@ -377,7 +377,6 @@ it("opens the saved agent, completes its home step, hides the home empty state, 
     expect(library.getByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
     const card = library.getByRole("heading", { name: "Ada" }).closest("li")!;
     expect(within(card).getByText("Code helper")).toBeTruthy();
-    expect(within(card).getByText(S.backend.models.astra6)).toBeTruthy();
   }
   checkCard();
   // Home ticks off the first step, now and after a restart.

@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
+import { agentPath, projectPath, teamPath } from "../ui/src/lib/hash-router";
+import { identity, savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge } from "./fake-bridge.js";
 
 beforeEach(async () => { await installFakeBridge(); });
@@ -26,6 +28,32 @@ it("keeps the Home link first and all ten sidebar links in order", async () => {
   for (const link of links) expect(link.getAttribute("title")).toBe(link.textContent);
   expect(sidebar.queryByRole("radiogroup", { name: S.theme.label })).toBeNull();
   expect(await screen.findByRole("heading", { name: S.home.start.title })).toBeTruthy();
+});
+
+it("lists saved agents, projects and teams as one compact row each in the sidebar", async () => {
+  const agent = savedAgent();
+  const imported = savedAgent({ id: "researcher", imported: true, identity: identity({ name: "Researcher", role: "Research helper" }) });
+  const bridge = await installFakeBridge([agent], [{ name: "Website", type: "code" }], [{ name: "Writers", type: "writing", members: [] }]);
+  bridge.list.mockResolvedValue({ ok: true, value: [agent, imported] });
+  const [project] = await bridge.projectStore.list();
+  const [team] = await bridge.teamStore.list();
+  render(createElement(App));
+  const sidebar = within(screen.getByRole("complementary"));
+  const row = async (name: string) => (await sidebar.findByRole("heading", { name })).closest("a")!;
+  const rows = [
+    [await row("Ada"), "Code helper", agentPath(agent.id)],
+    [await row("Researcher"), `Research helper · ${S.transfer.imported}`, agentPath(imported.id)],
+    [await row("Website"), S.types.code, projectPath(project.id)],
+    [await row("Writers"), S.types.writing, teamPath(team.id)],
+  ] as const;
+  for (const [link, detail, href] of rows) {
+    expect(link.querySelector(".sidebar-row")).toBeTruthy();
+    expect(within(link).getByText(detail)).toBeTruthy();
+    expect(link.getAttribute("href")).toBe(href);
+  }
+  expect(rows[0][0].querySelector(".agent-dot")).toBeTruthy();
+  expect(document.querySelector(".sidebar-lists [data-slot=\"badge\"]")).toBeNull();
+  expect(document.querySelector(".sidebar-lists .library-card")).toBeNull();
 });
 
 it("collapses the sidebar to icons from its top button and remembers the choice", async () => {
