@@ -1,3 +1,6 @@
+import { UserRound } from "lucide-react";
+import { ScreenHeading, SectionNav } from "./screen-layout";
+import { screenCopy } from "./screen-copy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
@@ -141,9 +144,11 @@ export function ProfilePage({ profile, agents, projects, resourcesUnavailable, o
   onSave: (changes: Profile) => Promise<void>;
 }) {
   const [theme, setTheme, themeSaveFailed] = useTheme();
-  return <div className="form">
-    <h1>{text.open}</h1>
+  return <div className="screen-page profile-workspace">
+    <ScreenHeading icon={UserRound} title={text.open} description={screenCopy.profile} />
+    <SectionNav items={[{ id: "profile-preferences", label: screenCopy.preferences }, { id: "profile-data", label: screenCopy.data }, { id: "profile-help", label: screenCopy.help }]} />
     {profile?.loadFailed && <Hint error>{text.loadError}</Hint>}
+    <section id="profile-preferences" tabIndex={-1} className="settings-section"><h2 className="settings-section-title">{screenCopy.preferences}</h2><div className="preferences-grid">
     <Identity profile={profile} onSave={onSave} />
     <Defaults profile={profile} agents={agents} projects={projects} loading={resourcesUnavailable} onSave={onSave} />
     <Card className="gap-4 p-5">
@@ -159,8 +164,12 @@ export function ProfilePage({ profile, agents, projects, resourcesUnavailable, o
       </ToggleGroup.Root>
       {themeSaveFailed && <Hint error>{S.theme.saveError}</Hint>}
     </Card>
+    </div></section>
+    <section id="profile-data" tabIndex={-1} className="settings-section"><h2 className="settings-section-title">{screenCopy.data}</h2><div className="preferences-grid">
     <Storage />
     <Export />
+    </div></section>
+    <section id="profile-help" tabIndex={-1} className="settings-section"><h2 className="settings-section-title">{screenCopy.help}</h2><div className="preferences-grid">
     <Disclosure title={text.shortcuts}>
       <table className="profile-table"><thead><tr><th scope="col">{text.shortcutKey}</th><th scope="col">{text.shortcutAction}</th></tr></thead>
         <tbody><tr><td><kbd>{text.enterKey}</kbd></td><td>{text.shortcutSend}</td></tr>
@@ -168,5 +177,6 @@ export function ProfilePage({ profile, agents, projects, resourcesUnavailable, o
       </table><Hint>{text.shortcutsV1}</Hint>
     </Disclosure>
     <Version />
+    </div></section>
   </div>;
 }

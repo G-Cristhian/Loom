@@ -1,3 +1,5 @@
+import { ScreenHeading, ScreenMetrics, CollectionSearch } from "../screen-layout";
+import { screenCopy } from "../screen-copy";
 import { useMemo, useRef, useState } from "react";
 import { Calendar } from "lucide-react";
 import { S } from "../../../src/strings.js";
@@ -22,6 +24,7 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
   const [toggleErrors, setToggleErrors] = useState<Record<string, boolean>>({});
   const inFlight = useRef(new Set<string>());
   const [formBusy, setFormBusy] = useState(false);
+  const [query, setQuery] = useState("");
   const selected = items.find((item) => item.id === id);
   const isNew = id === "new";
   const { agents, agentsLoading, agentsError } = resources;
@@ -34,6 +37,7 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
       return { item, meta: `${agentName} · ${summary.length > 30 ? summary.slice(0, 29) + "…" : summary}` };
     });
   }, [items, agents, agentsLoading, agentsError]);
+  const matches = rows.filter(({ item, meta }) => `${item.name} ${meta}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   async function toggle(id: string, enabled: boolean) {
     if (inFlight.current.has(id)) return;
     inFlight.current.add(id);
@@ -51,13 +55,15 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
     add([saved]);
     if (isNew) navigate(schedulePath(saved.id));
   }
-  const newButton = <Button asChild variant="ghost" size="sm"><a href={NEW_SCHEDULE_ROUTE}>{text.new}</a></Button>;
-  return <div className="schedules-page">
+  const newButton = <Button asChild size="sm"><a href={NEW_SCHEDULE_ROUTE}>{text.new}</a></Button>;
+  return <div className="schedules-page schedules-workspace" data-detail={!!id}>
     <aside className="schedules-list" aria-label={text.title}>
-      <div className="schedules-list-header"><h1>{text.title}</h1>{newButton}</div>
+      <div className="schedules-list-header"><h2>{text.title}</h2>{newButton}</div>
+      <CollectionSearch label={screenCopy.searchSchedules} value={query} onChange={setQuery} />
+      {!loading && !loadError && query && !matches.length && <Hint>{screenCopy.noMatches}</Hint>}
       {loading && <Hint>{text.loading}</Hint>}
       {loadError && <RetryHint onRetry={reload}>{text.loadError}</RetryHint>}
-      {rows.map(({ item, meta }) => {
+      {matches.map(({ item, meta }) => {
         return <div key={item.id}>
           <div className={`schedule-row${item.id === id ? " schedule-row-active" : ""}`} aria-current={item.id === id ? "page" : undefined}>
             <a href={schedulePath(item.id)} className="schedule-row-name">{item.name}</a>
@@ -70,6 +76,15 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
       })}
     </aside>
     <section className="schedules-pane">
+      <ScreenHeading icon={Calendar} title={isNew ? text.new : selected?.name ?? text.title} description={screenCopy.schedules} />
+      {!id && !loading && !loadError && <><ScreenMetrics items={[
+        { label: screenCopy.allSchedules, value: items.length },
+        { label: screenCopy.enabled, value: items.filter((item) => item.enabled).length },
+        { label: screenCopy.paused, value: items.filter((item) => !item.enabled).length },
+      ]} /><div className="overview-cards">{matches.map(({ item }) => <a className="overview-card" href={schedulePath(item.id)} key={item.id}>
+        <Calendar aria-hidden="true" /><span className="overview-status">{item.enabled ? screenCopy.enabled : screenCopy.paused}</span>
+        <h2>{item.name}</h2><Hint>{triggerSummary(item.trigger, cronPreview)}</Hint><p className="line-clamp-2">{item.prompt}</p>
+      </a>)}</div></>}
       {(isNew || selected) ? <>
         <ScheduleForm key={`form-${id}`} initial={isNew ? undefined : selected} resources={resources}
           toggling={pending[id] !== undefined} onSave={save} onBusyChange={setFormBusy} onDirtyChange={onDirtyChange}
@@ -83,7 +98,7 @@ export function SchedulesScreen({ id, resources, navigate, onDirtyChange }: { id
         {!isNew && selected && <RunHistory key={`history-${selected.id}`} id={selected.id} />}
       </> : <EmptyState className="schedules-center">
         {!loading && !loadError && !items.length && !id ? <><Calendar aria-hidden="true" className="empty-icon" />
-          <h2>{text.empty}</h2><Hint>{text.emptyHint}</Hint>{newButton}</> : !loading && <p>{text.select}</p>}
+          <h2>{text.empty}</h2><Hint>{text.emptyHint}</Hint>{newButton}</> : !loading && !loadError && !!id && <p>{text.select}</p>}
       </EmptyState>}
     </section>
   </div>;

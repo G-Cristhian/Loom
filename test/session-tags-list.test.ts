@@ -37,8 +37,9 @@ it("shows three badges after the preview with +N, and alphabetic case-insensitiv
   const saved = await f.create("Tagged title", ["zebra", "Alpha", "draft", "bug", "client-x"]);
   await f.create("Second title", ["alpha"]); await f.open();
   const row = sidebar().getAllByRole("link").find((link) => link.getAttribute("href") === sessionPath(saved.id))!;
-  expect(row.querySelector("strong")?.textContent).toBe("Ada");
-  expect(row.querySelector("strong + span")?.textContent).toBe("Shared prompt");
+  expect(row.querySelector("strong")?.textContent).toBe("Tagged title");
+  expect(row.querySelector(".session-list-agent")?.textContent).toBe("Ada");
+  expect(row.querySelector(".session-list-agent + span")?.textContent).toBe("Shared prompt");
   expect([...row.querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent)).toEqual(["zebra", "Alpha", "draft", "+2"]);
   expect(row.textContent!.indexOf("Shared prompt")).toBeLessThan(row.textContent!.indexOf("zebra"));
   const buttons = filter().getAllByRole("button");

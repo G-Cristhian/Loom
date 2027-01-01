@@ -8,7 +8,7 @@ const parse = (html: string) => new DOMParser().parseFromString(html, "text/html
 
 it("preserves the exact HTML bytes for a fixed session and export time", () => {
   expect(createHash("sha256").update(sessionHtml(exportSession(), exportNow)).digest("hex"))
-    .toBe("424830d709331c3be9a18c2041d0e453409d4ce29b6ffd3cc5721fd15835e3ed");
+    .toBe("c9789c9dbf41b3e5cc5bfd0cba3d8b38bd22e3e00afc9ebf0722dad3c41a03b9");
 });
 
 it("creates a complete self-contained document with inline print styles and CSP", () => {
@@ -19,6 +19,7 @@ it("creates a complete self-contained document with inline print styles and CSP"
   expect(doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content"))
     .toBe("default-src 'none'; style-src 'unsafe-inline'");
   expect(doc.title).toBe("A conversation");
+  expect(doc.querySelector('meta[name="viewport"]')?.getAttribute("content")).toBe("width=device-width, initial-scale=1");
   expect(doc.querySelectorAll("style")).toHaveLength(1);
   expect(doc.querySelector("style")?.textContent).toContain("@media print");
   expect(doc.querySelector("style")?.textContent).toContain("white-space: pre-wrap");

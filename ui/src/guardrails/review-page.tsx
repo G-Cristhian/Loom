@@ -1,3 +1,6 @@
+import { ShieldCheck } from "lucide-react";
+import { ScreenHeading, ScreenMetrics } from "../screen-layout";
+import { screenCopy } from "../screen-copy";
 import { useState } from "react";
 import { S, scheduleDateTime } from "../../../src/strings";
 import type { HeldItem } from "../../../src/guardrails/held-store";
@@ -22,13 +25,20 @@ export function ReviewPage({ items, loading, error, reload }: { items: HeldItem[
     } catch { setErrors((current) => ({ ...current, [item.id]: t.reviewError })); setDiscard(undefined); }
     finally { setBusy(undefined); }
   }
-  return <div className="form"><h1>{t.reviewTitle}</h1>
+  return <div className="screen-page review-workspace">
+    <ScreenHeading icon={ShieldCheck} title={t.reviewTitle} description={screenCopy.review}
+      actions={<Button variant="outline" disabled={loading || !!busy} onClick={reload}>{screenCopy.refresh}</Button>} />
+    {!loading && !error && <ScreenMetrics items={[
+      { label: screenCopy.waiting, value: items.length },
+      { label: screenCopy.agents, value: new Set(items.map((item) => item.agentId)).size },
+      { label: screenCopy.rules, value: new Set(items.flatMap((item) => item.rules)).size },
+    ]} />}
     {loading && !items.length && <Hint>{t.loading}</Hint>}
     {error && <Hint error>{t.loadError}</Hint>}
-    {!loading && !error && !items.length && <Card className="p-5"><Hint>{t.empty}</Hint></Card>}
-    {items.map((item) => <Card key={item.id} className="form p-5">
+    {!loading && !error && !items.length && <Card className="review-empty"><ShieldCheck aria-hidden="true" /><h2>{t.empty}</h2></Card>}
+    {items.map((item) => <Card key={item.id} className="form review-card">
       <div><h2>{item.agentName}</h2><p className="text-muted-foreground">{item.source} · <time dateTime={item.createdAt}>{scheduleDateTime(item.createdAt)}</time></p></div>
-      <p className="font-medium">{t.hits(item.rules.join(", "))}</p>
+      <p className="review-rule-hits">{t.hits(item.rules.join(", "))}</p>
       {!item.schedule && <Hint>{t.workflowNote}</Hint>}
       <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-4 font-mono text-sm">{item.response}</pre>
       {errors[item.id] && <Hint error>{errors[item.id]}</Hint>}

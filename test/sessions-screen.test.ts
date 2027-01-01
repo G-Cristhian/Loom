@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
 import { SessionChat, STREAMING_MARKDOWN_INTERVAL_MS } from "../ui/src/sessions/session-chat";
+import { screenCopy } from "../ui/src/screen-copy";
 import { S } from "../src/strings.js";
 import { sessionErrors } from "../src/agents/import-review.js";
 import type { SessionErrorCode } from "../src/sessions/session.js";
@@ -63,11 +64,11 @@ it("links the session's agent and project from its header, and leaves deleted on
   expect(unlinked.getByText("Gone")).toBeTruthy();
   expect(unlinked.queryByRole("link")).toBeNull();
 });
-it("shows saved agent names, previews, active rows and the unselected prompt", async () => {
+it("shows the recent overview, saved session titles, agent names and active rows", async () => {
   const f = await fixture(); const saved = await f.saved(); f.open();
-  expect(await screen.findByText(S.sessions.pickSession)).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: screenCopy.recent })).toBeTruthy();
   const list = within(screen.getByRole("complementary", { name: S.sessions.list }));
-  const row = list.getByRole("link", { name: "Ada First question" });
+  const row = list.getByRole("link", { name: /^First question Ada / });
   await userEvent.setup().click(row);
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
   expect(row.getAttribute("aria-current")).toBe("page");
@@ -188,7 +189,7 @@ it("retains running state when navigating away and back", async () => {
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   await act(async () => f.emitSession({ sessionId: session.id, type: "delta", text: "While away" }));
   await user.click(screen.getByRole("link", { name: S.nav.sessions }));
-  await user.click(await screen.findByRole("link", { name: "Ada First question" }));
+  await user.click(await within(screen.getByRole("complementary", { name: S.sessions.list })).findByRole("link", { name: /^First question Ada / }));
   expect(await screen.findByText("While away")).toBeTruthy(); expect(textbox(S.sessions.message).disabled).toBe(true);
 });
 it("follows streaming content until the reader scrolls up, and resumes at the bottom", async () => {
@@ -319,7 +320,7 @@ it("renders saved notices as muted single lines without agent labels or Copy but
   expect(feed.queryByRole("button", { name: S.sessions.copy })).toBeNull();
   expect(feed.getByText("My question")).toBeTruthy();
   const rows = within(screen.getByRole("complementary", { name: S.sessions.list }));
-  expect(await rows.findByRole("link", { name: "Ada My question" })).toBeTruthy();
+  expect(await rows.findByRole("link", { name: /^My question Ada / })).toBeTruthy();
   expect(rows.queryByText(notice)).toBeNull();
 });
 
@@ -418,7 +419,7 @@ it("allows a Gemini session to recover through Settings after its key was remove
   await user.click(section.getByRole("button", { name: S.settings.geminiKey.save }));
   await section.findByText(S.settings.geminiKey.connected);
   await user.click(screen.getByRole("link", { name: S.nav.sessions }));
-  await user.click(await screen.findByRole("link", { name: "Ada Question" }));
+  await user.click(await within(screen.getByRole("complementary", { name: S.sessions.list })).findByRole("link", { name: /^Question Ada / }));
   await waitFor(() => expect(textbox(S.sessions.message).disabled).toBe(false));
   expect(screen.queryByText(S.sessions.gemini.notConnected)).toBeNull();
   await user.type(textbox(S.sessions.message), "Try again");
@@ -436,7 +437,7 @@ it("reloads the Sessions list when a scheduled session starts outside the render
   const f = await fixture(); f.open(); await screen.findByRole("heading", { name: S.sessions.empty });
   const saved = await f.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: "Scheduled prompt", title: "Morning review" });
   act(() => f.emitSession({ type: "started", sessionId: saved.id }));
-  const row = await screen.findByRole("link", { name: "Ada Scheduled prompt" });
+  const row = await within(screen.getByRole("complementary", { name: S.sessions.list })).findByRole("link", { name: /^Morning review Ada Scheduled prompt/ });
   expect(row.getAttribute("href")).toBe(sessionPath(saved.id));
   expect(f.sessions.list).toHaveBeenCalledTimes(2);
   await userEvent.setup().click(row);
@@ -506,7 +507,7 @@ it("resets View source when another session is opened, including when returning"
   const user = userEvent.setup();
   await user.click(button(S.sessions.viewSource));
   for (const title of ["Second", "First"]) {
-    await user.click(screen.getByRole("link", { name: `Ada ${title}` }));
+    await user.click(within(screen.getByRole("complementary", { name: S.sessions.list })).getByRole("link", { name: new RegExp(`^${title} Ada `) }));
     await screen.findByRole("heading", { name: title });
     expect(button(S.sessions.viewSource).getAttribute("aria-pressed")).toBe("false");
     expect((await within(screen.getByRole("log")).findByText("Formatted answer")).tagName).toBe("STRONG");

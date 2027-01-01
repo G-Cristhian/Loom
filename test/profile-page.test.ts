@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { screenCopy } from "../ui/src/screen-copy";
 import { S } from "../src/strings.js";
 import { RELEASES_URL } from "../src/settings-ipc.js";
 import type { SavedProfile, StorageUsage, ExportResult } from "../src/profile/profile.js";
@@ -29,7 +30,7 @@ async function open() { const f = await installFakeBridge(); return { ...f, ...a
 it("renders sections in order and keeps all disclosures collapsed without fetching storage or version", async () => {
   const f = await open();
   expect([...screen.getByRole("main").querySelectorAll("h1, h2")].map((item) => item.textContent)).toEqual([
-    text.open, text.identity, text.defaults, S.theme.label, text.storage, text.export, text.shortcuts, text.version,
+    text.open, screenCopy.preferences, text.identity, text.defaults, S.theme.label, screenCopy.data, text.storage, text.export, screenCopy.help, text.shortcuts, text.version,
   ]);
   const details = [...screen.getByRole("main").querySelectorAll("details")];
   expect(details).toHaveLength(3); expect(details.every((item) => !item.open)).toBe(true);

@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
+import "./workspace.css";
 import { installWebBridge } from "./lib/web-bridge";
 import { loadTheme } from "./lib/theme";
 

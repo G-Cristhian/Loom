@@ -1,3 +1,5 @@
+import { ChartColumn } from "lucide-react";
+import { ScreenHeading } from "../screen-layout";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { SavedAgent } from "../../../src/agents/agent";
 import type { SavedProject } from "../../../src/projects/project";
@@ -71,22 +73,20 @@ export function UsageScreen({ agents, projects, loadingResources, resourcesError
   // Deleted agents and projects keep their usage row but have no page to open.
   const agentHref: RowHref = (id) => agents.some((agent) => agent.id === id) ? agentPath(id) : undefined;
   const projectHref: RowHref = (id) => projects.some((project) => project.id === id) ? projectPath(id) : undefined;
-  return <>
-    <header className="page-head">
-      <div><h1>{text.title}</h1><Hint>{text.hint}</Hint></div>
+  return <div className="screen-page usage-workspace">
+    <ScreenHeading icon={ChartColumn} title={text.title} description={text.hint} actions={
       <div role="group" aria-label={text.period} className="button-row">
         {periods.map((value) => <Button key={value} size="sm" variant={period === value ? "default" : "outline"}
           aria-pressed={period === value} onClick={() => { setPeriod(value); setNow(Date.now()); }}>{text.periods[value]}</Button>)}
       </div>
-    </header>
-    <Hint>{text.estimateNote}</Hint>
-    <Hint>{text.periodNote}</Hint>
+    } />
+    <div className="usage-notes"><Hint>{text.estimateNote}</Hint><Hint>{text.periodNote}</Hint></div>
     {initialLoading && <div role="status"><Hint>{text.loading}</Hint></div>}
     {(loadError || resourcesError) && <RetryHint disabled={pending || loadingResources} onRetry={() => {
       setRetry((value) => value + 1); onRetryResources();
     }}>{text.loadError}</RetryHint>}
     {summary && <>
-      <dl className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <dl className="usage-metrics">
         {[
           [text.estimatedCost, formatCost(summary.totals.estimatedCost)],
           [text.tokensIn, countFormat.format(summary.totals.tokensIn)],
@@ -105,5 +105,5 @@ export function UsageScreen({ agents, projects, loadingResources, resourcesError
       <UsageForecastCard forecast={forecast} />
       <UsagePerformanceTable rows={performance} href={agentHref} />
     </>}
-  </>;
+  </div>;
 }

@@ -90,6 +90,11 @@ function readSidebarCollapsed(): boolean {
 
 export function App() {
   const router = useHashRouter();
+  const pageContent = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (pageContent.current) pageContent.current.scrollTop = 0;
+    document.documentElement.scrollTop = 0;
+  }, [router.route]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
@@ -423,7 +428,7 @@ export function App() {
           <CreateMenu />
         </div>
       </header>
-      <main className={`page-content${sessionRoute || sessionPreset || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : router.route === "#/" ? " home-page" : ["#/agents", "#/projects", "#/teams"].some((route) => isCurrentSection(router.route, route)) ? " agents-page" : ""}`}>
+      <main ref={pageContent} className={`page-content${sessionRoute || sessionPreset || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : router.route === "#/" ? " home-page" : ["#/agents", "#/projects", "#/teams"].some((route) => isCurrentSection(router.route, route)) ? " agents-page" : ""}`}>
         {!window.loom?.isWebBrowser && <SessionShareBanner />}
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}
         {projectLoadError && !showsProjectLoadError && <Hint error>{S.projects.loadError}</Hint>}

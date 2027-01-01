@@ -1,3 +1,6 @@
+import { MessageSquare } from "lucide-react";
+import { ScreenHeading, ScreenMetrics } from "../screen-layout";
+import { screenCopy } from "../screen-copy";
 import { requestError } from "../lib/bridge-request";
 import { useEffect, useRef, useState } from "react";
 import type { Profile } from "../../../src/profile/profile";
@@ -166,9 +169,19 @@ export function SessionsScreen({ profile, id, preset, continuing = false, agents
   let pane;
   if (isNew) pane = <SessionLauncher key={`new:${preset?.agentId ?? ""}:${preset?.projectId ?? ""}`} preset={preset} profile={profile} agents={agents} projects={projects} templates={templates} loading={loadingResources} resourcesError={resourcesError}
     sending={sending} error={sendError} onSend={send} />;
-  else if (!id) pane = <div className="session-center"><EmptyState>
-    {!loading && !listError && !items.length && <><h1>{S.sessions.empty}</h1><p>{S.sessions.emptyHint}</p>{newButton}</>}
-    {!!items.length && <p>{S.sessions.pickSession}</p>}
+  else if (!id) pane = <div className="session-overview">
+    <ScreenHeading icon={MessageSquare} title={S.sessions.title} description={screenCopy.sessions} />
+    {!loading && !listError && <ScreenMetrics items={[{ label: screenCopy.savedSessions, value: items.length },
+      { label: screenCopy.running, value: Object.values(turns).filter((turn) => turn.running).length }]} />}
+    {!!items.length && <section className="recent-conversations"><h2>{screenCopy.recent}</h2><div className="overview-cards">
+      {filteredItems.slice(0, 6).map((item) => <a className="overview-card" key={item.id} href={sessionPath(item.id)}>
+        <MessageSquare aria-hidden="true" /><h3>{item.title}</h3><Hint>{item.agentName}</Hint><p className="line-clamp-2">{item.preview}</p>
+        <time dateTime={item.updatedAt}>{mediumDateFormat.format(new Date(item.updatedAt))}</time>
+      </a>)}
+    </div></section>}
+    <EmptyState>
+    {!loading && !listError && !items.length && <><h2>{S.sessions.empty}</h2><p>{S.sessions.emptyHint}</p>{newButton}</>}
+
   </EmptyState></div>;
   else if (loadError) pane = <EmptyState><Hint error>{continuing ? S.sessions.continue.loadError : S.sessions.loadError}</Hint>
     <Button variant="outline" onClick={() => setRetrySession((value) => value + 1)}>{S.common.retry}</Button>
@@ -192,7 +205,7 @@ export function SessionsScreen({ profile, id, preset, continuing = false, agents
   if (!isLauncher && !loadError && session?.id === id && project?.localPath?.trim()) {
     pane = <SessionEditorLayout key={`${project.id}:${project.localPath}`} project={project}>{pane}</SessionEditorLayout>;
   }
-  return <div className="sessions-layout">
+  return <div className="sessions-layout" data-detail={!!id}>
     {compareOpen && <SessionComparePicker currentId={id} sessions={items} loading={loading} error={listError}
       onRetry={() => setRetryList((value) => value + 1)} onClose={() => setCompareOpen(false)} returnFocus={() => compareTrigger.current?.focus()}
       onSelect={(rightId) => { setCompareOpen(false); navigate(sessionComparePath(id, rightId)); }} />}
@@ -232,7 +245,7 @@ export function SessionsScreen({ profile, id, preset, continuing = false, agents
         {loading && <Hint>{S.sessions.loading}</Hint>}
         {listError && <div><Hint error>{S.sessions.listError}</Hint><Button variant="outline" onClick={() => setRetryList((value) => value + 1)}>{S.common.retry}</Button></div>}
         <ul>{filteredItems.map((item) => <li key={item.id}><LibraryLink href={sessionPath(item.id)} active={item.id === id}>
-          <Card className="library-card"><strong>{item.agentName}</strong><span>{item.preview}</span><SessionTagBadges tags={item.tags} /></Card>
+          <Card className="library-card"><strong>{item.title}</strong><span className="session-list-agent">{item.agentName}</span><span>{item.preview}</span><SessionTagBadges tags={item.tags} /><time dateTime={item.updatedAt}>{mediumDateFormat.format(new Date(item.updatedAt))}</time></Card>
         </LibraryLink></li>)}</ul>
       </>}
     </aside>
