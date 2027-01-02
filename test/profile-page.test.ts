@@ -212,6 +212,7 @@ it("loads storage on first open, renders category totals, and retains the result
         teams: 1024,
         templates: 0,
         schedules: 0,
+        workflows: 235,
         total: 3000,
       },
     }),
@@ -224,6 +225,7 @@ it("loads storage on first open, renders category totals, and retains the result
     "Teams1.0 KB",
     "Templates0 B",
     "Schedules0 B",
+    "Workflows235 B",
     "Total2.9 KB",
   ]);
   await f.user.click(summary(text.storage));

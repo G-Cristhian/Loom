@@ -16,6 +16,7 @@ export interface StorageUsage {
   teams: number;
   templates: number;
   schedules: number;
+  workflows: number;
   total: number;
 }
 export interface ExportResult {
