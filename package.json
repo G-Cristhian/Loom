@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc && vite build --config ui/vite.config.ts",
     "app": "npm run build && node scripts/run-app.mjs",
+    "dev": "node scripts/dev.mjs",
     "preview": "vite --config ui/preview/vite.config.ts",
     "typecheck": "tsc -p tsconfig.test.json && tsc -p ui/tsconfig.json",
     "test": "vitest run"

@@ -16,6 +16,8 @@ export function allowAudioPermission({ mainContents, contents, permission, pageU
     const page = new URL(pageUrl);
     const request = new URL(requestingUrl);
     const origin = new URL(requestingOrigin ?? requestingUrl);
+    // Only `npm run dev` loads Loom over HTTP. Its origin is exact, unlike a file origin.
+    if (page.protocol === "http:") return request.origin === page.origin && request.pathname === page.pathname && origin.origin === page.origin;
     return page.protocol === "file:" && request.protocol === "file:" && request.host === page.host && request.pathname === page.pathname
       && origin.protocol === "file:" && origin.host === page.host
       && (origin.pathname === "/" || origin.pathname === "" || origin.pathname === page.pathname);

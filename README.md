@@ -28,6 +28,16 @@ npm run app
 The app builds before opening. Use the sidebar's Auto, Light, and Dark controls
 to choose a theme. Light is the default, and the choice is saved locally.
 
+## Develop with live reload
+
+```sh
+npm run dev
+```
+
+Quit any open Loom window first. Interface changes in `ui/` appear as you save.
+Changes in `src/` recompile and restart the app, which stops any running sessions.
+It uses the same saved data as `npm run app`.
+
 ## Check
 
 ```sh

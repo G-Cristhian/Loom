@@ -53,6 +53,7 @@ import { createWebAccessServer } from "./web-access-server.js";
 import { registerBrowserAccessHandlers } from "./browser-access-ipc.js";
 import { storageRegistry } from "./storage-ipc.js";
 import { allowAudioPermission } from "./media-permission.js";
+import { devPageUrl, isSamePage } from "./dev-page.js";
 
 type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain" | "shell" | "Notification">;
 
@@ -180,7 +181,8 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
         sandbox: true,
       },
     });
-    const page = new URL("./ui/index.html", import.meta.url);
+    const devPage = devPageUrl(app.isPackaged, process.env.LOOM_DEV_URL);
+    const page = devPage ?? new URL("./ui/index.html", import.meta.url);
     registerAgentTestsHandlers(ipcMain, window.webContents, store, testRunner);
     registerGuardrailHandlers(ipcMain, window.webContents, store, held, scheduler.deliverHeld);
     registerAgentHandlers(ipcMain, window.webContents, store, { window, dialog }, knowledge);
@@ -209,7 +211,9 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     await browserAccess.start();
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
-    window.webContents.on("will-navigate", (event) => event.preventDefault());
+    window.webContents.on("will-navigate", (event) => {
+      if (!devPage || !isSamePage(devPage, event.url)) event.preventDefault();
+    });
     window.webContents.on("will-redirect", (event) => event.preventDefault());
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     const mainContents = window.webContents;
@@ -230,7 +234,12 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
         isMainFrame: details?.isMainFrame,
       });
     });
-    await window.loadFile(fileURLToPath(page), { query: { theme: settings.current.theme ?? "light" } });
+    const theme = settings.current.theme ?? "light";
+    if (devPage) {
+      const url = new URL(devPage);
+      url.searchParams.set("theme", theme);
+      await window.loadURL(url.href);
+    } else await window.loadFile(fileURLToPath(page), { query: { theme } });
     if (!window.isDestroyed()) {
       window.show();
       await scheduler.start();
