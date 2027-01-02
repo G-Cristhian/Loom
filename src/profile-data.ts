@@ -9,7 +9,15 @@ import { StorageError } from "./storage-result.js";
 import { inside } from "./project-path.js";
 import type { StorageUsage } from "./profile/profile.js";
 
-const folders = ["sessions", "agents", "projects", "teams", "templates", "schedules"] as const;
+const folders = [
+  "sessions",
+  "agents",
+  "projects",
+  "teams",
+  "templates",
+  "schedules",
+  "workflows",
+] as const;
 const files = ["settings.json", "profile.json", "scheduler.json"] as const;
 const deflate = promisify(deflateRaw);
 
@@ -68,6 +76,7 @@ export async function profileStorage(root: string): Promise<StorageUsage> {
     teams: 0,
     templates: 0,
     schedules: 0,
+    workflows: 0,
     total: 0,
   };
   for await (const { name, info } of loomFiles(root)) {

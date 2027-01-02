@@ -38,6 +38,8 @@ async function fixture() {
     "teams/builders/team.json": Buffer.from("team"),
     "schedules/review/schedule.json": Buffer.from("schedule"),
     "schedules/review/runs/one.json": Buffer.from("run history"),
+    "workflows/release/workflow.json": Buffer.from("workflow"),
+    "workflows/release/runs/one.json": Buffer.from("workflow run history"),
     "sessions/one/session.json": Buffer.from("conversation"),
     "templates/Résumé.md": Buffer.from("Research this."),
     "templates/empty.md": Buffer.alloc(0),
@@ -124,6 +126,7 @@ it("sums only regular files in Loom categories, including root JSON only in the 
     sessions: sum("sessions/"),
     templates: sum("templates/"),
     schedules: sum("schedules/"),
+    workflows: sum("workflows/"),
     total: sum(),
   });
 });
@@ -163,6 +166,7 @@ it("handles absent folders and empty data with a valid empty archive", async () 
     teams: 0,
     templates: 0,
     schedules: 0,
+    workflows: 0,
     total: 0,
   });
   const target = join(root, "empty.zip");
@@ -356,6 +360,7 @@ it.each(["storage", "export"])(
         teams: 0,
         templates: 5,
         schedules: 0,
+        workflows: 0,
         total: 5,
       });
     } else {
@@ -387,6 +392,7 @@ it.each(["storage", "export"])(
         teams: 0,
         templates: 0,
         schedules: 0,
+        workflows: 0,
         total: 2,
       });
     } else {

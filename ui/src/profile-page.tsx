@@ -192,6 +192,7 @@ function Storage() {
     ["teams", text.storageTeams],
     ["templates", text.storageTemplates],
     ["schedules", S.schedules.title],
+    ["workflows", S.workflows.title],
     ["total", text.storageTotal],
   ] as const;
   return (

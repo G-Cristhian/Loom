@@ -411,6 +411,7 @@ const values: Record<string, (...args: never[]) => unknown> = {
     teams: 0,
     templates: 0,
     schedules: 0,
+    workflows: 0,
     total: 0,
   }),
   "settings.get": () => ({ theme: "dark", ...stored(SETTINGS) }),
