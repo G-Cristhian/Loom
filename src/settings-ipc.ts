@@ -6,7 +6,7 @@ import { validExecutable } from "./command-path.js";
 import { StorageError } from "./storage-result.js";
 import { storageHandler } from "./storage-ipc.js";
 
-export const RELEASES_URL = "https://github.com/G-Cristhian/Loom/releases";
+export const RELEASES_URL = "https://github.com/G-Cristhian/LoomAI-Agent_Orchestration/releases";
 
 function cliBackend(value: unknown): CliBackend {
   if (value !== "claude" && value !== "codex" && value !== "gemini")
