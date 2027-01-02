@@ -10,19 +10,40 @@ export const MAX_TRANSFER_NAME = 100;
 export type TransferSchedule = Omit<ScheduleInput, "agentId" | "projectId" | "output"> & {
   output?: { file?: string; notify?: boolean };
 };
-export interface TransferAgent { ref: string; agent: AgentDraft; contextFiles: string[]; schedules: TransferSchedule[]; tests?: AgentTestCase[] }
+export interface TransferAgent {
+  ref: string;
+  agent: AgentDraft;
+  contextFiles: string[];
+  schedules: TransferSchedule[];
+  tests?: AgentTestCase[];
+}
 export interface AgentTransfer {
-  format: "loom-agents"; version: 1; exportedAt: string;
-  agents: TransferAgent[]; workflows: WorkflowInput[];
+  format: "loom-agents";
+  version: 1;
+  exportedAt: string;
+  agents: TransferAgent[];
+  workflows: WorkflowInput[];
 }
 export type ImportPlan = { ok: true; plan: AgentTransfer } | { ok: false; errors: string[] };
 export type ImportChoice = "skip" | "rename" | "replace";
 export type ImportChoices = Record<string, ImportChoice>;
-interface TransferCounts { agents: number; schedules: number; workflows: number }
-export interface AgentExportResult extends TransferCounts { canceled: boolean; skippedWorkflows: number }
-export interface AgentImportResult extends TransferCounts {
-  savedAgentNames: string[]; skippedAgents: number; skippedWorkflows: string[]; errors: string[];
+interface TransferCounts {
+  agents: number;
+  schedules: number;
+  workflows: number;
 }
-export type ImportPreview = (ImportPlan & { ok: false; conflicts: Record<string, string> })
+export interface AgentExportResult extends TransferCounts {
+  canceled: boolean;
+  skippedWorkflows: number;
+}
+export interface AgentImportResult extends TransferCounts {
+  savedAgentNames: string[];
+  skippedAgents: number;
+  skippedWorkflows: string[];
+  errors: string[];
+}
+export type ImportPreview =
+  | (ImportPlan & { ok: false; conflicts: Record<string, string> })
   | (ImportPlan & { ok: true; conflicts: Record<string, string>; existingNames: string[] });
-export type PickImportResult = { canceled: true } | { canceled: false; text: string; preview: ImportPreview };
+export type PickImportResult =
+  { canceled: true } | { canceled: false; text: string; preview: ImportPreview };

@@ -21,8 +21,15 @@ export interface WorkflowStep {
   parallel?: true;
   condition?: WorkflowCondition;
 }
-export interface WorkflowInput { name: string; steps: WorkflowStep[] }
-export interface SavedWorkflow extends WorkflowInput { id: string; createdAt: string; updatedAt: string }
+export interface WorkflowInput {
+  name: string;
+  steps: WorkflowStep[];
+}
+export interface SavedWorkflow extends WorkflowInput {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface WorkflowRunStep {
   stepId: string;
@@ -46,7 +53,13 @@ export interface WorkflowRun {
   status: "running" | "paused" | "done" | "failed" | "stopped" | "held";
   steps: WorkflowRunStep[];
 }
-export type WorkflowRunFailure = { ok: false; reason: "notFound" | "alreadyRunning" | "limit" | "notRunning" | "notPaused" };
+export type WorkflowRunFailure = {
+  ok: false;
+  reason: "notFound" | "alreadyRunning" | "limit" | "notRunning" | "notPaused";
+};
 export type WorkflowRunResult = { ok: true; runId: string } | WorkflowRunFailure;
 export type WorkflowControlResult = { ok: true } | WorkflowRunFailure;
-export interface WorkflowRunChanged { workflowId: string; run: WorkflowRun }
+export interface WorkflowRunChanged {
+  workflowId: string;
+  run: WorkflowRun;
+}

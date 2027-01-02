@@ -17,9 +17,18 @@ const disconnected = { installed: true, signedIn: false };
 const connected = { installed: true, signedIn: true, method: "chatgpt" } as const;
 const backend = { id: "codex", model: "gpt-6-astra", authMethod: "cli" } as const;
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
-beforeEach(async () => { bridge = await installFakeBridge(); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); history.replaceState(null, "", "#/"); });
-function status(value: CodexStatus) { bridge.codex.status.mockResolvedValue({ ok: true, value }); }
+beforeEach(async () => {
+  bridge = await installFakeBridge();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  history.replaceState(null, "", "#/");
+});
+function status(value: CodexStatus) {
+  bridge.codex.status.mockResolvedValue({ ok: true, value });
+}
 async function openConnection(value?: CodexStatus) {
   if (value) status(value);
   const user = userEvent.setup();
@@ -27,7 +36,8 @@ async function openConnection(value?: CodexStatus) {
   await waitFor(() => expect(button(S.backend.cli.recheck).disabled).toBe(false));
   return user;
 }
-const confirmButton = (name: string) => within(screen.getByRole("dialog", { name: text.disconnectTitle })).getByRole("button", { name });
+const confirmButton = (name: string) =>
+  within(screen.getByRole("dialog", { name: text.disconnectTitle })).getByRole("button", { name });
 
 it.each([
   [{ installed: false, signedIn: false }, text.notInstalled],
@@ -40,7 +50,9 @@ it.each([
   expect(bridge.codex.status).toHaveBeenCalledOnce();
   expect(button(S.backend.cli.recheck).disabled).toBe(false);
   expect(!!screen.queryByRole("button", { name: S.backend.cli.install })).toBe(!value.installed);
-  expect(!!screen.queryByRole("button", { name: text.login })).toBe(value.installed && !value.signedIn);
+  expect(!!screen.queryByRole("button", { name: text.login })).toBe(
+    value.installed && !value.signedIn,
+  );
   expect(!!screen.queryByRole("button", { name: text.disconnect })).toBe(value.signedIn);
 });
 
@@ -59,19 +71,28 @@ it("confirms that Disconnect signs out this computer and terminal before logout"
   await screen.findByText(S.backend.cli.disconnected);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.codex.logout).toHaveBeenCalledExactlyOnceWith();
-  expect(bridge.codexFake.execute).toHaveBeenCalledWith("/fake/bin/codex", ["logout"], expect.any(Object), expect.any(Function));
+  expect(bridge.codexFake.execute).toHaveBeenCalledWith(
+    "/fake/bin/codex",
+    ["logout"],
+    expect.any(Object),
+    expect.any(Function),
+  );
   expect(bridge.codex.status).toHaveBeenCalledTimes(2);
 });
 
-it.each(["cancel", "close", "escape"])("dismisses the Disconnect dialog with %s without signing out", async (action) => {
-  const user = await openConnection(connected);
-  await user.click(button(text.disconnect));
-  if (action === "escape") await user.keyboard("{Escape}");
-  else await user.click(confirmButton(action === "cancel" ? S.backend.cli.cancel : S.common.close));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(bridge.codex.logout).not.toHaveBeenCalled();
-  expect(screen.getByRole("status").textContent).toBe(text.chatgptConnected);
-});
+it.each(["cancel", "close", "escape"])(
+  "dismisses the Disconnect dialog with %s without signing out",
+  async (action) => {
+    const user = await openConnection(connected);
+    await user.click(button(text.disconnect));
+    if (action === "escape") await user.keyboard("{Escape}");
+    else
+      await user.click(confirmButton(action === "cancel" ? S.backend.cli.cancel : S.common.close));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bridge.codex.logout).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe(text.chatgptConnected);
+  },
+);
 
 it("disables actions during logout and shows a safe failure once after rechecking", async () => {
   const user = await openConnection(connected);
@@ -82,7 +103,9 @@ it("disables actions during logout and shows a safe failure once after recheckin
   expect(button(text.disconnect).disabled).toBe(true);
   expect(button(S.backend.cli.recheck).disabled).toBe(true);
   await act(async () => pending.reject(new Error(privateOutput)));
-  expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([text.logoutError]);
+  expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+    text.logoutError,
+  ]);
   expect(bridge.codex.status).toHaveBeenCalledTimes(2);
   expect(button(text.disconnect).disabled).toBe(false);
   await user.click(button(S.backend.cli.recheck));
@@ -102,16 +125,24 @@ it("preserves a Codex agent's saved key and clears a GPT key typed before switch
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
   await user.click(button(S.edit.save));
   await waitFor(() => expect(bridge.save).toHaveBeenCalledOnce());
-  await act(async () => { await bridge.save.mock.results[0].value; });
+  await act(async () => {
+    await bridge.save.mock.results[0].value;
+  });
   expect(bridge.save.mock.calls[0][1]).toBeUndefined();
   expect(bridge.keychain.set).toHaveBeenCalledTimes(1);
   expect(bridge.keychain.delete).not.toHaveBeenCalled();
   expect(await bridge.keychain.get("ada")).toBe("saved-test-key");
-  expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ ...backend, model: "auto", apiKey: "keychain" });
+  expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({
+    ...backend,
+    model: "auto",
+    apiKey: "keychain",
+  });
 }, 30_000);
 
 it("shows only account models and marks an unavailable saved model while keeping the builder usable", async () => {
-  bridge = await installFakeBridge([savedAgent({ backend: { id: "codex", model: "not-on-account", authMethod: "cli" } })]);
+  bridge = await installFakeBridge([
+    savedAgent({ backend: { id: "codex", model: "not-on-account", authMethod: "cli" } }),
+  ]);
   const pending = deferred<StorageResult<import("../src/codex-models-fallback.js").CodexModels>>();
   bridge.codex.models.mockReturnValue(pending.promise);
   history.replaceState(null, "", "#/agents/ada/edit");
@@ -119,9 +150,20 @@ it("shows only account models and marks an unavailable saved model while keeping
   await screen.findByText(S.backend.codex.modelLoading);
   expect(select(S.backend.model).value).toBe("not-on-account");
   expect(button(S.edit.save).disabled).toBe(false);
-  await act(async () => pending.resolve({ ok: true, value: { models: [{ id: "allowed", label: "Allowed" }], defaultModel: "allowed" } }));
+  await act(async () =>
+    pending.resolve({
+      ok: true,
+      value: { models: [{ id: "allowed", label: "Allowed" }], defaultModel: "allowed" },
+    }),
+  );
   const group = within(select(S.backend.model)).getByRole("group", { name: S.backend.names.codex });
-  expect(within(group).getAllByRole<HTMLOptionElement>("option").map((option) => [option.value, option.textContent])).toEqual([
-    ["auto", S.backend.codex.automatic], ["allowed", "Allowed"], ["not-on-account", S.backend.codex.modelUnavailable("not-on-account")],
+  expect(
+    within(group)
+      .getAllByRole<HTMLOptionElement>("option")
+      .map((option) => [option.value, option.textContent]),
+  ).toEqual([
+    ["auto", S.backend.codex.automatic],
+    ["allowed", "Allowed"],
+    ["not-on-account", S.backend.codex.modelUnavailable("not-on-account")],
   ]);
 });

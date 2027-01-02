@@ -7,40 +7,61 @@ import { embeddingFailureReason } from "./knowledge-embed-errors.js";
 
 const { cacheDir } = workerData as { cacheDir: string };
 let extractor: FeatureExtractionPipeline | undefined;
-type CreateExtractor = (task: "feature-extraction", model: string, options: { dtype: typeof KNOWLEDGE_DTYPE; local_files_only?: boolean }) => Promise<FeatureExtractionPipeline>;
+type CreateExtractor = (
+  task: "feature-extraction",
+  model: string,
+  options: { dtype: typeof KNOWLEDGE_DTYPE; local_files_only?: boolean },
+) => Promise<FeatureExtractionPipeline>;
 
-parentPort!.on("message", async ({ id, texts, cachedOnly = false }: { id: number; texts: string[]; cachedOnly?: boolean }) => {
-  try {
-    if (!extractor) {
-      const cache = createKnowledgeModelCache(cacheDir);
-      if (cachedOnly && !await cache.hasModel()) throw new Error("Model is not cached");
-      const loading = async () => parentPort!.postMessage({ id, type: "model", downloading: !await cache.hasModel() });
-      await loading();
-      const { env, pipeline } = await import("@huggingface/transformers");
-      env.cacheDir = cacheDir;
-      env.allowLocalModels = cachedOnly;
-      env.localModelPath = join(cacheDir, ".no-local");
-      env.allowRemoteModels = !cachedOnly;
-      env.useFSCache = false;
-      env.useCustomCache = true;
-      env.customCache = cache;
-      const load = () => (pipeline as CreateExtractor)("feature-extraction", KNOWLEDGE_MODEL,
-        { dtype: KNOWLEDGE_DTYPE, ...(cachedOnly ? { local_files_only: true } : {}) });
-      try { extractor = await load(); }
-      catch (error) {
-        if (cachedOnly || !await cache.repair()) throw error;
+parentPort!.on(
+  "message",
+  async ({
+    id,
+    texts,
+    cachedOnly = false,
+  }: {
+    id: number;
+    texts: string[];
+    cachedOnly?: boolean;
+  }) => {
+    try {
+      if (!extractor) {
+        const cache = createKnowledgeModelCache(cacheDir);
+        if (cachedOnly && !(await cache.hasModel())) throw new Error("Model is not cached");
+        const loading = async () =>
+          parentPort!.postMessage({ id, type: "model", downloading: !(await cache.hasModel()) });
         await loading();
-        extractor = await load();
+        const { env, pipeline } = await import("@huggingface/transformers");
+        env.cacheDir = cacheDir;
+        env.allowLocalModels = cachedOnly;
+        env.localModelPath = join(cacheDir, ".no-local");
+        env.allowRemoteModels = !cachedOnly;
+        env.useFSCache = false;
+        env.useCustomCache = true;
+        env.customCache = cache;
+        const load = () =>
+          (pipeline as CreateExtractor)("feature-extraction", KNOWLEDGE_MODEL, {
+            dtype: KNOWLEDGE_DTYPE,
+            ...(cachedOnly ? { local_files_only: true } : {}),
+          });
+        try {
+          extractor = await load();
+        } catch (error) {
+          if (cachedOnly || !(await cache.repair())) throw error;
+          await loading();
+          extractor = await load();
+        }
       }
+      parentPort!.postMessage({ id, type: "embedding" });
+      const output = await extractor(texts, { pooling: "mean", normalize: true });
+      if (!(output.data instanceof Float32Array)) {
+        parentPort!.postMessage({ id, type: "invalid" });
+        return;
+      }
+      const values = new Float32Array(output.data);
+      parentPort!.postMessage({ id, type: "result", buffer: values.buffer }, [values.buffer]);
+    } catch (error) {
+      parentPort!.postMessage({ id, type: "error", reason: embeddingFailureReason(error) });
     }
-    parentPort!.postMessage({ id, type: "embedding" });
-    const output = await extractor(texts, { pooling: "mean", normalize: true });
-    if (!(output.data instanceof Float32Array)) {
-      parentPort!.postMessage({ id, type: "invalid" }); return;
-    }
-    const values = new Float32Array(output.data);
-    parentPort!.postMessage({ id, type: "result", buffer: values.buffer }, [values.buffer]);
-  } catch (error) {
-    parentPort!.postMessage({ id, type: "error", reason: embeddingFailureReason(error) });
-  }
-});
+  },
+);

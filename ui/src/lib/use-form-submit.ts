@@ -2,7 +2,10 @@ import { useRef, useState } from "react";
 import { StorageError } from "../../../src/storage-result.js";
 import { S } from "../../../src/strings.js";
 
-export function useFormSubmit<Args extends unknown[]>(onSave: (...args: Args) => Promise<void>, messages: { invalid: string; storage: string }) {
+export function useFormSubmit<Args extends unknown[]>(
+  onSave: (...args: Args) => Promise<void>,
+  messages: { invalid: string; storage: string },
+) {
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +20,10 @@ export function useFormSubmit<Args extends unknown[]>(onSave: (...args: Args) =>
     } catch (error) {
       if (error instanceof StorageError && error.code === "desktopOnly") {
         setError(error.message);
-      } else if (error instanceof StorageError && (error.code === "invalid" || error.code === "storage")) {
+      } else if (
+        error instanceof StorageError &&
+        (error.code === "invalid" || error.code === "storage")
+      ) {
         setError(messages[error.code]);
       } else {
         setError(S.common.error);

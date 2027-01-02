@@ -4,11 +4,21 @@ import { escapeHarnessBody, harnessToConfig } from "./harness-config.js";
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function agentPrompt({ identity, harness, skills }: Pick<AgentDraft, "identity" | "harness" | "skills">): string {
+export function agentPrompt({
+  identity,
+  harness,
+  skills,
+}: Pick<AgentDraft, "identity" | "harness" | "skills">): string {
   const text = S.agentPrompt;
-  const about = [text.name(oneLine(identity.name)), identity.role.trim() && text.role(oneLine(identity.role)),
-    identity.description.trim() && text.description(escapeHarnessBody(identity.description.trim()))].filter(Boolean);
+  const about = [
+    text.name(oneLine(identity.name)),
+    identity.role.trim() && text.role(oneLine(identity.role)),
+    identity.description.trim() && text.description(escapeHarnessBody(identity.description.trim())),
+  ].filter(Boolean);
   const attached = skills.map((id) => `## ${S.skills.names[id]}\n${S.skills.instructions[id]}`);
-  return [`# ${text.heading}\n${about.join("\n")}`, harnessToConfig(harness),
-    ...(attached.length ? [`# ${text.skills}\n${text.skillsIntro}`, ...attached] : [])].join("\n\n");
+  return [
+    `# ${text.heading}\n${about.join("\n")}`,
+    harnessToConfig(harness),
+    ...(attached.length ? [`# ${text.skills}\n${text.skillsIntro}`, ...attached] : []),
+  ].join("\n\n");
 }

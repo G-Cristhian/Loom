@@ -7,7 +7,13 @@ import { SKILLS, type SkillId } from "../../../src/agents/agent-data.js";
 
 const SKILL_DRAG_TYPE = "application/x-loom-skill";
 
-export function SkillsEditor({ skills, onChange }: { skills: SkillId[]; onChange: (skills: SkillId[]) => void }) {
+export function SkillsEditor({
+  skills,
+  onChange,
+}: {
+  skills: SkillId[];
+  onChange: (skills: SkillId[]) => void;
+}) {
   const available = SKILLS.filter((id) => !skills.includes(id));
   function add(id: SkillId, before?: SkillId) {
     if (id === before) return;
@@ -35,23 +41,55 @@ export function SkillsEditor({ skills, onChange }: { skills: SkillId[]; onChange
   }
   function skillRow(id: SkillId, attached: boolean, index: number) {
     return (
-      <li key={id} className="skill-card" draggable onDragStart={(event) => {
-        event.dataTransfer.setData(SKILL_DRAG_TYPE, id);
-        event.dataTransfer.effectAllowed = "move";
-      }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => drop(event, attached, attached ? id : undefined)}>
+      <li
+        key={id}
+        className="skill-card"
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.setData(SKILL_DRAG_TYPE, id);
+          event.dataTransfer.effectAllowed = "move";
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => drop(event, attached, attached ? id : undefined)}
+      >
         <GripVertical aria-hidden="true" className="drag-grip" />
         <div className="skill-body">
           <strong>{S.skills.names[id]}</strong>
           <Hint>{S.skills.descriptions[id]}</Hint>
           <div className="button-row">
-            <Button type="button" variant="outline" size="sm" onClick={() => attached ? remove(id) : add(id)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => (attached ? remove(id) : add(id))}
+            >
               {attached ? <X aria-hidden="true" /> : <Plus aria-hidden="true" />}
               {attached ? S.skills.remove : S.skills.add}
             </Button>
-            {attached && <>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={S.skills.up} disabled={index === 0} onClick={() => move(id, -1)}><ArrowUp aria-hidden="true" /></Button>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={S.skills.down} disabled={index === skills.length - 1} onClick={() => move(id, 1)}><ArrowDown aria-hidden="true" /></Button>
-            </>}
+            {attached && (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={S.skills.up}
+                  disabled={index === 0}
+                  onClick={() => move(id, -1)}
+                >
+                  <ArrowUp aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={S.skills.down}
+                  disabled={index === skills.length - 1}
+                  onClick={() => move(id, 1)}
+                >
+                  <ArrowDown aria-hidden="true" />
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </li>
@@ -62,13 +100,33 @@ export function SkillsEditor({ skills, onChange }: { skills: SkillId[]; onChange
       <Hint>{S.skills.hint}</Hint>
       <Hint>{S.skills.orderHint}</Hint>
       <div className="skills-columns">
-        <section className="skill-column" aria-labelledby="available-skills" onDragOver={(event) => event.preventDefault()} onDrop={(event) => drop(event, false)}>
+        <section
+          className="skill-column"
+          aria-labelledby="available-skills"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => drop(event, false)}
+        >
           <h3 id="available-skills">{S.skills.available}</h3>
-          {available.length ? <ul className="skill-list">{available.map((id, index) => skillRow(id, false, index))}</ul> : <Hint>{S.skills.allAdded}</Hint>}
+          {available.length ? (
+            <ul className="skill-list">
+              {available.map((id, index) => skillRow(id, false, index))}
+            </ul>
+          ) : (
+            <Hint>{S.skills.allAdded}</Hint>
+          )}
         </section>
-        <section className="skill-column" aria-labelledby="attached-skills" onDragOver={(event) => event.preventDefault()} onDrop={(event) => drop(event, true)}>
+        <section
+          className="skill-column"
+          aria-labelledby="attached-skills"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => drop(event, true)}
+        >
           <h3 id="attached-skills">{S.skills.attached}</h3>
-          {skills.length ? <ol className="skill-list">{skills.map((id, index) => skillRow(id, true, index))}</ol> : <Hint>{S.skills.empty}</Hint>}
+          {skills.length ? (
+            <ol className="skill-list">{skills.map((id, index) => skillRow(id, true, index))}</ol>
+          ) : (
+            <Hint>{S.skills.empty}</Hint>
+          )}
         </section>
       </div>
     </div>

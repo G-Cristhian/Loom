@@ -4,7 +4,12 @@ import type { SavedSchedule } from "./schedule.js";
 export const MINUTE = 60_000;
 export const MAX_MISSED_SLOTS = 10_000;
 export const minute = (time: number) => Math.floor(time / MINUTE) * MINUTE;
-export interface Slots { count: number; capped: boolean; first?: number; last?: number }
+export interface Slots {
+  count: number;
+  capped: boolean;
+  first?: number;
+  last?: number;
+}
 
 export function scheduleSlots(schedule: SavedSchedule, after: number, through: number): Slots {
   if (schedule.trigger.kind === "watch") return { count: 0, capped: false };
@@ -24,18 +29,27 @@ export function scheduleSlots(schedule: SavedSchedule, after: number, through: n
         const time = date.getTime();
         if (time <= after) continue;
         if (time > end) break;
-        if (result.count === MAX_MISSED_SLOTS) { result.capped = true; break; }
+        if (result.count === MAX_MISSED_SLOTS) {
+          result.capped = true;
+          break;
+        }
         result.first ??= time;
         result.last = time;
         result.count++;
       }
       return result;
     }
-    const step = schedule.trigger.every * { minutes: MINUTE, hours: 60 * MINUTE }[schedule.trigger.unit];
+    const step =
+      schedule.trigger.every * { minutes: MINUTE, hours: 60 * MINUTE }[schedule.trigger.unit];
     const first = anchor + (Math.floor((after - anchor) / step) + 1) * step;
     if (first > end) return { count: 0, capped: false };
     const count = Math.floor((end - first) / step) + 1;
-    return { count: Math.min(count, MAX_MISSED_SLOTS), capped: count > MAX_MISSED_SLOTS, first, last: first + (count - 1) * step };
+    return {
+      count: Math.min(count, MAX_MISSED_SLOTS),
+      capped: count > MAX_MISSED_SLOTS,
+      first,
+      last: first + (count - 1) * step,
+    };
   }
   const compiled = compileCron(schedule.trigger.expression);
   const result: Slots = { count: 0, capped: false };
@@ -49,7 +63,10 @@ export function scheduleSlots(schedule: SavedSchedule, after: number, through: n
     next.setDate(next.getDate() + 1);
     next.setHours(0, 0, 0, 0);
     if (compiled.matchesDate(day)) {
-      for (let time = Math.max(start, Math.ceil(day.getTime() / MINUTE) * MINUTE); time <= end && time < next.getTime();) {
+      for (
+        let time = Math.max(start, Math.ceil(day.getTime() / MINUTE) * MINUTE);
+        time <= end && time < next.getTime();
+      ) {
         date.setTime(time);
         if (!compiled.matchesHour(date)) {
           time += (60 - date.getMinutes()) * MINUTE;
@@ -57,7 +74,10 @@ export function scheduleSlots(schedule: SavedSchedule, after: number, through: n
         }
         time += MINUTE;
         if (!compiled.matchesTime(date)) continue;
-        if (result.count === MAX_MISSED_SLOTS) { result.capped = true; return result; }
+        if (result.count === MAX_MISSED_SLOTS) {
+          result.capped = true;
+          return result;
+        }
         result.first ??= date.getTime();
         result.last = date.getTime();
         result.count++;

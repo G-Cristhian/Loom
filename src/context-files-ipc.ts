@@ -10,12 +10,16 @@ interface ContextFileStore<T = { contextFiles: string[] }> {
 }
 
 export function registerContextFileActions<T>(
-  handle: ReturnType<typeof storageHandler>, scope: "agents" | "projects",
-  store: ContextFileStore<T>, picker: FilePicker,
+  handle: ReturnType<typeof storageHandler>,
+  scope: "agents" | "projects",
+  store: ContextFileStore<T>,
+  picker: FilePicker,
 ): void {
   handle(`${scope}:addContextFiles`, 1, async (id) => {
     const saved = await store.updateContextFiles(id, async (paths) => paths);
-    const result = await picker.dialog.showOpenDialog(picker.window, { properties: ["openFile", "multiSelections"] });
+    const result = await picker.dialog.showOpenDialog(picker.window, {
+      properties: ["openFile", "multiSelections"],
+    });
     if (result.canceled) return saved;
     return store.updateContextFiles(id, (paths) => addRegularContextFiles(paths, result.filePaths));
   });
@@ -25,8 +29,11 @@ export function registerContextFileActions<T>(
   });
 }
 
-export function registerContextFilesHandlers(ipcMain: Pick<IpcMain, "handle">, contents: WebContents,
-  stores: { agent?: ContextFileStore; project?: ContextFileStore }): void {
+export function registerContextFilesHandlers(
+  ipcMain: Pick<IpcMain, "handle">,
+  contents: WebContents,
+  stores: { agent?: ContextFileStore; project?: ContextFileStore },
+): void {
   storageHandler(ipcMain, contents)("contextFiles:status", 2, async (scope, id) => {
     if (scope !== "agent" && scope !== "project") throw new StorageError("invalid");
     const store = stores[scope];

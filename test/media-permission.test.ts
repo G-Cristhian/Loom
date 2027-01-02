@@ -3,8 +3,13 @@ import { allowAudioPermission } from "../src/media-permission.js";
 
 const mainContents = {};
 const base = {
-  mainContents, contents: mainContents, permission: "media", pageUrl: "file:///opt/loom/ui/index.html",
-  requestingUrl: "file:///opt/loom/ui/index.html?theme=light#/sessions/new", requestingOrigin: "file://", mediaTypes: ["audio"],
+  mainContents,
+  contents: mainContents,
+  permission: "media",
+  pageUrl: "file:///opt/loom/ui/index.html",
+  requestingUrl: "file:///opt/loom/ui/index.html?theme=light#/sessions/new",
+  requestingOrigin: "file://",
+  mediaTypes: ["audio"],
 };
 
 it("allows only audio from the main Loom file page, including its theme and route", () => {
@@ -41,5 +46,7 @@ it.each([
 });
 it("denies non-page protocols even when their opaque origins match", () => {
   const url = "data:text/html,hello";
-  expect(allowAudioPermission({ ...base, pageUrl: url, requestingUrl: url, requestingOrigin: url })).toBe(false);
+  expect(
+    allowAudioPermission({ ...base, pageUrl: url, requestingUrl: url, requestingOrigin: url }),
+  ).toBe(false);
 });

@@ -7,10 +7,22 @@ import { StorageError } from "./storage-result.js";
 import { nameSlug } from "./text-validation.js";
 import { compareByCreatedAtThenName } from "./saved-items.js";
 import { MAX_RUNS_BYTES, MAX_RUNS_KEPT, readRunFiles, runFiles } from "./run-file-reader.js";
-import type { SavedSchedule, Schedule, ScheduleSaveInput, ScheduleRun, ScheduleOutput } from "./schedules/schedule.js";
+import type {
+  SavedSchedule,
+  Schedule,
+  ScheduleSaveInput,
+  ScheduleRun,
+  ScheduleOutput,
+} from "./schedules/schedule.js";
 import type { Keychain } from "./keychain.js";
 import { scheduleWebhookAccount, webhookSecret } from "./schedules/webhook.js";
-import { normalizeSchedule, normalizeSavedSchedule, normalizeScheduleRun, scheduleEnabled, scheduleId } from "./schedules/schedule-validation.js";
+import {
+  normalizeSchedule,
+  normalizeSavedSchedule,
+  normalizeScheduleRun,
+  scheduleEnabled,
+  scheduleId,
+} from "./schedules/schedule-validation.js";
 
 const MAX_RUN_FILE_BYTES = 2 * 1024 * 1024;
 
@@ -18,28 +30,48 @@ export class ScheduleFileStore extends SafeDirectory {
   private readonly directory: string;
   private readonly maxRunFileBytes: number;
   private readonly maxRunsBytes: number;
-  constructor(root: string, private readonly options: { maxRunFileBytes?: number; maxRunsBytes?: number; projects?: Pick<ProjectFileStore, "get">; keychain?: Keychain } = {}) {
+  constructor(
+    root: string,
+    private readonly options: {
+      maxRunFileBytes?: number;
+      maxRunsBytes?: number;
+      projects?: Pick<ProjectFileStore, "get">;
+      keychain?: Keychain;
+    } = {},
+  ) {
     super(root);
     this.directory = join(this.root, "schedules");
     this.maxRunFileBytes = options.maxRunFileBytes ?? MAX_RUN_FILE_BYTES;
     this.maxRunsBytes = options.maxRunsBytes ?? MAX_RUNS_BYTES;
   }
-  async initialize(): Promise<void> { await this.initializeDirectory(this.directory); }
+  async initialize(): Promise<void> {
+    await this.initializeDirectory(this.directory);
+  }
   async keychainAvailable(): Promise<boolean> {
-    try { return await this.options.keychain?.available() ?? false; }
-    catch { return false; }
+    try {
+      return (await this.options.keychain?.available()) ?? false;
+    } catch {
+      return false;
+    }
   }
   list(): Promise<SavedSchedule[]> {
-    return this.queued(async () => (await this.listJsonFolders(this.directory, "schedule.json", normalizeSavedSchedule)).filter((item) => item.id !== "new").sort(compareByCreatedAtThenName));
+    return this.queued(async () =>
+      (await this.listJsonFolders(this.directory, "schedule.json", normalizeSavedSchedule))
+        .filter((item) => item.id !== "new")
+        .sort(compareByCreatedAtThenName),
+    );
   }
   get(rawId: unknown): Promise<SavedSchedule | undefined> {
     const id = scheduleId(rawId);
     return this.queued(async () => {
       if (!(await this.stat(join(this.directory, id, "schedule.json")))) return undefined;
-      return { ...await this.read(id), id };
+      return { ...(await this.read(id)), id };
     });
   }
-  webhookTarget(rawId: unknown, createdAt: string): Promise<{ url: string; secret?: string } | undefined> {
+  webhookTarget(
+    rawId: unknown,
+    createdAt: string,
+  ): Promise<{ url: string; secret?: string } | undefined> {
     const id = scheduleId(rawId);
     return this.queued(async () => {
       if (!(await this.stat(join(this.directory, id, "schedule.json")))) return undefined;
@@ -50,10 +82,12 @@ export class ScheduleFileStore extends SafeDirectory {
       let secret: string | undefined;
       try {
         const keychain = this.options.keychain;
-        if (!keychain || !await keychain.available()) throw new StorageError("keychain");
+        if (!keychain || !(await keychain.available())) throw new StorageError("keychain");
         const value = await keychain.get(scheduleWebhookAccount(id));
         if (value) secret = webhookSecret(value);
-      } catch { throw new StorageError("keychain"); }
+      } catch {
+        throw new StorageError("keychain");
+      }
       if (!secret) throw new StorageError("invalid", "output.webhook.secret");
       return { url, secret };
     });
@@ -69,7 +103,8 @@ export class ScheduleFileStore extends SafeDirectory {
       const name = `${run.startedAt.replace(/[-:.]/g, "")}-${randomUUID()}.json`;
       await this.replaceFiles(this.directory, directory, { [name]: json(run) });
       const entries = await runFiles(directory);
-      for (const entry of entries.slice(MAX_RUNS_KEPT)) await this.remove(join(directory, entry.name));
+      for (const entry of entries.slice(MAX_RUNS_KEPT))
+        await this.remove(join(directory, entry.name));
       return true;
     });
   }
@@ -79,21 +114,30 @@ export class ScheduleFileStore extends SafeDirectory {
       throw new StorageError("invalid", "output.file");
     }
   }
-  private async saveOutput<T>(id: string, input: ScheduleSaveInput, previous: Schedule | undefined,
-    save: (input: Omit<ScheduleSaveInput, "output"> & { output?: ScheduleOutput }) => Promise<T>): Promise<T> {
+  private async saveOutput<T>(
+    id: string,
+    input: ScheduleSaveInput,
+    previous: Schedule | undefined,
+    save: (input: Omit<ScheduleSaveInput, "output"> & { output?: ScheduleOutput }) => Promise<T>,
+  ): Promise<T> {
     const { output: draft, ...fields } = input;
     const { webhook, ...other } = draft ?? {};
     const hadSecret = previous?.output?.webhook?.secret === "keychain";
     const change = webhook ? webhook.secret : hadSecret ? null : undefined;
     const hasSecret = change === undefined ? hadSecret : typeof change === "string";
-    const output: ScheduleOutput = { ...other, ...(webhook ? { webhook: { url: webhook.url, ...(hasSecret ? { secret: "keychain" as const } : {}) } } : {}) };
+    const output: ScheduleOutput = {
+      ...other,
+      ...(webhook
+        ? { webhook: { url: webhook.url, ...(hasSecret ? { secret: "keychain" as const } : {}) } }
+        : {}),
+    };
     const account = scheduleWebhookAccount(id);
     const keychain = this.options.keychain;
     let previousSecret: string | undefined;
     let changed = false;
     if (change !== undefined) {
       try {
-        if (!await this.keychainAvailable()) {
+        if (!(await this.keychainAvailable())) {
           if (change !== null) throw new StorageError("keychain");
         } else {
           previousSecret = await keychain!.get(account);
@@ -101,7 +145,9 @@ export class ScheduleFileStore extends SafeDirectory {
           else await keychain!.set(account, change);
           changed = true;
         }
-      } catch { throw new StorageError("keychain"); }
+      } catch {
+        throw new StorageError("keychain");
+      }
     }
     try {
       return await save({ ...fields, ...(Object.keys(output).length ? { output } : {}) });
@@ -126,9 +172,14 @@ export class ScheduleFileStore extends SafeDirectory {
     if (hook?.secret === SECRET_MASK && oldHook?.secret) delete hook.secret;
     const folder = trigger?.kind === "watch" ? trigger.folder : undefined;
     const oldFolder = saved?.trigger.kind === "watch" ? saved.trigger.folder : undefined;
-    if (folder !== oldFolder || (output?.file || undefined) !== saved?.output?.file
-      || (hook?.url || undefined) !== oldHook?.url || hook?.secret !== undefined
-      || (!!saved?.output?.file && copy.projectId !== saved.projectId)) throw new StorageError("desktopOnly");
+    if (
+      folder !== oldFolder ||
+      (output?.file || undefined) !== saved?.output?.file ||
+      (hook?.url || undefined) !== oldHook?.url ||
+      hook?.secret !== undefined ||
+      (!!saved?.output?.file && copy.projectId !== saved.projectId)
+    )
+      throw new StorageError("desktopOnly");
     return copy;
   }
   async create(input: unknown, browser = false): Promise<SavedSchedule> {
@@ -139,7 +190,8 @@ export class ScheduleFileStore extends SafeDirectory {
   }
   async importDisabled(input: unknown): Promise<SavedSchedule> {
     const normalized = normalizeSchedule(input);
-    if (normalized.enabled || normalized.projectId || normalized.output?.webhook) throw new StorageError("invalid");
+    if (normalized.enabled || normalized.projectId || normalized.output?.webhook)
+      throw new StorageError("invalid");
     if (normalized.output) {
       const { notify } = normalized.output;
       normalized.output = notify === undefined ? undefined : { notify };
@@ -163,7 +215,12 @@ export class ScheduleFileStore extends SafeDirectory {
     return this.readJson(join(this.directory, id, "schedule.json"), normalizeSavedSchedule);
   }
   private async write(id: string, schedule: Schedule): Promise<SavedSchedule> {
-    await this.replaceFiles(this.directory, join(this.directory, id), { "schedule.json": json(schedule) }, { "schedule.json": undefined });
+    await this.replaceFiles(
+      this.directory,
+      join(this.directory, id),
+      { "schedule.json": json(schedule) },
+      { "schedule.json": undefined },
+    );
     return { ...schedule, id };
   }
   async update(rawId: unknown, input: unknown, browser = false): Promise<SavedSchedule> {
@@ -174,7 +231,13 @@ export class ScheduleFileStore extends SafeDirectory {
       const saved = await this.read(id);
       const normalized = desktopInput ?? normalizeSchedule(this.browserSchedule(input, saved));
       if (browser) await this.validateOutputProject(normalized);
-      return this.saveOutput(id, normalized, saved, (fields) => this.write(id, { ...fields, createdAt: saved.createdAt, updatedAt: new Date().toISOString() }));
+      return this.saveOutput(id, normalized, saved, (fields) =>
+        this.write(id, {
+          ...fields,
+          createdAt: saved.createdAt,
+          updatedAt: new Date().toISOString(),
+        }),
+      );
     });
   }
   async setEnabled(rawId: unknown, value: unknown): Promise<SavedSchedule> {
@@ -190,22 +253,30 @@ export class ScheduleFileStore extends SafeDirectory {
     return this.queued(async () => {
       if (!(await this.stat(join(this.directory, id)))) return;
       let hasSecret = false;
-      try { hasSecret = (await this.read(id)).output?.webhook?.secret === "keychain"; }
-      catch (error) {
+      try {
+        hasSecret = (await this.read(id)).output?.webhook?.secret === "keychain";
+      } catch (error) {
         if (!(error instanceof StorageError) || error.code !== "invalid") throw error;
       }
       await this.removeFolder(this.directory, id, async () => {
         if (!hasSecret) return;
-        try { await this.options.keychain?.delete(scheduleWebhookAccount(id)); }
-        catch {}
+        try {
+          await this.options.keychain?.delete(scheduleWebhookAccount(id));
+        } catch {}
       });
     });
   }
   async listRuns(rawId: unknown): Promise<ScheduleRun[]> {
     const id = scheduleId(rawId);
-    return this.queued(async () => (await readRunFiles(join(this.directory, id, "runs"), {
-      stat: (path) => this.stat(path), normalize: normalizeScheduleRun,
-      maxFileBytes: this.maxRunFileBytes, maxBytes: this.maxRunsBytes,
-    })).map(({ run }) => run));
+    return this.queued(async () =>
+      (
+        await readRunFiles(join(this.directory, id, "runs"), {
+          stat: (path) => this.stat(path),
+          normalize: normalizeScheduleRun,
+          maxFileBytes: this.maxRunFileBytes,
+          maxBytes: this.maxRunsBytes,
+        })
+      ).map(({ run }) => run),
+    );
   }
 }

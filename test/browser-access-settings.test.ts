@@ -7,14 +7,29 @@ import { request } from "../ui/src/lib/bridge-request";
 import { S } from "../src/strings";
 
 const text = S.browserAccess;
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 function setup() {
-  let status = { enabled: false, network: "local" as "local" | "lan", port: 1234, urls: ["http://localhost:1234"], error: "" };
+  let status = {
+    enabled: false,
+    network: "local" as "local" | "lan",
+    port: 1234,
+    urls: ["http://localhost:1234"],
+    error: "",
+  };
   const api = {
     get: vi.fn(async () => ({ ok: true as const, value: status })),
-    set: vi.fn(async (value: Partial<typeof status>) => ({ ok: true as const, value: status = { ...status, ...value } })),
+    set: vi.fn(async (value: Partial<typeof status>) => ({
+      ok: true as const,
+      value: (status = { ...status, ...value }),
+    })),
     onChanged: vi.fn((_callback: (value: typeof status) => void) => () => {}),
-    createLink: vi.fn(async () => ({ ok: true as const, value: { link: "http://localhost:1234/#code=secret", expiresAt: Date.now() + 600000 } })),
+    createLink: vi.fn(async () => ({
+      ok: true as const,
+      value: { link: "http://localhost:1234/#code=secret", expiresAt: Date.now() + 600000 },
+    })),
     revealPasscode: vi.fn(async () => ({ ok: true as const, value: "123456" })),
     newPasscode: vi.fn(async () => ({ ok: true as const, value: status })),
   };
@@ -48,23 +63,34 @@ it("shows a QR and countdown, then clears the expired link", async () => {
   await screen.findByText(text.createLink);
   vi.useFakeTimers();
   fireEvent.click(screen.getByText(text.createLink));
-  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
   expect(api.createLink).toHaveBeenCalledOnce();
   expect(screen.getByText("http://localhost:1234/#code=secret")).toBeTruthy();
   expect(screen.getByRole("img", { name: text.createLink }).querySelector("svg")).toBeTruthy();
   expect(screen.getByText(text.remaining("10:00"))).toBeTruthy();
-  act(() => { vi.advanceTimersByTime(600000); });
+  act(() => {
+    vi.advanceTimersByTime(600000);
+  });
   expect(screen.queryByRole("img", { name: text.createLink })).toBeNull();
 });
 it("shows a status error", async () => {
   const api = setup();
-  api.get.mockResolvedValueOnce({ ok: true, value: { enabled: false, network: "local", port: 1234, urls: [], error: "Cannot start" } });
-  cleanup(); render(createElement(BrowserAccessSettings));
+  api.get.mockResolvedValueOnce({
+    ok: true,
+    value: { enabled: false, network: "local", port: 1234, urls: [], error: "Cannot start" },
+  });
+  cleanup();
+  render(createElement(BrowserAccessSettings));
   expect(await screen.findByText("Cannot start")).toBeTruthy();
   expect((screen.getByRole("switch") as HTMLInputElement).disabled).toBe(false);
 });
 it("maps desktop-only results to a clear message", async () => {
-  await expect(request(async () => ({ ok: false, code: "desktopOnly" }))).rejects.toThrow(text.desktopOnly);
+  await expect(request(async () => ({ ok: false, code: "desktopOnly" }))).rejects.toThrow(
+    text.desktopOnly,
+  );
 });
 
 it("disables the project folder field in a browser", async () => {
@@ -79,21 +105,44 @@ it("disables the project folder field in a browser", async () => {
 
 it("disables adding context files in a browser", async () => {
   const { ContextFileList } = await import("../ui/src/context-file-list");
-  Object.defineProperty(window, "loom", { configurable: true, value: { isWebBrowser: true, contextFiles: { status: async () => ({ ok: true, value: [] }) } } });
+  Object.defineProperty(window, "loom", {
+    configurable: true,
+    value: { isWebBrowser: true, contextFiles: { status: async () => ({ ok: true, value: [] }) } },
+  });
   const onAdd = vi.fn();
-  render(createElement(ContextFileList, { scope: "agent", id: "one", paths: [], onAdd, onRemove: async () => {} }));
+  render(
+    createElement(ContextFileList, {
+      scope: "agent",
+      id: "one",
+      paths: [],
+      onAdd,
+      onRemove: async () => {},
+    }),
+  );
   const button = screen.getByRole("button", { name: S.contextFiles.add }) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
   fireEvent.click(button);
   expect(onAdd).not.toHaveBeenCalled();
-  await act(async () => { await Promise.resolve(); });
+  await act(async () => {
+    await Promise.resolve();
+  });
 });
 
 it("shows the desktop app message when a browser request needs it", async () => {
   const { useFormSubmit } = await import("../ui/src/lib/use-form-submit");
   function Form() {
-    const { submit, error } = useFormSubmit(async () => { await request(async () => ({ ok: false, code: "desktopOnly" })); }, { invalid: "invalid", storage: "storage" });
-    return createElement("div", null, createElement("button", { onClick: () => void submit() }, "Run"), error && createElement("p", { role: "alert" }, error));
+    const { submit, error } = useFormSubmit(
+      async () => {
+        await request(async () => ({ ok: false, code: "desktopOnly" }));
+      },
+      { invalid: "invalid", storage: "storage" },
+    );
+    return createElement(
+      "div",
+      null,
+      createElement("button", { onClick: () => void submit() }, "Run"),
+      error && createElement("p", { role: "alert" }, error),
+    );
   }
   render(createElement(Form));
   fireEvent.click(screen.getByText("Run"));
@@ -105,8 +154,15 @@ it("clears a sign-in link on status address changes", async () => {
   fireEvent.click(await screen.findByRole("switch", { name: text.allow }));
   fireEvent.click(await screen.findByText(text.createLink));
   await screen.findByRole("img", { name: text.createLink });
-  const changed = api.onChanged.mock.calls[0][0] as (value: { enabled: boolean; network: "local"; port: number; urls: string[] }) => void;
-  act(() => changed({ enabled: true, network: "local", port: 1235, urls: ["http://localhost:1235"] }));
+  const changed = api.onChanged.mock.calls[0][0] as (value: {
+    enabled: boolean;
+    network: "local";
+    port: number;
+    urls: string[];
+  }) => void;
+  act(() =>
+    changed({ enabled: true, network: "local", port: 1235, urls: ["http://localhost:1235"] }),
+  );
   expect(screen.queryByRole("img", { name: text.createLink })).toBeNull();
   expect(screen.queryByText("http://localhost:1234/#code=secret")).toBeNull();
 });

@@ -1,34 +1,71 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import { S } from "../../../src/strings";
 
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
 type SpeechEvent = { resultIndex: number; results: ArrayLike<SpeechResult> };
 type Recognizer = {
-  continuous: boolean; interimResults: boolean; lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
   onresult: ((event: SpeechEvent) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
-  start(): void; stop(): void; abort(): void;
+  start(): void;
+  stop(): void;
+  abort(): void;
 };
 type SpeechWindow = Window & {
   SpeechRecognition?: new () => Recognizer;
   webkitSpeechRecognition?: new () => Recognizer;
 };
-type ListeningSession = { recognizer: Recognizer; stopping: boolean; acceptResults: boolean; failed: boolean; lastFinal: number };
+type ListeningSession = {
+  recognizer: Recognizer;
+  stopping: boolean;
+  acceptResults: boolean;
+  failed: boolean;
+  lastFinal: number;
+};
 
 let unavailable = false;
 const subscribers = new Set<() => void>();
-const subscribe = (listener: () => void) => { subscribers.add(listener); return () => { subscribers.delete(listener); }; };
+const subscribe = (listener: () => void) => {
+  subscribers.add(listener);
+  return () => {
+    subscribers.delete(listener);
+  };
+};
 const isUnavailable = () => unavailable;
 
-export function useDictation({ textarea, text, onChange, maxLength, disabled }: {
-  textarea: RefObject<HTMLTextAreaElement | null>; text: string; onChange: (text: string) => void; maxLength: number; disabled: boolean;
+export function useDictation({
+  textarea,
+  text,
+  onChange,
+  maxLength,
+  disabled,
+}: {
+  textarea: RefObject<HTMLTextAreaElement | null>;
+  text: string;
+  onChange: (text: string) => void;
+  maxLength: number;
+  disabled: boolean;
 }) {
-  const subscribeToAvailability = useCallback((listener: () => void) => subscribe(() => {
-    const element = textarea.current;
-    if (unavailable && element?.form?.contains(document.activeElement)) element.focus();
-    listener();
-  }), [textarea]);
+  const subscribeToAvailability = useCallback(
+    (listener: () => void) =>
+      subscribe(() => {
+        const element = textarea.current;
+        if (unavailable && element?.form?.contains(document.activeElement)) element.focus();
+        listener();
+      }),
+    [textarea],
+  );
   const blocked = useSyncExternalStore(subscribeToAvailability, isUnavailable);
   const speechWindow = window as SpeechWindow;
   const Constructor = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
@@ -60,7 +97,9 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
   function finish(session: ListeningSession) {
     if (active.current !== session) return;
     active.current = null;
-    setListening(false); setStopping(false); setInterim("");
+    setListening(false);
+    setStopping(false);
+    setInterim("");
     if (!session.failed) setAnnouncement(S.sessions.voice.stopped);
   }
   function stop(discardResults = false) {
@@ -70,8 +109,11 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
     if (session.stopping) return;
     session.stopping = true;
     setStopping(true);
-    try { session.recognizer.stop(); }
-    catch { finish(session); }
+    try {
+      session.recognizer.stop();
+    } catch {
+      finish(session);
+    }
   }
   useEffect(() => {
     function abort() {
@@ -79,12 +121,17 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
       if (!session) return false;
       active.current = null;
       session.recognizer.onresult = session.recognizer.onerror = session.recognizer.onend = null;
-      try { session.recognizer.abort(); } catch {}
+      try {
+        session.recognizer.abort();
+      } catch {}
       return true;
     }
     function routeChanged() {
       if (abort()) {
-        setListening(false); setStopping(false); setInterim(""); setAnnouncement(S.sessions.voice.stopped);
+        setListening(false);
+        setStopping(false);
+        setInterim("");
+        setAnnouncement(S.sessions.voice.stopped);
       }
     }
     window.addEventListener("hashchange", routeChanged);
@@ -95,43 +142,81 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
       abort();
     };
   }, []);
-  useEffect(() => { if (disabled || blocked) stop(true); }, [disabled, blocked]);
+  useEffect(() => {
+    if (disabled || blocked) stop(true);
+  }, [disabled, blocked]);
 
   function start() {
-    if (!Constructor || unavailable || current.current.disabled || active.current || !textarea.current) return;
+    if (
+      !Constructor ||
+      unavailable ||
+      current.current.disabled ||
+      active.current ||
+      !textarea.current
+    )
+      return;
     saveSelection();
-    setMessage(""); setInterim("");
+    setMessage("");
+    setInterim("");
     function fail(error: string) {
       const session = active.current;
-      if (session) { session.failed = true; session.acceptResults = false; }
-      setListening(false); setInterim(""); setAnnouncement("");
+      if (session) {
+        session.failed = true;
+        session.acceptResults = false;
+      }
+      setListening(false);
+      setInterim("");
+      setAnnouncement("");
       if (error !== "aborted") {
-        const fatal = ["not-allowed", "service-not-allowed", "network", "audio-capture", "language-not-supported"].includes(error);
-        setMessage(fatal ? S.sessions.voice.unavailable : error === "no-speech" ? S.sessions.voice.noSpeech : S.sessions.voice.error);
+        const fatal = [
+          "not-allowed",
+          "service-not-allowed",
+          "network",
+          "audio-capture",
+          "language-not-supported",
+        ].includes(error);
+        setMessage(
+          fatal
+            ? S.sessions.voice.unavailable
+            : error === "no-speech"
+              ? S.sessions.voice.noSpeech
+              : S.sessions.voice.error,
+        );
         if (fatal) {
-          unavailable = true; subscribers.forEach((listener) => listener());
+          unavailable = true;
+          subscribers.forEach((listener) => listener());
         }
       }
       stop(true);
     }
     try {
       const recognizer = new Constructor();
-      const session: ListeningSession = { recognizer, stopping: false, acceptResults: true, failed: false, lastFinal: -1 };
+      const session: ListeningSession = {
+        recognizer,
+        stopping: false,
+        acceptResults: true,
+        failed: false,
+        lastFinal: -1,
+      };
       active.current = session;
       recognizer.continuous = true;
       recognizer.interimResults = true;
       recognizer.lang = navigator.language || "en-US";
       recognizer.onend = () => finish(session);
-      recognizer.onerror = ({ error }) => { if (active.current === session) fail(error); };
+      recognizer.onerror = ({ error }) => {
+        if (active.current === session) fail(error);
+      };
       recognizer.onresult = (event) => {
-        if (active.current !== session || !session.acceptResults || current.current.disabled) return;
+        if (active.current !== session || !session.acceptResults || current.current.disabled)
+          return;
         const finals: string[] = [];
         const pending: string[] = [];
         for (let index = 0; index < event.results.length; index++) {
           const result = event.results[index];
           if (!result.isFinal) pending.push(result[0].transcript);
           else if (index > session.lastFinal) {
-            finals.push(result[0].transcript.trim()); session.lastFinal = index;
+            finals.push(result[0].transcript.trim());
+            session.lastFinal = index;
           }
         }
         setInterim(pending.join(" "));
@@ -154,9 +239,23 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
         change(next);
         setCaret({ position });
       };
-      setListening(true); setAnnouncement(S.sessions.voice.listening);
+      setListening(true);
+      setAnnouncement(S.sessions.voice.listening);
       recognizer.start();
-    } catch { fail("not-allowed"); }
+    } catch {
+      fail("not-allowed");
+    }
   }
-  return { available, listening, disabled: disabled || stopping, interim, announcement, message, start, stop, saveSelection, clearMessage: () => setMessage("") };
+  return {
+    available,
+    listening,
+    disabled: disabled || stopping,
+    interim,
+    announcement,
+    message,
+    start,
+    stop,
+    saveSelection,
+    clearMessage: () => setMessage(""),
+  };
 }

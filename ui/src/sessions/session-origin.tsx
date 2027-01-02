@@ -12,16 +12,38 @@ export function SessionOrigin({ previous }: { previous: NonNullable<Session["con
   useEffect(() => {
     let cancelled = false;
     setState("loading");
-    void getSession(previous.sessionId).then(() => { if (!cancelled) setState("present"); })
+    void getSession(previous.sessionId)
+      .then(() => {
+        if (!cancelled) setState("present");
+      })
       .catch((error) => {
-        if (!cancelled) setState(error instanceof StorageError && error.code === "invalid" ? "unavailable" : "error");
+        if (!cancelled)
+          setState(
+            error instanceof StorageError && error.code === "invalid" ? "unavailable" : "error",
+          );
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [previous.sessionId, retry]);
-  return <div className="px-6 py-2 text-sm text-muted-foreground">
-    <p>{S.sessions.continue.continuedFrom} {state === "present"
-      ? <a className="underline" href={sessionPath(previous.sessionId)}>{previous.title}</a> : previous.title}
-      {state === "unavailable" && <> {S.sessions.continue.unavailable}</>}</p>
-    {state === "error" && <RetryHint onRetry={() => setRetry((value) => value + 1)}>{S.sessions.continue.loadError}</RetryHint>}
-  </div>;
+  return (
+    <div className="px-6 py-2 text-sm text-muted-foreground">
+      <p>
+        {S.sessions.continue.continuedFrom}{" "}
+        {state === "present" ? (
+          <a className="underline" href={sessionPath(previous.sessionId)}>
+            {previous.title}
+          </a>
+        ) : (
+          previous.title
+        )}
+        {state === "unavailable" && <> {S.sessions.continue.unavailable}</>}
+      </p>
+      {state === "error" && (
+        <RetryHint onRetry={() => setRetry((value) => value + 1)}>
+          {S.sessions.continue.loadError}
+        </RetryHint>
+      )}
+    </div>
+  );
 }

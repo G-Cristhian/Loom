@@ -13,8 +13,14 @@ import { button, installFakeBridge } from "./fake-bridge.js";
 const text = S.settings.geminiKey;
 const fakeKey = "test-key-123";
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
-beforeEach(async () => { bridge = await installFakeBridge(); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
+beforeEach(async () => {
+  bridge = await installFakeBridge();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
 const input = () => screen.getByLabelText(text.label) as HTMLInputElement;
 async function open(connected = false) {
   if (connected) await bridge.keychain.set("gemini:api-key", fakeKey);
@@ -22,7 +28,9 @@ async function open(connected = false) {
   await screen.findByText(connected ? text.connected : text.disconnected);
   return userEvent.setup();
 }
-function dialog() { return within(screen.getByRole("dialog", { name: text.removeTitle })); }
+function dialog() {
+  return within(screen.getByRole("dialog", { name: text.removeTitle }));
+}
 
 it("shows loading until status arrives", async () => {
   const pending = deferred<StorageResult<GeminiStatus>>();
@@ -31,19 +39,24 @@ it("shows loading until status arrives", async () => {
   expect(screen.getByRole("status").textContent).toBe(text.loading);
   expect(screen.getByRole("status").getAttribute("aria-live")).toBe("polite");
   expect(screen.queryByLabelText(text.label)).toBeNull();
-  await act(async () => pending.resolve({ ok: true, value: { keychainAvailable: true, connected: false } }));
+  await act(async () =>
+    pending.resolve({ ok: true, value: { keychainAvailable: true, connected: false } }),
+  );
   expect(screen.getByRole("status").textContent).toBe(text.disconnected);
 });
 
-it.each([false, true])("shows a safe load error and retries (rejected promise: %s)", async (reject) => {
-  if (reject) bridge.gemini.status.mockRejectedValueOnce(new Error(fakeKey));
-  else bridge.gemini.status.mockResolvedValueOnce({ ok: false, code: "storage" });
-  render(createElement(GeminiConnection));
-  expect((await screen.findByRole("alert")).textContent).toBe(text.loadError);
-  await userEvent.setup().click(button(S.common.retry));
-  await screen.findByText(text.disconnected);
-  expect(bridge.gemini.status).toHaveBeenCalledTimes(2);
-});
+it.each([false, true])(
+  "shows a safe load error and retries (rejected promise: %s)",
+  async (reject) => {
+    if (reject) bridge.gemini.status.mockRejectedValueOnce(new Error(fakeKey));
+    else bridge.gemini.status.mockResolvedValueOnce({ ok: false, code: "storage" });
+    render(createElement(GeminiConnection));
+    expect((await screen.findByRole("alert")).textContent).toBe(text.loadError);
+    await userEvent.setup().click(button(S.common.retry));
+    await screen.findByText(text.disconnected);
+    expect(bridge.gemini.status).toHaveBeenCalledTimes(2);
+  },
+);
 
 it("saves only through the bridge, clears the field and confirms removal", async () => {
   const user = await open();
@@ -110,22 +123,25 @@ it("saves with Enter and ignores empty or busy form submissions", async () => {
   expect(document.activeElement).toBe(screen.getByRole("status"));
 });
 
-it.each(["invalid", "storage"] as const)("keeps the %s save error and field enabled while opening the key page", async (code) => {
-  const user = await open();
-  bridge.gemini.save.mockResolvedValueOnce({ ok: false, code });
-  await user.type(input(), fakeKey);
-  await user.click(button(text.save));
-  const message = code === "invalid" ? text.invalid : text.storageError;
-  const pending = deferred<StorageResult<void>>();
-  bridge.gemini.openKeyPage.mockReturnValueOnce(pending.promise);
-  await user.click(screen.getByRole("link", { name: text.keyPage }));
-  expect(screen.getByRole("alert").textContent).toBe(message);
-  expect(input().disabled).toBe(false);
-  expect(button(text.save).disabled).toBe(false);
-  await act(async () => pending.resolve({ ok: false, code: "storage" }));
-  expect(screen.getByText(message)).toBeTruthy();
-  expect(screen.getByText(text.keyPageError)).toBeTruthy();
-});
+it.each(["invalid", "storage"] as const)(
+  "keeps the %s save error and field enabled while opening the key page",
+  async (code) => {
+    const user = await open();
+    bridge.gemini.save.mockResolvedValueOnce({ ok: false, code });
+    await user.type(input(), fakeKey);
+    await user.click(button(text.save));
+    const message = code === "invalid" ? text.invalid : text.storageError;
+    const pending = deferred<StorageResult<void>>();
+    bridge.gemini.openKeyPage.mockReturnValueOnce(pending.promise);
+    await user.click(screen.getByRole("link", { name: text.keyPage }));
+    expect(screen.getByRole("alert").textContent).toBe(message);
+    expect(input().disabled).toBe(false);
+    expect(button(text.save).disabled).toBe(false);
+    await act(async () => pending.resolve({ ok: false, code: "storage" }));
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByText(text.keyPageError)).toBeTruthy();
+  },
+);
 
 it.each(["invalid", "storage", "unexpected"])("shows a safe %s save error", async (kind) => {
   const user = await open();
@@ -135,9 +151,12 @@ it.each(["invalid", "storage", "unexpected"])("shows a safe %s save error", asyn
   const value = kind === "invalid" ? "test key" : fakeKey;
   await user.type(input(), value);
   await user.click(button(text.save));
-  expect(screen.getByRole("alert").textContent).toBe(kind === "invalid" ? text.invalid : text.storageError);
+  expect(screen.getByRole("alert").textContent).toBe(
+    kind === "invalid" ? text.invalid : text.storageError,
+  );
   expect(input().getAttribute("aria-invalid")).toBe(String(kind === "invalid"));
-  if (kind === "invalid") expect(input().getAttribute("aria-describedby")).toContain(screen.getByRole("alert").id);
+  if (kind === "invalid")
+    expect(input().getAttribute("aria-describedby")).toContain(screen.getByRole("alert").id);
   expect(input().value).toBe(value);
   expect(button(text.save).disabled).toBe(false);
   expect(log).not.toHaveBeenCalled();
@@ -190,7 +209,8 @@ it("disables confirmation actions during removal", async () => {
   bridge.gemini.remove.mockReturnValueOnce(pending.promise);
   await user.click(button(text.remove));
   await user.click(dialog().getByRole("button", { name: text.remove }));
-  for (const name of [text.cancel, text.remove]) expect((dialog().getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+  for (const name of [text.cancel, text.remove])
+    expect((dialog().getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
   await user.keyboard("{Escape}");
   expect(screen.getByRole("dialog")).toBeTruthy();
   await act(async () => pending.resolve({ ok: true, value: undefined }));
@@ -218,6 +238,8 @@ it("ignores stale status responses under StrictMode", async () => {
   await user.type(input(), fakeKey);
   await user.click(button(text.save));
   await screen.findByText(text.connected);
-  await act(async () => pending.resolve({ ok: true, value: { keychainAvailable: true, connected: false } }));
+  await act(async () =>
+    pending.resolve({ ok: true, value: { keychainAvailable: true, connected: false } }),
+  );
   expect(screen.getByRole("status").textContent).toBe(text.connected);
 });

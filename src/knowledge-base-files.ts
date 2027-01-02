@@ -1,15 +1,25 @@
 import { MAX_KNOWLEDGE_BASE_FILES } from "./agents/knowledge-limits.js";
 import fs from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { knowledgeBaseFileType, MAX_KNOWLEDGE_BASE_ENTRIES,
-  type KnowledgeBase, type KnowledgeBaseListing } from "./agents/knowledge-base.js";
+import {
+  knowledgeBaseFileType,
+  MAX_KNOWLEDGE_BASE_ENTRIES,
+  type KnowledgeBase,
+  type KnowledgeBaseListing,
+} from "./agents/knowledge-base.js";
 import { record } from "./agents/agent-validation.js";
 import { StorageError } from "./storage-result.js";
 
 export const MAX_KNOWLEDGE_BASE_PATH = 4096;
 export function validKnowledgeBaseFolder(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= MAX_KNOWLEDGE_BASE_PATH
-    && !value.includes("\0") && !/^[\\/]{2}/.test(value) && isAbsolute(value);
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_KNOWLEDGE_BASE_PATH &&
+    !value.includes("\0") &&
+    !/^[\\/]{2}/.test(value) &&
+    isAbsolute(value)
+  );
 }
 
 export function normalizeKnowledgeBase(value: unknown): KnowledgeBase | undefined {
@@ -23,10 +33,16 @@ export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeB
   try {
     if (!(await fs.lstat(folder)).isDirectory()) return { status: "missing" };
   } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return { status: "missing" };
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? ""))
+      return { status: "missing" };
     throw error;
   }
-  const result: Extract<KnowledgeBaseListing, { status: "ok" }> = { status: "ok", files: [], skipped: 0, truncated: false };
+  const result: Extract<KnowledgeBaseListing, { status: "ok" }> = {
+    status: "ok",
+    files: [],
+    skipped: 0,
+    truncated: false,
+  };
   const pending = [""];
   let visited = 0;
   while (pending.length && !result.truncated) {
@@ -62,12 +78,13 @@ export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeB
       pending.push(...subfolders.reverse());
     } catch (error) {
       if (!relative) {
-        if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return { status: "missing" };
+        if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? ""))
+          return { status: "missing" };
         throw error;
       }
     }
   }
-  result.files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  result.files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   if (result.files.length > MAX_KNOWLEDGE_BASE_FILES) {
     result.files.length = MAX_KNOWLEDGE_BASE_FILES;
     result.truncated = true;

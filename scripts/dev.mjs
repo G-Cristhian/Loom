@@ -13,17 +13,22 @@ const log = (message) => console.log(`[dev] ${message}`);
 const server = await createServer({
   configFile: path("../ui/vite.config.ts"),
   cacheDir: path("../node_modules/.vite-dev"),
-  plugins: [{
-    name: "loom-dev-csp",
-    transformIndexHtml: {
-      order: "pre",
-      handler: (html) => html
-        .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
-        .replace("connect-src 'none'", "connect-src 'self' ws://127.0.0.1:5189"),
+  plugins: [
+    {
+      name: "loom-dev-csp",
+      transformIndexHtml: {
+        order: "pre",
+        handler: (html) =>
+          html
+            .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+            .replace("connect-src 'none'", "connect-src 'self' ws://127.0.0.1:5189"),
+      },
     },
-  }],
+  ],
   server: {
-    host: "127.0.0.1", port: 5189, strictPort: true,
+    host: "127.0.0.1",
+    port: 5189,
+    strictPort: true,
     fs: { allow: [path("../ui"), source, path("../node_modules")] },
   },
 });
@@ -37,8 +42,15 @@ let timer;
 
 function compile() {
   return new Promise((resolve) => {
-    const tsc = spawn(process.execPath, [path("../node_modules/typescript/bin/tsc"), "--noEmitOnError"], { cwd: root, stdio: "inherit" });
-    tsc.on("error", (error) => { console.error(error.message); resolve(false); });
+    const tsc = spawn(
+      process.execPath,
+      [path("../node_modules/typescript/bin/tsc"), "--noEmitOnError"],
+      { cwd: root, stdio: "inherit" },
+    );
+    tsc.on("error", (error) => {
+      console.error(error.message);
+      resolve(false);
+    });
     tsc.on("exit", (code) => resolve(code === 0));
   });
 }
@@ -47,14 +59,26 @@ function launch() {
   const env = { ...process.env, LOOM_DEV_URL: "http://127.0.0.1:5189/index.html" };
   delete env.ELECTRON_RUN_AS_NODE;
   const started = Date.now();
-  const current = spawn(electron, [root, ...process.argv.slice(2)], { cwd: root, env, stdio: "inherit", detached: process.platform !== "win32" });
+  const current = spawn(electron, [root, ...process.argv.slice(2)], {
+    cwd: root,
+    env,
+    stdio: "inherit",
+    detached: process.platform !== "win32",
+  });
   child = current;
-  current.on("error", (error) => { console.error(error.message); void stop(1); });
+  current.on("error", (error) => {
+    console.error(error.message);
+    void stop(1);
+  });
   current.on("exit", (code) => {
     child = undefined;
     if (restarting || stopping) return;
-    if (code !== 0) { log("Loom stopped unexpectedly. Save a file in src/ to start it again."); return; }
-    if (Date.now() - started < 3_000) log("Loom closed right away. If another Loom window is open, quit it and try again.");
+    if (code !== 0) {
+      log("Loom stopped unexpectedly. Save a file in src/ to start it again.");
+      return;
+    }
+    if (Date.now() - started < 3_000)
+      log("Loom closed right away. If another Loom window is open, quit it and try again.");
     void stop(0);
   });
 }
@@ -68,13 +92,19 @@ async function closeApp() {
 }
 
 async function rebuild() {
-  if (working) { pending = true; return; }
+  if (working) {
+    pending = true;
+    return;
+  }
   working = true;
   do {
     pending = false;
     const ok = await compile();
     if (stopping) return;
-    if (!ok) { log("Fix the errors above and save to try again."); continue; }
+    if (!ok) {
+      log("Fix the errors above and save to try again.");
+      continue;
+    }
     if (pending) continue;
     if (child) log("src/ changed. Restarting Loom...");
     restarting = true;
@@ -103,6 +133,7 @@ server.watcher.on("all", (event, file) => {
   clearTimeout(timer);
   timer = setTimeout(() => void rebuild(), 150);
 });
-if (!existsSync(path("../dist/ui/index.html"))) log("Browser access needs one `npm run build` first. The desktop window doesn't.");
+if (!existsSync(path("../dist/ui/index.html")))
+  log("Browser access needs one `npm run build` first. The desktop window doesn't.");
 log("Live reload is on. Close Loom or press Ctrl+C to stop.");
 await rebuild();

@@ -4,7 +4,11 @@ const text = S.home;
 export const DAY_MS = 86_400_000;
 const relativeFormat = new Intl.RelativeTimeFormat(undefined, { style: "narrow" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const dayYearFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+const dayYearFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
 
 export function daysFromToday(date: Date): number {
   const today = new Date();

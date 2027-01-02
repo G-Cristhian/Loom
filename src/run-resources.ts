@@ -3,7 +3,13 @@ import type { AgentFileStore } from "./agent-files.js";
 import type { ProjectFileStore } from "./project-files.js";
 import { withFileTimeout } from "./context-file-reader.js";
 
-type ResourceFailure = "agentUnavailable" | "agentDeleted" | "projectUnavailable" | "projectUnreachable" | "projectDeleted" | "importedReviewRequired";
+type ResourceFailure =
+  | "agentUnavailable"
+  | "agentDeleted"
+  | "projectUnavailable"
+  | "projectUnreachable"
+  | "projectDeleted"
+  | "importedReviewRequired";
 
 export async function checkRunResources(
   input: { agentId: string; projectId?: string },
@@ -11,8 +17,11 @@ export async function checkRunResources(
   projects: Pick<ProjectFileStore, "get">,
 ): Promise<ResourceFailure | undefined> {
   let agent;
-  try { agent = await agents.get(input.agentId); }
-  catch { return "agentUnavailable"; }
+  try {
+    agent = await agents.get(input.agentId);
+  } catch {
+    return "agentUnavailable";
+  }
   if (!agent) return "agentDeleted";
   if (agent.imported) return "importedReviewRequired";
   if (input.projectId) {
@@ -25,7 +34,9 @@ export async function checkRunResources(
         return project;
       });
     } catch (error) {
-      return error instanceof Error && error.name === "AbortError" ? "projectUnreachable" : "projectUnavailable";
+      return error instanceof Error && error.name === "AbortError"
+        ? "projectUnreachable"
+        : "projectUnavailable";
     }
     if (!project) return "projectDeleted";
   }

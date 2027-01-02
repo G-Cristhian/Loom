@@ -6,14 +6,19 @@ import { lstatIfPresent } from "./safe-directory.js";
 
 export function createKnowledgeModelCache(cacheDir: string) {
   const root = resolve(cacheDir);
-  if (!isAbsolute(cacheDir) || basename(root) !== "models") throw new Error("Invalid model cache directory");
+  if (!isAbsolute(cacheDir) || basename(root) !== "models")
+    throw new Error("Invalid model cache directory");
   const model = join(root, KNOWLEDGE_MODEL);
   function filePath(key: string): string | undefined {
     const prefix = `https://huggingface.co/${KNOWLEDGE_MODEL}/resolve/main/`;
     if (!key.startsWith(prefix)) return;
     const name = decodeURIComponent(key.slice(prefix.length));
-    if (!name || name.split("/").some((part) => !part || part === "." || part === "..")
-      || /[\\\0?#]/.test(name)) throw new Error("Invalid model cache key");
+    if (
+      !name ||
+      name.split("/").some((part) => !part || part === "." || part === "..") ||
+      /[\\\0?#]/.test(name)
+    )
+      throw new Error("Invalid model cache key");
     const path = resolve(model, name);
     if (!path.startsWith(model + sep)) throw new Error("Invalid model cache key");
     return path;
@@ -31,17 +36,20 @@ export function createKnowledgeModelCache(cacheDir: string) {
         info = await fs.lstat(part);
       }
       if (!info) return false;
-      if (info.isSymbolicLink() || (directory && !info.isDirectory())) throw new Error("Invalid model cache path");
+      if (info.isSymbolicLink() || (directory && !info.isDirectory()))
+        throw new Error("Invalid model cache path");
     }
     return true;
   }
   return {
     async match(key: string): Promise<Response | undefined> {
       const path = filePath(key);
-      if (!path || !await checked(path)) return;
+      if (!path || !(await checked(path))) return;
       const info = await fs.stat(path);
       if (!info.isFile()) return;
-      return new Response(new Uint8Array(await fs.readFile(path)), { headers: { "Content-Length": String(info.size) } });
+      return new Response(new Uint8Array(await fs.readFile(path)), {
+        headers: { "Content-Length": String(info.size) },
+      });
     },
     async put(key: string, response: Response): Promise<void> {
       const path = filePath(key);
@@ -57,12 +65,20 @@ export function createKnowledgeModelCache(cacheDir: string) {
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
-            await file.writeFile(value); size += value.byteLength;
+            await file.writeFile(value);
+            size += value.byteLength;
           }
-        } finally { reader.releaseLock(); }
+        } finally {
+          reader.releaseLock();
+        }
         const expected = response.headers.get("Content-Length");
         const encoding = response.headers.get("Content-Encoding");
-        if ((!encoding || encoding === "identity") && expected !== null && Number(expected) !== size) throw new Error("Incomplete model download");
+        if (
+          (!encoding || encoding === "identity") &&
+          expected !== null &&
+          Number(expected) !== size
+        )
+          throw new Error("Incomplete model download");
         await file.sync();
         await file.close();
         await checked(path);
@@ -74,10 +90,10 @@ export function createKnowledgeModelCache(cacheDir: string) {
     },
     async hasModel(): Promise<boolean> {
       const path = join(model, "onnx", "model_quantized.onnx");
-      return await checked(path) && (await fs.stat(path)).isFile();
+      return (await checked(path)) && (await fs.stat(path)).isFile();
     },
     async repair(): Promise<boolean> {
-      if (!await checked(model)) return false;
+      if (!(await checked(model))) return false;
       const entries = await fs.readdir(model, { recursive: true, withFileTypes: true });
       if (!entries.some((entry) => entry.isFile() && !entry.name.startsWith(".tmp-"))) return false;
       await fs.rm(model, { recursive: true, force: true });

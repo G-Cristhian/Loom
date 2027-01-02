@@ -7,7 +7,8 @@ export const inside = (root: string, target: string) => {
   return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
 };
 
-export const sameIdentity = (a: { dev: number; ino: number }, b: { dev: number; ino: number }) => a.dev === b.dev && a.ino === b.ino;
+export const sameIdentity = (a: { dev: number; ino: number }, b: { dev: number; ino: number }) =>
+  a.dev === b.dev && a.ino === b.ino;
 
 export async function walk(root: string, path: string, directory = false) {
   let target = root;
@@ -19,10 +20,13 @@ export async function walk(root: string, path: string, directory = false) {
     parent = info;
     target = join(target, parts[i]);
     info = await fs.lstat(target);
-    if (info.isSymbolicLink() || ((directory || i < parts.length - 1) ? !info.isDirectory() : !info.isFile())) {
+    if (
+      info.isSymbolicLink() ||
+      (directory || i < parts.length - 1 ? !info.isDirectory() : !info.isFile())
+    ) {
       throw new StorageError("invalid");
     }
   }
-  if (await fs.realpath(target) !== target) throw new StorageError("invalid");
+  if ((await fs.realpath(target)) !== target) throw new StorageError("invalid");
   return { target, info, parent };
 }

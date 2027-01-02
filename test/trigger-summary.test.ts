@@ -6,9 +6,12 @@ import { cronPreview } from "../ui/src/schedules/cron-preview.js";
 
 afterEach(() => vi.restoreAllMocks());
 it.each([
-  [1, "minutes", "Every minute"], [5, "minutes", "Every 5 minutes"],
-  [1, "hours", "Every hour"], [2, "hours", "Every 2 hours"],
-  [1, "days", "Every day"], [3, "days", "Every 3 days"],
+  [1, "minutes", "Every minute"],
+  [5, "minutes", "Every 5 minutes"],
+  [1, "hours", "Every hour"],
+  [2, "hours", "Every 2 hours"],
+  [1, "days", "Every day"],
+  [3, "days", "Every 3 days"],
 ] as const)("summarizes interval %i %s", (every, unit, expected) => {
   expect(triggerSummary({ kind: "interval", every, unit }, cronPreview)).toBe(expected);
 });
@@ -23,16 +26,27 @@ it("summarizes cron with the English preview and truncates to 30 characters incl
 });
 it("never calls cronstrue for invalid cron and catches preview failures", () => {
   const describe = vi.spyOn(cronstrue, "toString");
-  expect(cronPreview("@yearly")).toBeNull(); expect(describe).not.toHaveBeenCalled();
-  describe.mockImplementation(() => { throw new Error("Cannot describe"); });
+  expect(cronPreview("@yearly")).toBeNull();
+  expect(describe).not.toHaveBeenCalled();
+  describe.mockImplementation(() => {
+    throw new Error("Cannot describe");
+  });
   expect(cronPreview("* * * * *")).toBeNull();
-  expect(describe).toHaveBeenCalledExactlyOnceWith("* * * * *", { locale: "en", throwExceptionOnParseError: true });
+  expect(describe).toHaveBeenCalledExactlyOnceWith("* * * * *", {
+    locale: "en",
+    throwExceptionOnParseError: true,
+  });
 });
 it("uses the invalid cron fallback when the preview is unavailable", () => {
-  expect(triggerSummary({ kind: "cron", expression: "@daily" }, cronPreview)).toBe(S.schedules.cronInvalid.slice(0, 29) + "…");
+  expect(triggerSummary({ kind: "cron", expression: "@daily" }, cronPreview)).toBe(
+    S.schedules.cronInvalid.slice(0, 29) + "…",
+  );
 });
 it("normalizes tabs and repeated spaces before describing cron", () => {
   const describe = vi.spyOn(cronstrue, "toString");
   expect(cronPreview(" 0\t9  * * *\t")).toBe("At 09:00 AM");
-  expect(describe).toHaveBeenCalledExactlyOnceWith("0 9 * * *", { locale: "en", throwExceptionOnParseError: true });
+  expect(describe).toHaveBeenCalledExactlyOnceWith("0 9 * * *", {
+    locale: "en",
+    throwExceptionOnParseError: true,
+  });
 });

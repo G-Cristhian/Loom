@@ -14,7 +14,10 @@ function memberIds(members: Team["members"]): string[] {
 export class TeamFileStore extends SafeDirectory {
   private readonly directory: string;
 
-  constructor(root: string, private readonly agentExists: (id: string) => Promise<boolean>) {
+  constructor(
+    root: string,
+    private readonly agentExists: (id: string) => Promise<boolean>,
+  ) {
     super(root);
     this.directory = join(this.root, "teams");
   }
@@ -24,7 +27,11 @@ export class TeamFileStore extends SafeDirectory {
   }
 
   list(): Promise<SavedTeam[]> {
-    return this.queued(async () => (await this.listJsonFolders(this.directory, "team.json", normalizeSavedTeam)).sort(compareByCreatedAtThenName));
+    return this.queued(async () =>
+      (await this.listJsonFolders(this.directory, "team.json", normalizeSavedTeam)).sort(
+        compareByCreatedAtThenName,
+      ),
+    );
   }
 
   async create(input: unknown): Promise<SavedTeam> {
@@ -32,7 +39,9 @@ export class TeamFileStore extends SafeDirectory {
     return this.queued(async () => {
       await assertAgentsExist(memberIds(normalized.members), this.agentExists);
       const team: Team = { ...normalized, createdAt: new Date().toISOString() };
-      const id = await this.createUniqueFolder(this.directory, nameSlug(team.name, "team"), { "team.json": json(team) });
+      const id = await this.createUniqueFolder(this.directory, nameSlug(team.name, "team"), {
+        "team.json": json(team),
+      });
       return { ...team, id };
     });
   }
@@ -45,8 +54,17 @@ export class TeamFileStore extends SafeDirectory {
       const saved = await this.readJson(join(folder, "team.json"), normalizeSavedTeam);
       const kept = new Set(memberIds(saved.members));
       await assertAgentsExist(memberIds(normalized.members), this.agentExists, kept);
-      const team: Team = { ...normalized, createdAt: saved.createdAt, updatedAt: new Date().toISOString() };
-      await this.replaceFiles(this.directory, folder, { "team.json": json(team) }, { "team.json": undefined });
+      const team: Team = {
+        ...normalized,
+        createdAt: saved.createdAt,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.replaceFiles(
+        this.directory,
+        folder,
+        { "team.json": json(team) },
+        { "team.json": undefined },
+      );
       return { ...team, id };
     });
   }

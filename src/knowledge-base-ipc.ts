@@ -9,8 +9,12 @@ import { StorageError } from "./storage-result.js";
 import { S } from "./strings.js";
 import { validSlugId } from "./text-validation.js";
 
-export function registerKnowledgeBaseActions(handle: ReturnType<typeof storageHandler>,
-  store: Pick<AgentFileStore, "get" | "setKnowledgeBase" | "readKnowledgeIndex">, picker: FilePicker, jobs?: Pick<KnowledgeJobs, "status" | "check">): void {
+export function registerKnowledgeBaseActions(
+  handle: ReturnType<typeof storageHandler>,
+  store: Pick<AgentFileStore, "get" | "setKnowledgeBase" | "readKnowledgeIndex">,
+  picker: FilePicker,
+  jobs?: Pick<KnowledgeJobs, "status" | "check">,
+): void {
   async function agent(id: unknown) {
     if (!validSlugId(id)) throw new StorageError("invalid");
     const saved = await store.get(id);
@@ -20,7 +24,8 @@ export function registerKnowledgeBaseActions(handle: ReturnType<typeof storageHa
   handle("agents:chooseKnowledgeBase", 1, async (id) => {
     const saved = await agent(id);
     const result = await picker.dialog.showOpenDialog(picker.window, {
-      title: S.knowledgeBase.dialogTitle, properties: ["openDirectory"],
+      title: S.knowledgeBase.dialogTitle,
+      properties: ["openDirectory"],
     });
     if (result.canceled || !result.filePaths.length) return saved;
     const folder = result.filePaths[0];
@@ -45,12 +50,18 @@ export function registerKnowledgeBaseActions(handle: ReturnType<typeof storageHa
     }
     return listing;
   });
-  for (const action of ["knowledgeBaseStatus", "checkKnowledgeBase", "reindexKnowledgeBase"] as const) {
+  for (const action of [
+    "knowledgeBaseStatus",
+    "checkKnowledgeBase",
+    "reindexKnowledgeBase",
+  ] as const) {
     handle(`agents:${action}`, 1, async (id) => {
       const saved = await agent(id);
       if (!saved.knowledgeBase) return { state: "none" };
       if (!jobs) return { state: "notIndexed" };
-      return action === "knowledgeBaseStatus" ? jobs.status(id as string, saved) : jobs.check(id as string, action === "reindexKnowledgeBase");
+      return action === "knowledgeBaseStatus"
+        ? jobs.status(id as string, saved)
+        : jobs.check(id as string, action === "reindexKnowledgeBase");
     });
   }
 }

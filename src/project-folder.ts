@@ -7,7 +7,8 @@ export async function checkProjectFolder(path: string, parentSignal?: AbortSigna
   await withFileTimeout(async (timeoutSignal) => {
     const signal = parentSignal ? AbortSignal.any([parentSignal, timeoutSignal]) : timeoutSignal;
     signal.throwIfAborted();
-    if (!isAbsolute(path) || !(await fs.stat(path)).isDirectory()) throw new Error("Project folder unavailable");
+    if (!isAbsolute(path) || !(await fs.stat(path)).isDirectory())
+      throw new Error("Project folder unavailable");
     signal.throwIfAborted();
     await fs.access(path, constants.R_OK | constants.X_OK);
   });

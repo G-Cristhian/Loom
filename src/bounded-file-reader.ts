@@ -2,7 +2,12 @@ import type { FileHandle } from "node:fs/promises";
 
 export const looksBinary = (bytes: Buffer) => bytes.subarray(0, 8192).includes(0);
 
-export async function readBounded(file: FileHandle, limit: number, size: number, signal?: AbortSignal): Promise<Buffer> {
+export async function readBounded(
+  file: FileHandle,
+  limit: number,
+  size: number,
+  signal?: AbortSignal,
+): Promise<Buffer> {
   let buffer = Buffer.alloc(Math.min(size, limit) + 1);
   let length = 0;
   while (length < limit + 1) {
@@ -12,7 +17,12 @@ export async function readBounded(file: FileHandle, limit: number, size: number,
       buffer.copy(larger, 0, 0, length);
       buffer = larger;
     }
-    const { bytesRead } = await file.read(buffer, length, Math.min(8192, buffer.length - length), null);
+    const { bytesRead } = await file.read(
+      buffer,
+      length,
+      Math.min(8192, buffer.length - length),
+      null,
+    );
     signal?.throwIfAborted();
     if (!bytesRead) break;
     length += bytesRead;

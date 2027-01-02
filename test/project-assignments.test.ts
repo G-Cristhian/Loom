@@ -18,8 +18,10 @@ const agents = [
 const main = () => within(screen.getByRole("main"));
 const assigned = () => within(main().getByRole("region", { name: S.projects.assigned.title }));
 const assignedProjects = () => within(main().getByRole("region", { name: S.profile.assignedTo }));
-const addButton = () => assigned().getByRole("button", { name: S.projects.assigned.add }) as HTMLButtonElement;
-const menuButton = (name: string) => assigned().getByRole("button", { name: S.library.actions(name) }) as HTMLButtonElement;
+const addButton = () =>
+  assigned().getByRole("button", { name: S.projects.assigned.add }) as HTMLButtonElement;
+const menuButton = (name: string) =>
+  assigned().getByRole("button", { name: S.library.actions(name) }) as HTMLButtonElement;
 async function removeAgent(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(menuButton(name));
   await user.click(await screen.findByRole("menuitem", { name: S.projects.assigned.remove }));
@@ -34,7 +36,9 @@ afterEach(() => {
 });
 
 async function fixture(ids: string[] = [], deleted: string[] = [], library = agents) {
-  const bridge = await installFakeBridge(library, [{ type: "code", name: "App", description: "Project notes" }]);
+  const bridge = await installFakeBridge(library, [
+    { type: "code", name: "App", description: "Project notes" },
+  ]);
   const project = await bridge.projectStore.setAgents("app", ids);
   for (const id of deleted) await bridge.store.delete(id);
   return { bridge, project };
@@ -45,7 +49,8 @@ async function openProject({ waitForAgents = true } = {}) {
   const user = userEvent.setup();
   render(createElement(App));
   await main().findByRole("heading", { name: "App", level: 1 });
-  if (waitForAgents) await waitFor(() => expect(assigned().queryByText(S.library.loading)).toBeNull());
+  if (waitForAgents)
+    await waitFor(() => expect(assigned().queryByText(S.library.loading)).toBeNull());
   return user;
 }
 
@@ -76,7 +81,9 @@ async function remountProject(user: ReturnType<typeof userEvent.setup>) {
 
 async function chooseAgent(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(addButton());
-  const dialog = within(await screen.findByRole("dialog", { name: S.projects.assigned.dialogTitle }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: S.projects.assigned.dialogTitle }),
+  );
   await user.click(dialog.getByRole("button", { name: S.agentPicker.add(name) }));
 }
 
@@ -87,32 +94,51 @@ it("lists assigned agents in saved order with colored icons, roles, profile link
   expect(within(region).getByText("Reviewer")).toBeTruthy();
   const rows = assigned().getAllByRole("listitem");
   expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["Grace", "Ada"]);
-  for (const [index, id, name, color] of [[0, "grace", "Grace", "violet"], [1, "ada", "Ada", "blue"]] as const) {
-    expect(within(rows[index]).getByRole("link", { name }).getAttribute("href")).toBe(agentPath(id));
+  for (const [index, id, name, color] of [
+    [0, "grace", "Grace", "violet"],
+    [1, "ada", "Ada", "blue"],
+  ] as const) {
+    expect(within(rows[index]).getByRole("link", { name }).getAttribute("href")).toBe(
+      agentPath(id),
+    );
     expect(rows[index].querySelector(".agent-icon")?.getAttribute("data-color")).toBe(color);
     expect(rows[index].querySelector(".agent-icon")?.getAttribute("aria-hidden")).toBe("true");
     expect(menuButton(name).disabled).toBe(false);
   }
   await user.click(assigned().getByRole("link", { name: "Grace" }));
   await main().findByRole("heading", { name: "Grace", level: 1 });
-  expect(assignedProjects().getByRole("link", { name: "App" }).getAttribute("href")).toBe(projectPath("app"));
+  expect(assignedProjects().getByRole("link", { name: "App" }).getAttribute("href")).toBe(
+    projectPath("app"),
+  );
 });
 
 it("offers only unassigned agents and appends a choice without reloading either list", async () => {
   const { bridge } = await fixture(["grace"]);
   const user = await openProject();
   await user.click(addButton());
-  const dialog = within(await screen.findByRole("dialog", { name: S.projects.assigned.dialogTitle }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: S.projects.assigned.dialogTitle }),
+  );
   const rows = dialog.getAllByRole("listitem");
-  expect(rows.map((row) => within(row).getByRole("button").getAttribute("aria-label"))).toEqual([S.agentPicker.add("Ada"), S.agentPicker.add("Lin")]);
-  expect(rows.map((row) => row.querySelector(".agent-icon")?.getAttribute("data-color"))).toEqual(["blue", "green"]);
+  expect(rows.map((row) => within(row).getByRole("button").getAttribute("aria-label"))).toEqual([
+    S.agentPicker.add("Ada"),
+    S.agentPicker.add("Lin"),
+  ]);
+  expect(rows.map((row) => row.querySelector(".agent-icon")?.getAttribute("data-color"))).toEqual([
+    "blue",
+    "green",
+  ]);
   expect(dialog.queryByRole("button", { name: S.agentPicker.add("Grace") })).toBeNull();
   await user.type(dialog.getByRole("searchbox", { name: S.library.search }), "build");
   expect(dialog.getAllByRole("listitem")).toHaveLength(1);
   await user.click(dialog.getByRole("button", { name: S.agentPicker.add("Ada") }));
   await assigned().findByRole("link", { name: "Ada" });
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Grace", "Ada"]);
+  expect(
+    assigned()
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["Grace", "Ada"]);
   expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", ["grace", "ada"]);
   expect((await bridge.projectStore.list())[0].agents).toEqual(["grace", "ada"]);
   expect(bridge.projects.list).toHaveBeenCalledOnce();
@@ -122,7 +148,11 @@ it("offers only unassigned agents and appends a choice without reloading either 
 it("silently skips deleted agents while preserving their ids during add and remove", async () => {
   const { bridge } = await fixture(["grace", "ada"], ["grace"]);
   const user = await openProject();
-  expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Ada"]);
+  expect(
+    assigned()
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["Ada"]);
   expect(assigned().queryByText("grace")).toBeNull();
   expect(assigned().queryByText(S.teams.detail.deleted)).toBeNull();
   expect(assigned().queryByRole("alert")).toBeNull();
@@ -135,13 +165,16 @@ it("silently skips deleted agents while preserving their ids during add and remo
   expect((await bridge.projectStore.list())[0].agents).toEqual(["grace", "lin"]);
 });
 
-it.each([{ ids: [] }, { ids: ["grace"] }])("shows the empty hint when no assigned agents are visible: $ids", async ({ ids }) => {
-  await fixture(ids, ids);
-  await openProject();
-  expect(assigned().getByText(S.projects.assigned.empty)).toBeTruthy();
-  expect(assigned().queryByRole("listitem")).toBeNull();
-  expect(addButton().disabled).toBe(false);
-});
+it.each([{ ids: [] }, { ids: ["grace"] }])(
+  "shows the empty hint when no assigned agents are visible: $ids",
+  async ({ ids }) => {
+    await fixture(ids, ids);
+    await openProject();
+    expect(assigned().getByText(S.projects.assigned.empty)).toBeTruthy();
+    expect(assigned().queryByRole("listitem")).toBeNull();
+    expect(addButton().disabled).toBe(false);
+  },
+);
 
 it("shows a loading hint until the agent library resolves, then displays its rows", async () => {
   const { bridge } = await fixture(["ada"]);
@@ -166,44 +199,74 @@ it("shows an agent load error without rows or an Add button", async () => {
   expect(assigned().queryByText(S.projects.assigned.empty)).toBeNull();
 });
 
-it.each(["failed", "loading"])("keeps the agent load error visible when a created project's list is %s", async (state) => {
-  const bridge = await installFakeBridge();
-  bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
-  const paused = pauseNext(bridge.projects.list);
-  history.replaceState(null, "", NEW_PROJECT_ROUTE);
-  const user = userEvent.setup();
-  render(createElement(App));
-  await main().findByText(S.library.loadError);
-  if (state === "failed") await act(async () => paused.reject(new Error("List failed")));
-  await user.click(main().getByRole("radio", { name: S.types.other }));
-  await user.type(textbox(S.projects.fields.name), "Created");
-  await user.click(main().getByRole("button", { name: S.projects.save }));
-  await waitFor(() => expect(location.hash).toBe(state === "failed" ? "#/projects" : "#/projects/created"));
-  if (state === "failed") await user.click(await main().findByRole("link", { name: /Created/ }));
-  await main().findByText(state === "failed" ? S.projects.loadError : S.projects.detail.loading);
-  expect(main().getAllByText(S.library.loadError)).toHaveLength(1);
-  expect(main().queryByRole("region", { name: S.projects.assigned.title })).toBeNull();
-  if (state === "loading") {
-    await act(async () => paused.resolve());
-    await main().findByRole("heading", { name: "Created", level: 1 });
-    expect(main().getAllByRole("alert").map((alert) => alert.textContent)).toEqual([S.projects.assigned.loadError]);
-  }
-});
+it.each(["failed", "loading"])(
+  "keeps the agent load error visible when a created project's list is %s",
+  async (state) => {
+    const bridge = await installFakeBridge();
+    bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+    const paused = pauseNext(bridge.projects.list);
+    history.replaceState(null, "", NEW_PROJECT_ROUTE);
+    const user = userEvent.setup();
+    render(createElement(App));
+    await main().findByText(S.library.loadError);
+    if (state === "failed") await act(async () => paused.reject(new Error("List failed")));
+    await user.click(main().getByRole("radio", { name: S.types.other }));
+    await user.type(textbox(S.projects.fields.name), "Created");
+    await user.click(main().getByRole("button", { name: S.projects.save }));
+    await waitFor(() =>
+      expect(location.hash).toBe(state === "failed" ? "#/projects" : "#/projects/created"),
+    );
+    if (state === "failed") await user.click(await main().findByRole("link", { name: /Created/ }));
+    await main().findByText(state === "failed" ? S.projects.loadError : S.projects.detail.loading);
+    expect(main().getAllByText(S.library.loadError)).toHaveLength(1);
+    expect(main().queryByRole("region", { name: S.projects.assigned.title })).toBeNull();
+    if (state === "loading") {
+      await act(async () => paused.resolve());
+      await main().findByRole("heading", { name: "Created", level: 1 });
+      expect(
+        main()
+          .getAllByRole("alert")
+          .map((alert) => alert.textContent),
+      ).toEqual([S.projects.assigned.loadError]);
+    }
+  },
+);
 
 const limitAgents = Array.from({ length: MAX_PROJECT_AGENTS }, (_, i) =>
-  savedAgent({ identity: identity({ name: `Agent ${i}`, role: "Builder" }) }));
+  savedAgent({ identity: identity({ name: `Agent ${i}`, role: "Builder" }) }),
+);
 const limitIds = limitAgents.map((_, i) => `agent-${i}`);
 it.each([
-  { kind: "all assigned", setup: () => fixture(["ada", "grace", "lin"]), hint: S.projects.assigned.allAssigned },
-  { kind: "empty library", setup: () => fixture([], [], []), hint: S.projects.assigned.libraryEmpty },
-  { kind: "cap reached with hidden ids", setup: () => fixture(limitIds, limitIds, [...agents, ...limitAgents]), hint: S.projects.assigned.limit },
-  { kind: "cap reached with an empty library", setup: () => fixture(limitIds, limitIds, limitAgents), hint: S.projects.assigned.limit },
+  {
+    kind: "all assigned",
+    setup: () => fixture(["ada", "grace", "lin"]),
+    hint: S.projects.assigned.allAssigned,
+  },
+  {
+    kind: "empty library",
+    setup: () => fixture([], [], []),
+    hint: S.projects.assigned.libraryEmpty,
+  },
+  {
+    kind: "cap reached with hidden ids",
+    setup: () => fixture(limitIds, limitIds, [...agents, ...limitAgents]),
+    hint: S.projects.assigned.limit,
+  },
+  {
+    kind: "cap reached with an empty library",
+    setup: () => fixture(limitIds, limitIds, limitAgents),
+    hint: S.projects.assigned.limit,
+  },
 ])("disables Add with the correct hint for $kind", async ({ setup, hint }) => {
   const { bridge } = await setup();
   const user = await openProject();
   expect(addButton().disabled).toBe(true);
   expect(assigned().getByText(hint)).toBeTruthy();
-  for (const otherHint of [S.projects.assigned.allAssigned, S.projects.assigned.libraryEmpty, S.projects.assigned.limit].filter((text) => text !== hint)) {
+  for (const otherHint of [
+    S.projects.assigned.allAssigned,
+    S.projects.assigned.libraryEmpty,
+    S.projects.assigned.limit,
+  ].filter((text) => text !== hint)) {
     expect(assigned().queryByText(otherHint)).toBeNull();
   }
   await user.click(addButton());
@@ -235,7 +298,10 @@ it("serializes removals across an Edit and Cancel remount without reassigning th
   expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", ["grace"]);
   await act(async () => paused.resolve());
   await assigned().findByText(S.projects.assigned.empty);
-  expect(bridge.projects.setAgents.mock.calls).toEqual([["app", ["grace"]], ["app", []]]);
+  expect(bridge.projects.setAgents.mock.calls).toEqual([
+    ["app", ["grace"]],
+    ["app", []],
+  ]);
   expect((await bridge.projectStore.list())[0].agents).toEqual([]);
 });
 
@@ -268,9 +334,15 @@ it("continues queued changes from the last successful save after a failure", asy
   await act(async () => paused.resolve());
   await waitFor(() => expect(addButton().disabled).toBe(false));
   expect(bridge.projects.setAgents.mock.calls).toEqual([
-    ["app", ["grace", "lin"]], ["app", ["lin"]], ["app", ["grace"]],
+    ["app", ["grace", "lin"]],
+    ["app", ["lin"]],
+    ["app", ["grace"]],
   ]);
-  expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Grace"]);
+  expect(
+    assigned()
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["Grace"]);
   expect((await bridge.projectStore.list())[0].agents).toEqual(["grace"]);
 });
 
@@ -285,49 +357,81 @@ it("allows a different project's assignments to save while one project is paused
   await main().findByRole("heading", { name: "Other", level: 1 });
   await removeAgent(user, "Grace");
   await assigned().findByText(S.projects.assigned.empty);
-  expect(bridge.projects.setAgents.mock.calls).toEqual([["app", []], ["other", []]]);
+  expect(bridge.projects.setAgents.mock.calls).toEqual([
+    ["app", []],
+    ["other", []],
+  ]);
   await act(async () => paused.resolve());
   expect((await bridge.projectStore.list()).every((project) => !project.agents.length)).toBe(true);
 });
 
-it.each(["add", "remove"])("disables Add and Remove while an assignment %s is saving", async (operation) => {
-  const { bridge } = await fixture(["ada"]);
-  const paused = pauseNext(bridge.projects.setAgents);
-  const user = await openProject();
-  if (operation === "add") await chooseAgent(user, "Grace");
-  else await removeAgent(user, "Ada");
-  expect(addButton().disabled).toBe(true);
-  expect(menuButton("Ada").disabled).toBe(true);
-  expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Ada"]);
-  expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(addButton());
-  await user.click(menuButton("Ada"));
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(bridge.projects.setAgents).toHaveBeenCalledOnce();
-  await act(async () => paused.resolve());
-  await waitFor(() => expect(addButton().disabled).toBe(false));
-  expect(assigned().queryAllByRole("link").map((link) => link.textContent)).toEqual(operation === "add" ? ["Ada", "Grace"] : []);
-});
+it.each(["add", "remove"])(
+  "disables Add and Remove while an assignment %s is saving",
+  async (operation) => {
+    const { bridge } = await fixture(["ada"]);
+    const paused = pauseNext(bridge.projects.setAgents);
+    const user = await openProject();
+    if (operation === "add") await chooseAgent(user, "Grace");
+    else await removeAgent(user, "Ada");
+    expect(addButton().disabled).toBe(true);
+    expect(menuButton("Ada").disabled).toBe(true);
+    expect(
+      assigned()
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Ada"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(addButton());
+    await user.click(menuButton("Ada"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(bridge.projects.setAgents).toHaveBeenCalledOnce();
+    await act(async () => paused.resolve());
+    await waitFor(() => expect(addButton().disabled).toBe(false));
+    expect(
+      assigned()
+        .queryAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(operation === "add" ? ["Ada", "Grace"] : []);
+  },
+);
 
 it.each([
-  { operation: "add", code: "invalid" }, { operation: "add", code: "storage" },
-  { operation: "remove", code: "invalid" }, { operation: "remove", code: "storage" },
-] as const)("keeps the list on $operation $code failure and allows retry", async ({ operation, code }) => {
-  const { bridge, project } = await fixture(["ada"]);
-  bridge.projects.setAgents.mockResolvedValueOnce({ ok: false, code });
-  const user = await openProject();
-  const save = async () => operation === "add" ? chooseAgent(user, "Grace") : removeAgent(user, "Ada");
-  await save();
-  expect((await assigned().findByRole("alert")).textContent).toBe(code === "invalid" ? S.projects.assigned.invalidError : S.projects.assigned.saveError);
-  expect(assigned().getAllByRole("link").map((link) => link.textContent)).toEqual(["Ada"]);
-  expect(await bridge.projectStore.list()).toEqual([project]);
-  expect(addButton().disabled).toBe(false);
-  expect(menuButton("Ada").disabled).toBe(false);
-  await save();
-  await waitFor(() => expect(assigned().queryAllByRole("link").map((link) => link.textContent)).toEqual(operation === "add" ? ["Ada", "Grace"] : []));
-  expect(assigned().queryByRole("alert")).toBeNull();
-  expect(bridge.projects.setAgents).toHaveBeenCalledTimes(2);
-});
+  { operation: "add", code: "invalid" },
+  { operation: "add", code: "storage" },
+  { operation: "remove", code: "invalid" },
+  { operation: "remove", code: "storage" },
+] as const)(
+  "keeps the list on $operation $code failure and allows retry",
+  async ({ operation, code }) => {
+    const { bridge, project } = await fixture(["ada"]);
+    bridge.projects.setAgents.mockResolvedValueOnce({ ok: false, code });
+    const user = await openProject();
+    const save = async () =>
+      operation === "add" ? chooseAgent(user, "Grace") : removeAgent(user, "Ada");
+    await save();
+    expect((await assigned().findByRole("alert")).textContent).toBe(
+      code === "invalid" ? S.projects.assigned.invalidError : S.projects.assigned.saveError,
+    );
+    expect(
+      assigned()
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Ada"]);
+    expect(await bridge.projectStore.list()).toEqual([project]);
+    expect(addButton().disabled).toBe(false);
+    expect(menuButton("Ada").disabled).toBe(false);
+    await save();
+    await waitFor(() =>
+      expect(
+        assigned()
+          .queryAllByRole("link")
+          .map((link) => link.textContent),
+      ).toEqual(operation === "add" ? ["Ada", "Grace"] : []),
+    );
+    expect(assigned().queryByRole("alert")).toBeNull();
+    expect(bridge.projects.setAgents).toHaveBeenCalledTimes(2);
+  },
+);
 
 it("closes the picker without saving when cancelled", async () => {
   const { bridge } = await fixture();
@@ -355,7 +459,9 @@ it("preserves new and hidden assignments when the project is edited afterward", 
   expect((await bridge.projectStore.list())[0].agents).toEqual(["grace", "ada"]);
   await user.click(assigned().getByRole("link", { name: "Ada" }));
   await main().findByRole("heading", { name: "Ada", level: 1 });
-  expect(assignedProjects().getByRole("link", { name: "Renamed app" }).getAttribute("href")).toBe(projectPath("app"));
+  expect(assignedProjects().getByRole("link", { name: "Renamed app" }).getAttribute("href")).toBe(
+    projectPath("app"),
+  );
   expect(bridge.projects.list).toHaveBeenCalledOnce();
 });
 
@@ -375,7 +481,9 @@ it("lists only assigned projects on the agent profile in the library order and f
   await assignedProjects().findByRole("link", { name: "First" });
   const links = assignedProjects().getAllByRole("link");
   expect(links.map((link) => link.textContent)).toEqual(["First", "Apple", "Zebra"]);
-  expect(links.map((link) => link.getAttribute("href"))).toEqual([first, a, z].map((project) => projectPath(project.id)));
+  expect(links.map((link) => link.getAttribute("href"))).toEqual(
+    [first, a, z].map((project) => projectPath(project.id)),
+  );
   expect(assignedProjects().queryByText(S.profile.assignmentNote)).toBeNull();
   await user.click(links[1]);
   await main().findByRole("heading", { name: "Apple", level: 1 });

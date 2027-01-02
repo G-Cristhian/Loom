@@ -43,13 +43,16 @@ export function parseSessionContinueRoute(path: string): { id: string } | null {
   const match = /^#\/sessions\/([^/]+)\/continue$/.exec(path);
   return match ? { id: match[1] } : null;
 }
-export interface SessionPreset { agentId?: string; projectId?: string }
+export interface SessionPreset {
+  agentId?: string;
+  projectId?: string;
+}
 export function newSessionPath(kind: "agent" | "project", id: string): string {
   return `${NEW_SESSION_ROUTE}/${kind}/${id}`;
 }
 export function parseNewSessionRoute(path: string): SessionPreset | null {
   const match = /^#\/sessions\/new\/(agent|project)\/([^/]+)$/.exec(path);
-  return match ? match[1] === "agent" ? { agentId: match[2] } : { projectId: match[2] } : null;
+  return match ? (match[1] === "agent" ? { agentId: match[2] } : { projectId: match[2] }) : null;
 }
 export function parseSessionRoute(path: string): { id: string; editing: boolean } | null {
   const route = sessionRoutes.parse(path);
@@ -80,8 +83,13 @@ export function useHashRouter() {
       setRoute(activeRoute.current);
     }
     window.addEventListener("hashchange", change);
-    const unsubscribe = onScheduleOpen((id) => { location.hash = id === null ? "#/schedules" : schedulePath(id); });
-    return () => { window.removeEventListener("hashchange", change); unsubscribe(); };
+    const unsubscribe = onScheduleOpen((id) => {
+      location.hash = id === null ? "#/schedules" : schedulePath(id);
+    });
+    return () => {
+      window.removeEventListener("hashchange", change);
+      unsubscribe();
+    };
   }, []);
 
   function leave(next: string) {

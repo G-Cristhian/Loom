@@ -12,7 +12,9 @@ export function decodeImages(input: unknown) {
     return { ...image, type, bytes };
   });
 }
-export async function prepareImageDirectory(input: unknown): Promise<{ directory: string; paths: string[] }> {
+export async function prepareImageDirectory(
+  input: unknown,
+): Promise<{ directory: string; paths: string[] }> {
   const images = decodeImages(input);
   const directory = await fs.mkdtemp(join(tmpdir(), "loom-images-"));
   try {
@@ -33,7 +35,18 @@ export async function prepareImageDirectory(input: unknown): Promise<{ directory
 export async function sweepSessionTempDirectories(directory = tmpdir()): Promise<void> {
   try {
     const entries = await fs.readdir(directory, { withFileTypes: true });
-    await Promise.allSettled(entries.filter((entry) => entry.isDirectory() && ["loom-images-", "loom-claude-", "loom-guard-"].some((prefix) => entry.name.startsWith(prefix)))
-      .map((entry) => fs.rm(join(directory, entry.name), { recursive: true, force: true, maxRetries: 3 })));
+    await Promise.allSettled(
+      entries
+        .filter(
+          (entry) =>
+            entry.isDirectory() &&
+            ["loom-images-", "loom-claude-", "loom-guard-"].some((prefix) =>
+              entry.name.startsWith(prefix),
+            ),
+        )
+        .map((entry) =>
+          fs.rm(join(directory, entry.name), { recursive: true, force: true, maxRetries: 3 }),
+        ),
+    );
   } catch {}
 }

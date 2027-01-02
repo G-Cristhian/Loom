@@ -12,31 +12,43 @@ function lines(text: string): string[] {
 }
 
 export function lineDiff(left: string, right: string): LineDiff {
-  const a = lines(left), b = lines(right);
-  if (a.length > MAX_LINES || b.length > MAX_LINES || a.length * b.length > MAX_CELLS) return { tooLarge: true };
+  const a = lines(left),
+    b = lines(right);
+  if (a.length > MAX_LINES || b.length > MAX_LINES || a.length * b.length > MAX_CELLS)
+    return { tooLarge: true };
   const width = b.length + 1;
   const lcs = new Uint16Array((a.length + 1) * width);
   for (let i = a.length - 1; i >= 0; i--) {
     for (let j = b.length - 1; j >= 0; j--) {
-      lcs[i * width + j] = a[i] === b[j] ? 1 + lcs[(i + 1) * width + j + 1]
-        : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
+      lcs[i * width + j] =
+        a[i] === b[j]
+          ? 1 + lcs[(i + 1) * width + j + 1]
+          : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
     }
   }
   const rows: LineDiffRow[] = [];
-  let removed: string[] = [], added: string[] = [];
+  let removed: string[] = [],
+    added: string[] = [];
   function flush() {
     for (let n = 0; n < Math.max(removed.length, added.length); n++) {
-      if (n < removed.length && n < added.length) rows.push({ kind: "changed", left: removed[n], right: added[n] });
+      if (n < removed.length && n < added.length)
+        rows.push({ kind: "changed", left: removed[n], right: added[n] });
       else if (n < removed.length) rows.push({ kind: "removed", left: removed[n] });
       else rows.push({ kind: "added", right: added[n] });
     }
-    removed = []; added = [];
+    removed = [];
+    added = [];
   }
-  let i = 0, j = 0;
+  let i = 0,
+    j = 0;
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) {
-      flush(); rows.push({ kind: "same", left: a[i++], right: b[j++] });
-    } else if (i < a.length && (j === b.length || lcs[(i + 1) * width + j] >= lcs[i * width + j + 1])) {
+      flush();
+      rows.push({ kind: "same", left: a[i++], right: b[j++] });
+    } else if (
+      i < a.length &&
+      (j === b.length || lcs[(i + 1) * width + j] >= lcs[i * width + j + 1])
+    ) {
       removed.push(a[i++]);
     } else added.push(b[j++]);
   }

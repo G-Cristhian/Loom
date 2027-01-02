@@ -7,5 +7,7 @@ export interface AgentTestsBridge {
   run(id: string, caseIds: string[] | null): Promise<StorageResult<TestRun>>;
   status(id: string): Promise<StorageResult<{ run: TestRun; total: number } | null>>;
   cancel(id: string): Promise<StorageResult<void>>;
-  onProgress(callback: (event: { agentId: string; run: TestRun; running: boolean; total: number }) => void): () => void;
+  onProgress(
+    callback: (event: { agentId: string; run: TestRun; running: boolean; total: number }) => void,
+  ): () => void;
 }

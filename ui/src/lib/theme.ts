@@ -23,8 +23,12 @@ export async function loadTheme(): Promise<void> {
       const legacy = localStorage.getItem(THEME_KEY);
       if (settings.theme === undefined && isTheme(legacy)) {
         value = legacy;
-        try { await request(() => window.loom.settings.setTheme(legacy)); }
-        catch (error) { saveFailed = true; throw error; }
+        try {
+          await request(() => window.loom.settings.setTheme(legacy));
+        } catch (error) {
+          saveFailed = true;
+          throw error;
+        }
       }
       localStorage.removeItem(THEME_KEY);
     } catch {}
@@ -34,13 +38,27 @@ export async function loadTheme(): Promise<void> {
 
 function setTheme(value: Theme) {
   applyTheme(value);
-  void request(() => window.loom.settings.setTheme(value)).then(
-    () => { saveFailed = false; },
-    () => { saveFailed = true; },
-  ).finally(() => listeners.forEach((listener) => listener()));
+  void request(() => window.loom.settings.setTheme(value))
+    .then(
+      () => {
+        saveFailed = false;
+      },
+      () => {
+        saveFailed = true;
+      },
+    )
+    .finally(() => listeners.forEach((listener) => listener()));
 }
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
 export function useTheme() {
-  return [useSyncExternalStore(subscribe, () => theme), setTheme,
-    useSyncExternalStore(subscribe, () => saveFailed)] as const;
+  return [
+    useSyncExternalStore(subscribe, () => theme),
+    setTheme,
+    useSyncExternalStore(subscribe, () => saveFailed),
+  ] as const;
 }

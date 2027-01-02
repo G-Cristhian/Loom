@@ -6,7 +6,12 @@ import { MAX_CONTINUATION_CONTEXT, type Session } from "./session.js";
 const CONTINUATION_LEFT_OUT = S.sessions.continue.leftOut + "\n";
 
 function suffix(text: string, start: number): string {
-  if (start > 0 && /[\uDC00-\uDFFF]/.test(text[start] ?? "") && /[\uD800-\uDBFF]/.test(text[start - 1])) start++;
+  if (
+    start > 0 &&
+    /[\uDC00-\uDFFF]/.test(text[start] ?? "") &&
+    /[\uD800-\uDBFF]/.test(text[start - 1])
+  )
+    start++;
   return text.slice(start);
 }
 
@@ -37,18 +42,28 @@ export function continuationBlock(context: string, title: string): string {
   return `<previous-session>\n${S.sessions.continue.heading(title)}\n${S.sessions.continue.intro}\n\n${escaped}\n</previous-session>\n\n`;
 }
 
-export function fitContinuationBlock(context: string, title: string, base: string, platform: string,
-  argument = (prompt: string) => prompt): string {
+export function fitContinuationBlock(
+  context: string,
+  title: string,
+  base: string,
+  platform: string,
+  argument = (prompt: string) => prompt,
+): string {
   const share = platform === "win32" ? 8_000 : 40_000;
   const limit = promptLimit(platform);
-  const fits = (block: string) => promptSize(block, platform, argument) <= share
-    && promptSize(block + base, platform, argument) <= limit;
+  const fits = (block: string) =>
+    promptSize(block, platform, argument) <= share &&
+    promptSize(block + base, platform, argument) <= limit;
   const full = continuationBlock(context, title);
   if (fits(full)) return full;
-  const text = context.startsWith(CONTINUATION_LEFT_OUT) ? context.slice(CONTINUATION_LEFT_OUT.length) : context;
-  const candidate = (start: number) => continuationBlock(CONTINUATION_LEFT_OUT + suffix(text, start), title);
+  const text = context.startsWith(CONTINUATION_LEFT_OUT)
+    ? context.slice(CONTINUATION_LEFT_OUT.length)
+    : context;
+  const candidate = (start: number) =>
+    continuationBlock(CONTINUATION_LEFT_OUT + suffix(text, start), title);
   if (!fits(candidate(text.length))) return "";
-  let low = 0; let high = text.length;
+  let low = 0;
+  let high = text.length;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
     if (fits(candidate(middle))) high = middle;

@@ -1,10 +1,15 @@
 import { StorageError } from "./storage-result.js";
 
-export const hasControlCharacters = (value: string): boolean => /[\u0000-\u001f\u007f-\u009f]/u.test(value);
+export const hasControlCharacters = (value: string): boolean =>
+  /[\u0000-\u001f\u007f-\u009f]/u.test(value);
 
 export function validSlugId(value: unknown): value is string {
-  return typeof value === "string" && !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
-    && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
+  return (
+    typeof value === "string" &&
+    !/[^a-z0-9-]|--|^-|-$/.test(value) &&
+    value.length > 0 &&
+    value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64
+  );
 }
 
 export function slugId(value: unknown): string {
@@ -17,13 +22,21 @@ export function onlyKeys(raw: Record<string, unknown>, keys: string[]): void {
 }
 
 export function object(input: unknown): Record<string, unknown> {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new StorageError("invalid");
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new StorageError("invalid");
   return input as Record<string, unknown>;
 }
 
-export function fieldText(raw: unknown, field: { kind: string; maxLength: number; required?: boolean }): string {
-  if (typeof raw !== "string" || (field.kind === "multiline"
-    ? /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(raw) : hasControlCharacters(raw))) {
+export function fieldText(
+  raw: unknown,
+  field: { kind: string; maxLength: number; required?: boolean },
+): string {
+  if (
+    typeof raw !== "string" ||
+    (field.kind === "multiline"
+      ? /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(raw)
+      : hasControlCharacters(raw))
+  ) {
     throw new StorageError("invalid");
   }
   const text = raw.trim();
@@ -32,8 +45,12 @@ export function fieldText(raw: unknown, field: { kind: string; maxLength: number
 }
 
 export function canonicalDate(value: unknown): string | undefined {
-  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))
-    || new Date(value).toISOString() !== value) return undefined;
+  if (
+    typeof value !== "string" ||
+    !Number.isFinite(Date.parse(value)) ||
+    new Date(value).toISOString() !== value
+  )
+    return undefined;
   return value;
 }
 
@@ -51,7 +68,14 @@ export function savedDates(raw: unknown): { createdAt: string; updatedAt?: strin
 }
 
 export function nameSlug(name: string, fallback: string): string {
-  const slug = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "")
-    .replace(/-+/g, "-").replace(/^-/, "").slice(0, 64).replace(/-$/, "") || fallback;
+  const slug =
+    name
+      .toLowerCase()
+      .replace(/\s+/g, "-")
+      .replace(/[^a-z0-9-]/g, "")
+      .replace(/-+/g, "-")
+      .replace(/^-/, "")
+      .slice(0, 64)
+      .replace(/-$/, "") || fallback;
   return slug === "new" ? `new-${fallback}` : slug;
 }

@@ -2,13 +2,26 @@ import { useEffect, useRef, useState } from "react";
 import { S } from "../../../src/strings";
 import { StorageError } from "../../../src/storage-result.js";
 
-export interface CliConnectionProps { refreshKey?: number; onBusyChange?: (busy: boolean) => void }
+export interface CliConnectionProps {
+  refreshKey?: number;
+  onBusyChange?: (busy: boolean) => void;
+}
 
 type ExtraAction = "token" | "remove" | "logout";
-export type CliAction<Extra extends ExtraAction = ExtraAction> = "checking" | "login" | "install" | Extra;
+export type CliAction<Extra extends ExtraAction = ExtraAction> =
+  "checking" | "login" | "install" | Extra;
 
-export function useCliConnection<Status extends { signedIn: boolean }, Extra extends ExtraAction = never>({
-  status: checkStatus, cancelLogin, calls, messages, invalidToken, refreshKey, onBusyChange,
+export function useCliConnection<
+  Status extends { signedIn: boolean },
+  Extra extends ExtraAction = never,
+>({
+  status: checkStatus,
+  cancelLogin,
+  calls,
+  messages,
+  invalidToken,
+  refreshKey,
+  onBusyChange,
 }: CliConnectionProps & {
   status: () => Promise<Status>;
   cancelLogin: () => Promise<void>;
@@ -28,7 +41,7 @@ export function useCliConnection<Status extends { signedIn: boolean }, Extra ext
       const next = await checkStatus();
       if (mounted.current === mount) {
         setStatus(next);
-        if (next.signedIn) setError((current) => current === "cancelled" ? null : current);
+        if (next.signedIn) setError((current) => (current === "cancelled" ? null : current));
       }
     } catch {
       if (mounted.current === mount) setError((current) => current ?? "checking");
@@ -40,7 +53,10 @@ export function useCliConnection<Status extends { signedIn: boolean }, Extra ext
     mounted.current = mount;
     running.current = { action: "checking" };
     void refresh(mount).finally(() => {
-      if (mounted.current === mount) { running.current = null; setBusy(null); }
+      if (mounted.current === mount) {
+        running.current = null;
+        setBusy(null);
+      }
     });
     return () => {
       mounted.current = null;
@@ -54,7 +70,9 @@ export function useCliConnection<Status extends { signedIn: boolean }, Extra ext
     refreshedKey.current = refreshKey;
     void run("checking");
   }, [refreshKey, busy]);
-  useEffect(() => { onBusyChange?.(busy !== null); }, [busy, onBusyChange]);
+  useEffect(() => {
+    onBusyChange?.(busy !== null);
+  }, [busy, onBusyChange]);
 
   async function run(action: Action) {
     const mount = mounted.current;
@@ -68,16 +86,21 @@ export function useCliConnection<Status extends { signedIn: boolean }, Extra ext
     const actions = { ...calls, checking: () => refresh(mount) };
     try {
       await actions[action]();
-      if (mounted.current === mount) setError((current) => current === "cancelled" ? null : current);
+      if (mounted.current === mount)
+        setError((current) => (current === "cancelled" ? null : current));
       succeeded = true;
     } catch (failure) {
       invalid = action === "token" && failure instanceof StorageError && failure.code === "invalid";
-      if (mounted.current === mount) setError((current) => invalid ? "invalid" : current === "cancelled" ? current : action);
+      if (mounted.current === mount)
+        setError((current) => (invalid ? "invalid" : current === "cancelled" ? current : action));
     } finally {
       if (mounted.current === mount) {
         attempt.action = "checking";
         if (action !== "checking" && action !== "install" && !invalid) await refresh(mount);
-        if (mounted.current === mount) { running.current = null; setBusy(null); }
+        if (mounted.current === mount) {
+          running.current = null;
+          setBusy(null);
+        }
       }
     }
     return succeeded && mounted.current === mount;
@@ -88,19 +111,27 @@ export function useCliConnection<Status extends { signedIn: boolean }, Extra ext
     const attempt = running.current;
     if (!mount || attempt?.action !== "login") return;
     setError("cancelled");
-    try { await cancelLogin(); }
-    catch {
+    try {
+      await cancelLogin();
+    } catch {
       if (mounted.current === mount && running.current === attempt) setError("login");
     }
   }
 
   const errorMessages: Partial<Record<CliAction | "invalid" | "cancelled", string>> = {
-    ...messages, checking: S.backend.cli.statusError, install: S.backend.cli.installError,
-    invalid: invalidToken, cancelled: S.backend.cli.loginCancelled,
+    ...messages,
+    checking: S.backend.cli.statusError,
+    install: S.backend.cli.installError,
+    invalid: invalidToken,
+    cancelled: S.backend.cli.loginCancelled,
   };
   return {
-    status, busy, run, cancel,
+    status,
+    busy,
+    run,
+    cancel,
     cancelDisabled: error === "cancelled",
-    error: error && !(error === "cancelled" && busy === "login") ? errorMessages[error] ?? null : null,
+    error:
+      error && !(error === "cancelled" && busy === "login") ? (errorMessages[error] ?? null) : null,
   };
 }

@@ -1,36 +1,85 @@
 import { record } from "./record.js";
 
 function sanitizeSettings(value: unknown): unknown {
-  const v = record(value); if (!v) return value;
-  const { browserAccess: _browserAccess, claudePath: _claudePath, codexPath: _codexPath, geminiPath: _geminiPath, ...safe } = v;
+  const v = record(value);
+  if (!v) return value;
+  const {
+    browserAccess: _browserAccess,
+    claudePath: _claudePath,
+    codexPath: _codexPath,
+    geminiPath: _geminiPath,
+    ...safe
+  } = v;
   return safe;
 }
 import { SECRET_MASK, maskUrlQuery } from "./secret-mask.js";
 export function sanitizeAgentResponse(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizeAgentResponse);
-  const obj = record(value); if (!obj) return value;
+  const obj = record(value);
+  if (!obj) return value;
   if (typeof obj.field === "string" && obj.field.startsWith("custom.")) {
-    const clean = (v: unknown) => { if (typeof v !== "string" || !v) return v; try { return JSON.stringify(sanitizeAgentResponse(JSON.parse(v)), null, 2); } catch { return ""; } };
+    const clean = (v: unknown) => {
+      if (typeof v !== "string" || !v) return v;
+      try {
+        return JSON.stringify(sanitizeAgentResponse(JSON.parse(v)), null, 2);
+      } catch {
+        return "";
+      }
+    };
     const { diff: _diff, ...rest } = obj;
     return { ...rest, before: clean(obj.before), after: clean(obj.after) };
   }
-  return Object.fromEntries(Object.entries(obj).map(([key, item]) => [key,
-    key === "url" && obj.type === "http" && typeof item === "string" ? maskUrlQuery(item)
-      : key === "headers" && obj.type === "http" && Array.isArray(item)
-      ? item.map((header) => { const h = record(header); return h ? { ...h, value: SECRET_MASK } : header; })
-      : sanitizeAgentResponse(item)]));
+  return Object.fromEntries(
+    Object.entries(obj).map(([key, item]) => [
+      key,
+      key === "url" && obj.type === "http" && typeof item === "string"
+        ? maskUrlQuery(item)
+        : key === "headers" && obj.type === "http" && Array.isArray(item)
+          ? item.map((header) => {
+              const h = record(header);
+              return h ? { ...h, value: SECRET_MASK } : header;
+            })
+          : sanitizeAgentResponse(item),
+    ]),
+  );
 }
 export function sanitizeScheduleResponse(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizeScheduleResponse);
-  const obj = record(value); if (!obj) return value;
-  return Object.fromEntries(Object.entries(obj).map(([key, item]) => [key,
-    key === "webhook" && record(item) ? { ...sanitizeScheduleResponse(item) as Record<string, unknown>, url: "https://masked.invalid/", ...(Object.hasOwn(record(item)!, "secret") ? { secret: SECRET_MASK } : {}) } : sanitizeScheduleResponse(item)]));
+  const obj = record(value);
+  if (!obj) return value;
+  return Object.fromEntries(
+    Object.entries(obj).map(([key, item]) => [
+      key,
+      key === "webhook" && record(item)
+        ? {
+            ...(sanitizeScheduleResponse(item) as Record<string, unknown>),
+            url: "https://masked.invalid/",
+            ...(Object.hasOwn(record(item)!, "secret") ? { secret: SECRET_MASK } : {}),
+          }
+        : sanitizeScheduleResponse(item),
+    ]),
+  );
 }
 
 const common = (value: unknown) => sanitizeScheduleResponse(sanitizeAgentResponse(value));
 const settings = (value: unknown) => sanitizeSettings(common(value));
-const info = (value: unknown) => { const v = record(common(value)); return v ? { version: v.version, platform: v.platform, dataFolder: "", cli: { claude: {}, codex: {}, gemini: {} } } : {}; };
-const status = (fields: string[]) => (value: unknown) => { const v = record(common(value)) ?? {}; return Object.fromEntries(fields.filter((field) => Object.hasOwn(v, field)).map((field) => [field, v[field]])); };
+const info = (value: unknown) => {
+  const v = record(common(value));
+  return v
+    ? {
+        version: v.version,
+        platform: v.platform,
+        dataFolder: "",
+        cli: { claude: {}, codex: {}, gemini: {} },
+      }
+    : {};
+};
+const status = (fields: string[]) => (value: unknown) => {
+  const v = record(common(value)) ?? {};
+  return Object.fromEntries(
+    fields.filter((field) => Object.hasOwn(v, field)).map((field) => [field, v[field]]),
+  );
+};
 const claudeStatus = status(["installed", "signedIn", "tokenSaved"]);
 const codexStatus = status(["installed", "signedIn", "method"]);
 const geminiStatus = status(["keychainAvailable", "connected"]);

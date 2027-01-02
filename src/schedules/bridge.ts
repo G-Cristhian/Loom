@@ -1,5 +1,12 @@
 import type { StorageResult } from "../storage-result.js";
-import type { RunNowResult, ScheduleView, ScheduleSaveInput, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedule.js";
+import type {
+  RunNowResult,
+  ScheduleView,
+  ScheduleSaveInput,
+  ScheduleRun,
+  ScheduleStatus,
+  SkipNextResult,
+} from "./schedule.js";
 
 export interface ScheduleBridge {
   chooseFolder(): Promise<StorageResult<string | undefined>>;

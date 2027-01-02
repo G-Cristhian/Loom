@@ -3,10 +3,14 @@ import { StorageError } from "../storage-result.js";
 export const MAX_SESSION_TAGS = 20;
 const MAX_SESSION_TAG_LENGTH = 32;
 export class SessionTagError extends StorageError {
-  constructor(readonly reason: "empty" | "characters" | "tooLong" | "limit") { super("invalid"); }
+  constructor(readonly reason: "empty" | "characters" | "tooLong" | "limit") {
+    super("invalid");
+  }
 }
 
-export function tagKey(tag: string): string { return tag.toLowerCase(); }
+export function tagKey(tag: string): string {
+  return tag.toLowerCase();
+}
 
 export function normalizeSessionTag(input: unknown): string {
   if (typeof input !== "string") throw new StorageError("invalid");
@@ -26,7 +30,10 @@ export function normalizeSessionTags(input: unknown): string[] {
   for (const value of input) {
     const tag = normalizeSessionTag(value);
     const key = tagKey(tag);
-    if (!seen.has(key)) { seen.add(key); tags.push(tag); }
+    if (!seen.has(key)) {
+      seen.add(key);
+      tags.push(tag);
+    }
   }
   return tags;
 }

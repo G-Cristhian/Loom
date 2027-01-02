@@ -1,5 +1,12 @@
 import type { StorageResult } from "../storage-result.js";
-import type { SavedWorkflow, WorkflowControlResult, WorkflowInput, WorkflowRun, WorkflowRunChanged, WorkflowRunResult } from "./workflow.js";
+import type {
+  SavedWorkflow,
+  WorkflowControlResult,
+  WorkflowInput,
+  WorkflowRun,
+  WorkflowRunChanged,
+  WorkflowRunResult,
+} from "./workflow.js";
 
 export interface WorkflowBridge {
   run(id: string): Promise<StorageResult<WorkflowRunResult>>;

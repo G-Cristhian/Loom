@@ -8,8 +8,12 @@ import { initials, TopbarAvatar } from "../ui/src/topbar-avatar";
 afterEach(cleanup);
 
 it.each([
-  ["Cristhian Garcia", "CG"], ["  ada  ", "A"], ["Mary Ann Smith", "MS"],
-  ["", ""], [undefined, ""], ["   ", ""],
+  ["Cristhian Garcia", "CG"],
+  ["  ada  ", "A"],
+  ["Mary Ann Smith", "MS"],
+  ["", ""],
+  [undefined, ""],
+  ["   ", ""],
 ])("extracts initials from %s", (name, expected) => {
   expect(initials(name)).toBe(expected);
 });

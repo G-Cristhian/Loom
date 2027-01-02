@@ -9,7 +9,11 @@ import { savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge } from "./fake-bridge.js";
 import { scheduleInput, scheduleRun } from "./schedule-fixtures.js";
 
-afterEach(() => { cleanup(); localStorage.clear(); history.replaceState(null, "", "#/"); });
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  history.replaceState(null, "", "#/");
+});
 
 const text = S.notifications;
 
@@ -23,10 +27,32 @@ it("says when there are no notifications", async () => {
 it("counts held items and links them with failed runs", async () => {
   const bridge = await installFakeBridge([savedAgent()]);
   const { id } = await bridge.scheduleStore.create(scheduleInput({ name: "Nightly" }));
-  bridge.schedules.listRuns.mockResolvedValue({ ok: true, value: [scheduleRun({ status: "failed", startedAt: new Date().toISOString(), finishedAt: undefined, error: "Timed out" })] });
-  bridge.guardrails.listHeld.mockResolvedValue({ ok: true, value: [
-    { id: "held", agentId: "ada", agentName: "Ada", source: "session", createdAt: new Date().toISOString(), response: "Reply", rules: [], deliveries: {} },
-  ] });
+  bridge.schedules.listRuns.mockResolvedValue({
+    ok: true,
+    value: [
+      scheduleRun({
+        status: "failed",
+        startedAt: new Date().toISOString(),
+        finishedAt: undefined,
+        error: "Timed out",
+      }),
+    ],
+  });
+  bridge.guardrails.listHeld.mockResolvedValue({
+    ok: true,
+    value: [
+      {
+        id: "held",
+        agentId: "ada",
+        agentName: "Ada",
+        source: "session",
+        createdAt: new Date().toISOString(),
+        response: "Reply",
+        rules: [],
+        deliveries: {},
+      },
+    ],
+  });
   history.replaceState(null, "", "#/files");
   render(createElement(App));
   const user = userEvent.setup();

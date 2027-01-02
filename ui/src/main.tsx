@@ -5,7 +5,13 @@ import "./workspace.css";
 import { installWebBridge } from "./lib/web-bridge";
 import { loadTheme } from "./lib/theme";
 
-void installWebBridge().then(() => loadTheme()).then(async () => {
-  const { App } = await import("./App");
-  createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
-});
+void installWebBridge()
+  .then(() => loadTheme())
+  .then(async () => {
+    const { App } = await import("./App");
+    createRoot(document.getElementById("root")!).render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+  });
