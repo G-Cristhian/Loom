@@ -1,19 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@font-face {
-  font-family: "Geist";
-  src: url("../../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Geist Mono";
-  src: url("../../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;
@@ -27,8 +15,8 @@
 @theme {
   --default-transition-duration: 120ms;
   --default-transition-timing-function: ease;
-  --font-sans: "Geist", system-ui, sans-serif;
-  --font-mono: "Geist Mono", "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
 }
 @theme inline {
@@ -60,8 +48,7 @@
 }
 :root {
   color-scheme: light;
-  --sidebar: #f0f1f3;
-  --background: #fafbfe;
+  --background: #ffffff;
   --foreground: #0b1230;
   --card: #ffffff;
   --popover: #ffffff;
@@ -86,7 +73,6 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --sidebar: #1a1b1e;
   --background: #121315;
   --foreground: #e8e8ea;
   --card: #1a1b1e;
@@ -113,7 +99,6 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --sidebar: #1a1b1e;
     --background: #121315;
     --foreground: #e8e8ea;
     --card: #1a1b1e;
@@ -188,7 +173,7 @@
   grid-template-columns: 188px minmax(0, 1fr);
   grid-template-rows: var(--topbar-h) minmax(0, 1fr);
   min-height: 100dvh;
-  background: var(--sidebar);
+  background: var(--background);
 }
 .app-shell[data-home] {
   --topbar-h: 96px;
@@ -462,12 +447,9 @@
   gap: 20px;
   min-width: 0;
   min-height: 0;
-  margin: 6px 6px 6px 0;
   padding: 16px;
   overflow: auto;
   background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
 }
 .page-content:not(.sessions-page) > * {
   width: 100%;
@@ -494,8 +476,7 @@
   height: 32px;
 }
 .page-content.home-page {
-  max-width: 1640px;
-  padding: 4px 20px 20px;
+  padding: 10px 20px 20px;
 }
 /* The empty share live region must stay in the page, but not take up a gap. */
 .home-page > [role="status"]:empty {
@@ -1338,7 +1319,7 @@ details[open] > .disclosure-chevron::before { transform: rotate(45deg); margin-t
 .test-result summary > :first-child { margin-right: auto; }
 
 /* Agents */
-.page-content.agents-page { max-width: 1240px; gap: 20px; padding: 24px; }
+.page-content.agents-page { gap: 20px; padding: 24px; }
 .agents-page > [role="status"]:empty, .agent-library > [role="status"]:empty, .export-agents > [role="status"]:empty { position: absolute; }
 .agents-page h1 { font-size: 34px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
 .agents-page h2 { font-size: 20px; font-weight: 700; }
