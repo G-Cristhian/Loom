@@ -42,9 +42,12 @@ It uses the same saved data as `npm run app`.
 
 ```sh
 npm run typecheck
+npm run format:check
 npm test
 npm run build
 ```
+
+Run `npm run format` to format the code with Prettier.
 
 Electron's entry and desktop lifecycle live in `src/`. The React renderer
 lives in `ui/`, and all UI wording lives in `src/strings.ts`. Builds go to `dist/`.

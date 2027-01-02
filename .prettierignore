@@ -1,0 +1,6 @@
+dist/
+package-lock.json
+THIRD_PARTY_NOTICES.md
+Loom gallery/
+test/fixtures/
+loom-private/
