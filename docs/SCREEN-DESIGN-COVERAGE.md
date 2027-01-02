@@ -8,7 +8,7 @@ Updated 2026-12-31. This inventory follows `ui/src/App.tsx`, the hash router, ne
 
 | Area / entry point | Screens and nested views included | Treatment |
 | --- | --- | --- |
-| App shell | Expanded/collapsed sidebar, saved-item quick lists, top bar, Create menu, workspace search and results | Existing; quick lists compacted, constrained to one column, restored on saved-item and edit routes |
+| App shell | Expanded/collapsed sidebar, saved-item quick lists, top bar (app name, notifications menu, settings, profile), page bar, Create menu, workspace search and results | Existing; quick lists compacted, constrained to one column, restored on saved-item and edit routes |
 | Home `#/` | Greeting, attention panels, recent work, active work and empty states | Existing |
 | Agents `#/agents` | Library, search/filter views, cards, row menus, import entry | Existing |
 | New agent `#/agents/new` | Starting choices, template selection, builder | Existing |

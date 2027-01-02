@@ -148,7 +148,9 @@ function useRunHistory(schedules: ScheduleView[]) {
     }
     return () => { cancelled = true; off(); };
   }, [workflowIds]);
-  return { scheduleRuns, workflowRuns, workflows: workflows.items, loadError: workflows.loadError || Object.values(failed).some(Boolean) };
+  const pending = (kind: string, ids: string, known: object) => ids.split(" ").some((id) => id && !(id in known) && !failed[`${kind} ${id}`]);
+  const loading = workflows.loading || pending("schedule", scheduleIds, scheduleRuns) || pending("workflow", workflowIds, workflowRuns);
+  return { scheduleRuns, workflowRuns, workflows: workflows.items, loading, loadError: workflows.loadError || Object.values(failed).some(Boolean) };
 }
 
 type RunHistory = ReturnType<typeof useRunHistory>;
@@ -216,6 +218,19 @@ function findProblems(sessions: SessionSummary[], turns: Turns, schedules: Retur
       label: labels.sessionFailed, tone: "bad", details: labels.withAgent(session.agentName) });
   }
   return [...waiting, ...failures.sort((a, b) => b.at.localeCompare(a.at))];
+}
+
+/** The problems Home lists, for use outside Home. */
+export function useProblems(turns: Turns) {
+  const sessions = useRecentSessions(turns);
+  const schedules = useEnabledSchedules();
+  const runs = useRunHistory(schedules.enabled.map(({ schedule }) => schedule));
+  const loading = sessions.loading || schedules.loading || runs.loading;
+  return {
+    // Until the runs are known, a failed run and its session would both be listed.
+    problems: loading ? [] : findProblems(sessions.items, turns, schedules.enabled, runs),
+    loading, loadError: sessions.loadError || schedules.loadError || runs.loadError,
+  };
 }
 
 export function HomeGreeting({ name }: { name?: string }) {

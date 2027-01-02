@@ -642,6 +642,11 @@ export const S = {
     created: "Created", description: "Description", remove: "Remove", retry: "Retry",
     pageNotFound: "This page does not exist.",
   },
+  notifications: {
+    title: "Notifications", waiting: (count: number) => `Notifications, ${count} waiting for review`,
+    held: (count: number) => count === 1 ? "1 item is waiting for review" : `${count} items are waiting for review`,
+    empty: "You're all caught up.", loading: "Checking for notifications...", loadError: "Some notifications could not be loaded.",
+  },
   nav: { home: "Home", agents: "Agents", agentLibrary: "Agent Library", projects: "Projects", teams: "Teams", sessions: "Sessions", schedules: "Schedules", workflows: "Workflows", usage: "Usage", files: "Files", settings: "Settings",
     create: "Create", collapseSidebar: "Collapse sidebar", expandSidebar: "Expand sidebar" },
   profile: {

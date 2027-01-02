@@ -51,6 +51,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Hint, NotFoundCard } from "./shared";
 import { CreateMenu } from "./create-menu";
 import { HomeGreeting, HomeScreen } from "./home-screen";
+import { NotificationsMenu } from "./notifications-menu";
 import { WorkspaceSearch } from "./workspace-search";
 import { SIDEBAR_KEY } from "./lib/storage-keys";
 import { useVisit } from "./lib/last-visit";
@@ -372,9 +373,21 @@ export function App() {
 
   return (
     <div className="app-shell" data-sidebar={sidebarCollapsed ? "collapsed" : "expanded"} data-home={router.route === "#/" || undefined}>
+      <header className="app-titlebar">
+        <span className="wordmark">{S.app.name}</span>
+        <div className="titlebar-actions">
+          <NotificationsMenu held={heldItems.length} heldError={heldError} turns={sessionTurns} />
+          <Button asChild variant="ghost" size="icon-sm">
+            <a href="#/settings" title={S.nav.settings} aria-label={S.nav.settings}
+              aria-current={isCurrentSection(router.route, "#/settings") ? "page" : undefined}>
+              <Settings aria-hidden="true" />
+            </a>
+          </Button>
+          <TopbarAvatar name={profile?.displayName} active={router.route === "#/profile"} />
+        </div>
+      </header>
       <aside className="app-sidebar">
         <div className="sidebar-head">
-          {!sidebarCollapsed && <span className="wordmark">{S.app.name}</span>}
           <Button type="button" variant="ghost" size="icon-sm" className="sidebar-toggle"
             aria-label={sidebarToggleLabel} title={sidebarToggleLabel} onClick={toggleSidebar}>
             {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
@@ -409,25 +422,14 @@ export function App() {
             <SidebarList items={teams.map(typedItem)} href={teamPath} activeId={activeTeam?.id} />
           </section>}
         </div>}
-        <div className="rail-actions">
-          <Button asChild variant="ghost" size="sm">
-            <a href="#/settings" title={S.nav.settings}
-              aria-label={S.nav.settings}
-              aria-current={isCurrentSection(router.route, "#/settings") ? "page" : undefined}>
-              <span className="rail-icon"><Settings aria-hidden="true" /></span>
-              <span className={sidebarCollapsed ? "sr-only" : undefined}>{S.nav.settings}</span>
-            </a>
-          </Button>
-          <TopbarAvatar name={profile?.displayName} active={router.route === "#/profile"} />
-        </div>
       </aside>
-      <header className="app-topbar">
+      <div className="app-topbar">
         {router.route === "#/" && <HomeGreeting name={profile?.displayName} />}
         <div className="topbar-actions">
           <WorkspaceSearch agents={agents} projects={projects} teams={teams} />
           <CreateMenu />
         </div>
-      </header>
+      </div>
       <main ref={pageContent} className={`page-content${sessionRoute || sessionPreset || sessionCompareRoute || sessionContinueRoute || scheduleRoute || workflowRoute ? " sessions-page" : router.route === "#/" ? " home-page" : ["#/agents", "#/projects", "#/teams"].some((route) => isCurrentSection(router.route, route)) ? " agents-page" : ""}`}>
         {!window.loom?.isWebBrowser && <SessionShareBanner />}
         {loadError && !showsAgentLoadError && <Hint error>{S.library.loadError}</Hint>}

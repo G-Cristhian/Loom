@@ -168,10 +168,11 @@
   }
 }
 .app-shell {
+  --titlebar-h: 56px;
   --topbar-h: 64px;
   display: grid;
   grid-template-columns: 188px minmax(0, 1fr);
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+  grid-template-rows: var(--titlebar-h) var(--topbar-h) minmax(0, 1fr);
   min-height: 100dvh;
   background: var(--background);
 }
@@ -181,11 +182,38 @@
 .app-shell[data-sidebar="collapsed"] {
   grid-template-columns: 56px minmax(0, 1fr);
 }
-.app-topbar {
-  grid-column: 2;
+.app-titlebar {
+  grid-column: 1 / -1;
   grid-row: 1;
   position: sticky;
   top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--titlebar-h);
+  padding: 0 20px;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+.titlebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.titlebar-actions svg {
+  width: 20px;
+  height: 20px;
+}
+.titlebar-actions a[aria-current="page"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.app-topbar {
+  grid-column: 2;
+  grid-row: 2;
+  position: sticky;
+  top: var(--titlebar-h);
   z-index: 25;
   display: flex;
   height: var(--topbar-h);
@@ -201,7 +229,6 @@
   font-size: 24px;
   font-weight: 700;
   line-height: 1;
-  margin: 0 0 14px;
 }
 .topbar-actions {
   flex: 1 1 0;
@@ -232,6 +259,21 @@
   border-radius: 6px;
   outline: none;
 }
+.notifications-menu {
+  width: 320px;
+  max-height: min(480px, 70dvh);
+  overflow-y: auto;
+}
+.notifications-menu a > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notifications-menu strong { font-weight: 500; }
+.notifications-menu small,
+.notifications-menu > p { color: var(--muted-foreground); font-size: 13px; }
+.notifications-menu > p { padding: 8px 10px; }
 .create-menu a[data-highlighted],
 .workspace-results a[aria-selected="true"] {
   background: var(--accent);
@@ -375,10 +417,10 @@
 }
 .app-sidebar {
   grid-column: 1;
-  grid-row: 1 / -1;
+  grid-row: 2 / -1;
   position: sticky;
-  top: 0;
-  height: 100dvh;
+  top: var(--titlebar-h);
+  height: calc(100dvh - var(--titlebar-h));
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -390,13 +432,11 @@
 .sidebar-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 36px;
-  padding-left: 10px;
+  justify-content: flex-end;
+  min-height: 32px;
 }
 [data-sidebar="collapsed"] .sidebar-head {
   justify-content: center;
-  padding-left: 0;
 }
 [data-sidebar="collapsed"] .main-nav a {
   justify-content: center;
@@ -441,6 +481,8 @@
   box-shadow: 0 1px 3px var(--border);
 }
 .page-content {
+  /* Keeps visually hidden text inside this scroll area, so the page itself cannot scroll. */
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;

@@ -23,8 +23,6 @@ it("keeps the Home link first and all ten sidebar links in order", async () => {
     ["Home", "#/"], ["Agents", "#/agents"], ["Projects", "#/projects"], ["Teams", "#/teams"],
     ["Sessions", "#/sessions"], ["Review", "#/review"], ["Schedules", "#/schedules"], ["Workflows", "#/workflows"], ["Usage", "#/usage"], ["Files", "#/files"],
   ]);
-  expect(sidebar.getByRole("link", { name: S.nav.settings }).getAttribute("href")).toBe("#/settings");
-  expect(sidebar.getByRole("link", { name: S.profile.open }).getAttribute("href")).toBe("#/profile");
   for (const link of links) expect(link.getAttribute("title")).toBe(link.textContent);
   expect(sidebar.queryByRole("radiogroup", { name: S.theme.label })).toBeNull();
   expect(await screen.findByRole("heading", { name: S.home.start.title })).toBeTruthy();
@@ -59,10 +57,9 @@ it("lists saved agents, projects and teams as one compact row each in the sideba
 it("collapses the sidebar to icons from its top button and remembers the choice", async () => {
   const user = userEvent.setup(); const view = render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
-  expect(sidebar.getByText(S.app.name)).toBeTruthy();
   const toggle = sidebar.getByRole("button", { name: S.nav.collapseSidebar });
   await user.click(toggle);
-  expect(sidebar.queryByText(S.app.name)).toBeNull();
+  expect(within(screen.getByRole("banner")).getByText(S.app.name)).toBeTruthy();
   expect(sidebar.getByRole("link", { name: S.nav.agents }).getAttribute("title")).toBe(S.nav.agents);
 
   view.unmount(); render(createElement(App));
@@ -71,9 +68,21 @@ it("collapses the sidebar to icons from its top button and remembers the choice"
   expect(screen.getByRole("button", { name: S.nav.collapseSidebar })).toBeTruthy();
 });
 
-it("opens Settings from the rail and marks its link current", async () => {
+it("shows the app name, then notifications, settings and profile in the top bar", async () => {
+  render(createElement(App));
+  const bar = within(screen.getByRole("banner"));
+  const controls = [bar.getByText(S.app.name), bar.getByRole("button", { name: S.notifications.title }),
+    bar.getByRole("link", { name: S.nav.settings }), bar.getByRole("link", { name: S.profile.open })];
+  for (const [index, control] of controls.slice(1).entries())
+    expect(controls[index].compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const sidebar = within(screen.getByRole("complementary"));
+  for (const name of [S.nav.settings, S.profile.open]) expect(sidebar.queryByRole("link", { name })).toBeNull();
+  expect(await screen.findByRole("heading", { name: S.home.start.title })).toBeTruthy();
+});
+
+it("opens Settings from the top bar and marks its link current", async () => {
   const user = userEvent.setup(); render(createElement(App));
-  const settings = within(screen.getByRole("complementary")).getByRole("link", { name: S.nav.settings });
+  const settings = within(screen.getByRole("banner")).getByRole("link", { name: S.nav.settings });
   expect(settings.getAttribute("title")).toBe(S.nav.settings);
   expect(settings.getAttribute("aria-current")).toBeNull();
   await user.click(settings);
@@ -88,7 +97,7 @@ it.each([
   ["#/settings/general", "page"], ["#/settings-other", null],
 ])("marks Settings current only for its route prefix: %s", (route, current) => {
   history.replaceState(null, "", route); render(createElement(App));
-  expect(within(screen.getByRole("complementary")).getByRole("link", { name: S.nav.settings })
+  expect(within(screen.getByRole("banner")).getByRole("link", { name: S.nav.settings })
     .getAttribute("aria-current")).toBe(current);
   expect(within(screen.getByRole("main")).getByText(S.common.pageNotFound)).toBeTruthy();
 });
@@ -110,9 +119,9 @@ it.each([
   expect(links.filter((link) => link.getAttribute("aria-current") === "page").map((link) => link.textContent)).toEqual([label]);
 });
 
-it("opens the profile page and its Theme card from the rail avatar", async () => {
+it("opens the profile page and its Theme card from the top bar avatar", async () => {
   const user = userEvent.setup(); render(createElement(App));
-  const profile = within(screen.getByRole("complementary")).getByRole("link", { name: S.profile.open });
+  const profile = within(screen.getByRole("banner")).getByRole("link", { name: S.profile.open });
   expect(profile.getAttribute("title")).toBe(S.profile.open);
   expect(profile.getAttribute("aria-current")).toBeNull();
   expect(profile.querySelector("svg")).toBeTruthy();
