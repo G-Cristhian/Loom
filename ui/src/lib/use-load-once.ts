@@ -13,9 +13,14 @@ export function useLoadOnce<T>(loader: () => Promise<T>) {
     pending.current = true;
     setLoading(true);
     setError(false);
-    try { setValue(await loader()); }
-    catch { setError(true); }
-    finally { pending.current = false; setLoading(false); }
+    try {
+      setValue(await loader());
+    } catch {
+      setError(true);
+    } finally {
+      pending.current = false;
+      setLoading(false);
+    }
   }
 
   function loadOnce() {

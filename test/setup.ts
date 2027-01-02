@@ -8,8 +8,13 @@ class TestResizeObserver implements ResizeObserver {
     this.targets.add(target);
     resizeObservers.set(target, () => this.callback([], this));
   }
-  unobserve(target: Element) { this.targets.delete(target); resizeObservers.delete(target); }
-  disconnect() { this.targets.forEach((target) => this.unobserve(target)); }
+  unobserve(target: Element) {
+    this.targets.delete(target);
+    resizeObservers.delete(target);
+  }
+  disconnect() {
+    this.targets.forEach((target) => this.unobserve(target));
+  }
 }
 
 beforeEach(() => {

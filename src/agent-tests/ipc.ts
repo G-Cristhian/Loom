@@ -4,7 +4,12 @@ import { storageHandler } from "../storage-ipc.js";
 import { slugId } from "../text-validation.js";
 import type { createAgentTestRunner } from "./runner.js";
 
-export function registerAgentTestsHandlers(ipc: Pick<IpcMain, "handle">, contents: WebContents, store: Pick<AgentFileStore, "readTests" | "saveTests" | "readTestRuns">, runner: ReturnType<typeof createAgentTestRunner>) {
+export function registerAgentTestsHandlers(
+  ipc: Pick<IpcMain, "handle">,
+  contents: WebContents,
+  store: Pick<AgentFileStore, "readTests" | "saveTests" | "readTestRuns">,
+  runner: ReturnType<typeof createAgentTestRunner>,
+) {
   const handle = storageHandler(ipc, contents);
   handle("agentTests:list", 1, (id) => store.readTests(id));
   handle("agentTests:save", 2, (id, cases) => store.saveTests(id, cases));
@@ -12,6 +17,10 @@ export function registerAgentTestsHandlers(ipc: Pick<IpcMain, "handle">, content
   handle("agentTests:run", 2, async (id, cases) => {
     return runner.start(slugId(id), cases === null ? undefined : cases);
   });
-  handle("agentTests:status", 1, async (id) => { return runner.status(slugId(id)); });
-  handle("agentTests:cancel", 1, async (id) => { runner.cancel(slugId(id)); });
+  handle("agentTests:status", 1, async (id) => {
+    return runner.status(slugId(id));
+  });
+  handle("agentTests:cancel", 1, async (id) => {
+    runner.cancel(slugId(id));
+  });
 }

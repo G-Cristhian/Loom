@@ -5,8 +5,15 @@ import { canonicalDate, normalizeCreatedAt, object, validSlugId } from "./text-v
 import { MAX_SEEN_FILES, validSeenName } from "./schedules/watch-pattern.js";
 
 const TEMP_PREFIX = ".tmp-scheduler-";
-export interface ScheduleSkip { slot: string; updatedAt: string }
-export interface SchedulerState { lastTick?: string; skips: Record<string, ScheduleSkip>; watches?: Record<string, { seen: string[] }> }
+export interface ScheduleSkip {
+  slot: string;
+  updatedAt: string;
+}
+export interface SchedulerState {
+  lastTick?: string;
+  skips: Record<string, ScheduleSkip>;
+  watches?: Record<string, { seen: string[] }>;
+}
 
 function normalizeState(input: unknown): SchedulerState {
   const raw = object(input);
@@ -17,8 +24,11 @@ function normalizeState(input: unknown): SchedulerState {
       try {
         if (!validSlugId(id)) continue;
         const skip = object(value);
-        skips[id] = { slot: normalizeCreatedAt(skip.slot), updatedAt: normalizeCreatedAt(skip.updatedAt) };
-      } catch { /* One invalid skip must not discard the rest of the state. */ }
+        skips[id] = {
+          slot: normalizeCreatedAt(skip.slot),
+          updatedAt: normalizeCreatedAt(skip.updatedAt),
+        };
+      } catch {}
     }
   }
   const watches: NonNullable<SchedulerState["watches"]> = {};
@@ -29,10 +39,14 @@ function normalizeState(input: unknown): SchedulerState {
         if (validSlugId(id) && Array.isArray(entry.seen) && entry.seen.every(validSeenName)) {
           watches[id] = { seen: [...new Set<string>(entry.seen)].slice(-MAX_SEEN_FILES) };
         }
-      } catch { /* An invalid watch entry must not discard the other schedules. */ }
+      } catch {}
     }
   }
-  return { ...(lastTick ? { lastTick } : {}), skips, ...(Object.keys(watches).length ? { watches } : {}) };
+  return {
+    ...(lastTick ? { lastTick } : {}),
+    skips,
+    ...(Object.keys(watches).length ? { watches } : {}),
+  };
 }
 
 export class SchedulerStateStore extends SafeDirectory {
@@ -44,13 +58,21 @@ export class SchedulerStateStore extends SafeDirectory {
     return this.queued(async () => {
       try {
         return await this.readJson(join(this.root, "scheduler.json"), normalizeState);
-      } catch { return { skips: {} }; }
+      } catch {
+        return { skips: {} };
+      }
     });
   }
   set(state: SchedulerState): Promise<void> {
     const saved = normalizeState(state);
     return this.queued(async () => {
-      await this.replaceFiles(this.root, this.root, { "scheduler.json": json(saved) }, { "scheduler.json": undefined }, TEMP_PREFIX);
+      await this.replaceFiles(
+        this.root,
+        this.root,
+        { "scheduler.json": json(saved) },
+        { "scheduler.json": undefined },
+        TEMP_PREFIX,
+      );
     });
   }
 }

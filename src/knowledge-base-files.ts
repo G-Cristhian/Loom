@@ -1,15 +1,25 @@
 import { MAX_KNOWLEDGE_BASE_FILES } from "./agents/knowledge-limits.js";
 import fs from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { knowledgeBaseFileType, MAX_KNOWLEDGE_BASE_ENTRIES,
-  type KnowledgeBase, type KnowledgeBaseListing } from "./agents/knowledge-base.js";
+import {
+  knowledgeBaseFileType,
+  MAX_KNOWLEDGE_BASE_ENTRIES,
+  type KnowledgeBase,
+  type KnowledgeBaseListing,
+} from "./agents/knowledge-base.js";
 import { record } from "./agents/agent-validation.js";
 import { StorageError } from "./storage-result.js";
 
 export const MAX_KNOWLEDGE_BASE_PATH = 4096;
 export function validKnowledgeBaseFolder(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= MAX_KNOWLEDGE_BASE_PATH
-    && !value.includes("\0") && !/^[\\/]{2}/.test(value) && isAbsolute(value);
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_KNOWLEDGE_BASE_PATH &&
+    !value.includes("\0") &&
+    !/^[\\/]{2}/.test(value) &&
+    isAbsolute(value)
+  );
 }
 
 export function normalizeKnowledgeBase(value: unknown): KnowledgeBase | undefined {
@@ -17,27 +27,28 @@ export function normalizeKnowledgeBase(value: unknown): KnowledgeBase | undefine
   return validKnowledgeBaseFolder(folder) ? { folder } : undefined;
 }
 
-/** Enumerates metadata only. The entry cap bounds buffered names and file metadata. */
 export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeBaseListing> {
   if (!validKnowledgeBaseFolder(folder)) throw new StorageError("invalid");
-  // A trailing separator must not make lstat follow a symlink at the root.
   folder = resolve(folder);
   try {
     if (!(await fs.lstat(folder)).isDirectory()) return { status: "missing" };
   } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return { status: "missing" };
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? ""))
+      return { status: "missing" };
     throw error;
   }
-  const result: Extract<KnowledgeBaseListing, { status: "ok" }> = { status: "ok", files: [], skipped: 0, truncated: false };
+  const result: Extract<KnowledgeBaseListing, { status: "ok" }> = {
+    status: "ok",
+    files: [],
+    skipped: 0,
+    truncated: false,
+  };
   const pending = [""];
   let visited = 0;
-  // Buffer each directory before sorting, but never consume more than the cap
-  // plus one entry to establish whether there is actually more to visit.
   while (pending.length && !result.truncated) {
     const relative = pending.pop()!;
     const directory = join(folder, relative);
     try {
-      // Recheck queued directories so a replaced symlink is skipped as well.
       if (!(await fs.lstat(directory)).isDirectory()) {
         if (!relative) return { status: "missing" };
         continue;
@@ -64,19 +75,16 @@ export async function listKnowledgeBaseFiles(folder: string): Promise<KnowledgeB
           }
         }
       }
-      // Files in this directory are listed first, then subfolders in name order.
       pending.push(...subfolders.reverse());
     } catch (error) {
-      // A failure at the root is shown with Retry. Unreadable subfolders are skipped.
       if (!relative) {
-        if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return { status: "missing" };
+        if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? ""))
+          return { status: "missing" };
         throw error;
       }
     }
   }
-  result.files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  // A root file can sort after a nested file, so select only after sorting all
-  // candidates within the entry budget. Exactly the file limit is not truncated.
+  result.files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   if (result.files.length > MAX_KNOWLEDGE_BASE_FILES) {
     result.files.length = MAX_KNOWLEDGE_BASE_FILES;
     result.truncated = true;

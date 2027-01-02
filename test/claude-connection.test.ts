@@ -11,14 +11,23 @@ import { ClaudeConnection } from "../ui/src/builder/claude-connection";
 import { AgentEdit } from "../ui/src/agent-edit";
 import { deferred, readJson, savedAgent } from "./agent-fixtures.js";
 import { fakeToken, tokenAccount } from "./cli-fixtures.js";
-import { button, installFakeBridge, select, pickBackend } from "./fake-bridge.js";
+import { button, installFakeBridge, pickBackend } from "./fake-bridge.js";
 
 const text = S.backend.claude;
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
-beforeEach(async () => { bridge = await installFakeBridge(); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); history.replaceState(null, "", "#/"); });
+beforeEach(async () => {
+  bridge = await installFakeBridge();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  history.replaceState(null, "", "#/");
+});
 const tokenInput = () => screen.getByLabelText(text.token) as HTMLInputElement;
-function status(value: ClaudeStatus) { bridge.claude.status.mockResolvedValue({ ok: true, value }); }
+function status(value: ClaudeStatus) {
+  bridge.claude.status.mockResolvedValue({ ok: true, value });
+}
 async function openConnection(value?: ClaudeStatus) {
   if (value) status(value);
   const user = userEvent.setup();
@@ -41,9 +50,13 @@ it.each([
   expect(bridge.claude.status).toHaveBeenCalledOnce();
   expect(button(S.backend.cli.recheck).disabled).toBe(false);
   expect(!!screen.queryByRole("button", { name: S.backend.cli.install })).toBe(!value.installed);
-  expect(!!screen.queryByRole("button", { name: text.login })).toBe(value.installed && !value.signedIn && !value.tokenSaved);
+  expect(!!screen.queryByRole("button", { name: text.login })).toBe(
+    value.installed && !value.signedIn && !value.tokenSaved,
+  );
   expect(!!screen.queryByRole("button", { name: text.removeToken })).toBe(value.tokenSaved);
-  expect(!!screen.queryByText(text.tokenUnchecked)).toBe(value.installed && !value.signedIn && value.tokenSaved);
+  expect(!!screen.queryByText(text.tokenUnchecked)).toBe(
+    value.installed && !value.signedIn && value.tokenSaved,
+  );
 });
 
 it("saves the token only through saveToken, rechecks, removes it and clears the input", async () => {
@@ -70,19 +83,25 @@ it("saves the token only through saveToken, rechecks, removes it and clears the 
   expect(tokenInput().value).toBe("");
 });
 
-it.each(["invalid", "storage"])("shows a safe %s token error and preserves the input for retry", async (kind) => {
-  const log = vi.spyOn(console, "error");
-  const user = await openConnection();
-  if (kind === "storage") bridge.claudeFake.keychain.set.mockRejectedValueOnce(new Error(fakeToken));
-  const input = kind === "invalid" ? "not-a-token" : fakeToken;
-  await user.type(tokenInput(), input);
-  await user.click(button(text.connect));
-  expect(screen.getByRole("alert").textContent).toBe(kind === "invalid" ? text.invalidToken : text.storageError);
-  expect(tokenInput().value).toBe(input);
-  expect(button(text.connect).disabled).toBe(false);
-  expect(bridge.claude.status).toHaveBeenCalledTimes(kind === "invalid" ? 1 : 2);
-  expect(log).not.toHaveBeenCalled();
-});
+it.each(["invalid", "storage"])(
+  "shows a safe %s token error and preserves the input for retry",
+  async (kind) => {
+    const log = vi.spyOn(console, "error");
+    const user = await openConnection();
+    if (kind === "storage")
+      bridge.claudeFake.keychain.set.mockRejectedValueOnce(new Error(fakeToken));
+    const input = kind === "invalid" ? "not-a-token" : fakeToken;
+    await user.type(tokenInput(), input);
+    await user.click(button(text.connect));
+    expect(screen.getByRole("alert").textContent).toBe(
+      kind === "invalid" ? text.invalidToken : text.storageError,
+    );
+    expect(tokenInput().value).toBe(input);
+    expect(button(text.connect).disabled).toBe(false);
+    expect(bridge.claude.status).toHaveBeenCalledTimes(kind === "invalid" ? 1 : 2);
+    expect(log).not.toHaveBeenCalled();
+  },
+);
 
 it("disables all connection actions during a token save", async () => {
   const user = await openConnection();
@@ -90,7 +109,8 @@ it("disables all connection actions during a token save", async () => {
   bridge.claude.saveToken.mockReturnValueOnce(pending.promise);
   await user.type(tokenInput(), fakeToken);
   await user.click(button(text.connect));
-  for (const name of [text.connect, text.login, S.backend.cli.recheck]) expect(button(name).disabled).toBe(true);
+  for (const name of [text.connect, text.login, S.backend.cli.recheck])
+    expect(button(name).disabled).toBe(true);
   expect(tokenInput().disabled).toBe(true);
   await user.click(button(text.connect));
   expect(bridge.claude.saveToken).toHaveBeenCalledOnce();
@@ -142,12 +162,19 @@ it("editing a Claude agent preserves its existing API key and sends no new key",
   expect(screen.queryByLabelText(S.backend.apiKey)).toBeNull();
   await user.click(button(S.edit.save));
   await waitFor(() => expect(bridge.save).toHaveBeenCalledOnce());
-  await act(async () => { await bridge.save.mock.results[0].value; });
+  await act(async () => {
+    await bridge.save.mock.results[0].value;
+  });
   expect(bridge.save.mock.calls[0][1]).toBeUndefined();
   expect(bridge.keychain.set).toHaveBeenCalledTimes(1);
   expect(bridge.keychain.delete).not.toHaveBeenCalled();
   expect(await bridge.keychain.get("ada")).toBe("saved-test-key");
-  expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({ id: "claude", model: "claude-sonnet-5-5", authMethod: "cli", apiKey: "keychain" });
+  expect(await readJson(bridge.root, "ada", "backend.json")).toEqual({
+    id: "claude",
+    model: "claude-sonnet-5-5",
+    authMethod: "cli",
+    apiKey: "keychain",
+  });
 });
 
 it("clears a typed GPT key when switching back to Claude so it neither dirties nor saves the key", async () => {
@@ -162,7 +189,10 @@ it("clears a typed GPT key when switching back to Claude so it neither dirties n
   await screen.findByText(S.backend.cli.disconnected);
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(false);
   await user.click(button(S.edit.save));
-  expect(props.onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ backend: savedAgent().backend }), undefined);
+  expect(props.onSave).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ backend: savedAgent().backend }),
+    undefined,
+  );
 });
 
 it("clears a typed API key when switching between other backends", async () => {
@@ -176,7 +206,10 @@ it("clears a typed API key when switching between other backends", async () => {
   await pickBackend(user, "gpt");
   expect((screen.getByLabelText(S.backend.apiKey) as HTMLInputElement).value).toBe("");
   await user.click(button(S.edit.save));
-  expect(props.onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ backend: { id: "gpt", model: "gpt-4.1" } }), undefined);
+  expect(props.onSave).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ backend: { id: "gpt", model: "gpt-4.1" } }),
+    undefined,
+  );
 });
 
 it("shows the same saved token when another agent's form opens", async () => {
@@ -185,11 +218,17 @@ it("shows the same saved token when another agent's form opens", async () => {
   await user.click(button(text.connect));
   await screen.findByText(text.tokenConnected);
   cleanup();
-  render(createElement(AgentEdit, { agent: savedAgent({ id: "another-agent" }), onSave: vi.fn(), onExit: vi.fn(), onDirtyChange: vi.fn() }));
+  render(
+    createElement(AgentEdit, {
+      agent: savedAgent({ id: "another-agent" }),
+      onSave: vi.fn(),
+      onExit: vi.fn(),
+      onDirtyChange: vi.fn(),
+    }),
+  );
   await screen.findByText(text.tokenConnected);
   expect(bridge.claudeFake.keychain.set).toHaveBeenCalledExactlyOnceWith(tokenAccount, fakeToken);
 });
-
 
 it("ignores an older mount's status response after connecting in StrictMode", async () => {
   const pending = deferred<StorageResult<ClaudeStatus>>();
@@ -200,6 +239,8 @@ it("ignores an older mount's status response after connecting in StrictMode", as
   await user.type(tokenInput(), fakeToken);
   await user.click(button(text.connect));
   await screen.findByText(text.tokenConnected);
-  await act(async () => pending.resolve({ ok: true, value: { installed: true, signedIn: false, tokenSaved: false } }));
+  await act(async () =>
+    pending.resolve({ ok: true, value: { installed: true, signedIn: false, tokenSaved: false } }),
+  );
   expect(screen.getByRole("status").textContent).toBe(text.tokenConnected);
 });

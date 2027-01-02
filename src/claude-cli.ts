@@ -21,14 +21,19 @@ export interface ClaudeCli {
 export function createClaudeCli(options: CliOptions & { keychain: Keychain }): ClaudeCli {
   const keychain = options.keychain;
   const runner = createCliRunner({
-    ...options, command: "claude", loginArgs: ["auth", "login"], omitEnv: ["CLAUDE_CODE_OAUTH_TOKEN"],
+    ...options,
+    command: "claude",
+    loginArgs: ["auth", "login"],
+    omitEnv: ["CLAUDE_CODE_OAUTH_TOKEN"],
     extraFolders: (home) => [join(home, ".claude", "local")],
   });
 
   async function token(): Promise<string | undefined> {
     try {
-      return await keychain.available() ? await keychain.get(TOKEN_ACCOUNT) : undefined;
-    } catch { return undefined; }
+      return (await keychain.available()) ? await keychain.get(TOKEN_ACCOUNT) : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async function env() {
@@ -40,16 +45,18 @@ export function createClaudeCli(options: CliOptions & { keychain: Keychain }): C
     detected: runner.detected,
     async resolve() {
       const resolved = runner.resolve();
-      return resolved ? { ...resolved, env: { ...resolved.env, ...await env() } } : undefined;
+      return resolved ? { ...resolved, env: { ...resolved.env, ...(await env()) } } : undefined;
     },
     async status() {
       const [saved, status] = await Promise.all([
-        token(), runner.run(["auth", "status", "--json"]),
+        token(),
+        runner.run(["auth", "status", "--json"]),
       ]);
       let signedIn = false;
       if (status.ok) {
-        try { signedIn = JSON.parse(status.output)?.loggedIn === true; }
-        catch { /* Unusable output means the check failed. */ }
+        try {
+          signedIn = JSON.parse(status.output)?.loggedIn === true;
+        } catch {}
       }
       return { installed: status.installed, signedIn, tokenSaved: !!saved };
     },
@@ -58,14 +65,26 @@ export function createClaudeCli(options: CliOptions & { keychain: Keychain }): C
     async saveToken(value) {
       if (typeof value !== "string") throw new StorageError("invalid");
       const valueTrimmed = value.trim();
-      if (!valueTrimmed.startsWith("sk-ant-") || valueTrimmed.length < 20 || valueTrimmed.length > 512
-        || /\s/u.test(valueTrimmed) || hasControlCharacters(valueTrimmed)) throw new StorageError("invalid");
-      try { await keychain.set(TOKEN_ACCOUNT, valueTrimmed); }
-      catch { throw new StorageError("storage"); }
+      if (
+        !valueTrimmed.startsWith("sk-ant-") ||
+        valueTrimmed.length < 20 ||
+        valueTrimmed.length > 512 ||
+        /\s/u.test(valueTrimmed) ||
+        hasControlCharacters(valueTrimmed)
+      )
+        throw new StorageError("invalid");
+      try {
+        await keychain.set(TOKEN_ACCOUNT, valueTrimmed);
+      } catch {
+        throw new StorageError("storage");
+      }
     },
     async removeToken() {
-      try { await keychain.delete(TOKEN_ACCOUNT); }
-      catch { throw new StorageError("storage"); }
+      try {
+        await keychain.delete(TOKEN_ACCOUNT);
+      } catch {
+        throw new StorageError("storage");
+      }
     },
     env,
   };

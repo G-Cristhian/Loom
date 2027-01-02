@@ -10,8 +10,11 @@ export interface UsageForecast {
   missingUsage: number;
 }
 
-/** Session costs belong wholly to updatedAt; the selected Usage period is irrelevant. */
-export function forecastUsage(sessions: readonly SessionSummary[], now: number, agents: readonly UsageAgent[]): UsageForecast | undefined {
+export function forecastUsage(
+  sessions: readonly SessionSummary[],
+  now: number,
+  agents: readonly UsageAgent[],
+): UsageForecast | undefined {
   let earliest = Infinity;
   for (const session of sessions) {
     if (!session.usage) continue;
@@ -31,14 +34,36 @@ export function forecastUsage(sessions: readonly SessionSummary[], now: number, 
   let missingPrice = 0;
   let missingUsage = 0;
   for (const session of window) {
-    if (!session.usage) { missingUsage += 1; continue; }
-    if (session.usage.estimatedCost === undefined) { missingPrice += 1; continue; }
+    if (!session.usage) {
+      missingUsage += 1;
+      continue;
+    }
+    if (session.usage.estimatedCost === undefined) {
+      missingPrice += 1;
+      continue;
+    }
     costs.set(session.agentId, (costs.get(session.agentId) ?? 0) + session.usage.estimatedCost);
   }
   const date = new Date(now);
   const nextMonthDays = new Date(date.getFullYear(), date.getMonth() + 2, 0).getDate();
-  const byAgent = [...costs].map(([id, cost]) => ({ id, name: names.get(id)!, estimatedCost: cost / windowDays * nextMonthDays }))
-    .sort((a, b) => b.estimatedCost - a.estimatedCost || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  return { windowDays, nextMonthDays, byAgent, missingPrice, missingUsage,
-    ...(byAgent.length ? { total: byAgent.reduce((sum, row) => sum + row.estimatedCost, 0) } : {}) };
+  const byAgent = [...costs]
+    .map(([id, cost]) => ({
+      id,
+      name: names.get(id)!,
+      estimatedCost: (cost / windowDays) * nextMonthDays,
+    }))
+    .sort(
+      (a, b) =>
+        b.estimatedCost - a.estimatedCost ||
+        a.name.localeCompare(b.name) ||
+        a.id.localeCompare(b.id),
+    );
+  return {
+    windowDays,
+    nextMonthDays,
+    byAgent,
+    missingPrice,
+    missingUsage,
+    ...(byAgent.length ? { total: byAgent.reduce((sum, row) => sum + row.estimatedCost, 0) } : {}),
+  };
 }

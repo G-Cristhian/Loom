@@ -20,24 +20,64 @@ function statusText(status: CodexStatus | null) {
 
 export function CodexConnection(props: CliConnectionProps = {}) {
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const { status, busy, error, cancelDisabled, run, cancel } = useCliConnection<CodexStatus, "logout">({
-    ...props, status: codexCli.status, cancelLogin: codexCli.cancelLogin,
+  const { status, busy, error, cancelDisabled, run, cancel } = useCliConnection<
+    CodexStatus,
+    "logout"
+  >({
+    ...props,
+    status: codexCli.status,
+    cancelLogin: codexCli.cancelLogin,
     calls: { login: codexCli.login, install: codexCli.openInstallGuide, logout: codexCli.logout },
     messages: { login: text.loginError, logout: text.logoutError },
   });
 
   const disabled = busy !== null || !!window.loom?.isWebBrowser;
-  return <CliConnectionPanel checking={text.checking} busy={busy} status={statusText(status)}
-    error={error} cancelDisabled={cancelDisabled}
-    onCancel={() => void cancel()} onRecheck={() => void run("checking")}
-    actions={<>
-      {status && !status.installed && <Button type="button" disabled={disabled} onClick={() => void run("install")}>{S.backend.cli.install}</Button>}
-      {status?.installed && !status.signedIn && busy !== "login" && <Button type="button" disabled={disabled} onClick={() => void run("login")}>{text.login}</Button>}
-      {status?.signedIn && <Button type="button" variant="outline" disabled={disabled} onClick={() => setConfirmDisconnect(true)}>{text.disconnect}</Button>}
-    </>}>
-    <ConfirmDialog open={confirmDisconnect} title={text.disconnectTitle} description={text.disconnectDescription}
-      confirmLabel={text.disconnect} cancelLabel={S.backend.cli.cancel}
-      onClose={() => setConfirmDisconnect(false)}
-      onConfirm={() => { setConfirmDisconnect(false); void run("logout"); }} />
-  </CliConnectionPanel>;
+  return (
+    <CliConnectionPanel
+      checking={text.checking}
+      busy={busy}
+      status={statusText(status)}
+      error={error}
+      cancelDisabled={cancelDisabled}
+      onCancel={() => void cancel()}
+      onRecheck={() => void run("checking")}
+      actions={
+        <>
+          {status && !status.installed && (
+            <Button type="button" disabled={disabled} onClick={() => void run("install")}>
+              {S.backend.cli.install}
+            </Button>
+          )}
+          {status?.installed && !status.signedIn && busy !== "login" && (
+            <Button type="button" disabled={disabled} onClick={() => void run("login")}>
+              {text.login}
+            </Button>
+          )}
+          {status?.signedIn && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => setConfirmDisconnect(true)}
+            >
+              {text.disconnect}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <ConfirmDialog
+        open={confirmDisconnect}
+        title={text.disconnectTitle}
+        description={text.disconnectDescription}
+        confirmLabel={text.disconnect}
+        cancelLabel={S.backend.cli.cancel}
+        onClose={() => setConfirmDisconnect(false)}
+        onConfirm={() => {
+          setConfirmDisconnect(false);
+          void run("logout");
+        }}
+      />
+    </CliConnectionPanel>
+  );
 }

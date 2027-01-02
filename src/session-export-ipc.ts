@@ -1,4 +1,10 @@
-import type { BrowserWindow, BrowserWindowConstructorOptions, IpcMain, WebContents, dialog } from "electron";
+import type {
+  BrowserWindow,
+  BrowserWindowConstructorOptions,
+  IpcMain,
+  WebContents,
+  dialog,
+} from "electron";
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -14,9 +20,16 @@ import { S } from "./strings.js";
 import { object } from "./text-validation.js";
 
 export const PDF_TIMEOUT_MS = 30_000;
-type PdfWindowConstructor = new (options: BrowserWindowConstructorOptions) => Pick<BrowserWindow, "loadFile" | "webContents" | "destroy" | "isDestroyed">;
+type PdfWindowConstructor = new (
+  options: BrowserWindowConstructorOptions,
+) => Pick<BrowserWindow, "loadFile" | "webContents" | "destroy" | "isDestroyed">;
 
-async function printPdf(content: string, Window: PdfWindowConstructor, makeTempDir: () => Promise<string>, signal: AbortSignal): Promise<Buffer> {
+async function printPdf(
+  content: string,
+  Window: PdfWindowConstructor,
+  makeTempDir: () => Promise<string>,
+  signal: AbortSignal,
+): Promise<Buffer> {
   const directory = await makeTempDir();
   let window: InstanceType<PdfWindowConstructor> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -26,9 +39,16 @@ async function printPdf(content: string, Window: PdfWindowConstructor, makeTempD
     const path = join(directory, "export.html");
     await fs.writeFile(path, content, { encoding: "utf8", mode: 0o600 });
     if (signal.aborted) throw new StorageError("storage");
-    window = new Window({ show: false, webPreferences: {
-      javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: `export-pdf-${randomUUID()}`,
-    } });
+    window = new Window({
+      show: false,
+      webPreferences: {
+        javascript: false,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        partition: `export-pdf-${randomUUID()}`,
+      },
+    });
     const exportWindow = window;
     const url = pathToFileURL(path).href;
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
@@ -37,7 +57,9 @@ async function printPdf(content: string, Window: PdfWindowConstructor, makeTempD
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     window.webContents.on("will-redirect", (event) => event.preventDefault());
-    window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) =>
+      callback(false),
+    );
     const stopped = new Promise<never>((_resolve, reject) => {
       stop = () => {
         if (!exportWindow.isDestroyed()) exportWindow.destroy();
@@ -60,17 +82,28 @@ async function printPdf(content: string, Window: PdfWindowConstructor, makeTempD
   }
 }
 
-export function registerSessionExportHandler(ipcMain: Pick<IpcMain, "handle">, contents: WebContents, options: {
-  sessions: Pick<SessionFileStore, "get">; window: BrowserWindow; dialog: Pick<typeof dialog, "showSaveDialog">;
-  BrowserWindow: PdfWindowConstructor; files?: Pick<typeof fs, "writeFile" | "rename" | "rm">;
-  makeTempDir?: () => Promise<string>;
-}): void {
+export function registerSessionExportHandler(
+  ipcMain: Pick<IpcMain, "handle">,
+  contents: WebContents,
+  options: {
+    sessions: Pick<SessionFileStore, "get">;
+    window: BrowserWindow;
+    dialog: Pick<typeof dialog, "showSaveDialog">;
+    BrowserWindow: PdfWindowConstructor;
+    files?: Pick<typeof fs, "writeFile" | "rename" | "rm">;
+    makeTempDir?: () => Promise<string>;
+  },
+): void {
   const closed = new AbortController();
   options.window.once("closed", () => closed.abort());
   storageHandler(ipcMain, contents)("sessions:export", 1, async (input) => {
     const { format, content, sessionId: id } = object(input);
-    if ((format !== "md" && format !== "html" && format !== "pdf") || typeof content !== "string"
-      || Buffer.byteLength(content, "utf8") > MAX_EXPORT_BYTES) throw new StorageError("invalid");
+    if (
+      (format !== "md" && format !== "html" && format !== "pdf") ||
+      typeof content !== "string" ||
+      Buffer.byteLength(content, "utf8") > MAX_EXPORT_BYTES
+    )
+      throw new StorageError("invalid");
     const session = await options.sessions.get(sessionId(id));
     const result = await options.dialog.showSaveDialog(options.window, {
       defaultPath: exportFilename(session.agentName, session.createdAt, format),
@@ -80,15 +113,26 @@ export function registerSessionExportHandler(ipcMain: Pick<IpcMain, "handle">, c
     if (result.canceled) return { canceled: true };
     if (!result.filePath) throw new StorageError("storage");
     const path = extname(result.filePath) ? result.filePath : `${result.filePath}.${format}`;
-    const data = format === "pdf" ? await printPdf(content, options.BrowserWindow,
-      options.makeTempDir ?? (() => fs.mkdtemp(join(tmpdir(), "loom-export-"))), closed.signal) : content;
+    const data =
+      format === "pdf"
+        ? await printPdf(
+            content,
+            options.BrowserWindow,
+            options.makeTempDir ?? (() => fs.mkdtemp(join(tmpdir(), "loom-export-"))),
+            closed.signal,
+          )
+        : content;
     const files = options.files ?? fs;
-    // Use the same exclusive temporary-file and rename pattern as SafeDirectory.
     const temporary = join(dirname(path), `${TEMP_PREFIX}loom-session-export-${randomUUID()}`);
     try {
-      await files.writeFile(temporary, data, { ...(typeof data === "string" ? { encoding: "utf8" as const } : {}), flag: "wx" });
+      await files.writeFile(temporary, data, {
+        ...(typeof data === "string" ? { encoding: "utf8" as const } : {}),
+        flag: "wx",
+      });
       await files.rename(temporary, path);
-    } finally { await files.rm(temporary, { force: true }); }
+    } finally {
+      await files.rm(temporary, { force: true });
+    }
     return { canceled: false };
   });
 }

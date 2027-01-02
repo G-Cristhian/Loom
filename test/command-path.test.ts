@@ -21,7 +21,9 @@ it("finds an executable through the supplied GUI environment PATH without execut
     await fs.rm(command);
     await fs.mkdir(command);
     expect(onPath("claude", env)).toBeUndefined();
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 it("accepts only absolute executable regular files, including the Windows existence rule", async () => {
@@ -45,10 +47,16 @@ it("accepts only absolute executable regular files, including the Windows existe
     }
     await fs.mkdir(`${file}-directory.exe`);
     expect(validExecutable(`${file}-directory.exe`)).toBe(false);
-  } finally { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    vi.restoreAllMocks();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
-it.each([["win32", "claude.exe"], ["linux", "claude"]] as const)("on %s finds %s by the plain command name", async (platform, name) => {
+it.each([
+  ["win32", "claude.exe"],
+  ["linux", "claude"],
+] as const)("on %s finds %s by the plain command name", async (platform, name) => {
   const root = await fs.mkdtemp(join(tmpdir(), "loom-path-name-"));
   try {
     const empty = join(root, "empty");
@@ -61,5 +69,8 @@ it.each([["win32", "claude.exe"], ["linux", "claude"]] as const)("on %s finds %s
     const env = { PATH: [empty, bin].join(delimiter) };
     expect(onPath("claude", env)).toBe(join(bin, name));
     expect(onPath("codex", env)).toBeUndefined();
-  } finally { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    vi.restoreAllMocks();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

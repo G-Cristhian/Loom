@@ -2,7 +2,13 @@ import type { KnowledgeBaseEvent, KnowledgeBaseStatus } from "./knowledge-index.
 import type { SavedAgent, AgentInput } from "./agent.js";
 import type { StorageResult } from "../storage-result.js";
 import type { AgentMemory } from "./agent-memory.js";
-import type { AgentExportResult, AgentImportResult, ImportChoices, ImportPreview, PickImportResult } from "./transfer-types.js";
+import type {
+  AgentExportResult,
+  AgentImportResult,
+  ImportChoices,
+  ImportPreview,
+  PickImportResult,
+} from "./transfer-types.js";
 import type { VersionDetail, VersionList } from "./agent-versions.js";
 import type { KnowledgeBaseListing } from "./knowledge-base.js";
 

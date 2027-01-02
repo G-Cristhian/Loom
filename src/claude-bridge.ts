@@ -1,6 +1,10 @@
 import type { StorageResult } from "./storage-result.js";
 
-export interface ClaudeStatus { installed: boolean; signedIn: boolean; tokenSaved: boolean }
+export interface ClaudeStatus {
+  installed: boolean;
+  signedIn: boolean;
+  tokenSaved: boolean;
+}
 
 export interface ClaudeBridge {
   folderLock(): Promise<StorageResult<{ locked: boolean }>>;

@@ -9,14 +9,19 @@
   "scripts": {
     "build": "tsc && vite build --config ui/vite.config.ts",
     "app": "npm run build && node scripts/run-app.mjs",
+    "dev": "node scripts/dev.mjs",
     "preview": "vite --config ui/preview/vite.config.ts",
     "typecheck": "tsc -p tsconfig.test.json && tsc -p ui/tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "^6.0.3",
+    "@fontsource-variable/jetbrains-mono": "^6.0.3",
     "@monaco-editor/react": "^4.7.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "^16.3.3",
@@ -28,10 +33,10 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "electron": "^45.1.0",
-    "geist": "^1.10.0",
     "jsdom": "^26.1.0",
     "lucide-react": "^1.71.0",
     "monaco-editor": "^0.58.0",
+    "prettier": "3.10.3",
     "qrcode-generator": "^2.0.4",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",

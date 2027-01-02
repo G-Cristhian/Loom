@@ -8,17 +8,35 @@ import type { LinksBridge } from "../src/links-bridge.js";
 import { S } from "../src/strings.js";
 
 const open = vi.fn<LinksBridge["open"]>(async () => ({ ok: true, value: undefined }));
-beforeEach(() => { open.mockReset(); vi.stubGlobal("loom", { links: { open } }); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+beforeEach(() => {
+  open.mockReset();
+  vi.stubGlobal("loom", { links: { open } });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 const reply = (text: string) => render(createElement(MarkdownReply, { text }));
 
 it("renders headings, emphasis, lists, a GFM table and inline code", () => {
-  const { container } = reply([
-    "# Heading one", "## Heading two", "### Heading three", "#### Heading four", "##### Heading five", "###### Heading six",
-    "**Bold** and *italic* with `inline` and ~~removed~~.", "- First item\n- Second item", "1. First step\n2. Second step",
-    "| Name | Value |\n| --- | --- |\n| Entry | 42 |", "- [x] Done\n- [ ] Pending",
-  ].join("\n\n"));
-  for (let level = 1; level <= 6; level++) expect(screen.getByRole("heading", { level })).toBeTruthy();
+  const { container } = reply(
+    [
+      "# Heading one",
+      "## Heading two",
+      "### Heading three",
+      "#### Heading four",
+      "##### Heading five",
+      "###### Heading six",
+      "**Bold** and *italic* with `inline` and ~~removed~~.",
+      "- First item\n- Second item",
+      "1. First step\n2. Second step",
+      "| Name | Value |\n| --- | --- |\n| Entry | 42 |",
+      "- [x] Done\n- [ ] Pending",
+    ].join("\n\n"),
+  );
+  for (let level = 1; level <= 6; level++)
+    expect(screen.getByRole("heading", { level })).toBeTruthy();
   expect(screen.getByText("Bold").tagName).toBe("STRONG");
   expect(screen.getByText("italic").tagName).toBe("EM");
   expect(screen.getByText("inline").tagName).toBe("CODE");
@@ -31,7 +49,10 @@ it("renders headings, emphasis, lists, a GFM table and inline code", () => {
   expect(within(table).getByRole("cell", { name: "42" })).toBeTruthy();
   expect(table.parentElement?.className).toBe("markdown-table");
   const checks = screen.getAllByRole("checkbox") as HTMLInputElement[];
-  expect(checks.map((input) => [input.checked, input.disabled])).toEqual([[true, true], [false, true]]);
+  expect(checks.map((input) => [input.checked, input.disabled])).toEqual([
+    [true, true],
+    [false, true],
+  ]);
   expect(container.querySelector("pre")).toBeNull();
 });
 
@@ -59,14 +80,22 @@ it("renders an unfinished fence and updates it without throwing", () => {
 
 it("keeps raw HTML literal without creating elements or image resources", () => {
   const create = vi.spyOn(document, "createElement");
-  const text = 'Return a Vec<String> or use <br> here.\n\n<script>alert(1)</script>\n\n<img src="https://example.com/pixel" onerror="alert(1)">\n\n<iframe src="https://example.com"></iframe>\n\n<details>\n<summary>Title</summary>\nHidden text\n</details>';
+  const text =
+    'Return a Vec<String> or use <br> here.\n\n<script>alert(1)</script>\n\n<img src="https://example.com/pixel" onerror="alert(1)">\n\n<iframe src="https://example.com"></iframe>\n\n<details>\n<summary>Title</summary>\nHidden text\n</details>';
   const { container } = reply(text);
-  for (const literal of ["<String>", "<br>", "<script>alert(1)</script>", "<details>\n<summary>Title</summary>\nHidden text\n</details>"]) {
+  for (const literal of [
+    "<String>",
+    "<br>",
+    "<script>alert(1)</script>",
+    "<details>\n<summary>Title</summary>\nHidden text\n</details>",
+  ]) {
     expect(container.textContent).toContain(literal);
   }
   expect(container.querySelector("script, img, iframe, details, br")).toBeNull();
   expect(document.querySelector('link[rel="preload"][as="image"]')).toBeNull();
-  expect(create.mock.calls.some(([tag]) => ["script", "img", "iframe", "details", "br"].includes(tag))).toBe(false);
+  expect(
+    create.mock.calls.some(([tag]) => ["script", "img", "iframe", "details", "br"].includes(tag)),
+  ).toBe(false);
 });
 
 it.each([
@@ -84,26 +113,39 @@ it.each([
   expect(create.mock.calls.some(([tag]) => String(tag) === "img")).toBe(false);
 });
 
-it.each(["javascript:alert%281%29", "file:///tmp/fixture", "mailto:person@example.com", "custom:open", "/relative", "relative", "//example.com", "#section",
-  "https://user:pw@host", "https://user@host", "https://:pw@host", "https://example.com/" + "x".repeat(2030)])(
-  "renders %s as text, never as a clickable link", (url) => {
-    reply(`[Label](${url})`);
-    expect(screen.getByText("Label")).toBeTruthy();
-    expect(screen.queryByRole("link")).toBeNull();
-    expect(open).not.toHaveBeenCalled();
+it.each([
+  "javascript:alert%281%29",
+  "file:///tmp/fixture",
+  "mailto:person@example.com",
+  "custom:open",
+  "/relative",
+  "relative",
+  "//example.com",
+  "#section",
+  "https://user:pw@host",
+  "https://user@host",
+  "https://:pw@host",
+  "https://example.com/" + "x".repeat(2030),
+])("renders %s as text, never as a clickable link", (url) => {
+  reply(`[Label](${url})`);
+  expect(screen.getByText("Label")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+});
+
+it.each(["http://example.com/docs", "https://example.com/docs?q=one#section"])(
+  "shows the real href and opens %s through preload",
+  (url) => {
+    reply(`[Documentation](${url})`);
+    const link = screen.getByRole("link", { name: "Documentation" });
+    expect(link.getAttribute("href")).toBe(url);
+    expect(link.getAttribute("rel")).toBe("noreferrer");
+    const event = createEvent.click(link, { bubbles: true, cancelable: true });
+    fireEvent(link, event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledExactlyOnceWith(url);
   },
 );
-
-it.each(["http://example.com/docs", "https://example.com/docs?q=one#section"])("shows the real href and opens %s through preload", (url) => {
-  reply(`[Documentation](${url})`);
-  const link = screen.getByRole("link", { name: "Documentation" });
-  expect(link.getAttribute("href")).toBe(url);
-  expect(link.getAttribute("rel")).toBe("noreferrer");
-  const event = createEvent.click(link, { bubbles: true, cancelable: true });
-  fireEvent(link, event);
-  expect(event.defaultPrevented).toBe(true);
-  expect(open).toHaveBeenCalledExactlyOnceWith(url);
-});
 
 it("routes a middle click through preload and prevents auxiliary navigation", () => {
   reply("[Documentation](https://example.com/docs)");
@@ -146,6 +188,10 @@ it("opens browser links in a new tab without the desktop bridge", () => {
   const browserOpen = vi.spyOn(window, "open").mockImplementation(() => null);
   reply("[Documentation](https://example.com/docs)");
   fireEvent.click(screen.getByRole("link"));
-  expect(browserOpen).toHaveBeenCalledWith("https://example.com/docs", "_blank", "noopener,noreferrer");
+  expect(browserOpen).toHaveBeenCalledWith(
+    "https://example.com/docs",
+    "_blank",
+    "noopener,noreferrer",
+  );
   expect(open).not.toHaveBeenCalled();
 });

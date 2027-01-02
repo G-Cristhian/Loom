@@ -6,7 +6,10 @@ it("passes the override callback through both CLI factories", () => {
   const create = vi.spyOn(runner, "createCliRunner");
   const override = () => "/fake/override";
   try {
-    claudeFixture(override); codexFixture(override);
+    claudeFixture(override);
+    codexFixture(override);
     expect(create.mock.calls.map(([options]) => options.override)).toEqual([override, override]);
-  } finally { create.mockRestore(); }
+  } finally {
+    create.mockRestore();
+  }
 });

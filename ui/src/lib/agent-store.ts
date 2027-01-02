@@ -2,8 +2,10 @@ import type { SavedAgent, AgentInput } from "../../../src/agents/agent.js";
 import { request } from "./bridge-request";
 import type { AgentMemory } from "../../../src/agents/agent-memory.js";
 
-export const readMemory = (id: string): Promise<AgentMemory> => request(() => window.loom.agents.readMemory(id));
-export const saveMemory = (id: string, text: string): Promise<void> => request(() => window.loom.agents.saveMemory(id, text));
+export const readMemory = (id: string): Promise<AgentMemory> =>
+  request(() => window.loom.agents.readMemory(id));
+export const saveMemory = (id: string, text: string): Promise<void> =>
+  request(() => window.loom.agents.saveMemory(id, text));
 
 export function listAgents(): Promise<SavedAgent[]> {
   return request(() => window.loom.agents.list());

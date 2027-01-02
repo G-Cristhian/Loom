@@ -2,7 +2,6 @@ import { useSyncExternalStore } from "react";
 import { isTheme, type Theme } from "../../../src/settings/settings";
 import { request } from "./bridge-request";
 import { THEME_KEY } from "./storage-keys";
-export type { Theme } from "../../../src/settings/settings";
 
 let theme: Theme = "light";
 let saveFailed = false;
@@ -24,24 +23,42 @@ export async function loadTheme(): Promise<void> {
       const legacy = localStorage.getItem(THEME_KEY);
       if (settings.theme === undefined && isTheme(legacy)) {
         value = legacy;
-        try { await request(() => window.loom.settings.setTheme(legacy)); }
-        catch (error) { saveFailed = true; throw error; }
+        try {
+          await request(() => window.loom.settings.setTheme(legacy));
+        } catch (error) {
+          saveFailed = true;
+          throw error;
+        }
       }
       localStorage.removeItem(THEME_KEY);
-    } catch { /* Keep the choice for this run and retry an unsaved migration next time. */ }
-  } catch { /* Light is the default when settings are unavailable. */ }
+    } catch {}
+  } catch {}
   applyTheme(value);
 }
 
 function setTheme(value: Theme) {
   applyTheme(value);
-  void request(() => window.loom.settings.setTheme(value)).then(
-    () => { saveFailed = false; },
-    () => { saveFailed = true; },
-  ).finally(() => listeners.forEach((listener) => listener()));
+  void request(() => window.loom.settings.setTheme(value))
+    .then(
+      () => {
+        saveFailed = false;
+      },
+      () => {
+        saveFailed = true;
+      },
+    )
+    .finally(() => listeners.forEach((listener) => listener()));
 }
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
 export function useTheme() {
-  return [useSyncExternalStore(subscribe, () => theme), setTheme,
-    useSyncExternalStore(subscribe, () => saveFailed)] as const;
+  return [
+    useSyncExternalStore(subscribe, () => theme),
+    setTheme,
+    useSyncExternalStore(subscribe, () => saveFailed),
+  ] as const;
 }

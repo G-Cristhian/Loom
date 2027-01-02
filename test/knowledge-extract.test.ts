@@ -6,16 +6,32 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { extractKnowledgeText, normalizeKnowledgeText } from "../src/knowledge-extract.js";
 let root: string;
-beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-extract-")); });
-afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
+beforeEach(async () => {
+  root = await fs.mkdtemp(join(tmpdir(), "loom-extract-"));
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await fs.rm(root, { recursive: true, force: true });
+});
 const fixtures = fileURLToPath(new URL("./fixtures/knowledge/", import.meta.url));
 
-it.each(["txt", "md"] as const)("reads UTF-8 %s, strips a BOM and normalizes spacing", async (type) => {
-  await fs.writeFile(join(root, `story.${type}`), "\uFEFFA   pretend\t\tstory.\r\n \r\n\r\n  Snow  🦉.  ");
-  expect(await extractKnowledgeText(root, `story.${type}`, type)).toEqual({ status: "ok", text: "A pretend story.\n\nSnow 🦉." });
-});
+it.each(["txt", "md"] as const)(
+  "reads UTF-8 %s, strips a BOM and normalizes spacing",
+  async (type) => {
+    await fs.writeFile(
+      join(root, `story.${type}`),
+      "\uFEFFA   pretend\t\tstory.\r\n \r\n\r\n  Snow  🦉.  ",
+    );
+    expect(await extractKnowledgeText(root, `story.${type}`, type)).toEqual({
+      status: "ok",
+      text: "A pretend story.\n\nSnow 🦉.",
+    });
+  },
+);
 it("normalizes line endings and whitespace without removing paragraph breaks", () => {
-  expect(normalizeKnowledgeText("\r\nFirst\t line.\r\n\r\n\r\nSecond.\rThird. ")).toBe("First line.\n\nSecond.\nThird.");
+  expect(normalizeKnowledgeText("\r\nFirst\t line.\r\n\r\n\r\nSecond.\rThird. ")).toBe(
+    "First line.\n\nSecond.\nThird.",
+  );
 });
 it.each([
   ["tiny.pdf", "pdf", "The imaginary moon orchard grows blue pears."],
@@ -38,10 +54,14 @@ it("isolates read errors", async () => {
   expect(await extractKnowledgeText(root, "missing.txt", "txt")).toEqual({ status: "error" });
 });
 it("skips files over 20 MB before opening or reading them", async () => {
-  const file = await fs.open(join(root, "large.txt"), "w"); await file.truncate(MAX_KNOWLEDGE_FILE_BYTES + 1); await file.close();
-  const open = vi.spyOn(fs, "open"), read = vi.spyOn(fs, "readFile");
+  const file = await fs.open(join(root, "large.txt"), "w");
+  await file.truncate(MAX_KNOWLEDGE_FILE_BYTES + 1);
+  await file.close();
+  const open = vi.spyOn(fs, "open"),
+    read = vi.spyOn(fs, "readFile");
   expect(await extractKnowledgeText(root, "large.txt", "txt")).toEqual({ status: "tooLarge" });
-  expect(open).not.toHaveBeenCalled(); expect(read).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
 });
 it("rejects links and path traversal, including linked parents", async () => {
   await fs.writeFile(join(root, "real.txt"), "fiction");

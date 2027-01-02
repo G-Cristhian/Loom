@@ -9,18 +9,47 @@ import { savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge, textbox } from "./fake-bridge.js";
 import { scheduleInput } from "./schedule-fixtures.js";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); history.replaceState(null, "", "#/"); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  history.replaceState(null, "", "#/");
+});
 
 const text = S.workspaceSearch;
 const input = () => screen.getByRole("combobox", { name: text.label }) as HTMLInputElement;
-const options = () => within(screen.getByRole("listbox", { name: text.results })).queryAllByRole("option");
+const options = () =>
+  within(screen.getByRole("listbox", { name: text.results })).queryAllByRole("option");
 const hrefs = () => options().map((option) => option.getAttribute("href"));
 
 async function show() {
-  const bridge = await installFakeBridge([savedAgent()], [{ type: "code", name: "Ada notes" }], [{ name: "Adapters", type: "code", members: [] }]);
+  const bridge = await installFakeBridge(
+    [savedAgent()],
+    [{ type: "code", name: "Ada notes" }],
+    [{ name: "Adapters", type: "code", members: [] }],
+  );
   await bridge.scheduleStore.create(scheduleInput({ name: "Ada daily" }));
-  bridge.sessions.search.mockResolvedValue({ ok: true, value: { more: false, results: [{ id: "talk", title: "Talk", agentName: "Grace",
-    updatedAt: "2026-01-01T00:00:00.000Z", snippet: { before: "Ask ", match: "Ada", after: " first", cutBefore: false, cutAfter: false } }] } });
+  bridge.sessions.search.mockResolvedValue({
+    ok: true,
+    value: {
+      more: false,
+      results: [
+        {
+          id: "talk",
+          title: "Talk",
+          agentName: "Grace",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          snippet: {
+            before: "Ask ",
+            match: "Ada",
+            after: " first",
+            cutBefore: false,
+            cutAfter: false,
+          },
+        },
+      ],
+    },
+  });
   const user = userEvent.setup();
   render(createElement(App));
   await screen.findByRole("link", { name: "Ada notes" });
@@ -30,7 +59,15 @@ async function show() {
 it("finds items of every kind by name and sessions by their text", async () => {
   const { bridge, user } = await show();
   await user.type(input(), " ADA");
-  await waitFor(() => expect(hrefs()).toEqual(["#/agents/ada", "#/projects/ada-notes", "#/teams/adapters", "#/schedules/ada-daily", "#/sessions/talk"]));
+  await waitFor(() =>
+    expect(hrefs()).toEqual([
+      "#/agents/ada",
+      "#/projects/ada-notes",
+      "#/teams/adapters",
+      "#/schedules/ada-daily",
+      "#/sessions/talk",
+    ]),
+  );
   expect(options().at(-1)!.textContent).toBe("TalkAsk Ada first");
   expect(bridge.sessions.search).toHaveBeenLastCalledWith("ADA");
 });

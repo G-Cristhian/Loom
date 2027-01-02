@@ -5,13 +5,21 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
-import { NEW_PROJECT_ROUTE, projectPath, sessionContinuePath, sessionPath } from "../ui/src/lib/hash-router";
+import {
+  NEW_PROJECT_ROUTE,
+  projectPath,
+  sessionContinuePath,
+  sessionPath,
+} from "../ui/src/lib/hash-router";
 import { identity, savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge, select } from "./fake-bridge.js";
 
 const text = S.projects.list;
 const main = () => within(screen.getByRole("main"));
-const cards = () => main().getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+const cards = () =>
+  main()
+    .getAllByRole("heading", { level: 3 })
+    .map((heading) => heading.textContent);
 
 afterEach(() => {
   cleanup();
@@ -21,19 +29,32 @@ afterEach(() => {
   history.replaceState(null, "", "#/");
 });
 
-/** Three projects, oldest first, with Beta used most recently through a session. */
 async function openPage() {
   vi.useFakeTimers({ toFake: ["Date"] });
-  const bridge = await installFakeBridge([savedAgent(), savedAgent({ identity: identity({ name: "Grace", role: "Reviewer" }) })]);
+  const bridge = await installFakeBridge([
+    savedAgent(),
+    savedAgent({ identity: identity({ name: "Grace", role: "Reviewer" }) }),
+  ]);
   vi.setSystemTime(new Date("2026-03-01T12:00:00"));
-  await bridge.projectStore.create({ type: "research", name: "Beta", question: "Why do tides change?" });
+  await bridge.projectStore.create({
+    type: "research",
+    name: "Beta",
+    question: "Why do tides change?",
+  });
   vi.setSystemTime(new Date("2026-04-01T12:00:00"));
   await bridge.projectStore.create({ type: "code", name: "Gamma", description: "Compiler work" });
   await bridge.projectStore.setAgents("gamma", ["ada"]);
   vi.setSystemTime(new Date("2026-04-20T12:00:00"));
   await bridge.projectStore.create({ type: "code", name: "Alpha" });
   vi.setSystemTime(new Date("2026-04-25T09:00:00"));
-  const create = (title: string, projectId?: string) => bridge.sessionStore.create({ agentId: "ada", agentName: "Ada", agentBackend: "claude", text: title, projectId });
+  const create = (title: string, projectId?: string) =>
+    bridge.sessionStore.create({
+      agentId: "ada",
+      agentName: "Ada",
+      agentBackend: "claude",
+      text: title,
+      projectId,
+    });
   const session = await create("Read the tables", "beta");
   await create("Unrelated chat");
   vi.setSystemTime(new Date("2026-04-25T12:00:00"));
@@ -41,7 +62,6 @@ async function openPage() {
   const user = userEvent.setup();
   render(createElement(App));
   await main().findByRole("link", { name: "Read the tables" });
-  // Agents and sessions load separately.
   await main().findByRole("option", { name: "Ada" });
   return { bridge, session, user };
 }
@@ -50,8 +70,8 @@ it("shows each project's summary, agents and last activity, and counts them", as
   await openPage();
   expect(cards()).toEqual(["Beta", "Alpha", "Gamma"]);
   expect(main().getByText("3")).toBeTruthy();
-  const card = (name: string) => within(main().getByRole("heading", { name, level: 3 }).closest("li")!);
-  // A research project has no description, so its question stands in. The session is newer than the project.
+  const card = (name: string) =>
+    within(main().getByRole("heading", { name, level: 3 }).closest("li")!);
   expect(card("Beta").getByText("Why do tides change?")).toBeTruthy();
   expect(card("Beta").getByText(/^Last activity 3h/)).toBeTruthy();
   expect(card("Alpha").getByText(text.noDescription)).toBeTruthy();
@@ -84,8 +104,9 @@ it("lists recent sessions that belong to a project, with their actions", async (
   expect(sessions.getAllByRole("listitem")).toHaveLength(1);
   expect(sessions.getByText("Beta")).toBeTruthy();
   await user.click(sessions.getByRole("button", { name: S.library.actions("Read the tables") }));
-  expect((await screen.findAllByRole("menuitem")).map((item) => item.getAttribute("href")))
-    .toEqual([sessionPath(session.id), sessionContinuePath(session.id), projectPath("beta")]);
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.getAttribute("href"))).toEqual(
+    [sessionPath(session.id), sessionContinuePath(session.id), projectPath("beta")],
+  );
 });
 
 it("previews a project in the list view, remembers the view and drops filters it cannot show", async () => {
@@ -93,14 +114,15 @@ it("previews a project in the list view, remembers the view and drops filters it
   await user.selectOptions(select(text.agentFilter), "ada");
   await user.click(main().getByRole("radio", { name: S.library.list }));
   const row = (name: string) => main().getByRole("button", { name: new RegExp(`^${name}`) });
-  // The agent filter has no control here, so it no longer hides Alpha and Beta.
   expect(row("Beta").getAttribute("aria-pressed")).toBe("true");
   const preview = within(main().getByRole("complementary", { name: text.preview }));
   expect(preview.getByRole("heading", { name: "Beta", level: 2 })).toBeTruthy();
   await user.click(row("Gamma"));
   expect(preview.getByRole("heading", { name: "Gamma", level: 2 })).toBeTruthy();
   expect(preview.getByRole("link", { name: "Ada" })).toBeTruthy();
-  expect(preview.getByRole("link", { name: S.projects.open }).getAttribute("href")).toBe(projectPath("gamma"));
+  expect(preview.getByRole("link", { name: S.projects.open }).getAttribute("href")).toBe(
+    projectPath("gamma"),
+  );
   await user.type(main().getByRole("searchbox", { name: text.search }), "tides");
   expect(preview.getByRole("heading", { name: "Beta", level: 2 })).toBeTruthy();
   cleanup();
@@ -113,7 +135,9 @@ it("invites the first project, but does not call a failed load empty", async () 
   history.replaceState(null, "", "#/projects");
   render(createElement(App));
   await main().findByText(S.home.noProjects);
-  expect(main().getByRole("link", { name: S.home.newProject }).getAttribute("href")).toBe(NEW_PROJECT_ROUTE);
+  expect(main().getByRole("link", { name: S.home.newProject }).getAttribute("href")).toBe(
+    NEW_PROJECT_ROUTE,
+  );
   cleanup();
   bridge.projects.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   render(createElement(App));

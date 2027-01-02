@@ -20,8 +20,27 @@ it("trims and stores a key without requiring a prefix, then deletes the same acc
 });
 
 it.each([
-  undefined, null, 123, true, {}, [], "", " \t\n ", "test key", "test\tkey", "test\nkey", "test\rkey",
-  "test\u200bkey", "test\ufeffkey", "test\u00a0key", "test\u2003key", "test\u0000key", "test\u001fkey", "test\u007fkey", "test\u0085key", "test\u009fkey",
+  undefined,
+  null,
+  123,
+  true,
+  {},
+  [],
+  "",
+  " \t\n ",
+  "test key",
+  "test\tkey",
+  "test\nkey",
+  "test\rkey",
+  "test\u200bkey",
+  "test\ufeffkey",
+  "test\u00a0key",
+  "test\u2003key",
+  "test\u0000key",
+  "test\u001fkey",
+  "test\u007fkey",
+  "test\u0085key",
+  "test\u009fkey",
   "test-" + "x".repeat(196),
 ])("rejects invalid input %# before touching the keychain", async (value) => {
   const { key, keychain } = fixture();
@@ -58,20 +77,28 @@ it("reports unavailable without reading and refuses to save", async () => {
   expect(keychain.set).not.toHaveBeenCalled();
 });
 
-it.each([new KeychainError(), new Error(`tool output: ${fakeKey}`)])("sanitizes keychain errors", async (failure) => {
-  const { key, keychain } = fixture();
-  keychain.set.mockRejectedValue(failure);
-  keychain.delete.mockRejectedValue(failure);
-  keychain.get.mockRejectedValue(failure);
-  for (const operation of [() => key.key(), () => key.status(), () => key.save(fakeKey), () => key.remove()]) {
-    const error = await operation().catch((error: unknown) => error);
-    expect(error).toBeInstanceOf(StorageError);
-    expect(error).toMatchObject({ code: "storage", message: "storage" });
-    expect(String(error)).not.toContain(fakeKey);
-    expect(String(error)).not.toContain("tool output");
-    expect(error).not.toHaveProperty("cause");
-  }
-});
+it.each([new KeychainError(), new Error(`tool output: ${fakeKey}`)])(
+  "sanitizes keychain errors",
+  async (failure) => {
+    const { key, keychain } = fixture();
+    keychain.set.mockRejectedValue(failure);
+    keychain.delete.mockRejectedValue(failure);
+    keychain.get.mockRejectedValue(failure);
+    for (const operation of [
+      () => key.key(),
+      () => key.status(),
+      () => key.save(fakeKey),
+      () => key.remove(),
+    ]) {
+      const error = await operation().catch((error: unknown) => error);
+      expect(error).toBeInstanceOf(StorageError);
+      expect(error).toMatchObject({ code: "storage", message: "storage" });
+      expect(String(error)).not.toContain(fakeKey);
+      expect(String(error)).not.toContain("tool output");
+      expect(error).not.toHaveProperty("cause");
+    }
+  },
+);
 
 it("sanitizes availability failures", async () => {
   const { key, keychain } = fixture();

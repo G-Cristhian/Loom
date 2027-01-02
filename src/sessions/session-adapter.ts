@@ -13,15 +13,23 @@ export type RunnerEvent =
 
 export function usageEvents(tokensIn: unknown, tokensOut: unknown, model?: string): RunnerEvent[] {
   return validTokenCount(tokensIn) && validTokenCount(tokensOut)
-    ? [{ type: "usage", tokensIn, tokensOut, ...(model === undefined ? {} : { model }) }] : [];
+    ? [{ type: "usage", tokensIn, tokensOut, ...(model === undefined ? {} : { model }) }]
+    : [];
 }
 export interface TurnConfig {
-  prompt: string; model: string; cwd: string; cliSessionId?: string;
-  images?: SessionImageInput[]; imageDirectory?: string; imagePaths?: string[];
-  noTools?: boolean; terminal?: Agent["tools"]["terminal"];
+  prompt: string;
+  model: string;
+  cwd: string;
+  cliSessionId?: string;
+  images?: SessionImageInput[];
+  imageDirectory?: string;
+  imagePaths?: string[];
+  noTools?: boolean;
+  terminal?: Agent["tools"]["terminal"];
   guardrailHook?: string;
 }
-export type CliResolution = { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
+export type CliResolution =
+  { command: string; env: NodeJS.ProcessEnv } | { error: "notConnected" } | undefined;
 export interface SessionAdapter {
   status(): Promise<{ installed: boolean; ready: boolean }>;
   resolve(noTools?: boolean): Promise<CliResolution>;

@@ -1,4 +1,3 @@
-// Apply the main process theme before first paint. The hash remains available to the router.
 (() => {
   const theme = new URLSearchParams(location.search).get("theme");
   const root = document.documentElement;

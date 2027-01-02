@@ -9,7 +9,9 @@ export function useHeldItems() {
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => {
-    const onRouteChange = () => { if (window.location.hash === "#/review") reload(); };
+    const onRouteChange = () => {
+      if (window.location.hash === "#/review") reload();
+    };
     window.addEventListener("hashchange", onRouteChange);
     window.addEventListener("focus", reload);
     return () => {
@@ -20,11 +22,28 @@ export function useHeldItems() {
   useEffect(() => {
     let active = true;
     const bridge = window.loom.guardrails;
-    if (!bridge) { setLoading(false); return; }
+    if (!bridge) {
+      setLoading(false);
+      return;
+    }
     const unsubscribe = bridge.onHeldChanged?.(reload);
-    void request(() => bridge.listHeld()).then((value) => { if (active) { setItems(value); setError(false); } })
-      .catch(() => { if (active) setError(true); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; unsubscribe?.(); };
+    void request(() => bridge.listHeld())
+      .then((value) => {
+        if (active) {
+          setItems(value);
+          setError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, [revision, reload]);
   return { items, loading, error, reload };
 }

@@ -16,24 +16,36 @@ export function knowledgeBlock(matches: readonly KnowledgeMatch[]): string {
 }
 
 export type KeyedKnowledgeMatch = KnowledgeMatch & { key: string };
-export function freshMatches(matches: readonly KnowledgeMatch[], seenKeys: readonly string[]): { fresh: KeyedKnowledgeMatch[]; duplicates: number } {
-  const seen = new Set(seenKeys), fresh: KeyedKnowledgeMatch[] = [];
+export function freshMatches(
+  matches: readonly KnowledgeMatch[],
+  seenKeys: readonly string[],
+): { fresh: KeyedKnowledgeMatch[]; duplicates: number } {
+  const seen = new Set(seenKeys),
+    fresh: KeyedKnowledgeMatch[] = [];
   let duplicates = 0;
   for (const match of matches) {
     const key = createHash("sha256").update(match.text).digest("hex");
-    if (seen.has(key)) { duplicates++; continue; }
-    seen.add(key); fresh.push({ ...match, key });
+    if (seen.has(key)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(key);
+    fresh.push({ ...match, key });
   }
   return { fresh, duplicates };
 }
 
-/** Keep the highest-scoring whole chunks within the existing prompt budget. */
-export function fitKnowledgeBlock<T extends KnowledgeMatch>(matches: readonly T[], base: string, platform: string,
-  argument = (prompt: string) => prompt): { block: string; kept: T[] } {
+export function fitKnowledgeBlock<T extends KnowledgeMatch>(
+  matches: readonly T[],
+  base: string,
+  platform: string,
+  argument = (prompt: string) => prompt,
+): { block: string; kept: T[] } {
   const kept = [...matches].sort((a, b) => b.score - a.score).slice(0, KNOWLEDGE_TOP_K);
   while (kept.length) {
     const block = knowledgeBlock(kept);
-    if (promptSize(block + base, platform, argument) <= promptLimit(platform)) return { block, kept };
+    if (promptSize(block + base, platform, argument) <= promptLimit(platform))
+      return { block, kept };
     kept.pop();
   }
   return { block: "", kept: [] };

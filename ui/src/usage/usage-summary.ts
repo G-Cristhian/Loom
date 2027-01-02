@@ -10,11 +10,17 @@ export const USAGE_DAY_MS = 86_400_000;
 export function usagePeriodStart(period: UsagePeriod, now: number): number {
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
-  return period === "all" ? -Infinity : period === "today" ? midnight.getTime()
-    : now - (period === "week" ? 7 : 30) * USAGE_DAY_MS;
+  return period === "all"
+    ? -Infinity
+    : period === "today"
+      ? midnight.getTime()
+      : now - (period === "week" ? 7 : 30) * USAGE_DAY_MS;
 }
 
-export function usageAgentNames(sessions: readonly SessionSummary[], agents: readonly UsageAgent[]): Map<string, string> {
+export function usageAgentNames(
+  sessions: readonly SessionSummary[],
+  agents: readonly UsageAgent[],
+): Map<string, string> {
   const names = new Map(agents.map((agent) => [agent.id, agent.identity.name]));
   const currentIds = new Set(names.keys());
   const latest = new Map<string, SessionSummary>();
@@ -23,21 +29,28 @@ export function usageAgentNames(sessions: readonly SessionSummary[], agents: rea
     const previous = latest.get(session.agentId);
     const time = Date.parse(session.updatedAt);
     const previousTime = previous ? Date.parse(previous.updatedAt) : -Infinity;
-    if (!previous || time > previousTime || (time === previousTime && session.id.localeCompare(previous.id) < 0)) {
+    if (
+      !previous ||
+      time > previousTime ||
+      (time === previousTime && session.id.localeCompare(previous.id) < 0)
+    ) {
       latest.set(session.agentId, session);
       names.set(session.agentId, S.usage.deletedAgent(session.agentName));
     }
   }
   return names;
 }
-export interface UsageTotals {
+interface UsageTotals {
   sessions: number;
   tokensIn: number;
   tokensOut: number;
   estimatedCost?: number;
 }
-export interface UsageRow extends UsageTotals { id: string; name: string }
-export interface UsageSummary {
+export interface UsageRow extends UsageTotals {
+  id: string;
+  name: string;
+}
+interface UsageSummary {
   totals: UsageTotals;
   byAgent: UsageRow[];
   byProject: UsageRow[];
@@ -45,35 +58,48 @@ export interface UsageSummary {
   missingPrice: number;
 }
 
-function emptyTotals(): UsageTotals { return { sessions: 0, tokensIn: 0, tokensOut: 0 }; }
+function emptyTotals(): UsageTotals {
+  return { sessions: 0, tokensIn: 0, tokensOut: 0 };
+}
 
 function addSession(totals: UsageTotals, { usage }: SessionSummary) {
   totals.sessions += 1;
   if (!usage) return;
   totals.tokensIn += usage.tokensIn;
   totals.tokensOut += usage.tokensOut;
-  if (usage.estimatedCost !== undefined) totals.estimatedCost = (totals.estimatedCost ?? 0) + usage.estimatedCost;
+  if (usage.estimatedCost !== undefined)
+    totals.estimatedCost = (totals.estimatedCost ?? 0) + usage.estimatedCost;
 }
 
 function roundCost(totals: UsageTotals) {
-  if (totals.estimatedCost !== undefined) totals.estimatedCost = Number(totals.estimatedCost.toFixed(6));
+  if (totals.estimatedCost !== undefined)
+    totals.estimatedCost = Number(totals.estimatedCost.toFixed(6));
 }
 
 function sortedRows(rows: Map<string, UsageRow>): UsageRow[] {
   const values = [...rows.values()];
   values.forEach(roundCost);
-  return values.sort((a, b) => Number(b.estimatedCost !== undefined) - Number(a.estimatedCost !== undefined)
-    || (b.estimatedCost ?? 0) - (a.estimatedCost ?? 0)
-    || (b.tokensIn + b.tokensOut) - (a.tokensIn + a.tokensOut)
-    || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return values.sort(
+    (a, b) =>
+      Number(b.estimatedCost !== undefined) - Number(a.estimatedCost !== undefined) ||
+      (b.estimatedCost ?? 0) - (a.estimatedCost ?? 0) ||
+      b.tokensIn + b.tokensOut - (a.tokensIn + a.tokensOut) ||
+      a.name.localeCompare(b.name) ||
+      a.id.localeCompare(b.id),
+  );
 }
 
-/** Usage is a session total attributed to updatedAt, never apportioned across days. */
-export function summarizeUsage(sessions: readonly SessionSummary[], period: UsagePeriod, now: number,
+export function summarizeUsage(
+  sessions: readonly SessionSummary[],
+  period: UsagePeriod,
+  now: number,
   agents: readonly UsageAgent[],
-  projects: readonly Pick<SavedProject, "id" | "name">[]): UsageSummary {
+  projects: readonly Pick<SavedProject, "id" | "name">[],
+): UsageSummary {
   const start = usagePeriodStart(period, now);
-  const inPeriod = sessions.filter((session) => period === "all" || Date.parse(session.updatedAt) >= start);
+  const inPeriod = sessions.filter(
+    (session) => period === "all" || Date.parse(session.updatedAt) >= start,
+  );
   const agentNames = usageAgentNames(inPeriod, agents);
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
   const byAgent = new Map<string, UsageRow>();
@@ -85,17 +111,34 @@ export function summarizeUsage(sessions: readonly SessionSummary[], period: Usag
     addSession(totals, session);
     if (!session.usage) missingUsage += 1;
     else if (session.usage.estimatedCost === undefined) missingPrice += 1;
-    const agent = byAgent.get(session.agentId) ?? { ...emptyTotals(), id: session.agentId,
-      name: agentNames.get(session.agentId)! };
+    const agent = byAgent.get(session.agentId) ?? {
+      ...emptyTotals(),
+      id: session.agentId,
+      name: agentNames.get(session.agentId)!,
+    };
     addSession(agent, session);
     byAgent.set(agent.id, agent);
-    // Saved IDs are nonempty slugs, so neither reserved key can collide with a project.
-    const projectId = !session.projectId ? "" : projectNames.has(session.projectId) ? session.projectId : ":deleted";
-    const project = byProject.get(projectId) ?? { ...emptyTotals(), id: projectId,
-      name: projectNames.get(projectId) ?? (session.projectId ? S.usage.deletedProject : S.usage.noProject) };
+    const projectId = !session.projectId
+      ? ""
+      : projectNames.has(session.projectId)
+        ? session.projectId
+        : ":deleted";
+    const project = byProject.get(projectId) ?? {
+      ...emptyTotals(),
+      id: projectId,
+      name:
+        projectNames.get(projectId) ??
+        (session.projectId ? S.usage.deletedProject : S.usage.noProject),
+    };
     addSession(project, session);
     byProject.set(project.id, project);
   }
   roundCost(totals);
-  return { totals, byAgent: sortedRows(byAgent), byProject: sortedRows(byProject), missingUsage, missingPrice };
+  return {
+    totals,
+    byAgent: sortedRows(byAgent),
+    byProject: sortedRows(byProject),
+    missingUsage,
+    missingPrice,
+  };
 }

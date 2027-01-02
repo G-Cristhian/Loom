@@ -12,7 +12,10 @@ import { deferred, savedAgent } from "./agent-fixtures.js";
 import { button, installFakeBridge, select, textbox } from "./fake-bridge.js";
 
 afterEach(() => {
-  cleanup(); vi.restoreAllMocks(); localStorage.clear(); history.replaceState(null, "", "#/");
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  history.replaceState(null, "", "#/");
 });
 const input = { name: "Research brief", text: "First line\nSecond line\nThird line" };
 async function fixture(initial: TemplateInput[] = []) {
@@ -27,10 +30,13 @@ async function fixture(initial: TemplateInput[] = []) {
   };
   return { bridge, user, open };
 }
-function card(name: string) { return within(screen.getByRole("region", { name })); }
+function card(name: string) {
+  return within(screen.getByRole("region", { name }));
+}
 
 it("opens Files with its title, hint and empty state", async () => {
-  const f = await fixture(); await f.open();
+  const f = await fixture();
+  await f.open();
   expect(location.hash).toBe("#/files");
   expect(screen.getByRole("heading", { name: S.templates.title, level: 1 })).toBeTruthy();
   expect(screen.getByText(S.templates.hint)).toBeTruthy();
@@ -40,7 +46,8 @@ it("opens Files with its title, hint and empty state", async () => {
 });
 
 it("lists cards with names, previews, and edit toggles that open prefilled forms", async () => {
-  const f = await fixture([input]); await f.open();
+  const f = await fixture([input]);
+  await f.open();
   const row = card(input.name);
   expect(row.getByText(/First line Second line Third line/)).toBeTruthy();
   expect(row.getByRole("button", { name: S.common.remove })).toBeTruthy();
@@ -56,7 +63,8 @@ it("lists cards with names, previews, and edit toggles that open prefilled forms
 });
 
 it("adds a template and shares it with the launcher", async () => {
-  const f = await fixture(); await f.open();
+  const f = await fixture();
+  await f.open();
   await f.user.click(button(S.templates.addTitle));
   await f.user.type(textbox(S.templates.name), "  Research brief  ");
   await f.user.type(textbox(S.templates.content), input.text);
@@ -73,26 +81,37 @@ it("adds a template and shares it with the launcher", async () => {
 });
 
 it("saves an edit including a new filename and replaces the old card", async () => {
-  const f = await fixture([input]); await f.open();
+  const f = await fixture([input]);
+  await f.open();
   await f.user.click(card(input.name).getByRole("button", { name: S.common.edit }));
-  await f.user.clear(textbox(S.templates.name)); await f.user.type(textbox(S.templates.name), "Renamed");
-  await f.user.clear(textbox(S.templates.content)); await f.user.type(textbox(S.templates.content), "Updated text");
+  await f.user.clear(textbox(S.templates.name));
+  await f.user.type(textbox(S.templates.name), "Renamed");
+  await f.user.clear(textbox(S.templates.content));
+  await f.user.type(textbox(S.templates.content), "Updated text");
   await f.user.click(button(S.templates.save));
   await screen.findByRole("heading", { name: "Renamed", level: 3 });
   expect(screen.queryByRole("heading", { name: input.name })).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(f.bridge.templates.save).toHaveBeenCalledExactlyOnceWith({ name: "Renamed", text: "Updated text" }, "research-brief.md");
-  expect(await f.bridge.templateStore.list()).toMatchObject([{ id: "renamed.md", name: "Renamed", text: "Updated text" }]);
+  expect(f.bridge.templates.save).toHaveBeenCalledExactlyOnceWith(
+    { name: "Renamed", text: "Updated text" },
+    "research-brief.md",
+  );
+  expect(await f.bridge.templateStore.list()).toMatchObject([
+    { id: "renamed.md", name: "Renamed", text: "Updated text" },
+  ]);
 });
 
 it("keeps only one form open and Cancel discards both new and edited drafts", async () => {
-  const f = await fixture([input, { name: "Second", text: "Second text" }]); await f.open();
+  const f = await fixture([input, { name: "Second", text: "Second text" }]);
+  await f.open();
   await f.user.click(card(input.name).getByRole("button", { name: S.common.edit }));
   await f.user.type(textbox(S.templates.content), " edits");
   await f.user.click(card("Second").getByRole("button", { name: S.common.edit }));
   expect(screen.getAllByRole("textbox")).toHaveLength(2);
   expect(textbox(S.templates.name).value).toBe("Second");
-  expect(card(input.name).getByRole("button", { name: S.common.edit }).getAttribute("aria-expanded")).toBe("false");
+  expect(
+    card(input.name).getByRole("button", { name: S.common.edit }).getAttribute("aria-expanded"),
+  ).toBe("false");
   await f.user.click(button(S.templates.addTitle));
   expect(screen.getAllByRole("textbox")).toHaveLength(2);
   expect(textbox(S.templates.name).value).toBe("");
@@ -108,20 +127,29 @@ it("keeps only one form open and Cancel discards both new and edited drafts", as
 });
 
 it("shows accessible inline errors for blank name and text without saving", async () => {
-  const f = await fixture(); await f.open(); await f.user.click(button(S.templates.addTitle));
-  await f.user.type(textbox(S.templates.name), " "); await f.user.type(textbox(S.templates.content), "\n ");
+  const f = await fixture();
+  await f.open();
+  await f.user.click(button(S.templates.addTitle));
+  await f.user.type(textbox(S.templates.name), " ");
+  await f.user.type(textbox(S.templates.content), "\n ");
   await f.user.click(button(S.templates.add));
-  expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([S.templates.nameRequired, S.templates.textRequired]);
+  expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+    S.templates.nameRequired,
+    S.templates.textRequired,
+  ]);
   expect(textbox(S.templates.name).getAttribute("aria-invalid")).toBe("true");
   expect(document.activeElement).toBe(textbox(S.templates.name));
-  await f.user.type(textbox(S.templates.name), "Name"); await f.user.click(button(S.templates.add));
+  await f.user.type(textbox(S.templates.name), "Name");
+  await f.user.click(button(S.templates.add));
   expect(screen.getByRole("alert").textContent).toBe(S.templates.textRequired);
   expect(document.activeElement).toBe(textbox(S.templates.content));
   expect(f.bridge.templates.save).not.toHaveBeenCalled();
 });
 
 it("collapses tabs and spaces in a template name before saving", async () => {
-  const f = await fixture(); await f.open(); await f.user.click(button(S.templates.addTitle));
+  const f = await fixture();
+  await f.open();
+  await f.user.click(button(S.templates.addTitle));
   fireEvent.change(textbox(S.templates.name), { target: { value: "  Research\t\t  brief  " } });
   await f.user.type(textbox(S.templates.content), input.text);
   await f.user.click(button(S.templates.add));
@@ -129,19 +157,25 @@ it("collapses tabs and spaces in a template name before saving", async () => {
   expect(f.bridge.templates.save).toHaveBeenCalledExactlyOnceWith(input, undefined);
 });
 
-it.each(["\0", "\u007f", "\u0085"])("shows a name error for a remaining control character: %j", async (character) => {
-  const f = await fixture(); await f.open(); await f.user.click(button(S.templates.addTitle));
-  fireEvent.change(textbox(S.templates.name), { target: { value: `Research${character}brief` } });
-  await f.user.type(textbox(S.templates.content), input.text);
-  await f.user.click(button(S.templates.add));
-  expect(screen.getByRole("alert").textContent).toBe(S.templates.nameInvalid);
-  expect(textbox(S.templates.name).getAttribute("aria-invalid")).toBe("true");
-  expect(document.activeElement).toBe(textbox(S.templates.name));
-  expect(f.bridge.templates.save).not.toHaveBeenCalled();
-});
+it.each(["\0", "\u007f", "\u0085"])(
+  "shows a name error for a remaining control character: %j",
+  async (character) => {
+    const f = await fixture();
+    await f.open();
+    await f.user.click(button(S.templates.addTitle));
+    fireEvent.change(textbox(S.templates.name), { target: { value: `Research${character}brief` } });
+    await f.user.type(textbox(S.templates.content), input.text);
+    await f.user.click(button(S.templates.add));
+    expect(screen.getByRole("alert").textContent).toBe(S.templates.nameInvalid);
+    expect(textbox(S.templates.name).getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(textbox(S.templates.name));
+    expect(f.bridge.templates.save).not.toHaveBeenCalled();
+  },
+);
 
 it("reloads hand-dropped and removed files on each visit to Files", async () => {
-  const f = await fixture([input]); await f.open();
+  const f = await fixture([input]);
+  await f.open();
   expect(screen.getByRole("region", { name: input.name })).toBeTruthy();
   await f.user.click(screen.getByRole("link", { name: S.nav.sessions }));
   await fs.rm(join(f.bridge.root, "templates", "research-brief.md"));
@@ -163,12 +197,16 @@ it("ignores an earlier template load that finishes after a route reload", async 
 });
 
 it("guards duplicate submits, retains failed drafts, and permits a retry", async () => {
-  const f = await fixture(); await f.open(); await f.user.click(button(S.templates.addTitle));
-  await f.user.type(textbox(S.templates.name), input.name); await f.user.type(textbox(S.templates.content), input.text);
+  const f = await fixture();
+  await f.open();
+  await f.user.click(button(S.templates.addTitle));
+  await f.user.type(textbox(S.templates.name), input.name);
+  await f.user.type(textbox(S.templates.content), input.text);
   const pending = deferred<Awaited<ReturnType<typeof f.bridge.templates.save>>>();
   f.bridge.templates.save.mockReturnValueOnce(pending.promise);
   const form = button(S.templates.add).closest("form")!;
-  fireEvent.submit(form); fireEvent.submit(form);
+  fireEvent.submit(form);
+  fireEvent.submit(form);
   expect(f.bridge.templates.save).toHaveBeenCalledOnce();
   expect(button(S.templates.addTitle).disabled).toBe(true);
   await act(async () => pending.resolve({ ok: false, code: "storage" }));
@@ -180,7 +218,8 @@ it("guards duplicate submits, retains failed drafts, and permits a retry", async
 });
 
 it("confirms removal with the name, supports Cancel, and shows a safe delete error before retry", async () => {
-  const f = await fixture([input]); await f.open();
+  const f = await fixture([input]);
+  await f.open();
   await f.user.click(card(input.name).getByRole("button", { name: S.common.remove }));
   let dialog = within(screen.getByRole("dialog", { name: S.templates.deleteTitle }));
   expect(dialog.getByText(input.name)).toBeTruthy();
@@ -205,7 +244,10 @@ it("shows a load error and retries to recover the list", async () => {
   await f.open();
   expect(screen.getByRole("alert").textContent).toBe(S.templates.loadError);
   expect(screen.queryByText(S.templates.emptyAdd)).toBeNull();
-  f.bridge.templates.list.mockResolvedValue({ ok: true, value: await f.bridge.templateStore.list() });
+  f.bridge.templates.list.mockResolvedValue({
+    ok: true,
+    value: await f.bridge.templateStore.list(),
+  });
   await f.user.click(button(S.common.retry));
   await screen.findByRole("heading", { name: input.name, level: 3 });
   expect(screen.queryByRole("alert")).toBeNull();

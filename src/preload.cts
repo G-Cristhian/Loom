@@ -3,45 +3,106 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { SessionErrorCode } from "./sessions/session.js";
 import type { LoomBridge } from "./bridge.js";
 
-const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired", "projectFolderUnavailable"] satisfies readonly SessionErrorCode[];
+const sessionErrorCodes = [
+  "unsupported",
+  "notInstalled",
+  "notConnected",
+  "failed",
+  "timeout",
+  "busy",
+  "continuationTooLarge",
+  "importedReviewRequired",
+  "projectFolderUnavailable",
+] satisfies readonly SessionErrorCode[];
 
-// Sandboxed preloads can require Electron only. Other imports must be types or inlined const enums.
 function validId(value: unknown): value is string {
-  return typeof value === "string" && !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
-    && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
+  return (
+    typeof value === "string" &&
+    !/[^a-z0-9-]|--|^-|-$/.test(value) &&
+    value.length > 0 &&
+    value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64
+  );
 }
 function validSessionEvent(input: unknown): input is import("./sessions/session.js").SessionEvent {
   if (!input || typeof input !== "object") return false;
   const e = input as Record<string, unknown>;
   if (!validId(e.sessionId)) return false;
   if (e.type === "started") return true;
-  if (e.type === "delta") return typeof e.text === "string" && e.text.length <= 200_000 && (e.replace === undefined || e.replace === true);
+  if (e.type === "delta")
+    return (
+      typeof e.text === "string" &&
+      e.text.length <= 200_000 &&
+      (e.replace === undefined || e.replace === true)
+    );
   if (e.type === "error") return sessionErrorCodes.includes(e.code as SessionErrorCode);
-  if ((e.type !== "done" && e.type !== "message") || !e.message || typeof e.message !== "object") return false;
+  if ((e.type !== "done" && e.type !== "message") || !e.message || typeof e.message !== "object")
+    return false;
   const m = e.message as Record<string, unknown>;
-  if (!validId(m.id) || typeof m.text !== "string" || typeof m.createdAt !== "string" || !Number.isFinite(Date.parse(m.createdAt))) return false;
+  if (
+    !validId(m.id) ||
+    typeof m.text !== "string" ||
+    typeof m.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(m.createdAt))
+  )
+    return false;
   if (m.role === "notice") return !!m.text.trim() && m.text.length <= 1000;
-  if (m.role === "agent") return !!m.text.trim() && m.text.length <= 200_000 && (m.failed === undefined || m.failed === true);
+  if (m.role === "agent")
+    return (
+      !!m.text.trim() && m.text.length <= 200_000 && (m.failed === undefined || m.failed === true)
+    );
   if (e.type === "message" && m.role === "tool") {
     const tool = m.tool as Record<string, unknown> | undefined;
-    return m.text.length <= 200_000 && !!tool && typeof tool === "object" && typeof tool.name === "string";
+    return (
+      m.text.length <= 200_000 &&
+      !!tool &&
+      typeof tool === "object" &&
+      typeof tool.name === "string"
+    );
   }
   return false;
 }
-function validKnowledgeEvent(value: unknown): value is import("./agents/knowledge-index.js").KnowledgeBaseEvent {
+function validKnowledgeEvent(
+  value: unknown,
+): value is import("./agents/knowledge-index.js").KnowledgeBaseEvent {
   if (!value || typeof value !== "object") return false;
   const e = value as Record<string, unknown>;
   if (!validId(e.agentId)) return false;
-  const count = (n: unknown, max = KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
+  const count = (n: unknown, max = KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS) =>
+    Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
   if (["none", "notIndexed", "failed"].includes(e.state as string)) return true;
-  if (e.state === "indexing") return ["reading", "model", "embedding"].includes(e.phase as string)
-    && count(e.done, e.phase === "reading" ? KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES : KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS) && count(e.total, e.phase === "reading" ? KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES : KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS)
-    && (e.done as number) <= (e.total as number)
-    && (e.downloading === undefined || (e.phase === "model" && typeof e.downloading === "boolean"));
-  return (e.state === "chunked" || e.state === "indexed") && (e.embedError === undefined || (e.state === "chunked" && ["download", "unavailable", "save"].includes(e.embedError as string)))
-    && count(e.files, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.chunks) && count(e.noText, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES)
-    && count(e.tooLarge, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && count(e.error, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) && (e.noText as number) + (e.tooLarge as number) + (e.error as number) <= (e.files as number)
-    && typeof e.updatedAt === "string" && Number.isFinite(Date.parse(e.updatedAt)) && typeof e.truncated === "boolean";
+  if (e.state === "indexing")
+    return (
+      ["reading", "model", "embedding"].includes(e.phase as string) &&
+      count(
+        e.done,
+        e.phase === "reading"
+          ? KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES
+          : KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS,
+      ) &&
+      count(
+        e.total,
+        e.phase === "reading"
+          ? KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES
+          : KnowledgeLimits.MAX_KNOWLEDGE_CHUNKS,
+      ) &&
+      (e.done as number) <= (e.total as number) &&
+      (e.downloading === undefined || (e.phase === "model" && typeof e.downloading === "boolean"))
+    );
+  return (
+    (e.state === "chunked" || e.state === "indexed") &&
+    (e.embedError === undefined ||
+      (e.state === "chunked" &&
+        ["download", "unavailable", "save"].includes(e.embedError as string))) &&
+    count(e.files, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) &&
+    count(e.chunks) &&
+    count(e.noText, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) &&
+    count(e.tooLarge, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) &&
+    count(e.error, KnowledgeLimits.MAX_KNOWLEDGE_BASE_FILES) &&
+    (e.noText as number) + (e.tooLarge as number) + (e.error as number) <= (e.files as number) &&
+    typeof e.updatedAt === "string" &&
+    Number.isFinite(Date.parse(e.updatedAt)) &&
+    typeof e.truncated === "boolean"
+  );
 }
 const bridge: LoomBridge = {
   browserAccess: {
@@ -51,9 +112,12 @@ const bridge: LoomBridge = {
     createLink: () => ipcRenderer.invoke("browserAccess:createLink"),
     revealPasscode: () => ipcRenderer.invoke("browserAccess:revealPasscode"),
     onChanged: (callback) => {
-      const listener = (_event: unknown, value: import("./bridge.js").BrowserAccessStatus) => callback(value);
+      const listener = (_event: unknown, value: import("./bridge.js").BrowserAccessStatus) =>
+        callback(value);
       ipcRenderer.on("browserAccess:changed", listener);
-      return () => { ipcRenderer.removeListener("browserAccess:changed", listener); };
+      return () => {
+        ipcRenderer.removeListener("browserAccess:changed", listener);
+      };
     },
   },
   agentTests: {
@@ -64,9 +128,19 @@ const bridge: LoomBridge = {
     status: (id) => ipcRenderer.invoke("agentTests:status", id),
     cancel: (id) => ipcRenderer.invoke("agentTests:cancel", id),
     onProgress: (callback) => {
-      const listener = (_event: unknown, value: { agentId: string; run: import("./agent-tests/agent-tests.js").TestRun; running: boolean; total: number }) => callback(value);
+      const listener = (
+        _event: unknown,
+        value: {
+          agentId: string;
+          run: import("./agent-tests/agent-tests.js").TestRun;
+          running: boolean;
+          total: number;
+        },
+      ) => callback(value);
       ipcRenderer.on("agentTests:progress", listener);
-      return () => { ipcRenderer.removeListener("agentTests:progress", listener); };
+      return () => {
+        ipcRenderer.removeListener("agentTests:progress", listener);
+      };
     },
   },
   guardrails: {
@@ -75,7 +149,9 @@ const bridge: LoomBridge = {
     onHeldChanged: (callback) => {
       const listener = () => callback();
       ipcRenderer.on("guardrails:heldChanged", listener);
-      return () => { ipcRenderer.removeListener("guardrails:heldChanged", listener); };
+      return () => {
+        ipcRenderer.removeListener("guardrails:heldChanged", listener);
+      };
     },
     listHeld: () => ipcRenderer.invoke("guardrails:listHeld"),
     approve: (id) => ipcRenderer.invoke("guardrails:approve", id),
@@ -85,7 +161,8 @@ const bridge: LoomBridge = {
   editor: {
     list: (id, dir) => ipcRenderer.invoke("editor:list", id, dir),
     read: (id, path) => ipcRenderer.invoke("editor:read", id, path),
-    write: (id, path, content, version, force = false) => ipcRenderer.invoke("editor:write", id, path, content, version, force),
+    write: (id, path, content, version, force = false) =>
+      ipcRenderer.invoke("editor:write", id, path, content, version, force),
   },
   profile: {
     get: () => ipcRenderer.invoke("profile:get"),
@@ -125,9 +202,13 @@ const bridge: LoomBridge = {
     checkKnowledgeBase: (id) => ipcRenderer.invoke("agents:checkKnowledgeBase", id),
     reindexKnowledgeBase: (id) => ipcRenderer.invoke("agents:reindexKnowledgeBase", id),
     onKnowledgeBaseChanged: (callback) => {
-      const listener = (_event: unknown, value: unknown) => { if (validKnowledgeEvent(value)) callback(value); };
+      const listener = (_event: unknown, value: unknown) => {
+        if (validKnowledgeEvent(value)) callback(value);
+      };
       ipcRenderer.on("agents:knowledgeBaseChanged", listener);
-      return () => { ipcRenderer.removeListener("agents:knowledgeBaseChanged", listener); };
+      return () => {
+        ipcRenderer.removeListener("agents:knowledgeBaseChanged", listener);
+      };
     },
   },
   projects: {
@@ -157,11 +238,19 @@ const bridge: LoomBridge = {
       const listener = (_event: unknown, input: unknown) => {
         if (!input || typeof input !== "object") return;
         const change = input as import("./workflows/workflow.js").WorkflowRunChanged;
-        if (validId(change.workflowId) && change.run && validId(change.run.id) && Array.isArray(change.run.steps)
-          && ["running", "paused", "done", "failed", "stopped"].includes(change.run.status)) callback(change);
+        if (
+          validId(change.workflowId) &&
+          change.run &&
+          validId(change.run.id) &&
+          Array.isArray(change.run.steps) &&
+          ["running", "paused", "done", "failed", "stopped"].includes(change.run.status)
+        )
+          callback(change);
       };
       ipcRenderer.on("workflows:run-changed", listener);
-      return () => { ipcRenderer.removeListener("workflows:run-changed", listener); };
+      return () => {
+        ipcRenderer.removeListener("workflows:run-changed", listener);
+      };
     },
   },
   schedules: {
@@ -169,9 +258,13 @@ const bridge: LoomBridge = {
     notificationsSupported: () => ipcRenderer.invoke("schedules:notificationsSupported"),
     keychainAvailable: () => ipcRenderer.invoke("schedules:keychainAvailable"),
     onOpen: (callback) => {
-      const listener = (_event: unknown, id: unknown) => { if (id === null || validId(id)) callback(id); };
+      const listener = (_event: unknown, id: unknown) => {
+        if (id === null || validId(id)) callback(id);
+      };
       ipcRenderer.on("schedules:open", listener);
-      return () => { ipcRenderer.removeListener("schedules:open", listener); };
+      return () => {
+        ipcRenderer.removeListener("schedules:open", listener);
+      };
     },
     list: () => ipcRenderer.invoke("schedules:list"),
     create: (input) => ipcRenderer.invoke("schedules:create", input),
@@ -183,14 +276,22 @@ const bridge: LoomBridge = {
     skipNext: (id, expectedSlot) => ipcRenderer.invoke("schedules:skipNext", id, expectedSlot),
     status: (id) => ipcRenderer.invoke("schedules:status", id),
     onStatusChanged: (callback) => {
-      const listener = (_event: unknown, id: unknown) => { if (validId(id)) callback(id); };
+      const listener = (_event: unknown, id: unknown) => {
+        if (validId(id)) callback(id);
+      };
       ipcRenderer.on("schedules:statusChanged", listener);
-      return () => { ipcRenderer.removeListener("schedules:statusChanged", listener); };
+      return () => {
+        ipcRenderer.removeListener("schedules:statusChanged", listener);
+      };
     },
     onRunsChanged: (callback) => {
-      const listener = (_event: unknown, id: unknown) => { if (validId(id)) callback(id); };
+      const listener = (_event: unknown, id: unknown) => {
+        if (validId(id)) callback(id);
+      };
       ipcRenderer.on("schedules:runsChanged", listener);
-      return () => { ipcRenderer.removeListener("schedules:runsChanged", listener); };
+      return () => {
+        ipcRenderer.removeListener("schedules:runsChanged", listener);
+      };
     },
   },
   teams: {
@@ -216,15 +317,27 @@ const bridge: LoomBridge = {
     status: () => ipcRenderer.invoke("share:status"),
     onChanged: (callback) => {
       const listener = (_event: unknown, input: unknown) => {
-        if (input === null) { callback(null); return; }
+        if (input === null) {
+          callback(null);
+          return;
+        }
         if (!input || typeof input !== "object") return;
         const status = input as import("./sessions/session-share.js").SessionShareStatus;
-        if (validId(status.sessionId) && typeof status.title === "string" && typeof status.url === "string"
-          && Number.isInteger(status.port) && status.port >= 1024 && status.port <= 65535
-          && new RegExp(`^http://127[.]0[.]0[.]1:${status.port}/s/[A-Za-z0-9_-]{43}$`).test(status.url)) callback(status);
+        if (
+          validId(status.sessionId) &&
+          typeof status.title === "string" &&
+          typeof status.url === "string" &&
+          Number.isInteger(status.port) &&
+          status.port >= 1024 &&
+          status.port <= 65535 &&
+          new RegExp(`^http://127[.]0[.]0[.]1:${status.port}/s/[A-Za-z0-9_-]{43}$`).test(status.url)
+        )
+          callback(status);
       };
       ipcRenderer.on("share:changed", listener);
-      return () => { ipcRenderer.removeListener("share:changed", listener); };
+      return () => {
+        ipcRenderer.removeListener("share:changed", listener);
+      };
     },
   },
   sessions: {
@@ -242,9 +355,13 @@ const bridge: LoomBridge = {
     test: (agent, text) => ipcRenderer.invoke("sessions:test", agent, text),
     stopTest: () => ipcRenderer.invoke("sessions:stopTest"),
     onEvent: (callback) => {
-      const listener = (_event: unknown, value: unknown) => { if (validSessionEvent(value)) callback(value); };
+      const listener = (_event: unknown, value: unknown) => {
+        if (validSessionEvent(value)) callback(value);
+      };
       ipcRenderer.on("sessions:event", listener);
-      return () => { ipcRenderer.removeListener("sessions:event", listener); };
+      return () => {
+        ipcRenderer.removeListener("sessions:event", listener);
+      };
     },
   },
   codex: {

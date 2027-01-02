@@ -24,19 +24,26 @@ async function statInside(root: string, name: string): Promise<Stats | undefined
   return info;
 }
 
-async function* walk(root: string, name: string, info: Stats | undefined): AsyncGenerator<{ name: string; info: Stats }> {
+async function* walk(
+  root: string,
+  name: string,
+  info: Stats | undefined,
+): AsyncGenerator<{ name: string; info: Stats }> {
   if (info?.isFile()) yield { name, info };
   else if (info?.isDirectory()) {
     let children: string[];
-    try { children = await fs.readdir(join(root, name)); }
-    catch (error) { if (missing(error)) return; throw error; }
+    try {
+      children = await fs.readdir(join(root, name));
+    } catch (error) {
+      if (missing(error)) return;
+      throw error;
+    }
     for (const child of children.sort()) {
       if (child.startsWith(TEMP_PREFIX)) continue;
       const childName = `${name}/${child}`;
       yield* walk(root, childName, await lstatIfPresent(join(root, childName)));
     }
   }
-  // Symlinks, sockets and other special files are not Loom data.
 }
 
 async function* loomFiles(root: string) {
@@ -54,7 +61,15 @@ async function* loomFiles(root: string) {
 }
 
 export async function profileStorage(root: string): Promise<StorageUsage> {
-  const usage: StorageUsage = { sessions: 0, agents: 0, projects: 0, teams: 0, templates: 0, schedules: 0, total: 0 };
+  const usage: StorageUsage = {
+    sessions: 0,
+    agents: 0,
+    projects: 0,
+    teams: 0,
+    templates: 0,
+    schedules: 0,
+    total: 0,
+  };
   for await (const { name, info } of loomFiles(root)) {
     usage.total += info.size;
     const folder = folders.find((folder) => name.startsWith(`${folder}/`));
@@ -69,7 +84,6 @@ export function exportFilename(date = new Date()): string {
 }
 
 function zip32(value: number): number {
-  // Reject archives requiring ZIP64 instead of silently overflowing ZIP headers.
   if (value >= 0xffffffff) throw new StorageError("storage");
   return value;
 }
@@ -87,8 +101,8 @@ function localHeader(filename: Buffer, content: Buffer, compressed: Buffer, date
   const header = Buffer.alloc(30);
   header.writeUInt32LE(0x04034b50, 0);
   header.writeUInt16LE(20, 4);
-  header.writeUInt16LE(0x800, 6); // UTF-8 filenames.
-  header.writeUInt16LE(8, 8); // Raw DEFLATE.
+  header.writeUInt16LE(0x800, 6);
+  header.writeUInt16LE(8, 8);
   header.writeUInt16LE(time, 10);
   header.writeUInt16LE(day, 12);
   header.writeUInt32LE(crc32(content), 14);
@@ -139,14 +153,18 @@ export async function exportProfileData(root: string, target: string): Promise<v
         if (directory.length >= 0xffff) throw new StorageError("storage");
         const filename = Buffer.from(name, "utf8");
         if (filename.length > 0xffff) throw new StorageError("storage");
-        // Recheck ancestors after collecting metadata, since a session may change the tree.
         if (!(await statInside(root, name))?.isFile()) continue;
-        const input = await fs.open(join(root, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        const input = await fs.open(
+          join(root, name),
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        );
         let content: Buffer;
         try {
           if (!(await input.stat()).isFile()) throw new StorageError("storage");
           content = await input.readFile();
-        } finally { await input.close(); }
+        } finally {
+          await input.close();
+        }
         const compressed = await deflate(content);
         const local = localHeader(filename, content, compressed, info.mtime);
         const central = Buffer.alloc(46);
@@ -160,7 +178,9 @@ export async function exportProfileData(root: string, target: string): Promise<v
       }
       const centralSize = zip32(directory.reduce((sum, buffer) => sum + buffer.length, 0));
       await writeBuffers(output, [...directory, endRecord(directory.length, centralSize, offset)]);
-    } finally { await output.close(); }
+    } finally {
+      await output.close();
+    }
     await fs.rename(temporary, target);
     renamed = true;
   } finally {

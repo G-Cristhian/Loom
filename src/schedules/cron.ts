@@ -2,10 +2,16 @@ export const MAX_CRON_LENGTH = 256;
 const months = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
 const weekdays = "SUN MON TUE WED THU FRI SAT".split(" ");
 const fields = [
-  { min: 0, max: 59 }, { min: 0, max: 23 }, { min: 1, max: 31 },
-  { min: 1, max: 12, names: months }, { min: 0, max: 7, names: weekdays },
+  { min: 0, max: 59 },
+  { min: 0, max: 23 },
+  { min: 1, max: 31 },
+  { min: 1, max: 12, names: months },
+  { min: 0, max: 7, names: weekdays },
 ];
-function tokenNumber(token: string, { min, max, names }: { min: number; max: number; names?: string[] }): number {
+function tokenNumber(
+  token: string,
+  { min, max, names }: { min: number; max: number; names?: string[] },
+): number {
   if (/^[0-9]+$/.test(token)) {
     const value = Number(token);
     return Number.isSafeInteger(value) && value >= min && value <= max ? value : NaN;
@@ -18,10 +24,13 @@ export function normalizeCron(expression: string): string {
   return expression.trim().replace(/[ \t]+/g, " ");
 }
 
-/** Standard five-field cron only. This validates syntax; it never schedules work. */
 export function validCron(expression: unknown): expression is string {
-  if (typeof expression !== "string" || expression.length > MAX_CRON_LENGTH
-    || /[^a-zA-Z0-9*,/\- \t]/.test(expression)) return false;
+  if (
+    typeof expression !== "string" ||
+    expression.length > MAX_CRON_LENGTH ||
+    /[^a-zA-Z0-9*,/\- \t]/.test(expression)
+  )
+    return false;
   const parts = normalizeCron(expression).split(" ");
   if (parts.length !== fields.length) return false;
   return parts.every((part, index) => {
@@ -30,7 +39,11 @@ export function validCron(expression: unknown): expression is string {
       const pieces = entry.split("/");
       if (pieces.length > 2) return false;
       const [base, step] = pieces;
-      if (step !== undefined && (!/^[0-9]+$/.test(step) || !Number.isSafeInteger(Number(step)) || Number(step) < 1)) return false;
+      if (
+        step !== undefined &&
+        (!/^[0-9]+$/.test(step) || !Number.isSafeInteger(Number(step)) || Number(step) < 1)
+      )
+        return false;
       if (base === "*") return true;
       const range = base.split("-");
       if (range.length === 1) return step === undefined && Number.isFinite(number(base));
@@ -42,8 +55,13 @@ export function validCron(expression: unknown): expression is string {
   });
 }
 
-/** Compile once when counting a gap. Date getters deliberately use local wall time. */
-export function compileCron(expression: unknown): { matchesDate: (date: Date) => boolean; matchesHour: (date: Date) => boolean; matchesTime: (date: Date) => boolean } | undefined {
+export function compileCron(expression: unknown):
+  | {
+      matchesDate: (date: Date) => boolean;
+      matchesHour: (date: Date) => boolean;
+      matchesTime: (date: Date) => boolean;
+    }
+  | undefined {
   if (!validCron(expression)) return undefined;
   const parts = normalizeCron(expression).split(" ");
   const allowed = parts.map((part, index) => {
@@ -51,16 +69,20 @@ export function compileCron(expression: unknown): { matchesDate: (date: Date) =>
     const values = new Set<number>();
     for (const entry of part.split(",")) {
       const [base, step] = entry.split("/");
-      const range = base === "*" ? [min, max] : base.split("-").map((token) => tokenNumber(token, fields[index]));
+      const range =
+        base === "*"
+          ? [min, max]
+          : base.split("-").map((token) => tokenNumber(token, fields[index]));
       for (let value = range[0]; value <= (range[1] ?? range[0]); value += Number(step ?? 1)) {
         values.add(index === 4 && value === 7 ? 0 : value);
       }
     }
     return values;
   });
-  // A wildcard (including a stepped wildcard) keeps the day fields conjunctive.
   const bothDays = parts[2].startsWith("*") || parts[4].startsWith("*");
-  const longestMonth = Math.max(...[...allowed[3]].map((month) => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]));
+  const longestMonth = Math.max(
+    ...[...allowed[3]].map((month) => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]),
+  );
   if (bothDays && ![...allowed[2]].some((day) => day <= longestMonth)) return undefined;
   return {
     matchesDate: (date) => {
@@ -71,9 +93,4 @@ export function compileCron(expression: unknown): { matchesDate: (date: Date) =>
     matchesHour: (date) => allowed[1].has(date.getHours()),
     matchesTime: (date) => allowed[0].has(date.getMinutes()) && allowed[1].has(date.getHours()),
   };
-}
-
-export function matchesCron(expression: unknown, date: Date): boolean {
-  const compiled = compileCron(expression);
-  return !!compiled && compiled.matchesDate(date) && compiled.matchesTime(date);
 }

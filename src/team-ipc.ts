@@ -18,9 +18,9 @@ export function registerTeamHandlers(
   handle("teams:delete", 1, (id) => store.delete(id));
 }
 
-/** Resolve saved members on the main side so a browser cannot supply helper permissions. */
 export function registerTeamRunHandler(
-  ipcMain: Pick<IpcMain, "handle">, contents: WebContents,
+  ipcMain: Pick<IpcMain, "handle">,
+  contents: WebContents,
   teams: Pick<TeamFileStore, "list">,
   agents: Pick<import("./agent-files.js").AgentFileStore, "list">,
   runner: Pick<ReturnType<typeof import("./session-runner.js").createSessionRunner>, "send">,
@@ -35,9 +35,21 @@ export function registerTeamRunHandler(
     const lead = teamLead(team, runnable);
     if (!lead) throw new StorageError("invalid");
     const missing = team.members.filter((member) => !runnable.includes(member));
-    const notices = missing.map((member) => S.teams.missing(agentsList.find((agent) => agent.id === member.agentSlug)?.identity.name ?? member.agentSlug));
-    const teammates = runnable.filter((member) => member !== lead).map((member) => member.agentSlug);
+    const notices = missing.map((member) =>
+      S.teams.missing(
+        agentsList.find((agent) => agent.id === member.agentSlug)?.identity.name ??
+          member.agentSlug,
+      ),
+    );
+    const teammates = runnable
+      .filter((member) => member !== lead)
+      .map((member) => member.agentSlug);
     if (!teammates.length) notices.push(S.teams.alone);
-    return runner.send(null, { agentId: lead.agentSlug, text, ...(projectId ? { projectId } : {}) }, (event) => broadcast("sessions:event", event), { tools: true, teamAgentIds: teammates, teamNotices: notices });
+    return runner.send(
+      null,
+      { agentId: lead.agentSlug, text, ...(projectId ? { projectId } : {}) },
+      (event) => broadcast("sessions:event", event),
+      { tools: true, teamAgentIds: teammates, teamNotices: notices },
+    );
   });
 }

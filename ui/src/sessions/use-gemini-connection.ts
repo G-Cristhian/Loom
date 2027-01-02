@@ -8,11 +8,22 @@ export function useGeminiConnection(enabled: boolean, turnError?: SessionErrorCo
   useEffect(() => {
     let cancelled = false;
     setStatus(undefined);
-    if (enabled) void request(() => window.loom.gemini.status()).then((value) => {
-      if (!cancelled) setStatus(value.keychainAvailable && value.connected ? {} : { error: "notConnected" });
-    }).catch(() => { if (!cancelled) setStatus({ error: "failed" }); });
-    return () => { cancelled = true; };
+    if (enabled)
+      void request(() => window.loom.gemini.status())
+        .then((value) => {
+          if (!cancelled)
+            setStatus(value.keychainAvailable && value.connected ? {} : { error: "notConnected" });
+        })
+        .catch(() => {
+          if (!cancelled) setStatus({ error: "failed" });
+        });
+    return () => {
+      cancelled = true;
+    };
   }, [enabled, turnError, retry]);
-  return { checking: enabled && !status, error: enabled ? status?.error : undefined,
-    retry: () => setRetry((value) => value + 1) };
+  return {
+    checking: enabled && !status,
+    error: enabled ? status?.error : undefined,
+    retry: () => setRetry((value) => value + 1),
+  };
 }

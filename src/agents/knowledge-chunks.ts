@@ -2,17 +2,25 @@ import { createHash } from "node:crypto";
 
 import { CHUNK_SIZE } from "./knowledge-limits.js";
 const CHUNK_BOUNDARY_WINDOW = 100;
-export const CHUNK_OVERLAP = 50;
-export interface KnowledgeChunk { id: string; file: string; index: number; text: string }
-
-function safeBoundary(text: string, offset: number): number {
-  return offset > 0 && /[\uD800-\uDBFF]/.test(text[offset - 1]) && /[\uDC00-\uDFFF]/.test(text[offset] ?? "")
-    ? offset - 1 : offset;
+const CHUNK_OVERLAP = 50;
+export interface KnowledgeChunk {
+  id: string;
+  file: string;
+  index: number;
+  text: string;
 }
 
-/** Keep the original slices so overlap is preserved, including spaces and line breaks. */
+function safeBoundary(text: string, offset: number): number {
+  return offset > 0 &&
+    /[\uD800-\uDBFF]/.test(text[offset - 1]) &&
+    /[\uDC00-\uDFFF]/.test(text[offset] ?? "")
+    ? offset - 1
+    : offset;
+}
+
 export function* knowledgeChunks(text: string, file: string): Generator<KnowledgeChunk> {
-  let start = 0, index = 0;
+  let start = 0,
+    index = 0;
   while (start < text.length) {
     let end = safeBoundary(text, Math.min(start + CHUNK_SIZE, text.length));
     if (end < text.length) {
@@ -27,7 +35,13 @@ export function* knowledgeChunks(text: string, file: string): Generator<Knowledg
       end = safeBoundary(text, end);
     }
     const chunk = text.slice(start, end);
-    if (chunk.trim()) yield { id: createHash("sha256").update(chunk).digest("hex").slice(0, 32), file, index: index++, text: chunk };
+    if (chunk.trim())
+      yield {
+        id: createHash("sha256").update(chunk).digest("hex").slice(0, 32),
+        file,
+        index: index++,
+        text: chunk,
+      };
     if (end === text.length) break;
     start = safeBoundary(text, end - CHUNK_OVERLAP);
   }

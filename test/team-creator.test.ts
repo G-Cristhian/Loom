@@ -22,7 +22,10 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-const addable = () => screen.queryAllByRole("button", { name: /^Add / }).map((button) => button.getAttribute("aria-label"));
+const addable = () =>
+  screen
+    .queryAllByRole("button", { name: /^Add / })
+    .map((button) => button.getAttribute("aria-label"));
 async function openCreator(agents = library) {
   const bridge = await installFakeBridge(agents);
   const user = userEvent.setup();
@@ -40,28 +43,39 @@ async function add(user: ReturnType<typeof userEvent.setup>, agent = "Ada") {
 }
 async function chooseCover(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(screen.getByRole("button", { name: S.identity.changeCover }));
-  await user.click(within(await screen.findByRole("dialog", { name: S.identity.changeCover })).getByRole("button", { name }));
+  await user.click(
+    within(await screen.findByRole("dialog", { name: S.identity.changeCover })).getByRole(
+      "button",
+      { name },
+    ),
+  );
 }
-const coverSrc = () => screen.getByRole("main").querySelector(".project-cover")!.getAttribute("src");
+const coverSrc = () =>
+  screen.getByRole("main").querySelector(".project-cover")!.getAttribute("src");
 function row(name: string) {
   return within(within(screen.getByRole("main")).getByRole("heading", { name }).closest("li")!);
 }
 
-it.each(["#/", "#/teams"])("opens New Team from %s with all fields and shared type options", async (route) => {
-  history.replaceState(null, "", route);
-  const { bridge } = await openCreator();
-  expect(location.hash).toBe(NEW_TEAM_ROUTE);
-  expect(screen.getByRole("heading", { name: S.home.newTeam })).toBeTruthy();
-  expect(textbox(S.projects.fields.name).required).toBe(true);
-  expect(textbox(S.common.description)).toBeTruthy();
-  const type = select(S.teams.type);
-  expect(type.required).toBe(true);
-  expect(type.value).toBe("");
-  expect([...type.options].map((option) => option.value)).toEqual(["", ...ITEM_TYPE_IDS]);
-  expect([...type.options].slice(1).map((option) => option.textContent)).toEqual(ITEM_TYPE_IDS.map((id) => S.types[id]));
-  expect(addable()).toEqual(["Add Ada", "Add Grace"]);
-  expect(bridge.teams.create).not.toHaveBeenCalled();
-});
+it.each(["#/", "#/teams"])(
+  "opens New Team from %s with all fields and shared type options",
+  async (route) => {
+    history.replaceState(null, "", route);
+    const { bridge } = await openCreator();
+    expect(location.hash).toBe(NEW_TEAM_ROUTE);
+    expect(screen.getByRole("heading", { name: S.home.newTeam })).toBeTruthy();
+    expect(textbox(S.projects.fields.name).required).toBe(true);
+    expect(textbox(S.common.description)).toBeTruthy();
+    const type = select(S.teams.type);
+    expect(type.required).toBe(true);
+    expect(type.value).toBe("");
+    expect([...type.options].map((option) => option.value)).toEqual(["", ...ITEM_TYPE_IDS]);
+    expect([...type.options].slice(1).map((option) => option.textContent)).toEqual(
+      ITEM_TYPE_IDS.map((id) => S.types[id]),
+    );
+    expect(addable()).toEqual(["Add Ada", "Add Grace"]);
+    expect(bridge.teams.create).not.toHaveBeenCalled();
+  },
+);
 
 it("opens the empty Teams section from the sidebar", async () => {
   await installFakeBridge();
@@ -74,7 +88,9 @@ it("opens the empty Teams section from the sidebar", async () => {
   const teams = within(screen.getByRole("region", { name: S.nav.teams }));
   expect(teams.getByText(S.home.noTeams)).toBeTruthy();
   expect(teams.queryByText(S.teams.saved)).toBeNull();
-  expect(teams.getByRole("link", { name: S.home.newTeam }).getAttribute("href")).toBe(NEW_TEAM_ROUTE);
+  expect(teams.getByRole("link", { name: S.home.newTeam }).getAttribute("href")).toBe(
+    NEW_TEAM_ROUTE,
+  );
   expect(screen.queryByText(S.home.noProjects)).toBeNull();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
 });
@@ -102,7 +118,9 @@ it("shows a loading hint until the member library has loaded successfully", asyn
   expect(screen.getByText(S.library.loading)).toBeTruthy();
   expect(screen.queryByText(S.teams.noAgents, { exact: false })).toBeNull();
   expect(addable()).toEqual([]);
-  await act(async () => { load.resolve({ ok: true, value: await bridge.store.list() }); });
+  await act(async () => {
+    load.resolve({ ok: true, value: await bridge.store.list() });
+  });
   expect(addable()).toEqual(["Add Ada", "Add Grace"]);
   expect(screen.queryByText(S.library.loading)).toBeNull();
   expect(screen.queryByText(S.teams.noAgents, { exact: false })).toBeNull();
@@ -115,7 +133,9 @@ it("shows a member library load error instead of the create-agent hint after a f
   history.replaceState(null, "", NEW_TEAM_ROUTE);
   render(createElement(App));
   expect(screen.getByText(S.library.loading)).toBeTruthy();
-  await act(async () => { load.resolve({ ok: false, code: "storage" }); });
+  await act(async () => {
+    load.resolve({ ok: false, code: "storage" });
+  });
   const members = within(screen.getByRole("group", { name: S.teams.members }));
   expect(members.getByRole("alert").textContent).toBe(S.library.loadError);
   expect(screen.getAllByText(S.library.loadError)).toHaveLength(1);
@@ -129,7 +149,6 @@ it("removes added agents from the picker, blocks duplicates, and restores remove
   const { user, bridge } = await openCreator();
   await add(user);
   expect(addable()).toEqual(["Add Grace"]);
-  // The clicked button is gone, so focus moves to the next thing to fill in.
   expect(document.activeElement).toBe(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }));
   expect(screen.getAllByRole("textbox", { name: S.teams.roleLabel })).toHaveLength(1);
   await add(user, "Grace");
@@ -153,7 +172,9 @@ it("focuses an empty name and keeps the form open without saving", async () => {
   expect(screen.getByRole("alert").textContent).toBe(S.teams.nameError);
   expect(document.activeElement).toBe(name);
   expect(name.getAttribute("aria-invalid")).toBe("true");
-  expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe(S.teams.nameError);
+  expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe(
+    S.teams.nameError,
+  );
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   expect(bridge.teams.create).not.toHaveBeenCalled();
 });
@@ -180,11 +201,17 @@ it("focuses the first empty role, shows row errors and preserves other member ro
   expect(row("Ada").getByRole("alert").textContent).toBe(S.teams.roleError);
   await user.type(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }), "Lead Dev");
   await user.click(screen.getByRole("button", { name: S.teams.save }));
-  expect(document.activeElement).toBe(row("Grace").getByRole("textbox", { name: S.teams.roleLabel }));
+  expect(document.activeElement).toBe(
+    row("Grace").getByRole("textbox", { name: S.teams.roleLabel }),
+  );
   expect(row("Grace").getByRole("alert").textContent).toBe(S.teams.roleError);
-  expect(row("Grace").getByRole("textbox", { name: S.teams.roleLabel }).getAttribute("aria-invalid")).toBe("true");
+  expect(
+    row("Grace").getByRole("textbox", { name: S.teams.roleLabel }).getAttribute("aria-invalid"),
+  ).toBe("true");
   expect(row("Ada").queryByRole("alert")).toBeNull();
-  expect((row("Ada").getByRole("textbox", { name: S.teams.roleLabel }) as HTMLInputElement).value).toBe("Lead Dev");
+  expect(
+    (row("Ada").getByRole("textbox", { name: S.teams.roleLabel }) as HTMLInputElement).value,
+  ).toBe("Lead Dev");
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   expect(bridge.teams.create).not.toHaveBeenCalled();
   expect(await bridge.teamStore.list()).toEqual([]);
@@ -201,8 +228,14 @@ it("saves each member role, opens the team and shows one list item with a type b
   await user.click(screen.getByRole("button", { name: S.teams.save }));
   await waitFor(() => expect(location.hash).toBe(teamPath("builders")));
   expect(bridge.teams.create).toHaveBeenCalledExactlyOnceWith({
-    name: "Builders", type: "code", description: "Build together\nReview changes", leadAgentId: "ada",
-    members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }, { agentSlug: "grace", roleLabel: "Code Reviewer" }],
+    name: "Builders",
+    type: "code",
+    description: "Build together\nReview changes",
+    leadAgentId: "ada",
+    members: [
+      { agentSlug: "ada", roleLabel: "Lead Dev" },
+      { agentSlug: "grace", roleLabel: "Code Reviewer" },
+    ],
   });
   await user.click(navLink(S.nav.teams));
   expect(screen.queryByText(S.home.noTeams)).toBeNull();
@@ -232,75 +265,95 @@ it("cancels a filled team without saving or prompting", async () => {
   expect(await bridge.teamStore.list()).toEqual([]);
 });
 
-it.each(["untouched", "picker only", "whitespace", "cleared", "removed member"])("leaves a %s draft without a dirty prompt", async (kind) => {
-  const { user, bridge } = await openCreator();
-  if (kind === "picker only") await user.type(screen.getByRole("searchbox", { name: S.library.search }), "ada{Enter}");
-  if (kind === "whitespace") await user.type(textbox(S.common.description), "  {Enter}  ");
-  if (kind === "cleared") {
-    await user.type(textbox(S.projects.fields.name), "Clear this");
-    await user.clear(textbox(S.projects.fields.name));
-  }
-  if (kind === "removed member") {
-    await add(user);
-    await user.click(row("Ada").getByRole("button", { name: S.teams.removeMember("Ada") }));
-  }
-  await user.click(navLink(S.nav.teams));
-  expect(location.hash).toBe("#/teams");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.queryByRole("heading", { name: S.home.newTeam })).toBeNull();
-  expect(bridge.teams.create).not.toHaveBeenCalled();
-});
+it.each(["untouched", "picker only", "whitespace", "cleared", "removed member"])(
+  "leaves a %s draft without a dirty prompt",
+  async (kind) => {
+    const { user, bridge } = await openCreator();
+    if (kind === "picker only")
+      await user.type(screen.getByRole("searchbox", { name: S.library.search }), "ada{Enter}");
+    if (kind === "whitespace") await user.type(textbox(S.common.description), "  {Enter}  ");
+    if (kind === "cleared") {
+      await user.type(textbox(S.projects.fields.name), "Clear this");
+      await user.clear(textbox(S.projects.fields.name));
+    }
+    if (kind === "removed member") {
+      await add(user);
+      await user.click(row("Ada").getByRole("button", { name: S.teams.removeMember("Ada") }));
+    }
+    await user.click(navLink(S.nav.teams));
+    expect(location.hash).toBe("#/teams");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("heading", { name: S.home.newTeam })).toBeNull();
+    expect(bridge.teams.create).not.toHaveBeenCalled();
+  },
+);
 
-it.each(["name", "type", "description", "member", "cover"])("prompts after changing %s, keeps input on stay, and discards without saving", async (kind) => {
-  const { user, bridge } = await openCreator();
-  if (kind === "type") await user.selectOptions(select(S.teams.type), "code");
-  if (kind === "name") await user.type(textbox(S.projects.fields.name), "Draft");
-  if (kind === "description") await user.type(textbox(S.common.description), "Draft");
-  if (kind === "member") await add(user);
-  if (kind === "cover") await chooseCover(user, "Tall ship");
-  await user.click(navLink(S.nav.teams));
-  await screen.findByRole("dialog", { name: S.builder.leaveTitle });
-  await user.click(screen.getByRole("button", { name: S.builder.stay }));
-  expect(location.hash).toBe(NEW_TEAM_ROUTE);
-  if (kind === "type") expect(select(S.teams.type).value).toBe("code");
-  if (kind === "name") expect(textbox(S.projects.fields.name).value).toBe("Draft");
-  if (kind === "description") expect(textbox(S.common.description).value).toBe("Draft");
-  if (kind === "member") expect(row("Ada")).toBeTruthy();
-  if (kind === "cover") expect(coverSrc()).toContain("tall-ship");
-  await user.click(navLink(S.nav.teams));
-  await screen.findByRole("dialog", { name: S.builder.leaveTitle });
-  await user.click(screen.getByRole("button", { name: S.builder.discard }));
-  expect(location.hash).toBe("#/teams");
-  expect(screen.queryByRole("textbox")).toBeNull();
-  await user.click(screen.getByRole("link", { name: S.nav.agents }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(bridge.teams.create).not.toHaveBeenCalled();
-});
+it.each(["name", "type", "description", "member", "cover"])(
+  "prompts after changing %s, keeps input on stay, and discards without saving",
+  async (kind) => {
+    const { user, bridge } = await openCreator();
+    if (kind === "type") await user.selectOptions(select(S.teams.type), "code");
+    if (kind === "name") await user.type(textbox(S.projects.fields.name), "Draft");
+    if (kind === "description") await user.type(textbox(S.common.description), "Draft");
+    if (kind === "member") await add(user);
+    if (kind === "cover") await chooseCover(user, "Tall ship");
+    await user.click(navLink(S.nav.teams));
+    await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+    await user.click(screen.getByRole("button", { name: S.builder.stay }));
+    expect(location.hash).toBe(NEW_TEAM_ROUTE);
+    if (kind === "type") expect(select(S.teams.type).value).toBe("code");
+    if (kind === "name") expect(textbox(S.projects.fields.name).value).toBe("Draft");
+    if (kind === "description") expect(textbox(S.common.description).value).toBe("Draft");
+    if (kind === "member") expect(row("Ada")).toBeTruthy();
+    if (kind === "cover") expect(coverSrc()).toContain("tall-ship");
+    await user.click(navLink(S.nav.teams));
+    await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+    await user.click(screen.getByRole("button", { name: S.builder.discard }));
+    expect(location.hash).toBe("#/teams");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await user.click(screen.getByRole("link", { name: S.nav.agents }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bridge.teams.create).not.toHaveBeenCalled();
+  },
+);
 
-it.each(["storage", "invalid", "keychain", "rejection"] as const)("retains input on a %s error and allows a retry", async (kind) => {
-  const { user, bridge } = await openCreator();
-  await nameAndType(user);
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  if (kind === "rejection") bridge.teams.create.mockRejectedValueOnce(new Error("Private details"));
-  else bridge.teams.create.mockResolvedValueOnce({ ok: false, code: kind });
-  await user.click(screen.getByRole("button", { name: S.teams.save }));
-  const expected = kind === "storage" ? S.teams.saveError : kind === "invalid" ? S.teams.invalidError : S.common.error;
-  expect((await screen.findByRole("alert")).textContent).toBe(expected);
-  if (kind === "keychain" || kind === "rejection") expect(log).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-  else expect(log).not.toHaveBeenCalled();
-  expect(textbox(S.projects.fields.name).value).toBe("Builders");
-  expect(location.hash).toBe(NEW_TEAM_ROUTE);
-  expect(await bridge.teamStore.list()).toEqual([]);
-  await user.selectOptions(select(S.teams.type), "research");
-  expect(screen.queryByRole("alert")).toBeNull();
-  await user.click(screen.getByRole("button", { name: S.teams.save }));
-  await waitFor(() => expect(location.hash).toBe(teamPath("builders")));
-  expect(bridge.teams.create).toHaveBeenCalledTimes(2);
-});
+it.each(["storage", "invalid", "keychain", "rejection"] as const)(
+  "retains input on a %s error and allows a retry",
+  async (kind) => {
+    const { user, bridge } = await openCreator();
+    await nameAndType(user);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    if (kind === "rejection")
+      bridge.teams.create.mockRejectedValueOnce(new Error("Private details"));
+    else bridge.teams.create.mockResolvedValueOnce({ ok: false, code: kind });
+    await user.click(screen.getByRole("button", { name: S.teams.save }));
+    const expected =
+      kind === "storage"
+        ? S.teams.saveError
+        : kind === "invalid"
+          ? S.teams.invalidError
+          : S.common.error;
+    expect((await screen.findByRole("alert")).textContent).toBe(expected);
+    if (kind === "keychain" || kind === "rejection")
+      expect(log).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+    else expect(log).not.toHaveBeenCalled();
+    expect(textbox(S.projects.fields.name).value).toBe("Builders");
+    expect(location.hash).toBe(NEW_TEAM_ROUTE);
+    expect(await bridge.teamStore.list()).toEqual([]);
+    await user.selectOptions(select(S.teams.type), "research");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", { name: S.teams.save }));
+    await waitFor(() => expect(location.hash).toBe(teamPath("builders")));
+    expect(bridge.teams.create).toHaveBeenCalledTimes(2);
+  },
+);
 
 it("lists saved teams with shared type badges", async () => {
-  const bridge = await installFakeBridge(library, [{ name: "App", type: "code" }],
-    ITEM_TYPE_IDS.map((type) => ({ name: `${type} team`, type, members: [] })));
+  const bridge = await installFakeBridge(
+    library,
+    [{ name: "App", type: "code" }],
+    ITEM_TYPE_IDS.map((type) => ({ name: `${type} team`, type, members: [] })),
+  );
   history.replaceState(null, "", "#/teams");
   render(createElement(App));
   await screen.findByRole("heading", { name: `${ITEM_TYPE_IDS[0]} team` });
@@ -334,12 +387,23 @@ it("merges a late startup list with newly saved teams, deduplicating and sorting
   await user.click(screen.getByRole("button", { name: S.teams.save }));
   await waitFor(() => expect(location.hash).toBe(teamPath("zebra")));
   const saved = (await bridge.teamStore.list())[0];
-  await act(async () => { load.resolve({ ok: true, value: [saved,
-    { ...saved, id: "apple", name: "Apple" }, { ...saved, id: "first", name: "First", createdAt: "2020-01-01T00:00:00.000Z" },
-  ] }); });
+  await act(async () => {
+    load.resolve({
+      ok: true,
+      value: [
+        saved,
+        { ...saved, id: "apple", name: "Apple" },
+        { ...saved, id: "first", name: "First", createdAt: "2020-01-01T00:00:00.000Z" },
+      ],
+    });
+  });
   await user.click(navLink(S.nav.teams));
   const region = within(screen.getByRole("main")).getByRole("region", { name: S.nav.teams });
-  expect(within(region).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["First", "Apple", "Zebra"]);
+  expect(
+    within(region)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent),
+  ).toEqual(["First", "Apple", "Zebra"]);
 });
 
 it("blocks double saves and keeps a newer draft open when an earlier save finishes", async () => {
@@ -357,7 +421,10 @@ it("blocks double saves and keeps a newer draft open when an earlier save finish
   await user.click(screen.getByRole("link", { name: S.home.newTeam }));
   await nameAndType(user, "New draft");
   await act(async () => {
-    saving.resolve({ ok: true, value: await bridge.teamStore.create({ name: "Earlier draft", type: "code", members: [] }) });
+    saving.resolve({
+      ok: true,
+      value: await bridge.teamStore.create({ name: "Earlier draft", type: "code", members: [] }),
+    });
   });
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   expect(textbox(S.projects.fields.name).value).toBe("New draft");
@@ -391,7 +458,10 @@ it("takes labels, hints, placeholders and errors from strings.ts", async () => {
 });
 
 it("finds agents by name or role, and Enter in the search does not submit the form", async () => {
-  const { user, bridge } = await openCreator([savedAgent(), savedAgent({ identity: identity({ name: "Grace", role: "Code reviewer" }), id: "grace" })]);
+  const { user, bridge } = await openCreator([
+    savedAgent(),
+    savedAgent({ identity: identity({ name: "Grace", role: "Code reviewer" }), id: "grace" }),
+  ]);
   await nameAndType(user);
   await user.type(screen.getByRole("searchbox", { name: S.library.search }), "reviewer{Enter}");
   expect(addable()).toEqual(["Add Grace"]);

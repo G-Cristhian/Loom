@@ -10,12 +10,22 @@ export function useShareStatus() {
     let changed = false;
     const unsubscribe = window.loom.share.onChanged((next) => {
       changed = true;
-      if (alive) { setStatus(next); setFailed(false); }
+      if (alive) {
+        setStatus(next);
+        setFailed(false);
+      }
     });
-    void request(() => window.loom.share.status()).then((initial) => {
-      if (alive && !changed) setStatus(initial);
-    }).catch(() => { if (alive && !changed) setFailed(true); });
-    return () => { alive = false; unsubscribe(); };
+    void request(() => window.loom.share.status())
+      .then((initial) => {
+        if (alive && !changed) setStatus(initial);
+      })
+      .catch(() => {
+        if (alive && !changed) setFailed(true);
+      });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
   }, []);
   return { status, failed };
 }
