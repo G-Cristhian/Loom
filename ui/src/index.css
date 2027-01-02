@@ -503,6 +503,7 @@
 }
 .home-greeting {
   flex: 0 1 auto;
+  align-self: center;
   min-width: 0;
 }
 .home-greeting h1 {
@@ -723,6 +724,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Short details keep their full text; only the title and very long details shorten. */
+.home-table[data-fit] {
+  table-layout: auto;
+}
+.home-table[data-fit] td {
+  max-width: 170px;
+}
+.home-table[data-fit] td:first-child {
+  width: 100%;
+  max-width: 0;
 }
 .home-table td:has(> .home-status, > .home-pill) {
   text-overflow: clip;

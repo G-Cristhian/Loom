@@ -283,11 +283,11 @@ function GetStarted({ hasAgent, hasProject }: { hasAgent: boolean; hasProject: b
 
 /** The first cell names the row and links the whole row. */
 function PanelTable({ columns, widths, rows, empty, hideHead = false }: {
-  columns: string[]; widths: number[]; rows: Row[]; empty: string; hideHead?: boolean;
+  columns: string[]; /** Percentages. Without them, columns fit their content and the first takes the rest. */ widths?: number[]; rows: Row[]; empty: string; hideHead?: boolean;
 }) {
   if (!rows.length) return <Hint className="home-empty">{empty}</Hint>;
-  return <table className="home-table">
-    <colgroup>{widths.map((width, index) => <col key={columns[index]} style={{ width: `${width}%` }} />)}</colgroup>
+  return <table className="home-table" data-fit={!widths || undefined}>
+    {widths && <colgroup>{widths.map((width, index) => <col key={columns[index]} style={{ width: `${width}%` }} />)}</colgroup>}
     <thead className={hideHead ? "sr-only" : undefined}><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
     <tbody>{rows.map(({ id, href, icon: Icon, cells }) => <tr key={id}>
       {cells.map((cell, index) => <td key={columns[index]} title={typeof cell === "string" ? cell : undefined}>
@@ -411,7 +411,7 @@ export function HomeScreen({ agents, projects, turns, visit, ready }: {
       {!firstRun && <section aria-label={text.recentSessions}>
         <div className="home-bar"><h3><a href="#/sessions">{text.recentSessions}</a></h3></div>
         {sessions.loadError ? <Hint error>{text.sessionsError}</Hint>
-          : <PanelTable widths={[33, 15, 23, 13, 16]} hideHead empty={sessions.loading ? text.loading : text.noSessions}
+          : <PanelTable hideHead empty={sessions.loading ? text.loading : text.noSessions}
             columns={[text.columns.session, text.columns.agent, text.columns.status, text.columns.updated, text.columns.actions]}
             rows={recentSessions.map((session) => ({ id: session.id, href: sessionPath(session.id), icon: SquarePlay, cells: [
               session.title, <><Bot aria-hidden="true" />{session.agentName}</>,
@@ -424,7 +424,7 @@ export function HomeScreen({ agents, projects, turns, visit, ready }: {
       </section>}
       <section aria-label={S.nav.projects}>
         <div className="home-bar"><h3><a href="#/projects">{text.counted(S.nav.projects, projects.length)}</a></h3></div>
-        <PanelTable widths={[26, 17, 17, 14, 26]} hideHead empty={text.noProjects}
+        <PanelTable hideHead empty={text.noProjects}
           columns={[text.columns.project, text.columns.type, text.columns.agents, text.columns.sessions, text.columns.updated]}
           rows={latestProjects.map((project) => ({ id: project.id, href: projectPath(project.id), icon: Folder, cells: [
             project.name, <span className="home-pill">{S.types[project.type]}</span>,
@@ -458,7 +458,7 @@ export function HomeScreen({ agents, projects, turns, visit, ready }: {
 
     {!firstRun && <Panel label={text.recentlyFinished.title} title={text.recentlyFinished.title} icon={CircleCheck}>
       {finishedKnown && since !== undefined && <Hint>{text.recentlyFinished.since(ago(new Date(since).toISOString()), finished.filter(whileAway).length)}</Hint>}
-      <PanelTable widths={[62, 38]} hideHead empty={finishedKnown ? text.recentlyFinished.empty : sessions.loading || schedules.loading ? text.loading : text.stats.unavailable}
+      <PanelTable hideHead empty={finishedKnown ? text.recentlyFinished.empty : sessions.loading || schedules.loading ? text.loading : text.stats.unavailable}
         columns={[text.columns.task, text.columns.finished]}
         rows={latestFinished.map((item) => ({ id: item.id, href: item.href, icon: item.icon, cells: [
           item.name, <>{whileAway(item) && <StatusPill label={text.recentlyFinished.new} tone="active" />} {ago(item.at)}</>,
