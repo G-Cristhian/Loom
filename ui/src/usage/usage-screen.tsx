@@ -70,7 +70,6 @@ export function UsageScreen({ agents, projects, loadingResources, resourcesError
   const forecast = useMemo(() => sessions ? forecastUsage(sessions, now, agents) : undefined, [sessions, now, agents]);
   const performance = useMemo(() => sessions && summary ? summarizePerformance(sessions, period, now, agents, summary.byAgent) : [],
     [sessions, period, now, agents, summary]);
-  // Deleted agents and projects keep their usage row but have no page to open.
   const agentHref: RowHref = (id) => agents.some((agent) => agent.id === id) ? agentPath(id) : undefined;
   const projectHref: RowHref = (id) => projects.some((project) => project.id === id) ? projectPath(id) : undefined;
   return <div className="screen-page usage-workspace">

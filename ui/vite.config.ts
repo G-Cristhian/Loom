@@ -11,7 +11,6 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL("../dist/ui", import.meta.url)),
     emptyOutDir: true,
-    // The content security policy blocks data: fonts, so never inline small font files.
     assetsInlineLimit: (file) => file.endsWith(".woff2") ? false : undefined,
   },
 });

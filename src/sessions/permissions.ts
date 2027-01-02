@@ -1,7 +1,5 @@
 import type { TurnConfig } from "./session-adapter.js";
 
-// Terminal permission controls native provider file writes and shell access;
-// the files toggle configures a separate tool.
 export function permissions({ terminal, noTools }: Pick<TurnConfig, "terminal" | "noTools">) {
   const commands = (terminal?.allowedCommands ?? "").split(/[\s,]+/).filter((command) => /^[a-zA-Z0-9_./-]+$/.test(command));
   const bash = terminal?.permission === "full" ? ["Bash"] : terminal?.permission === "allowed" ? commands.map((command) => `Bash(${command}:*)`) : [];

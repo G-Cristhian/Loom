@@ -49,16 +49,13 @@ function escapePath(path: string): string {
   return path.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-/** Read a bounded snapshot, checking type before opening and again on the handle. */
 async function readSnapshot(path: string, remaining: number, signal: AbortSignal): Promise<Buffer | "unreadable" | "limit"> {
   const info = await fs.stat(path);
   signal.throwIfAborted();
   if (!info.isFile()) return "unreadable";
   if (info.size > remaining) return "limit";
-  // O_NONBLOCK also prevents a replacement FIFO from hanging between stat and open.
   const file = await fs.open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   let closed = false;
-  // Closing a handle on a stuck mount must not delay the next file.
   const close = () => {
     if (!closed) { closed = true; void file.close().catch(() => {}); }
   };

@@ -25,7 +25,6 @@ function toolCount({ custom, github, canvas, files, web, terminal }: AgentDraft[
   return [github, canvas, files, web].filter((tool) => tool.enabled).length + (terminal.permission === "none" ? 0 : 1) + custom.length;
 }
 
-/** Which collapsible sections are open, and how to bring a section with an error into view. */
 export function useFormSections(draft: AgentDraft) {
   const [open, setOpen] = useState<Record<Section, boolean>>(() => ({
     identity: true, harness: true, preview: false, skills: draft.skills.length > 0,
@@ -37,7 +36,6 @@ export function useFormSections(draft: AgentDraft) {
     open, elements,
     toggle: (id: Section) => setOpen((current) => ({ ...current, [id]: !current[id] })),
     show: (id: Section) => {
-      // The section must be visible before the form can focus the field inside it.
       flushSync(() => setOpen((current) => ({ ...current, [id]: true })));
       elements.current[id]?.scrollIntoView({ block: "start" });
       elements.current[id]?.focus({ preventScroll: true });
@@ -95,10 +93,8 @@ function Appearance({ form }: { form: AgentForm }) {
   </Card>;
 }
 
-/** The create and edit pages share this layout. */
 export function AgentFormPage({ form, sections, title, crumb, saveLabel, roles, knowledge = false, onExit, actions, notice, preview }: {
   form: AgentForm; sections: ReturnType<typeof useFormSections>; title: string; crumb: string; saveLabel: string; roles?: string[];
-  /** Search settings only matter for a saved agent that has a knowledge base. */
   knowledge?: boolean; onExit: () => void; actions?: ReactNode; notice?: ReactNode; preview?: ReactNode;
 }) {
   const { draft } = form;
@@ -123,7 +119,6 @@ export function AgentFormPage({ form, sections, title, crumb, saveLabel, roles, 
         {preview && <FormSection id="preview" sections={sections}>{preview}</FormSection>}
       </div>
       <div className="agent-form-side">
-        {/* Repeats the form's own values, so assistive technology can skip it. */}
         <Card className="panel" aria-hidden="true">
           <p className="panel-title">{S.identity.preview}</p>
           <AgentCard agent={{ backend: draft.backend, identity: { ...draft.identity, name: draft.identity.name.trim() || S.identity.previewName } }} />

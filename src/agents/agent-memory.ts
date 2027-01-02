@@ -22,8 +22,6 @@ export function nothingNew(reply: string): boolean {
   return unwrapped.toUpperCase() === NOTHING_NEW;
 }
 
-// Leave room below Linux's 131,072-byte single-argument limit and Windows'
-// 32,767-character command line limit for other arguments and quoting.
 export const MEMORY_PROMPT_BYTES = 100_000;
 export const MEMORY_PROMPT_WINDOWS_CHARS = 24_000;
 
@@ -39,7 +37,6 @@ export function memoryBlock(text: string): string {
 export function promptSize(prompt: string, platform: string, argument = (prompt: string) => prompt): number {
   const value = argument(prompt);
   if (platform === "win32") return value.length;
-  // Same UTF-8 size as Buffer.byteLength, without a Node dependency in the renderer.
   let bytes = 0;
   for (const char of value) {
     const code = char.codePointAt(0)!;
@@ -54,7 +51,6 @@ export function fitMemoryPrompt(text: string, base: string, platform: string, ar
   const prompt = memoryBlock(text) + base;
   if (size(prompt) <= limit) return { prompt, truncated: false };
   if (!text.trim() || size(base) >= limit) return { prompt: base, truncated: !!text.trim() };
-  // Only start after a newline, so neither a line nor a surrogate pair is split.
   const starts = [...text.matchAll(/\n/g)].map((match) => match.index + 1);
   starts.push(text.length);
   const candidate = (index: number) => memoryBlock(S.memory.leftOut + "\n" + text.slice(starts[index])) + base;

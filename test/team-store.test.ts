@@ -149,7 +149,6 @@ it.each(invalidInputs.map((value, i) => [i, value] as const))("rejects invalid i
 
 it("applies the same field validation to persisted teams", () => {
   for (const value of invalidInputs) {
-    // Saved dates and unknown top-level keys are allowed on load.
     if (value && typeof value === "object" && ["createdAt", "extra", "id"].some((key) => key in value)) continue;
     expect(() => normalizeSavedTeam({ ...value as object, createdAt: timestamp })).toThrow("invalid");
   }

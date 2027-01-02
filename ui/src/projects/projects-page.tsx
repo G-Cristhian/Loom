@@ -32,7 +32,6 @@ function readView(): View {
   try { return localStorage.getItem(PROJECTS_VIEW_KEY) === "split" ? "split" : "grid"; } catch { return "grid"; }
 }
 
-/** The latest of the project's own changes and its newest session. */
 function lastActivity(project: SavedProject, sessions: SessionSummary[]): string {
   return sessions.filter((session) => session.projectId === project.id).map((session) => session.updatedAt)
     .reduce((latest, time) => time > latest ? time : latest, project.updatedAt ?? project.createdAt);
@@ -100,9 +99,8 @@ export function ProjectsPage({ projects, agents, loading, loadError }: {
   function changeView(value: string) {
     if (value !== "grid" && value !== "split") return;
     setView(value);
-    // Each view offers different filters, so a hidden one must not keep hiding projects.
     setFilters((current) => ({ ...NO_FILTERS, type: current.type }));
-    try { localStorage.setItem(PROJECTS_VIEW_KEY, value); } catch { /* Keep the choice for this visit. */ }
+    try { localStorage.setItem(PROJECTS_VIEW_KEY, value); } catch {}
   }
   const filter = (key: keyof typeof NO_FILTERS) => ({
     value: filters[key], onChange: (event: { target: { value: string } }) => setFilters((current) => ({ ...current, [key]: event.target.value })),
@@ -133,7 +131,6 @@ export function ProjectsPage({ projects, agents, loading, loadError }: {
   </div>;
 
   if (!projects.length) {
-    // A failed load is reported above the page and must not look like an empty list.
     return <section aria-labelledby="projects-title" className="projects-page">{head}
       {loading ? <Hint>{text.loading}</Hint> : !loadError && <EmptyState className="projects-empty">
         <span className="folder-art" aria-hidden="true"><img src={coverUrl("mirror-lake")} alt="" draggable={false} /><span /></span>
@@ -158,7 +155,6 @@ export function ProjectsPage({ projects, agents, loading, loadError }: {
           const Icon = PROJECT_ICONS[project.type];
           return <li key={project.id}><button type="button" aria-pressed={project === selected} onClick={() => {
             setSelectedId(project.id);
-            // On a narrow window the preview sits below the list.
             preview.current?.scrollIntoView?.({ block: "nearest" });
           }}>
             <ProjectCover type={project.type} />

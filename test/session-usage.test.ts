@@ -27,7 +27,6 @@ it.each([
     .toEqual({ tokensIn: 1000, tokensOut: 2000, model, estimatedCost });
 });
 
-// Historical CLI reports retain their ids and the approved retired-model prices.
 it("prices a date suffix but preserves the reported model id", () => {
   expect(priceUsage({ tokensIn: 1000, tokensOut: 1000, model: "claude-sonnet-4-20250514" }))
     .toEqual({ tokensIn: 1000, tokensOut: 1000, model: "claude-sonnet-4-20250514", estimatedCost: 0.018 });

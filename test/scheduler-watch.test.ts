@@ -197,7 +197,6 @@ it("counts existing queued files against the cap while a run is active", async (
 });
 it("does not apply closed-window missed-slot behavior to file triggers", async () => {
   const f = await fixture();
-  // Recreate before start so the injected window state is fixed for this engine.
   await f.engine.stop(); f.options.isWindowOpen = () => false;
   const engine = await f.restart(); await f.add("new.pdf"); await f.detect();
   expect(f.send).toHaveBeenCalledOnce(); await f.done(0); expect(f.logs[0].run.status).toBe("ran"); await engine.stop();

@@ -16,7 +16,6 @@ it.each(["saved", "conflict", "error"])("queues Keep mine during an in-flight wr
   doc.edit("mine");
   const saving = doc.flush();
   const retrying = doc.retry(true);
-  // A later ordinary retry must not clear the queued force request.
   doc.retry();
   expect(write).toHaveBeenCalledTimes(1);
   if (outcome === "error") pending.reject(new Error("fixture failure"));

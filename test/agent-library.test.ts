@@ -39,7 +39,6 @@ it("shows each agent's cover, icon and description", async () => {
   const card = (name: string) => screen.getByRole("heading", { name, level: 3 }).closest("a")!;
   expect(within(card("Ada")).getByText("Finds sources.")).toBeTruthy();
   expect(card("Ada").querySelector(".agent-icon svg")?.classList.contains("lucide-telescope")).toBe(true);
-  // Without a chosen cover the picture follows the color.
   expect(card("Grace").querySelector("img")?.getAttribute("src")).toContain("forest-viaduct");
   expect(card("Lin").querySelector("img")?.getAttribute("src")).toContain("tall-ship");
 });
@@ -68,7 +67,6 @@ it("switches between grid and list and remembers the choice", async () => {
   expect(list()).toBe("grid");
   await user.click(screen.getByRole("radio", { name: text.list }));
   expect(list()).toBe("list");
-  // Pressing the current view again keeps it.
   await user.click(screen.getByRole("radio", { name: text.list }));
   expect(list()).toBe("list");
   expect(localStorage.getItem(AGENTS_VIEW_KEY)).toBe("list");

@@ -23,7 +23,6 @@ export const AGENT_TEMPLATES = Object.freeze(([
 
 export type AgentTemplate = typeof AGENT_TEMPLATES[number];
 
-/** Each pick owns every nested object, including the defaults with all tools off. */
 export function createAgentTemplateDraft(id: AgentTemplateId): AgentDraft {
   const template = AGENT_TEMPLATES.find((template) => template.id === id)!;
   return {

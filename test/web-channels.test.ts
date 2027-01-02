@@ -1,8 +1,48 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { DESKTOP_ONLY, WEB_CHANNELS } from "../src/web-channels.js";
+import { WEB_CHANNELS } from "../src/web-channels.js";
 import uiChannels from "../ui/src/lib/web-channels.json";
+
+const DESKTOP_ONLY = [
+  "agents:addContextFiles",
+  "agents:chooseKnowledgeBase",
+  "agents:export",
+  "agents:import",
+  "agents:pickImport",
+  "agents:previewImport",
+  "agents:restore",
+  "browserAccess:createLink",
+  "browserAccess:get",
+  "browserAccess:newPasscode",
+  "browserAccess:revealPasscode",
+  "browserAccess:set",
+  "claude:cancelLogin",
+  "claude:login",
+  "claude:openInstallGuide",
+  "claude:removeToken",
+  "claude:saveToken",
+  "codex:cancelLogin",
+  "codex:login",
+  "codex:logout",
+  "codex:openInstallGuide",
+  "gemini:openInstallGuide",
+  "gemini:openKeyPage",
+  "gemini:remove",
+  "gemini:save",
+  "links:open",
+  "profile:export",
+  "projects:addContextFiles",
+  "schedules:chooseFolder",
+  "sessions:export",
+  "settings:chooseCliPath",
+  "settings:openDataFolder",
+  "settings:openReleases",
+  "settings:resetCliPath",
+  "share:start",
+  "share:status",
+  "share:stop",
+] as const;
 
 const allowed = Object.keys(WEB_CHANNELS);
 const classified = new Set([...allowed, ...DESKTOP_ONLY]);
@@ -44,7 +84,6 @@ test("every storage handler is classified", () => {
         for (const method of methods) found.add(`agents:${method}`);
       } else throw new Error(`Unrecognized storage channel in ${file}: ${arg}`);
     }
-    // A registration must always use one of the literal forms recognized above.
     const count = [...text.matchAll(/(?:\bhandle|storageHandler\([^\n]*?\))\s*\(/g)].length;
     expect([...text.matchAll(/(?:\bhandle|storageHandler\([^\n]*?\))\s*\(\s*(["'`][^"'`]*["'`])/g)].length).toBe(count);
   }

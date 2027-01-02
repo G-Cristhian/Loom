@@ -23,7 +23,6 @@ export function TeamMembersEditor({ members, onChange, lead, onLeadChange, attem
   const memberIds = new Set(members.map((member) => member.agentSlug));
   const available = agents.filter((agent) => !memberIds.has(agent.id));
   const full = members.length >= MAX_TEAM_MEMBERS;
-  // The button that added the agent is gone, and the role label is the next thing to fill in.
   useEffect(() => {
     if (added.current) roleInputs.get(added.current)?.focus();
     added.current = null;

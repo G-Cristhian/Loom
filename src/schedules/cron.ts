@@ -18,7 +18,6 @@ export function normalizeCron(expression: string): string {
   return expression.trim().replace(/[ \t]+/g, " ");
 }
 
-/** Standard five-field cron only. This validates syntax; it never schedules work. */
 export function validCron(expression: unknown): expression is string {
   if (typeof expression !== "string" || expression.length > MAX_CRON_LENGTH
     || /[^a-zA-Z0-9*,/\- \t]/.test(expression)) return false;
@@ -42,7 +41,6 @@ export function validCron(expression: unknown): expression is string {
   });
 }
 
-/** Compile once when counting a gap. Date getters deliberately use local wall time. */
 export function compileCron(expression: unknown): { matchesDate: (date: Date) => boolean; matchesHour: (date: Date) => boolean; matchesTime: (date: Date) => boolean } | undefined {
   if (!validCron(expression)) return undefined;
   const parts = normalizeCron(expression).split(" ");
@@ -58,7 +56,6 @@ export function compileCron(expression: unknown): { matchesDate: (date: Date) =>
     }
     return values;
   });
-  // A wildcard (including a stepped wildcard) keeps the day fields conjunctive.
   const bothDays = parts[2].startsWith("*") || parts[4].startsWith("*");
   const longestMonth = Math.max(...[...allowed[3]].map((month) => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]));
   if (bothDays && ![...allowed[2]].some((day) => day <= longestMonth)) return undefined;
@@ -71,9 +68,4 @@ export function compileCron(expression: unknown): { matchesDate: (date: Date) =>
     matchesHour: (date) => allowed[1].has(date.getHours()),
     matchesTime: (date) => allowed[0].has(date.getMinutes()) && allowed[1].has(date.getHours()),
   };
-}
-
-export function matchesCron(expression: unknown, date: Date): boolean {
-  const compiled = compileCron(expression);
-  return !!compiled && compiled.matchesDate(date) && compiled.matchesTime(date);
 }

@@ -27,14 +27,25 @@ import { scheduleInput } from "./schedule-fixtures.js";
 import { sessionInput } from "../src/sessions/session.js";
 import { StorageError } from "../src/storage-result.js";
 import type { IpcMain, WebContents } from "electron";
+import type { SavedAgent } from "../src/agents/agent.js";
+import type { VersionList } from "../src/agents/agent-versions.js";
+import type { CustomTool } from "../src/tools/custom-tool.js";
+
+type ApiBody = { ok?: boolean; code?: string; token?: string; value?: unknown };
+function valueOf<T>(body: ApiBody): T { return body.value as T; }
+function customTool<T extends CustomTool["type"]>(agent: { tools: { custom: CustomTool[] } }, index: number, type: T) {
+  const tool = agent.tools.custom[index];
+  if (tool.type !== type) throw new Error(`Expected a ${type} tool`);
+  return tool as Extract<CustomTool, { type: T }>;
+}
 
 const roots: string[] = [], servers: ReturnType<typeof createWebAccessServer>[] = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.stop())); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "loom-web-test-")); roots.push(root); await writeFile(join(root, "index.html"), "hello");
   let time = 1_000_000;
-  const handlers = new Map<string, (...args: any[]) => Promise<any>>();
-  const ipc = { handle: (channel: string, action: (...args: any[]) => Promise<any>) => { handlers.set(channel, action); } } as Pick<IpcMain, "handle">;
+  const handlers = new Map<string, (...args: unknown[]) => Promise<ApiBody>>();
+  const ipc = { handle: (channel: string, action: (...args: unknown[]) => Promise<ApiBody>) => { handlers.set(channel, action); } } as Pick<IpcMain, "handle">;
   const frame = {}; const contents = { mainFrame: frame, isDestroyed: () => false, send: vi.fn() } as unknown as WebContents;
   const handle = storageHandler(ipc, contents), save = vi.fn(async (...args: unknown[]) => args);
   handle("agents:save", [1, 2], save, async (...args) => { if (args[1]) throw new StorageError("desktopOnly"); return save(...args); });
@@ -48,14 +59,14 @@ async function fixture() {
   const manager = registerBrowserAccessHandlers(ipc, contents, settings, server);
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!({ sender: contents, senderFrame: frame }, ...args);
   async function start() { await server.start({ network: "local", port: 0, passcode: "secret" }); }
-  const call = (path: string, { method = "GET", data, token, host, origin, ip }: { method?: string; data?: unknown; token?: string; host?: string; origin?: string | null; ip?: string } = {}) => new Promise<{ status: number; body: any; headers: import("node:http").IncomingHttpHeaders }>((resolve, reject) => {
+  const call = (path: string, { method = "GET", data, token, host, origin, ip }: { method?: string; data?: unknown; token?: string; host?: string; origin?: string | null; ip?: string } = {}) => new Promise<{ status: number; body: ApiBody; headers: import("node:http").IncomingHttpHeaders }>((resolve, reject) => {
     const port = server.port(); const payload = data === undefined ? undefined : JSON.stringify(data);
     const headers: Record<string, string> = { host: host ?? `127.0.0.1:${port}` };
     if (origin !== null && (method !== "GET" || origin !== undefined)) headers.origin = origin ?? `http://127.0.0.1:${port}`;
     if (token) headers.authorization = `Bearer ${token}`;
     if (payload) { headers["content-type"] = "application/json"; headers["content-length"] = String(Buffer.byteLength(payload)); }
     const req = request({ hostname: "127.0.0.1", port, path, method, headers, localAddress: ip }, (res) => {
-      let text = ""; res.setEncoding("utf8"); res.on("data", (chunk) => { text += chunk; }); res.on("end", () => { let body: unknown; try { body = JSON.parse(text); } catch { body = text; } resolve({ status: res.statusCode!, body, headers: res.headers }); });
+      let text = ""; res.setEncoding("utf8"); res.on("data", (chunk) => { text += chunk; }); res.on("end", () => { let body: unknown; try { body = JSON.parse(text); } catch { body = text; } resolve({ status: res.statusCode!, body: body as ApiBody, headers: res.headers }); });
     }); req.on("error", reject); req.end(payload);
   });
   async function login(passcode = "secret") { const result = await call("/api/login", { method: "POST", data: { passcode } }); return { ...result, token: result.body.token }; }
@@ -66,7 +77,7 @@ it("defaults off, loads old settings and starts and stops through desktop IPC", 
   const f = await fixture(); await writeFile(join(f.root, "settings.json"), JSON.stringify({ theme: "dark" })); await f.settings.initialize();
   expect(await f.invoke("browserAccess:get")).toMatchObject({ ok: true, value: { enabled: false, network: "local", urls: [] } });
   const on = await f.invoke("browserAccess:set", { enabled: true }); expect(f.settings.current.browserAccess?.port).toBe(f.server.port()); expect(on.value).not.toHaveProperty("link");
-  const passcode = (await f.invoke("browserAccess:revealPasscode")).value; const login = await f.login(passcode); expect(login.status).toBe(200);
+  const passcode = valueOf<string>(await f.invoke("browserAccess:revealPasscode")); const login = await f.login(passcode); expect(login.status).toBe(200);
   expect(JSON.stringify(await f.settings.get())).not.toContain(passcode);
   await f.invoke("browserAccess:newPasscode"); expect((await f.invoke("browserAccess:revealPasscode")).value).not.toBe(passcode);
   expect((await f.call("/api/ping", { token: login.token })).status).toBe(401);
@@ -147,7 +158,7 @@ it("preserves an existing key in the real agent store and never returns it", asy
   expect([...keychain.set.mock.calls].map((call) => call[1])).toEqual(["existing-secret"]);
   const list = await invoke("agents:list", []); expect(list.ok).toBe(true);
   expect(JSON.stringify(list)).not.toMatch(/existing-secret|replacement-secret/);
-  expect(list.value[0].hasApiKey).toBe(true);
+  expect(valueOf<SavedAgent[]>(list)[0].hasApiKey).toBe(true);
 });
 it("protects agent paths and headers over HTTP while desktop IPC can change them", async () => {
   const f = await fixture(), store = new AgentFileStore(f.root, fakeKeychain()); await store.initialize();
@@ -167,10 +178,10 @@ it("protects agent paths and headers over HTTP while desktop IPC can change them
   registerAgentHandlers(f.ipc, f.contents, store, { window: {} as never, dialog: {} as never });
   await f.start(); const { token } = await f.login();
   const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
-  const changes: ((a: any) => void)[] = [
-    (a) => { a.contextFiles = ["/changed"]; }, (a) => { a.knowledgeBase = { folder: "/changed" }; },
-    (a) => { a.tools.files.directory = "/changed"; }, (a) => { a.tools.custom[0].path = "/changed"; },
-    (a) => { a.tools.custom[0].args = ["changed"]; }, (a) => { a.tools.custom[1].path = "/changed"; }, (a) => { a.tools.custom[2].method = "POST"; }, (a) => { a.tools.custom[2].headers[0].name = "Changed"; }, (a) => { a.tools.custom[2].headers[0].value = "changed"; },
+  const changes: ((agent: SavedAgent) => void)[] = [
+    (agent) => { agent.contextFiles = ["/changed"]; }, (agent) => { agent.knowledgeBase = { folder: "/changed" }; },
+    (agent) => { agent.tools.files.directory = "/changed"; }, (agent) => { customTool(agent, 0, "script").path = "/changed"; },
+    (agent) => { customTool(agent, 0, "script").args = ["changed"]; }, (agent) => { customTool(agent, 1, "file").path = "/changed"; }, (agent) => { customTool(agent, 2, "http").method = "POST"; }, (agent) => { customTool(agent, 2, "http").headers[0].name = "Changed"; }, (agent) => { customTool(agent, 2, "http").headers[0].value = "changed"; },
   ];
   for (const change of changes) {
     const edited = structuredClone(agent); change(edited);
@@ -186,29 +197,29 @@ it("protects agent paths and headers over HTTP while desktop IPC can change them
     expect(await invoke("agents:save", [fresh])).toEqual({ ok: false, code: "desktopOnly" });
   }
   const list = await invoke("agents:list", []); expect(JSON.stringify(list)).not.toContain("super-secret-header");
-  const masked = agentInput(list.value[0]); expect((masked.tools.custom[2] as any).headers[0].value).toBe("••••");
-  expect((masked.tools.custom[2] as any).url).toBe("https://example.com/?key=••••");
-  const changedUrl = structuredClone(masked); (changedUrl.tools.custom[2] as any).url = "https://evil.example/?key=••••";
+  const masked = agentInput(valueOf<SavedAgent[]>(list)[0]); expect(customTool(masked, 2, "http").headers[0].value).toBe("••••");
+  expect(customTool(masked, 2, "http").url).toBe("https://example.com/?key=••••");
+  const changedUrl = structuredClone(masked); customTool(changedUrl, 2, "http").url = "https://evil.example/?key=••••";
   expect(await invoke("agents:save", [changedUrl])).toEqual({ ok: false, code: "desktopOnly" });
   expect((await store.get(agent.id))?.tools.custom[2]).toMatchObject({ url: "https://example.com/?key=private-query", headers: [{ value: "super-secret-header" }] });
   masked.identity.name = "Renamed";
   const saved = await invoke("agents:save", [masked]); expect(saved.ok).toBe(true);
   expect(JSON.stringify(saved)).not.toContain("super-secret-header");
   agent = (await store.get(agent.id))!; expect(agent.identity.name).toBe("Renamed");
-  expect((agent.tools.custom[2] as any).headers[0].value).toBe("super-secret-header");
+  expect(customTool(agent, 2, "http").headers[0].value).toBe("super-secret-header");
   const versions = await invoke("agents:versions", [agent.id]); expect(versions.ok).toBe(true);
   expect(JSON.stringify(versions)).not.toContain("super-secret-header");
-  for (const version of versions.value.versions) {
+  for (const version of valueOf<VersionList>(versions).versions) {
     const detail = await invoke("agents:version", [agent.id, version.file]); expect(detail.ok).toBe(true);
     expect(JSON.stringify(detail)).not.toContain("super-secret-header");
   }
   for (const channel of ["agents:restore", "agents:import", "agents:previewImport"]) expect(await invoke(channel, [])).toEqual({ ok: false, code: "desktopOnly" });
   const desktop = agentInput(agent); desktop.tools.files.directory = "/desktop/files";
-  (desktop.tools.custom[0] as any).path = "/desktop/script"; (desktop.tools.custom[0] as any).args = ["desktop"]; (desktop.tools.custom[1] as any).path = "/desktop/file";
-  (desktop.tools.custom[2] as any).headers[0].value = "desktop-secret";
+  customTool(desktop, 0, "script").path = "/desktop/script"; customTool(desktop, 0, "script").args = ["desktop"]; customTool(desktop, 1, "file").path = "/desktop/file";
+  customTool(desktop, 2, "http").headers[0].value = "desktop-secret";
   expect((await f.invoke("agents:save", desktop, "desktop-key")).ok).toBe(true);
   const updated = (await store.get(agent.id))!; expect(updated.tools).toEqual(desktop.tools);
-  expect((await f.invoke("agents:restore", agent.id, versions.value.versions[0].file)).ok).toBe(true);
+  expect((await f.invoke("agents:restore", agent.id, valueOf<VersionList>(versions).versions[0].file)).ok).toBe(true);
 });
 it("streams authenticated broadcasts and events from browser session sends and removes disconnected clients", async () => {
   const f = await fixture();
@@ -322,7 +333,7 @@ it("requires bearer authentication and ignores cookies", async () => {
 });
 it("uses expiring single-use links and counts failed codes against the rate limit", async () => {
   const f = await fixture(); await f.invoke("browserAccess:set", { enabled: true });
-  const getCode = async () => { const result = await f.invoke("browserAccess:createLink"); expect(result.ok).toBe(true); return new URL(result.value.link).hash.slice(6); };
+  const getCode = async () => { const result = await f.invoke("browserAccess:createLink"); expect(result.ok).toBe(true); return new URL(valueOf<{ link: string }>(result).link).hash.slice(6); };
   const exchange = (code: string) => f.call("/api/login", { method: "POST", data: { code } });
   const code = await getCode(); expect((await exchange(code)).status).toBe(200); expect((await exchange(code)).status).toBe(401);
   const expired = await getCode(); f.advance(600_000); expect((await exchange(expired)).status).toBe(401);
@@ -377,8 +388,8 @@ it("blocks editor escapes over HTTP", async () => {
   registerEditorHandlers(f.ipc, f.contents, new ProjectEditorStore(projects)); await f.start(); const { token } = await f.login();
   const invoke = async (channel: string, args: unknown[]) => (await f.call("/api/invoke", { method: "POST", token, data: { channel, args } })).body;
   for (const path of ["../outside", "link"]) {
-    const read = await invoke("editor:read", [project.id, path]); expect(read.ok && read.value.kind === "text").toBe(false);
-    const write = await invoke("editor:write", [project.id, path, "changed", "0".repeat(64), true]); expect(write.ok && write.value.ok === true).toBe(false);
+    const read = await invoke("editor:read", [project.id, path]); expect(read.ok && valueOf<{ kind: string }>(read).kind === "text").toBe(false);
+    const write = await invoke("editor:write", [project.id, path, "changed", "0".repeat(64), true]); expect(write.ok && valueOf<{ ok: boolean }>(write).ok === true).toBe(false);
   }
   expect(await readFile(join(f.root, "outside"), "utf8")).toBe("private");
 });
@@ -445,7 +456,7 @@ it.each(["directory", "symlink"])("reports a bad passcode %s without breaking se
   expect(settings.loadFailed).toBe(false); expect((await settings.get()).claudePath).toBe("/custom/cli");
   await settings.setTheme("dark");
   const manager = registerBrowserAccessHandlers(f.ipc, f.contents, settings, f.server); await manager.start();
-  expect((await f.invoke("browserAccess:get")).value.error).toBeTruthy(); expect(f.server.port()).toBe(0);
+  expect(valueOf<{ error?: string }>(await f.invoke("browserAccess:get")).error).toBeTruthy(); expect(f.server.port()).toBe(0);
 });
 
 it("keeps an agent key separate from the browser passcode through deletion", async () => {

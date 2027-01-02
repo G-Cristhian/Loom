@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { record } from "./record.js";
 
 export { fallbackCodexModels } from "./codex-models-fallback.js";
 import type { CodexModels } from "./codex-models-fallback.js";
@@ -39,16 +40,18 @@ export function queryCodexModels(command: string, env: NodeJS.ProcessEnv, timeou
       let index: number;
       while ((index = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
-        let value: any;
-        try { value = JSON.parse(line); } catch { finish(); return; }
+        let value: Record<string, unknown> | undefined;
+        try { value = record(JSON.parse(line)); } catch { finish(); return; }
+        if (!value) { finish(); return; }
+        const result = record(value.result);
         if (value.id === 1) {
-          if (value.error || !value.result) { finish(); return; }
+          if (value.error || !result) { finish(); return; }
           send({ method: "initialized", params: {} });
           send({ id: 2, method: "model/list", params: { limit: 100 } });
         } else if (value.id === 2) {
-          if (value.error || !Array.isArray(value.result?.data)) { finish(); return; }
-          pages.push(...value.result.data);
-          const cursor = value.result.nextCursor;
+          if (value.error || !Array.isArray(result?.data)) { finish(); return; }
+          pages.push(...result.data);
+          const cursor = result.nextCursor;
           if (typeof cursor === "string" && cursor && pages.length < 1000) send({ id: 2, method: "model/list", params: { limit: 100, cursor } });
           else if (cursor == null) finish(parseCodexModels(pages));
           else finish();

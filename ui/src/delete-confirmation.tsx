@@ -7,7 +7,6 @@ interface ConfirmDialogProps {
   open: boolean; title: string; description: string; name?: string; confirmLabel: string; cancelLabel: string;
   busy?: boolean; confirmDisabled?: boolean; error?: string | null; onClose: () => void; onConfirm: () => void;
   onCloseAutoFocus?: () => void;
-  /** Shown beside the name, such as the item's cover. */
   media?: ReactNode;
 }
 

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { MAX_REPLY_TEXT, type Session, type SessionMessage } from "../src/sessions/session.js";
-import { foldSessionSearchText, matchSessionSearch, sessionSearchDocument, sessionSearchSnippet } from "../src/sessions/session-search.js";
+import { foldSessionSearchText, matchSessionSearch, sessionSearchDocument } from "../src/sessions/session-search.js";
 
 const createdAt = "2026-01-01T00:00:00.000Z";
 const message = (role: Exclude<SessionMessage["role"], "tool">, text: string): SessionMessage => ({ id: role, role, text, createdAt });
@@ -16,6 +16,10 @@ it.each([
 it.each(["notice", "unmatched", "Ada", "prompt answer", "title prompt"])("does not match notices, metadata or separate fields: %s", (query) => {
   expect(matchSessionSearch(sessionSearchDocument(session), foldSessionSearchText(query))).toBeUndefined();
 });
+function sessionSearchSnippet(text: string, query: string) {
+  const document = sessionSearchDocument({ ...session, title: text, messages: [] });
+  return matchSessionSearch(document, foldSessionSearchText(query.trim()))?.snippet;
+}
 it("matches failed replies and prefers the title, then messages in saved order", () => {
   const saved: Session = { ...session, title: "Needle title", messages: [message("notice", "Needle notice"), message("user", "Needle prompt"),
     { id: "reply", role: "agent", text: "Needle failed reply", failed: true, createdAt }] };

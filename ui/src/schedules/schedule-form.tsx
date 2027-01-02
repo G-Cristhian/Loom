@@ -89,7 +89,6 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
     trigger: kind === "interval" ? { kind, every, unit } : kind === "watch" ? { kind, folder, pattern } : { kind, expression } };
   const [baseline, setBaseline] = useState(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
-  // A saved row toggle updates both the draft and its baseline, preserving other edits.
   useEffect(() => {
     const enabled = initial?.enabled ?? true;
     setEnabled(enabled);
@@ -113,7 +112,7 @@ export function ScheduleForm({ initial, resources, toggling, onSave, onDelete, o
     try { checkedSecret = webhookSecret(secret); } catch { secretError = text.webhook.invalidSecret; }
   }
   try { input = normalizeSchedule({ name, agentId, ...(projectId ? { projectId } : {}), prompt, enabled, trigger }); }
-  catch { /* Invalid drafts stay editable and cannot be submitted. */ }
+  catch {}
   if (input) {
     const outputFile = project?.localPath ? file.trim() : "";
     if (outputFile || notify || checkedUrl) input.output = { ...(outputFile ? { file: outputFile } : {}), ...(notify ? { notify: true } : {}),

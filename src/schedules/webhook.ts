@@ -2,10 +2,9 @@ import { StorageError } from "../storage-result.js";
 import { hasControlCharacters } from "../text-validation.js";
 
 export const MAX_WEBHOOK_URL = 2_000;
-export const MAX_WEBHOOK_SECRET = 512;
+const MAX_WEBHOOK_SECRET = 512;
 export const scheduleWebhookAccount = (id: string): string => `schedule-webhook:${id}`;
 
-/** Shared by the form, main-process saves and delivery. Empty disables delivery. */
 export function webhookUrl(value: unknown): string | undefined {
   if (value === "") return undefined;
   try {

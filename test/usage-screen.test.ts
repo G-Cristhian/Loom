@@ -209,7 +209,6 @@ it("opens Usage from the sidebar and reloads sessions on reentry while reusing A
   expect(f.projects.list).toHaveBeenCalledOnce();
   expect(figure("Estimated cost")).toBe("$0.25");
   expect(screen.getByRole("button", { name: "Last 30 days" }).getAttribute("aria-pressed")).toBe("true");
-  // Home loads its recent sessions once before the two Usage visits.
   expect(f.sessions.list).toHaveBeenCalledTimes(3);
 });
 
@@ -217,7 +216,6 @@ it("ignores the stale result of overlapping loads while the screen stays mounted
   const pending = deferred<Awaited<ReturnType<typeof f.sessions.list>>>();
   f.sessions.list.mockReturnValueOnce(pending.promise)
     .mockResolvedValueOnce({ ok: true, value: [usageSession({ agentId: "fresh", agentName: "Fresh" })] });
-  // Strict Mode cleans up the first effect and starts a second load on the same mounted screen.
   render(createElement(StrictMode, null, createElement(UsageScreen, usageProps())));
   expect(await screen.findByRole("rowheader", { name: "Fresh (deleted)" })).toBeTruthy();
   expect(f.sessions.list).toHaveBeenCalledTimes(2);

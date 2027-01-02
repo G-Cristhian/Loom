@@ -10,7 +10,6 @@ import { Field, NativeSelect } from "../shared";
 const text = S.identity;
 const TOPICS = Object.keys(COVER_TOPICS) as CoverTopic[];
 
-/** autoCover is the picture used when no cover is chosen. */
 export function CoverPicker({ cover: current, autoCover, autoLabel, hint, onChange }: {
   cover: AgentCover; autoCover: CoverId; autoLabel: string; hint: string; onChange: (cover: AgentCover) => void;
 }) {

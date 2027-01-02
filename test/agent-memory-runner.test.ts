@@ -241,7 +241,6 @@ it("stops a hidden turn while availability is pending and never spawns it later"
 for (const backend of ["claude", "codex", "gemini"] as const) {
   it.each(["linux", "win32"] as const)(`bounds the full ${backend} prompt argument on %s and keeps the newest entry`, async (platform) => {
     const f = await fixture(backend, true, platform);
-    // Gemini includes the prompt only on its first turn.
     if (backend === "gemini") vi.spyOn(f.sessions, "appendUserMessage").mockResolvedValue({ ...f.session, cliSessionId: undefined });
     const text = ("界".repeat(97) + "😀\n").repeat(450) + "Newest entry";
     await f.agents.saveMemory(f.agent.id, text);

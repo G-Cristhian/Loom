@@ -98,7 +98,6 @@ it.each(["keep", "escape"])("keeps edited text and the previous selection on %s"
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(textbox(S.sessions.message).value).toBe(previousText);
   expect(select(S.templates.pick).value).toBe("research.md");
-  // A cancelled choice can be selected again and still requires confirmation.
   await f.user.selectOptions(select(S.templates.pick), "review.md");
   expect(screen.getByRole("dialog", { name: S.templates.replaceTitle })).toBeTruthy();
 });
@@ -141,7 +140,6 @@ it.each(["failed", "pending"])("allows sessions to start while the template load
   const f = await installFakeBridge([savedAgent()]);
   const pending = deferred<Awaited<ReturnType<typeof f.templates.list>>>();
   f.templates.list.mockReturnValueOnce(kind === "failed" ? Promise.resolve({ ok: false, code: "storage" }) : pending.promise);
-  // The send fake persists a session without invoking a provider or CLI.
   f.sessions.send.mockImplementationOnce(async (_id, input) => {
     const session = await f.sessionStore.create({ ...input, agentName: "Ada", agentBackend: "claude" });
     return { ok: true, value: { sessionId: session.id } };

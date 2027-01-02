@@ -79,7 +79,7 @@ export function useDictation({ textarea, text, onChange, maxLength, disabled }: 
       if (!session) return false;
       active.current = null;
       session.recognizer.onresult = session.recognizer.onerror = session.recognizer.onend = null;
-      try { session.recognizer.abort(); } catch { /* Already ended. */ }
+      try { session.recognizer.abort(); } catch {}
       return true;
     }
     function routeChanged() {

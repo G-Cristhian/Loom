@@ -1,3 +1,4 @@
+import { record } from "./record.js";
 import { Worker } from "node:worker_threads";
 import { embeddingFailureReason } from "./knowledge-embed-errors.js";
 import { KNOWLEDGE_DIMENSIONS } from "./agents/knowledge-vectors.js";
@@ -16,7 +17,6 @@ interface Request {
   priority: boolean; aborted: boolean;
 }
 
-/** One lazy worker for the app's lifetime. Native ONNX bindings cannot be loaded in a replacement worker. */
 export function createWorkerEmbedder(cacheDir: string, now: () => number = () => performance.now()): Embedder {
   let worker: Worker | undefined, active: Request | undefined, nextId = 0;
   let startedAt = 0;
@@ -43,10 +43,10 @@ export function createWorkerEmbedder(cacheDir: string, now: () => number = () =>
         worker = new Worker(new URL("./knowledge-embed-worker.js", import.meta.url), { workerData: { cacheDir } });
         worker.on("error", (error) => fail(embeddingFailureReason(error)));
         worker.on("exit", () => fail());
-        worker.on("message", (message) => {
-          if (!active || message?.id !== active.id) return;
+        worker.on("message", (value: unknown) => {
+          const message = record(value);
+          if (!active || !message || message.id !== active.id) return;
           if (message.type === "model" || message.type === "embedding") {
-            // Foreground searches do not drive indexing progress or its watchdogs.
             if (!active.priority && !active.aborted) signal(message.type === "model" && message.downloading === true ? "download" : message.type);
             return;
           }
@@ -85,7 +85,6 @@ export function createWorkerEmbedder(cacheDir: string, now: () => number = () =>
           request.aborted = true;
           const index = queue.indexOf(request);
           if (index >= 0) queue.splice(index, 1);
-          // Keep an aborted in-flight request in its slot until the worker replies.
           request.reject(new DOMException("The operation was aborted", "AbortError"));
         };
         options.signal?.addEventListener("abort", abort, { once: true });

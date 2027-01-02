@@ -111,7 +111,6 @@ it("returns the saved agent and retains the replacement key when metadata readin
   const lstat = fs.lstat;
   let metadataFailed = false;
   vi.spyOn(fs, "lstat").mockImplementation(async (...args) => {
-    // Read snapshot, stage settings, then collect display metadata.
     if (String(args[0]) === path(agent.id, "identity.json") && ++identityStats === 3) {
       metadataFailed = true;
       throw new Error("Metadata unavailable");
@@ -743,7 +742,7 @@ it("persists a rejected Codex model notice once and allows a different rejected 
   const agent = await store.save(input);
   expect(await store.claimCodexModelNotice(agent.id, "unknown-model")).toBe(true);
   expect(await store.claimCodexModelNotice(agent.id, "unknown-model")).toBe(false);
-  await store.save(agentInput(agent)); // A stale editor must not erase the notice marker.
+  await store.save(agentInput(agent));
   const reloaded = new AgentFileStore(root, keychain);
   expect(await reloaded.claimCodexModelNotice(agent.id, "unknown-model")).toBe(false);
   const saved = (await reloaded.get(agent.id))!;

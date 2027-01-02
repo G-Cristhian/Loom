@@ -220,7 +220,6 @@ it("Reindex reads every file, including error files after an embedding failure",
   worker.mockImplementationOnce(() => ({ result: Promise.resolve(failed), cancel: vi.fn() }));
   await jobs.check("ada");
   await vi.waitFor(async () => expect(await jobs.status("ada")).toMatchObject({ state: "chunked", embedError: "download", error: 1 }));
-  // Force rereads both the error entry and the unchanged readable file.
   await jobs.check("ada", true); await indexed();
   expect(worker.mock.calls[1][0].force).toBe(true);
   expect((await store.readKnowledgeIndex("ada"))!.files["note.txt"].status).toBe("ok");

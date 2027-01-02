@@ -4,7 +4,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { KNOWLEDGE_MODEL } from "./agents/knowledge-vectors.js";
 import { lstatIfPresent } from "./safe-directory.js";
 
-/** hub.js uses remote URL keys for custom caches, including its return_path reads. */
 export function createKnowledgeModelCache(cacheDir: string) {
   const root = resolve(cacheDir);
   if (!isAbsolute(cacheDir) || basename(root) !== "models") throw new Error("Invalid model cache directory");
@@ -19,11 +18,9 @@ export function createKnowledgeModelCache(cacheDir: string) {
     if (!path.startsWith(model + sep)) throw new Error("Invalid model cache key");
     return path;
   }
-  // Refuse links as well as lexical escapes, for reads, writes and repair deletion.
   async function checked(path: string, create = false): Promise<boolean> {
     const suffix = relative(root, path);
     if (suffix.startsWith("..") || isAbsolute(suffix)) throw new Error("Invalid model cache path");
-    // The data folder itself may sit under a linked home folder; only links from models/ down are refused.
     const parts = [root];
     for (const part of suffix.split(sep).filter(Boolean)) parts.push(join(parts.at(-1)!, part));
     for (const [i, part] of parts.entries()) {
@@ -65,7 +62,6 @@ export function createKnowledgeModelCache(cacheDir: string) {
         } finally { reader.releaseLock(); }
         const expected = response.headers.get("Content-Length");
         const encoding = response.headers.get("Content-Encoding");
-        // fetch has already decompressed encoded responses; their wire length can differ.
         if ((!encoding || encoding === "identity") && expected !== null && Number(expected) !== size) throw new Error("Incomplete model download");
         await file.sync();
         await file.close();

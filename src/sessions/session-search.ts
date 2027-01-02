@@ -26,23 +26,12 @@ export function sessionSearchDocument(session: Session): SessionSearchDocument {
     .map((original) => ({ original, folded: foldSessionSearchText(original) })) };
 }
 
-// Combining marks match by code unit; "istanbul" does not match "İSTANBUL".
 export function foldSessionSearchText(text: string): string {
   return text.replace(/\s+/gu, " ").toLowerCase().replace(/ς/gu, "σ");
 }
 
-export function sessionSearchSnippet(text: string, query: string): SessionSearchSnippet | undefined {
-  const needle = foldSessionSearchText(query.trim());
-  if (!needle) return undefined;
-  const index = foldSessionSearchText(text).indexOf(needle);
-  return index < 0 ? undefined : snippetAt(text, index, needle.length);
-}
-
 function snippetAt(text: string, index: number, length: number): SessionSearchSnippet {
   const source = text.replace(/\s+/gu, " ");
-  // Lowercasing can expand a code point (İ becomes i plus a combining dot).
-  // Walk only as far as the match to map folded UTF-16 offsets back to source
-  // boundaries, without keeping an offset array for every cached transcript.
   let folded = 0; let offset = 0; let start = 0; let end = 0;
   for (const character of source) {
     const next = folded + character.toLowerCase().length;
@@ -54,7 +43,6 @@ function snippetAt(text: string, index: number, length: number): SessionSearchSn
 
   let left = Math.max(0, start - CONTEXT_CHARACTERS);
   let right = Math.min(source.length, end + CONTEXT_CHARACTERS);
-  // Prefer a nearby word boundary, but bound context even for unbroken text.
   if (left > 0) {
     const space = source.indexOf(" ", left);
     if (source[left - 1] !== " " && space >= left && space < start && space - left <= 20) left = space + 1;

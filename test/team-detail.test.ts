@@ -24,7 +24,6 @@ const sample: TeamInput = {
 };
 const main = () => within(screen.getByRole("main"));
 const memberRows = () => within(main().getByRole("region", { name: S.teams.members })).getAllByRole("listitem");
-/** The member names the Lead badge sits on. */
 const badgeNames = () => memberRows().filter((row) => within(row).queryByText(S.teams.leadBadge))
   .map((row) => within(row).getByRole("heading", { level: 3 }).textContent);
 const editRow = (name: string) => within(main().getByRole("heading", { name, level: 3 }).closest("li")!);
@@ -63,7 +62,6 @@ it("opens a team with its active section, metadata, ordered members, agent links
   expect(within(rows[0]).getByText("Reviewer")).toBeTruthy();
   expect(within(rows[1]).getByRole("link", { name: S.teams.viewProfileOf("Ada") }).getAttribute("href")).toBe(agentPath("ada"));
   expect(within(rows[1]).getByText("Lead Dev")).toBeTruthy();
-  // Without a chosen lead, the first member leads.
   expect(within(rows[0]).getByText(S.teams.leadBadge)).toBeTruthy();
   expect(within(rows[1]).queryByText(S.teams.leadBadge)).toBeNull();
   const time = screen.getByRole("main").querySelector("time");

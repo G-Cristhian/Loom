@@ -1,6 +1,6 @@
 import { requestError } from "./lib/bridge-request";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, BookOpen, Calendar, ChartColumn, Files, Folder, House, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Users, Workflow } from "lucide-react";
+import { Bot, Calendar, ChartColumn, Files, Folder, House, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Users, Workflow } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { ReviewPage } from "./guardrails/review-page";
@@ -78,7 +78,6 @@ const sections = [
   { route: "#/files", label: S.nav.files, icon: Files },
 ];
 
-/** The list and create pages already show (or start) these items, so the sidebar quick lists stay hidden there. */
 const NO_QUICK_LISTS = ["#/agents", "#/projects", "#/teams", NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, NEW_TEAM_ROUTE];
 
 function isCurrentSection(current: string, route: string): boolean {
@@ -100,7 +99,7 @@ export function App() {
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
     setSidebarCollapsed(next);
-    try { localStorage.setItem(SIDEBAR_KEY, String(next)); } catch { /* Keep the choice for this run. */ }
+    try { localStorage.setItem(SIDEBAR_KEY, String(next)); } catch {}
   };
   const sidebarToggleLabel = sidebarCollapsed ? S.nav.expandSidebar : S.nav.collapseSidebar;
   const { items: heldItems, loading: heldLoading, error: heldError, reload: reloadHeld } = useHeldItems();
@@ -187,7 +186,6 @@ export function App() {
     finally { setDeleting(false); }
   }
 
-  // A section's list and create pages share its prefix but do not name a saved item.
   const itemRoute = (parse: typeof parseAgentRoute, list: string, create: string) =>
     router.route === list || router.route === create ? null : parse(router.route);
   const agentRoute = itemRoute(parseAgentRoute, "#/agents", NEW_AGENT_ROUTE);
@@ -197,8 +195,6 @@ export function App() {
   const teamRoute = itemRoute(parseTeamRoute, "#/teams", NEW_TEAM_ROUTE);
   const activeTeam = findRouted(teams, teamRoute);
 
-  // The create handlers open the saved item themselves. The form then calls onExit,
-  // which router.leave ignores because the form's page is no longer the active one.
   async function persistAgent(agent: AgentInput, apiKey?: string) {
     const saved = await saveAgent(agent, apiKey);
     upsertAgent(saved);
@@ -214,7 +210,6 @@ export function App() {
   async function persistProject(input: ProjectInput) {
     const saved = await createProject(input);
     addProjects([saved]);
-    // Without the project list the detail page shows a load error, so show the saved item in the list.
     router.leave(projectLoadError ? "#/projects" : projectPath(saved.id));
   }
 
@@ -228,7 +223,6 @@ export function App() {
       addProjects([updated]);
       return updated;
     });
-    // Keep the last saved result for queued changes, while the caller still receives failures.
     projectAgentSaves.current.set(id, save.catch(() => previous));
     await save;
   }
@@ -239,7 +233,6 @@ export function App() {
     router.leave(teamLoadError ? "#/teams" : teamPath(saved.id));
   }
 
-  /** Each change starts from the team's last saved state, so quick changes cannot undo each other. */
   function changeTeam(team: SavedTeam, change: (input: TeamInput) => TeamInput): Promise<void> {
     const previous = teamSaves.current.get(team.id) ?? Promise.resolve(team);
     const save = previous.then(async ({ name, type, description, members, leadAgentId, cover }) => {

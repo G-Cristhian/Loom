@@ -21,7 +21,6 @@ function MarkdownLink({ href, title, children }: ComponentProps<"a">) {
     {failed && <span className="error" role="alert">{S.sessions.linkError}</span>}</>;
 }
 
-// Convert images before URL filtering so a missing alt still displays the original URL as text.
 function imagesAsText() {
   return (tree: Root) => {
     function visit(parent: Root | Element) {

@@ -9,7 +9,7 @@ function withSuffix(name: string, suffix: string, max: number) {
   if (/[\uD800-\uDBFF]$/.test(base)) base = base.slice(0, -1);
   return base + suffix;
 }
-export function renameAgent(name: string, taken: ReadonlySet<string>): string {
+function renameAgent(name: string, taken: ReadonlySet<string>): string {
   for (let index = 2; ; index++) {
     const candidate = withSuffix(name, ` (${index})`, MAX_TRANSFER_NAME);
     if (!taken.has(nameKey(candidate))) return candidate;
@@ -35,7 +35,6 @@ export function importConflicts(plan: AgentTransfer, existing: readonly SavedAge
   }
   return conflicts;
 }
-/** Allocate all selected names together, in file order, for both preview and save. */
 export function importNames(plan: AgentTransfer, existingNames: readonly string[], choices: ImportChoices): Record<string, string> {
   const taken = new Set(existingNames.map(nameKey));
   const names: Record<string, string> = {};

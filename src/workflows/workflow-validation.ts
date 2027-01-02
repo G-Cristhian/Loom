@@ -64,7 +64,6 @@ export function normalizeWorkflow(input: unknown): WorkflowInput {
   return { name: workflowName(raw.name), steps };
 }
 
-/** Shared save rules also used on incomplete editor drafts and saved run snapshots. */
 export function workflowParallelErrors(steps: readonly { parallel?: true; pauseForReview?: boolean; condition?: WorkflowCondition }[], stepIds: readonly string[]): StorageError[] {
   const errors: StorageError[] = [];
   const text = S.workflows.parallel.errors;
@@ -88,7 +87,6 @@ export function workflowParallelErrors(steps: readonly { parallel?: true; pauseF
   return errors;
 }
 export function normalizeSavedWorkflow(input: unknown): Omit<SavedWorkflow, "id"> {
-  // The containing folder supplies the id, even for hand-edited files.
   const { id: _storedId, createdAt, updatedAt, ...editable } = object(input);
   return { ...normalizeWorkflow(editable),
     createdAt: normalizeCreatedAt(createdAt), updatedAt: normalizeCreatedAt(updatedAt) };

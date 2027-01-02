@@ -168,7 +168,6 @@ it.each(["done", "error", "cancel"])("shows export busy and %s states without du
   expect(card.querySelector('[aria-live="polite"]')).toBe(live);
   expect(live?.textContent).toBe(outcome === "done" ? text.exportDone : "");
   if (outcome === "error") expect(region(text.export).getByRole("alert").textContent).toBe(text.exportError);
-  // A subsequent cancel clears earlier success or error feedback.
   await f.user.click(button(text.exportButton)); await waitFor(() => expect(button(text.exportButton).disabled).toBe(false));
   expect(screen.queryByText(text.exportDone)).toBeNull(); expect(screen.queryByText(text.exportError)).toBeNull();
   expect(card.querySelector('[aria-live="polite"]')).toBe(live); expect(live?.textContent).toBe("");

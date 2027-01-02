@@ -23,7 +23,7 @@ export function harnessToConfig(harness: Harness): string {
   }).join("\n\n");
 }
 
-export type ConfigResult = { ok: true; harness: Harness } | { ok: false; error: string };
+type ConfigResult = { ok: true; harness: Harness } | { ok: false; error: string };
 
 export function configToHarness(config: string): ConfigResult {
   const headings = [...config.matchAll(/^## [^\r\n]*(?:\r?\n|$)/gm)]
@@ -37,7 +37,6 @@ export function configToHarness(config: string): ConfigResult {
     if (key in harness) return invalid;
     const next = headings[index + 1];
     let body = config.slice(heading.index + heading[0].length, next?.index);
-    // Generated blocks use two separator line endings; preserve other whitespace.
     if (next) {
       const newline = heading[0].endsWith("\r\n") ? "\r\n" : "\n";
       if (body.endsWith(newline + newline)) body = body.slice(0, -2 * newline.length);

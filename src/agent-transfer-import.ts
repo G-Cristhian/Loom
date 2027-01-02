@@ -24,7 +24,6 @@ export async function previewImport(text: string, agents: TransferStores["agents
   return { ...parsed, conflicts: importConflicts(parsed.plan, existing), existingNames: existing.map((agent) => agent.identity.name) };
 }
 
-/** Reparse untrusted text in main. Counts describe committed items even on failure. */
 export async function importAgents(text: string, rawChoices: unknown, stores: TransferStores): Promise<AgentImportResult> {
   const result: AgentImportResult = { agents: 0, schedules: 0, workflows: 0, savedAgentNames: [], skippedAgents: 0, skippedWorkflows: [], errors: [] };
   const parsed = parseImport(text, stores.root);

@@ -27,7 +27,6 @@ function AssignedAgents({ name, ids, agents, loading, loadError, saving, onChang
   const [pickerOpen, setPickerOpen] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const changed = useRef(false);
-  // The row that had focus may be gone after a save, so give keyboard users a place to continue.
   useEffect(() => {
     if (saving || !changed.current) return;
     changed.current = false;

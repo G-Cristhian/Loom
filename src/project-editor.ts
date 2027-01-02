@@ -12,7 +12,6 @@ import { MAX_EDITOR_BYTES, MAX_EDITOR_ENTRIES, type EditorEntry, type EditorList
 import { DISALLOWED_NAME, relativePath } from "./relative-path.js";
 import { sameIdentity, walk } from "./project-path.js";
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
-// Unlike TEMP_PREFIX, these temporary files live in the user's project, not Loom's data folder.
 const EDITOR_TEMP_PREFIX = ".loom-tmp-";
 
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -76,7 +75,6 @@ export class ProjectEditorStore {
     const directory = await fs.opendir(target);
     for await (const entry of directory) {
       if (!entry.isDirectory() && !entry.isFile()) continue;
-      // Omit names that cannot be represented by the portable relative-path API.
       if (DISALLOWED_NAME.test(entry.name)) continue;
       if (entries.length === MAX_EDITOR_ENTRIES) { truncated = true; break; }
       entries.push({ name: entry.name, kind: entry.isDirectory() ? "dir" : "file",
@@ -123,13 +121,11 @@ export class ProjectEditorStore {
         created = true;
         try { await file.writeFile(bytes); await file.chmod(disk.mode & 0o7777); }
         finally { await file.close(); }
-        // Check again after staging so an intervening edit is not silently lost.
         const latest = await editableSnapshot(context.root, path);
         if (!latest || !sameIdentity(latest.parent, disk.parent)) return { kind: "notEditable" };
         if (latest.version !== disk.version) return { conflict: true, version: latest.version };
         const parent = await fs.lstat(dirname(disk.target));
         if (!parent.isDirectory() || !sameIdentity(parent, disk.parent)) return { kind: "notEditable" };
-        // Node's path APIs cannot close the small window between this check and rename.
         await fs.rename(tempPath, disk.target);
         created = false;
         return { ok: true, version: hash(bytes) };

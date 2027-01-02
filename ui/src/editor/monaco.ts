@@ -18,7 +18,6 @@ self.MonacoEnvironment = {
 };
 loader.config({ monaco });
 
-/** A file:// model URI the TypeScript worker can resolve back to the same model. */
 export const editorUri = (root: string, path: string) => monaco.Uri.file(`${root.replace(/[\\/]+$/, "")}/${path}`).toString();
 
 export function languageForFile(path: string): string {

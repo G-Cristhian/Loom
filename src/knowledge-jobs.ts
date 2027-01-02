@@ -8,7 +8,7 @@ import { listKnowledgeBaseFiles } from "./knowledge-base-files.js";
 import { knowledgeIndexChanged, knowledgeIndexStatus, type KnowledgeEmbedError, type KnowledgeBaseEvent, type KnowledgeBaseStatus, type KnowledgeIndex } from "./agents/knowledge-index.js";
 
 const KNOWLEDGE_PROGRESS_INTERVAL_MS = 250;
-export const KNOWLEDGE_EMBED_BATCH = 32;
+const KNOWLEDGE_EMBED_BATCH = 32;
 const KNOWLEDGE_MODEL_TIMEOUT_MS = 10 * 60 * 1000;
 const KNOWLEDGE_BATCH_TIMEOUT_MS = 2 * 60 * 1000;
 const KNOWLEDGE_WORKER_STALL_MS = 2 * 60 * 1000;
@@ -17,11 +17,12 @@ export interface KnowledgeWork { folder: string; listing: KnowledgeBaseListing; 
 export interface KnowledgeTask { result: Promise<KnowledgeIndex>; cancel(): void }
 export type KnowledgeWorker = (work: KnowledgeWork, progress: (done: number, total: number) => void) => KnowledgeTask;
 
+type KnowledgeWorkerMessage = { type: "progress"; done: number; total: number } | { type: "result"; index: KnowledgeIndex } | { type: "failed" };
+
 export const startKnowledgeWorker: KnowledgeWorker = (work, progress) => {
-  // tsc emits this sibling entry into dist, beside this module.
   const worker = new Worker(new URL("./knowledge-worker.js", import.meta.url), { workerData: work });
   const result = new Promise<KnowledgeIndex>((resolve, reject) => {
-    worker.on("message", (message) => {
+    worker.on("message", (message: KnowledgeWorkerMessage) => {
       if (message.type === "progress") progress(message.done, message.total);
       else if (message.type === "result") resolve(message.index);
       else reject(new Error("Knowledge indexing failed"));
@@ -40,7 +41,6 @@ export class KnowledgeJobs {
   private readonly jobs = new Map<string, Job>();
   private readonly failures = new Set<string>();
   private readonly embedFailures = new Map<string, KnowledgeEmbedError>();
-  // A timeout releases the job queue while the irreplaceable worker finishes its request.
   private stalled?: { request: Promise<Float32Array[]>; error: KnowledgeEmbedError };
   private readonly observed = new Set<string>();
   private readonly revisions = new Map<string, number>();
@@ -134,9 +134,7 @@ export class KnowledgeJobs {
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let rejectStopped!: (error: Error) => void;
     const stopped = new Promise<never>((_, reject) => { rejectStopped = reject; });
-    // An embed-only run with no missing rows may be cancelled during the vector write.
     void stopped.catch(() => {});
-    // Cancellation also interrupts embedding waits, without terminating the shared embedder.
     job.stop = () => rejectStopped(new Error("Knowledge job cancelled"));
     const heartbeat = () => {
       clearTimeout(watchdog);
@@ -164,7 +162,6 @@ export class KnowledgeJobs {
       }, modelPhase ? this.modelTimeoutMs : this.batchTimeoutMs);
     };
     try {
-      // Decode old rows only for a job that can reuse them, before replacing the index.
       const cached: KnowledgeVectors | undefined = this.embedder.unavailable || this.stalled || (!job.force && this.embedFailures.has(id))
         ? undefined : await this.store.readKnowledgeVectors(id);
       if (!current()) return;

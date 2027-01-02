@@ -1,5 +1,3 @@
-// Runs the desktop app with live reload: Vite hot-updates ui/, and Electron restarts when src/ compiles.
-// Extra arguments go to Electron, such as `npm run dev -- --user-data-dir=/some/folder`.
 import electron from "electron";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -14,13 +12,11 @@ const log = (message) => console.log(`[dev] ${message}`);
 
 const server = await createServer({
   configFile: path("../ui/vite.config.ts"),
-  // Keep this cache apart from `npm run preview`, so both can run at once.
   cacheDir: path("../node_modules/.vite-dev"),
   plugins: [{
     name: "loom-dev-csp",
     transformIndexHtml: {
       order: "pre",
-      // The desktop policy blocks Vite's inline script and live-reload socket. Relax only those two.
       handler: (html) => html
         .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
         .replace("connect-src 'none'", "connect-src 'self' ws://127.0.0.1:5189"),
@@ -51,7 +47,6 @@ function launch() {
   const env = { ...process.env, LOOM_DEV_URL: "http://127.0.0.1:5189/index.html" };
   delete env.ELECTRON_RUN_AS_NODE;
   const started = Date.now();
-  // Its own process group, so Ctrl+C reaches it once, through stop(). A second signal would skip saving.
   const current = spawn(electron, [root, ...process.argv.slice(2)], { cwd: root, env, stdio: "inherit", detached: process.platform !== "win32" });
   child = current;
   current.on("error", (error) => { console.error(error.message); void stop(1); });

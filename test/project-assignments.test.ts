@@ -216,7 +216,6 @@ it("removes an agent immediately and updates its profile assignment note", async
   const user = await openProject();
   await removeAgent(user, "Ada");
   await assigned().findByText(S.projects.assigned.empty);
-  // Its row is gone, so focus moves to the next useful control.
   await waitFor(() => expect(document.activeElement).toBe(addButton()));
   expect(bridge.projects.setAgents).toHaveBeenCalledExactlyOnceWith("app", []);
   expect((await bridge.projectStore.list())[0].agents).toEqual([]);

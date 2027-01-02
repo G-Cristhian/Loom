@@ -55,7 +55,7 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
 
   function close() {
     generation++;
-    try { handle?.close(); } catch { /* Close remaining timers even if a handle is already unusable. */ }
+    try { handle?.close(); } catch {}
     handle = undefined; identity = undefined; firstHint = undefined;
     for (const timer of [debounce, fallback, stable, retry]) if (timer !== undefined) clearTimer(timer);
     debounce = fallback = stable = retry = undefined;
@@ -82,7 +82,6 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
   async function scan() {
     const version = generation;
     const current = () => !stopped && version === generation;
-    // A foreign-platform absolute path may be stored, but must never be watched as a relative path.
     if (!isAbsolute(options.folder)) throw Object.assign(new Error(), { code: "ENOENT" });
     const folder = await io.stat(options.folder);
     if (!current()) return;
@@ -98,7 +97,6 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
     const names = await io.readdir(options.folder);
     if (!current()) return;
     if (!names.length && seen.size && !emptyScan) {
-      // A mount can briefly report an empty directory. Confirm on the next scan.
       emptyScan = true; options.onError(undefined); armFallback(); return;
     }
     emptyScan = !names.length;
@@ -115,7 +113,7 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
       try { stat = await io.lstat(path); }
       catch (error) { if (code(error) === "ENOENT") { nextSeen.delete(name); continue; } throw error; }
       if (!current()) return;
-      if (!stat.isFile()) { nextSeen.delete(name); continue; } // lstat excludes symlinks and directories.
+      if (!stat.isFile()) { nextSeen.delete(name); continue; }
       if (baseline) { nextSeen.add(name); nextObservations.set(name, { size: stat.size, mtimeMs: stat.mtimeMs, since: now(), consumed: true }); continue; }
       const previous = observations.get(name);
       const consumed = nextSeen.has(name) || previous?.consumed === true;
@@ -131,7 +129,6 @@ export function createFolderWatcher(options: FolderWatcherOptions) {
     if (!current()) return;
     ready.sort(compareReadyFiles);
     for (const file of ready) nextSeen.add(file.name);
-    // Absent names were removed first. Evict the oldest remaining names only if still over the cap.
     const bounded = [...nextSeen].slice(-MAX_SEEN_FILES);
     if (baseline || ready.length || bounded.length !== seen.size || bounded.some((name) => !seen.has(name))) {
       await options.onScan(bounded, ready);

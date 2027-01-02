@@ -4,7 +4,6 @@ import { StorageError, type StorageResult } from "./storage-result.js";
 export type RegisteredAction = { argumentCount: number | readonly number[]; action: (...args: unknown[]) => Promise<unknown>; browserAction?: (...args: unknown[]) => Promise<unknown> };
 const registries = new WeakMap<object, Map<string, RegisteredAction>>();
 
-/** The actions registered for one IPC instance; sender validation remains in the IPC handler. */
 export function storageRegistry(ipcMain: object): ReadonlyMap<string, RegisteredAction> {
   let registry = registries.get(ipcMain);
   if (!registry) { registry = new Map(); registries.set(ipcMain, registry); }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkflowFileStore } from "../src/workflow-files.js";
 import { SessionFileStore } from "../src/session-files.js";
 import { createSessionRunner } from "../src/session-runner.js";
-import { RUN_TIMEOUT_MS } from "../src/run-resources.js";
+import { RUN_TIMEOUT_MS } from "../src/turn-timeouts.js";
 import { claudeFixture, codexFixture, geminiFixture, sessionSpawnFixture } from "./cli-fixtures.js";
 import { createWorkflowRunner } from "../src/workflow-runner.js";
 import { MAX_RUNS_BYTES } from "../src/run-file-reader.js";

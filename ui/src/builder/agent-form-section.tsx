@@ -26,7 +26,6 @@ export const EDIT_SECTIONS = ["identity", "harness", "memory", "skills", "tools"
 export type EditSection = typeof EDIT_SECTIONS[number] | "knowledge";
 
 const BACKEND_IDS = Object.keys(BACKENDS) as BackendId[];
-// Older agents may use a whole sentence as their role, which is no use as a suggestion.
 const MAX_ROLE_SUGGESTION = 40;
 
 export function AgentFormSection({ id, form, roles = [] }: { id: EditSection; form: AgentForm; roles?: string[] }) {
@@ -43,7 +42,6 @@ export function AgentFormSection({ id, form, roles = [] }: { id: EditSection; fo
     return () => { active = false; };
   }, [id, draft.backend.id]);
   const backend = BACKENDS[draft.backend.id];
-  // An account's Codex models load once Codex is chosen. Until then the menu offers the automatic model.
   const codexOptions: { id: string; label: string }[] = [{ id: "auto", label: S.backend.codex.automatic }, ...(codexModels?.models ?? [])];
   if (draft.backend.id === "codex" && !codexOptions.some((model) => model.id === draft.backend.model)) {
     codexOptions.push({ id: draft.backend.model, label: codexModels ? S.backend.codex.modelUnavailable(draft.backend.model) : draft.backend.model });

@@ -74,7 +74,6 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
     window.focus();
   };
   app.on("second-instance", foreground);
-  // Like Codec, closing the window quits on every platform.
   app.on("window-all-closed", () => app.quit());
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => { if (closing) app.exit(0); else app.quit(); });
@@ -158,7 +157,6 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       });
       const stopped = Promise.allSettled([...servicesStopped, sessionsStopped]);
       for (const cli of [claude, codex]) void cli.cancelLogin().catch(() => {});
-      // Share one five-second cap for image cleanup and session, schedule and workflow saves.
       let timer: ReturnType<typeof setTimeout>;
       const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); });
       const quit = () => { clearInterval(idleTimer); clearTimeout(timer); readyToQuit = true; app.quit(); };
@@ -224,12 +222,9 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain, sh
       isMainFrame: details?.isMainFrame,
     })));
     mainContents.session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
-      // Installed Electron typings do not specify the default for checks. Preserve
-      // non-media checks for the main window only; requests still use the audio rule.
       if (permission !== "media") return contents === mainContents;
       return allowAudioPermission({
         mainContents, contents, permission, pageUrl: page.href, requestingOrigin, requestingUrl: details?.requestingUrl,
-        // Electron checks one media type at a time, unlike permission requests.
         mediaTypes: details?.mediaType ? [details.mediaType] : undefined,
         isMainFrame: details?.isMainFrame,
       });

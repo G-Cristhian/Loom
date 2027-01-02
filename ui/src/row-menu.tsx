@@ -4,7 +4,6 @@ import { Ellipsis } from "lucide-react";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 
-/** A "..." button with a menu. Its children are RowMenuItem elements. */
 export function RowMenu({ name, children, disabled, className, triggerRef, variant = "ghost" }: {
   name: string; children: ReactNode; disabled?: boolean; className?: string; triggerRef?: Ref<HTMLButtonElement>; variant?: "ghost" | "outline";
 }) {

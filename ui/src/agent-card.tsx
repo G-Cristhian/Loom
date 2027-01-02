@@ -16,7 +16,6 @@ export const AGENT_ICON_COMPONENTS: Record<AgentIcon, LucideIcon> = {
 
 type Identity = AgentDraft["identity"];
 
-/** Without an identity, such as for a deleted agent, the tile is neutral. */
 export function AgentIconTile({ identity, className }: { identity?: Pick<Identity, "color" | "icon">; className?: string }) {
   const Icon = AGENT_ICON_COMPONENTS[identity?.icon ?? "bot"];
   return <span className={cn("agent-icon", className)} data-color={identity?.color} aria-hidden="true"><Icon /></span>;

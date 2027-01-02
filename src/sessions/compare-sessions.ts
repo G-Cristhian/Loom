@@ -25,7 +25,6 @@ function turns(session: Session): ComparedTurn[] {
   return result;
 }
 
-/** Pair user-led turns by position, retaining all following agent replies. */
 export function compareSessions(a: Session, b: Session): TurnPair[] {
   const left = turns(a), right = turns(b);
   let cells = 0, rows = 0, exhausted = false;
@@ -34,9 +33,7 @@ export function compareSessions(a: Session, b: Session): TurnPair[] {
     if (exhausted) return pair;
     const a = pair.left?.response ?? "", b = pair.right?.response ?? "";
     const leftLines = lineCount(a), rightLines = lineCount(b);
-    // Count the LCS recurrence cells, matching lineDiff's per-response budget.
     const nextCells = leftLines * rightLines;
-    // Even with every replacement paired, at least this many rows are needed.
     if (cells + nextCells > MAX_COMPARE_CELLS || rows + Math.max(leftLines, rightLines) > MAX_COMPARE_ROWS) {
       exhausted = true;
       return pair;
@@ -58,7 +55,6 @@ export function compareSessions(a: Session, b: Session): TurnPair[] {
 function lineCount(text: string): number {
   if (!text) return 0;
   let count = 1;
-  // CRLF and LF have the same count; retain the final empty line after a newline.
   for (let index = text.indexOf("\n"); index !== -1; index = text.indexOf("\n", index + 1)) count++;
   return count;
 }

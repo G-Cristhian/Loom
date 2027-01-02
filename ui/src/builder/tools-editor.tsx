@@ -7,7 +7,6 @@ import type { Agent } from "../../../src/agents/agent.js";
 import { CheckRow, Field, Hint, NativeSelect } from "../shared";
 import { CustomToolsEditor } from "./custom-tools-editor";
 
-/** A built-in tool. Only the terminal permission is used so far; the other settings are just saved. */
 function ToolRow({ heading, active, children }: { heading: ReactNode; active?: boolean; children?: ReactNode }) {
   return <div className="tool-row">
     <div className="profile-tool-heading">{heading}{!active && <Badge>{S.tools.inactive}</Badge>}</div>

@@ -36,7 +36,6 @@ async function* walk(root: string, name: string, info: Stats | undefined): Async
       yield* walk(root, childName, await lstatIfPresent(join(root, childName)));
     }
   }
-  // Symlinks, sockets and other special files are not Loom data.
 }
 
 async function* loomFiles(root: string) {
@@ -69,7 +68,6 @@ export function exportFilename(date = new Date()): string {
 }
 
 function zip32(value: number): number {
-  // Reject archives requiring ZIP64 instead of silently overflowing ZIP headers.
   if (value >= 0xffffffff) throw new StorageError("storage");
   return value;
 }
@@ -87,8 +85,8 @@ function localHeader(filename: Buffer, content: Buffer, compressed: Buffer, date
   const header = Buffer.alloc(30);
   header.writeUInt32LE(0x04034b50, 0);
   header.writeUInt16LE(20, 4);
-  header.writeUInt16LE(0x800, 6); // UTF-8 filenames.
-  header.writeUInt16LE(8, 8); // Raw DEFLATE.
+  header.writeUInt16LE(0x800, 6);
+  header.writeUInt16LE(8, 8);
   header.writeUInt16LE(time, 10);
   header.writeUInt16LE(day, 12);
   header.writeUInt32LE(crc32(content), 14);
@@ -139,7 +137,6 @@ export async function exportProfileData(root: string, target: string): Promise<v
         if (directory.length >= 0xffff) throw new StorageError("storage");
         const filename = Buffer.from(name, "utf8");
         if (filename.length > 0xffff) throw new StorageError("storage");
-        // Recheck ancestors after collecting metadata, since a session may change the tree.
         if (!(await statInside(root, name))?.isFile()) continue;
         const input = await fs.open(join(root, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         let content: Buffer;

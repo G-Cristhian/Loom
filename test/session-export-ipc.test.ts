@@ -236,7 +236,6 @@ it.each(["load", "print"])("destroys all hidden windows when the main window clo
   const results = Promise.all([f.save({ format: "pdf" }), f.save({ format: "pdf" })]);
   await started.promise;
   expect(new Set(f.Window.instances.map((window) => window.options.webPreferences!.partition)).size).toBe(2);
-  // Each partition permits only its own temporary file, even during concurrent exports.
   for (const [index, call] of f.request.mock.calls.entries()) {
     const listener = call[0] as (details: { url: string }, callback: (result: { cancel: boolean }) => void) => void;
     for (const [other, load] of f.loadFile.mock.calls.entries()) {

@@ -22,12 +22,10 @@ export async function heldAgentName(agents: { get(id: string): Promise<{ identit
   return (await agents.get(id))?.identity.name ?? id;
 }
 
-/** An in-flight delivery is recorded before the side effect. After an interruption
- * its result is unknown, so it is never sent a second time automatically. */
 export class HeldStore extends SafeDirectory {
   private readonly directory = join(this.root, "held");
   constructor(root: string, private readonly sessions?: Pick<SessionFileStore, "trace" | "writeTrace">, private readonly onChanged?: () => void) { super(root); }
-  private changed() { try { this.onChanged?.(); } catch { /* Notifications must not undo storage changes. */ } }
+  private changed() { try { this.onChanged?.(); } catch {} }
   async initialize(): Promise<void> { await this.initializeDirectory(this.directory); }
   private async get(id: unknown): Promise<HeldItem> {
     if (!validSlugId(id)) throw new StorageError("invalid");
@@ -66,7 +64,7 @@ export class HeldStore extends SafeDirectory {
       trace.steps.push({ kind: "guardrail", startedAt: time, endedAt: time, durationMs: 0,
         rules: item.rules.map((name) => traceText(name)), action: "hold", outcome });
       await this.sessions.writeTrace(item.sessionId, trace, trace.steps.length - 1);
-    } catch { /* Trace recording does not undo a delivery or discard. */ }
+    } catch {}
   }
   approve(id: unknown, deliver: HeldDelivery): Promise<{ ok: true } | { ok: false; error: string }> {
     return this.queued(async () => {

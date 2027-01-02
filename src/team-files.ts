@@ -46,7 +46,6 @@ export class TeamFileStore extends SafeDirectory {
       const kept = new Set(memberIds(saved.members));
       await assertAgentsExist(memberIds(normalized.members), this.agentExists, kept);
       const team: Team = { ...normalized, createdAt: saved.createdAt, updatedAt: new Date().toISOString() };
-      // Always write the update without reading the file again to compare it.
       await this.replaceFiles(this.directory, folder, { "team.json": json(team) }, { "team.json": undefined });
       return { ...team, id };
     });

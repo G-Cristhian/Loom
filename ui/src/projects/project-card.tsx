@@ -23,7 +23,6 @@ export function ProjectCover({ type, className }: { type: ProjectType; className
   return <img className={cn("project-cover", className)} src={coverUrl(PROJECT_COVERS[type])} alt="" draggable={false} />;
 }
 
-/** Not every type has a description, so fall back to the field that says what the project is about. */
 export function projectSummary({ description, question, brief }: Partial<ProjectInput>): string {
   return [description, question, brief].map((text) => text?.trim()).find(Boolean) ?? "";
 }

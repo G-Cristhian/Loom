@@ -2,7 +2,6 @@ import { StorageError } from "../storage-result.js";
 import { object, onlyKeys } from "../text-validation.js";
 import { S } from "../strings.js";
 
-/** Output rules are kept independent of delivery so every output path can use the same checks. */
 export type GuardrailType = "phrase" | "regex" | "secrets" | "contact";
 export type GuardrailAction = "flag" | "hold";
 export interface GuardrailRule {
@@ -40,11 +39,6 @@ const MAX_PATTERN = 128;
 const MAX_REGEX_TEXT = 200_000;
 const MAX_REPEATED_REGEX_TEXT = 8192;
 
-/**
- * Deliberately accept a small regex subset. JavaScript regexes cannot be interrupted,
- * so a length limit on its own does not prevent catastrophic backtracking. Disallow
- * groups, alternatives, backreferences and more than one repetition operator.
- */
 function analyzeRegex(pattern: string): { error?: string; repeated: boolean } {
   let repeated = false;
   function regexError(): string | undefined {
@@ -101,11 +95,9 @@ const secrets = /(?:\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[a-z0-9_-]{12,}\b|\bAK
 const email = /\b[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+\b/i;
 const emailWindow = 320;
 function hasContact(text: string): boolean {
-  // Each @ is examined in a fixed-size window, avoiding unbounded failed scans.
   for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
     if (email.test(text.slice(Math.max(0, at - emailWindow), at + emailWindow))) return true;
   }
-  // Scan maximal runs once; a phone candidate starts at a digit after a non-word boundary.
   const chars = Array.from(text);
   const digit = (c: string) => c >= "0" && c <= "9";
   const allowed = (c: string) => digit(c) || " ().-".includes(c);
@@ -135,7 +127,6 @@ export function regexMatch(text: string, pattern: string, ignoreCase = true): "m
   return compiled.regex!.test(text) ? "match" : "none";
 }
 
-/** Excerpts never include matched text: even phrase or regex matches may contain secrets. */
 export function checkOutput(text: string, rules: readonly GuardrailRule[]): GuardrailHit[] {
   const hits: GuardrailHit[] = [];
   for (const rule of rules) {
@@ -182,7 +173,6 @@ export function effectiveRules(agent: { guardrails?: readonly GuardrailRule[] },
   return [...(settings.guardrails ?? []), ...(agent.guardrails ?? [])];
 }
 
-/** Error suitable for displaying when a regex is rejected on save. */
 export function guardrailRulesError(value: unknown): string | undefined {
   if (!Array.isArray(value)) return undefined;
   for (const rule of value) {

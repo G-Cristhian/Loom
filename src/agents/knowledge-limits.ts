@@ -1,4 +1,3 @@
-// Inlined by tsc so the sandboxed preload needs no runtime imports.
 export const enum KnowledgeLimits {
   MAX_KNOWLEDGE_BASE_FILES = 500,
   MAX_KNOWLEDGE_CHUNKS = 20_000,

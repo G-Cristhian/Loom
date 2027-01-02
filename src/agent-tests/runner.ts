@@ -20,7 +20,7 @@ export function createAgentTestRunner(options: {
   function publish(id: string, run: TestRun, running: boolean) {
     const state = active.get(id);
     if (state) state.run = structuredClone(run);
-    try { options.onProgress?.(id, structuredClone(run), running, state?.total ?? run.results.length); } catch { /* A closed window does not stop a run. */ }
+    try { options.onProgress?.(id, structuredClone(run), running, state?.total ?? run.results.length); } catch {}
   }
   async function call(agentId: string, text: string, signal: AbortSignal, grading = false): Promise<{ id?: string; message?: SessionMessage; error?: string }> {
     if (signal.aborted) return { error: S.agentTests.cancelled };

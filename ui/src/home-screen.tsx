@@ -41,7 +41,6 @@ const changedAt = (item: { createdAt: string; updatedAt?: string }) => item.upda
 function sessionState(session: SessionSummary, turn?: SessionTurn): { label: string; tone: Tone } {
   if (turn?.running) return { label: text.inProgress, tone: "active" };
   if ((turn?.error && turn.error !== "busy") || session.runs.at(-1)?.failed) return { label: text.failed, tone: "bad" };
-  // A session without a finished run is still waiting for its first reply.
   return session.runs.length ? { label: text.completed, tone: "done" } : { label: text.inProgress, tone: "active" };
 }
 
@@ -58,11 +57,9 @@ function useRecentSessions(turns: Turns) {
   return list;
 }
 
-/** One action at a time per row, with the reason when it could not be done. */
 function useRowActions() {
   const [busy, setBusy] = useState<readonly string[]>([]);
   const [error, setError] = useState("");
-  /** The action returns why it was refused, if it was. */
   async function run(row: string, action: () => Promise<string | undefined>, failure: string) {
     setError(""); setBusy((current) => [...current, row]);
     try { setError(await action() ?? ""); }
@@ -72,7 +69,6 @@ function useRowActions() {
   return { error, run, isBusy: (row: string) => busy.includes(row) };
 }
 
-/** Enabled schedules, and those with a known next run, soonest first. Folder watches have no set time. */
 function useEnabledSchedules() {
   const { items, loading, loadError } = useSavedList(listSchedules, compareByCreatedAtThenName);
   const [statuses, setStatuses] = useState<Record<string, ScheduleStatus>>();
@@ -103,13 +99,11 @@ function useEnabledSchedules() {
   return { enabled, upcoming, reload: () => reload.current(), loading: loading || !statuses, loadError: loadError || statusError };
 }
 
-/** Times this schedule will still run today; a skipped run is always the next one. */
 function runsLeftToday({ schedule, status }: { schedule: ScheduleView; status?: ScheduleStatus }) {
   const from = status?.skippedRun ? Date.parse(status.skippedRun) : Date.now();
   return scheduleSlots(schedule, from, new Date().setHours(23, 59, 0, 0));
 }
 
-/** Saved runs of each schedule and workflow, newest first. */
 function useRunHistory(schedules: ScheduleView[]) {
   const workflows = useSavedList(listWorkflows, compareByCreatedAtThenName);
   const [scheduleRuns, setScheduleRuns] = useState<Record<string, ScheduleRun[]>>({});
@@ -137,7 +131,6 @@ function useRunHistory(schedules: ScheduleView[]) {
   useEffect(() => {
     let cancelled = false;
     const merge = (id: string, runs: WorkflowRun[]) => setWorkflowRuns((known) => ({ ...known,
-      // Runs already known came from a change event, so they are newer than a list that was still loading.
       [id]: [...new Map([...runs, ...known[id] ?? []].map((run) => [run.id, run])).values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt)) }));
     const off = onWorkflowRunChanged(({ workflowId, run }) => {
       setWorkflowRuns((known) => ({ ...known, [workflowId]: [run, ...(known[workflowId] ?? []).filter(({ id }) => id !== run.id)] }));
@@ -154,14 +147,12 @@ function useRunHistory(schedules: ScheduleView[]) {
 }
 
 type RunHistory = ReturnType<typeof useRunHistory>;
-/** A run answers for the session it started, so the two are never listed separately. */
 const sessionsOfRuns = (runs: RunHistory) => new Set<string | undefined>([
   ...Object.values(runs.scheduleRuns).flatMap((history) => history.map((run) => run.sessionId)),
   ...Object.values(runs.workflowRuns).flatMap((history) => history.flatMap((run) => run.steps.map((step) => step.sessionId))),
 ]);
 
 interface Finished { id: string; href: string; icon: LucideIcon; name: string; at: string }
-/** Everything that finished well, newest first. */
 function findFinished(sessions: SessionSummary[], turns: Turns, schedules: ScheduleView[], runs: RunHistory): Finished[] {
   const covered = sessionsOfRuns(runs);
   const saved = new Set(sessions.map(({ id }) => id));
@@ -183,7 +174,6 @@ interface Problem {
   id: string; href: string; icon: LucideIcon; name: string; label: string; tone: Tone; details: string; at?: string;
   paused?: { workflowId: string; runId: string }; retry?: { scheduleId: string; running: boolean };
 }
-/** What needs the user now: waiting work first, then the newest failures. A later success clears a failure. */
 function findProblems(sessions: SessionSummary[], turns: Turns, schedules: ReturnType<typeof useEnabledSchedules>["enabled"], runs: RunHistory): Problem[] {
   const labels = text.attention;
   const waiting: Problem[] = [];
@@ -220,14 +210,12 @@ function findProblems(sessions: SessionSummary[], turns: Turns, schedules: Retur
   return [...waiting, ...failures.sort((a, b) => b.at.localeCompare(a.at))];
 }
 
-/** The problems Home lists, for use outside Home. */
 export function useProblems(turns: Turns) {
   const sessions = useRecentSessions(turns);
   const schedules = useEnabledSchedules();
   const runs = useRunHistory(schedules.enabled.map(({ schedule }) => schedule));
   const loading = sessions.loading || schedules.loading || runs.loading;
   return {
-    // Until the runs are known, a failed run and its session would both be listed.
     problems: loading ? [] : findProblems(sessions.items, turns, schedules.enabled, runs),
     loading, loadError: sessions.loadError || schedules.loadError || runs.loadError,
   };
@@ -276,7 +264,6 @@ function MoreLink({ href, children }: { href: string; children: string }) {
 }
 
 interface Row { id: string; href: string; icon: LucideIcon; cells: [string, ...ReactNode[]] }
-/** The buttons stay clickable above the link that covers the row. */
 function RowActions({ children }: { children: ReactNode }) { return <div className="home-actions">{children}</div>; }
 
 function GetStarted({ hasAgent, hasProject }: { hasAgent: boolean; hasProject: boolean }) {
@@ -296,9 +283,8 @@ function GetStarted({ hasAgent, hasProject }: { hasAgent: boolean; hasProject: b
   </Panel>;
 }
 
-/** The first cell names the row and links the whole row. */
 function PanelTable({ columns, widths, rows, empty, hideHead = false }: {
-  columns: string[]; /** Percentages. Without them, columns fit their content and the first takes the rest. */ widths?: number[]; rows: Row[]; empty: string; hideHead?: boolean;
+  columns: string[]; widths?: number[]; rows: Row[]; empty: string; hideHead?: boolean;
 }) {
   if (!rows.length) return <Hint className="home-empty">{empty}</Hint>;
   return <table className="home-table" data-fit={!widths || undefined}>
@@ -314,7 +300,6 @@ function PanelTable({ columns, widths, rows, empty, hideHead = false }: {
 
 export function HomeScreen({ agents, projects, turns, visit, ready }: {
   agents: SavedAgent[]; projects: SavedProject[]; turns: Turns; visit: Visit;
-  /** Whether agents and projects have loaded, so an empty list really means none. */
   ready: boolean;
 }) {
   const sessions = useRecentSessions(turns);
@@ -339,7 +324,6 @@ export function HomeScreen({ agents, projects, turns, visit, ready }: {
   const finishedByNowYesterday = finishedOn(-1).filter(({ at }) => Date.now() - Date.parse(at) >= DAY_MS).length;
   const { since, started } = visit;
   const whileAway = ({ at }: Finished) => since !== undefined && Date.parse(at) > since && Date.parse(at) <= started;
-  // A schedule that runs often takes one row, for its latest run.
   const latestFinished = finished.filter(({ id }, index) => finished.findIndex((item) => item.id === id) === index).slice(0, FINISHED);
 
   const usage = summarizeUsage(sessions.items, "week", Date.now(), agents, projects);
@@ -351,7 +335,6 @@ export function HomeScreen({ agents, projects, turns, visit, ready }: {
   const runsLeft = runsToday.reduce((sum, { count }) => sum + count, 0);
   const nextToday = Math.min(...runsToday.flatMap(({ first }) => first ?? []));
 
-  // Working in a project does not change its saved file, so its sessions count as activity too.
   const projectActiveAt = (project: SavedProject) => sessions.items.reduce((latestAt, session) =>
     session.projectId === project.id && session.updatedAt > latestAt ? session.updatedAt : latestAt, changedAt(project));
   const latestProjects = [...projects].sort((a, b) => projectActiveAt(b).localeCompare(projectActiveAt(a))).slice(0, PROJECTS);
@@ -431,7 +414,6 @@ export function HomeScreen({ agents, projects, turns, visit, ready }: {
             rows={recentSessions.map((session) => ({ id: session.id, href: sessionPath(session.id), icon: SquarePlay, cells: [
               session.title, <><Bot aria-hidden="true" />{session.agentName}</>,
               <StatusPill {...sessionState(session, turns[session.id])} />, ago(session.updatedAt),
-              // Only a session with a reply has something to continue from.
               !running(session) && session.runs.some((run) => !run.failed) && <RowActions><Button asChild variant="ghost" size="sm">
                 <a href={sessionContinuePath(session.id)} aria-label={actionLabel(text.actions.continue, session.title)}>{text.actions.continue}</a>
               </Button></RowActions>,

@@ -7,7 +7,6 @@ import type { SessionTurn } from "./sessions/use-session-events";
 
 const text = S.notifications;
 
-/** Mounted while the menu is open, so each opening checks again. */
 function NotificationItems({ held, heldError, turns }: { held: number; heldError: boolean; turns: Record<string, SessionTurn> }) {
   const { problems, loading, loadError } = useProblems(turns);
   const failed = loadError || heldError;

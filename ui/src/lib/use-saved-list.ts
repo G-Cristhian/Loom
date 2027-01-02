@@ -27,7 +27,6 @@ export function useSavedList<T extends { id: string }>(list: () => Promise<T[]>,
     setLoadError(false);
     void list().then((saved) => {
       if (!cancelled) {
-        // Preserve local saves during initial loading; reloads replace the snapshot.
         if (reloadCount === 0) add(saved);
         else setItems(mergeById([], saved, compare));
       }

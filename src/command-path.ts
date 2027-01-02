@@ -8,12 +8,12 @@ export type Exec = (command: string, args: string[], options: ExecFileOptionsWit
 export function onPath(command: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
     try {
-      // Windows programs are found by their .exe name. Batch files cannot be started without a shell.
       const file = resolve(directory, process.platform === "win32" && !extname(command) ? `${command}.exe` : command);
       accessSync(file, constants.X_OK);
       if (statSync(file).isFile()) return file;
-    } catch { /* Try the next PATH entry. */ }
+    } catch {}
   }
+  return undefined;
 }
 
 export function validExecutable(path: string): boolean {

@@ -44,7 +44,6 @@ export function parseSessionContinueRoute(path: string): { id: string } | null {
   return match ? { id: match[1] } : null;
 }
 export interface SessionPreset { agentId?: string; projectId?: string }
-/** The new session page with its agent or project already chosen. */
 export function newSessionPath(kind: "agent" | "project", id: string): string {
   return `${NEW_SESSION_ROUTE}/${kind}/${id}`;
 }
@@ -86,7 +85,6 @@ export function useHashRouter() {
   }, []);
 
   function leave(next: string) {
-    // A completed save from a previous page must not close the current draft.
     if (route !== activeRoute.current) return;
     dirty.current = false;
     setPendingRoute(null);
@@ -97,7 +95,6 @@ export function useHashRouter() {
 
   function stay() {
     setPendingRoute(null);
-    // Restore the form as a history entry, so Back can be tried again.
     if (currentRoute() !== activeRoute.current.path) location.hash = activeRoute.current.path;
   }
 

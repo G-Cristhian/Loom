@@ -132,7 +132,6 @@ it("lists the folder only once per job and supplies that snapshot to the worker"
 });
 it("terminates a stalled worker, marks it failed and starts the next queued job", async () => {
   await jobs.close(); jobs = new KnowledgeJobs(store, fakeEmbedder(), emit, worker, 1000);
-  // Cancellation deliberately does not settle this worker's result.
   worker.mockImplementationOnce((work, progress) => {
     const result = deferred<KnowledgeIndex>(), cancel = vi.fn();
     calls.push({ work, progress, result, cancel }); return { result: result.promise, cancel };

@@ -8,7 +8,6 @@ import { Button } from "./components/ui/button";
 import { agentPath, newSessionPath } from "./lib/hash-router";
 import { ExportAgentsDialog } from "./transfer/export-agents";
 
-/** The "..." menu. The profile already shows the other actions as buttons, so it only asks for Delete. */
 export function AgentMenu({ agent, onDelete, onExported, className, variant = "ghost" }: {
   agent: SavedAgent; onDelete: () => void; onExported?: (status: string) => void; className?: string; variant?: "ghost" | "outline";
 }) {

@@ -30,7 +30,7 @@ export class SettingsFileStore extends SafeDirectory {
     this.assertWritable();
     if (this.passcodeError) throw this.passcodeError;
     let stored = false;
-    try { if (await this.keychain.available()) { await this.keychain.set("browser-access:passcode", value); stored = true; } } catch { /* Use the private file when the keychain is unavailable. */ }
+    try { if (await this.keychain.available()) { await this.keychain.set("browser-access:passcode", value); stored = true; } } catch {}
     if (stored) await rm(this.secretPath, { force: true });
     else {
       const file = await open(this.secretPath, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
@@ -60,7 +60,7 @@ export class SettingsFileStore extends SafeDirectory {
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
       let secret: string | undefined;
       let available = false;
-      try { available = await this.keychain.available(); } catch { /* Use the private file when the keychain is unavailable. */ }
+      try { available = await this.keychain.available(); } catch {}
       if (available) {
         secret = await this.keychain.get("browser-access:passcode");
         if (!secret && !legacy && !fallback) {

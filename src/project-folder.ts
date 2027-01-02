@@ -3,7 +3,6 @@ import { constants } from "node:fs";
 import { isAbsolute } from "node:path";
 import { withFileTimeout } from "./context-file-reader.js";
 
-/** Keep timeout errors distinct for workflow and schedule resource checks. */
 export async function checkProjectFolder(path: string, parentSignal?: AbortSignal): Promise<void> {
   await withFileTimeout(async (timeoutSignal) => {
     const signal = parentSignal ? AbortSignal.any([parentSignal, timeoutSignal]) : timeoutSignal;

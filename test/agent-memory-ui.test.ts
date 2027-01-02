@@ -248,7 +248,7 @@ it("reports busy after a remount during an update without starting another run",
 });
 
 it("guards unsaved memory navigation and clears the guard after saving", async () => {
-  const f = await fixture(); history.replaceState(null, "", "#/agents/ada"); render(createElement(App));
+  await fixture(); history.replaceState(null, "", "#/agents/ada"); render(createElement(App));
   const editor = await screen.findByRole("textbox", { name: S.memory.editor });
   fireEvent.change(editor, { target: { value: "Unsaved memory" } });
   const user = userEvent.setup(); await user.click(screen.getByRole("link", { name: S.nav.sessions }));

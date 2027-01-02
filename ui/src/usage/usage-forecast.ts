@@ -10,7 +10,6 @@ export interface UsageForecast {
   missingUsage: number;
 }
 
-/** Session costs belong wholly to updatedAt; the selected Usage period is irrelevant. */
 export function forecastUsage(sessions: readonly SessionSummary[], now: number, agents: readonly UsageAgent[]): UsageForecast | undefined {
   let earliest = Infinity;
   for (const session of sessions) {

@@ -175,7 +175,6 @@ it("cancels a running scan and skips superseded queued searches while keeping wr
   let append: ReturnType<typeof store.appendMessage>;
   onYield = () => {
     onYield = undefined;
-    // The first session was scanned before the eight millisecond yield.
     expect(match).toHaveBeenCalledTimes(1);
     skipped = store.search("token");
     append = store.appendMessage("saved-005", message);
@@ -190,7 +189,7 @@ it("cancels a running scan and skips superseded queued searches while keeping wr
 });
 it("counts lowercase expansions against the cache cap", async () => {
   const saved = await save(1, "İİ", { title: "Hi" });
-  store = new SessionFileStore(root, 9); // Title: 4, original: 2, folded: 4.
+  store = new SessionFileStore(root, 9);
   await store.search("absent");
   const read = vi.spyOn(fs, "readFile");
   expect(ids(await store.search("İİ"))).toEqual([saved.id]);

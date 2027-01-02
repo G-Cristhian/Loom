@@ -27,7 +27,6 @@ function invalid(value: string, normalize: (value: unknown) => string): boolean 
   try { normalize(value); return false; } catch { return true; }
 }
 function draftSnapshot(input: WorkflowInput): string {
-  // Match saved values and key order, while also accepting incomplete drafts.
   return JSON.stringify({ name: input.name.trim(), steps: input.steps.map((step) => ({
     id: step.id, agentId: step.agentId,
     ...(step.projectId === undefined ? {} : { projectId: step.projectId }),

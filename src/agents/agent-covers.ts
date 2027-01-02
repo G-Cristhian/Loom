@@ -1,6 +1,5 @@
 import type { AgentColor } from "./agent-data.js";
 
-/** Built-in cover art by topic. Each id names a file in ui/src/covers and is saved with the agent, so do not rename one. */
 export const COVER_TOPICS = {
   mountains: [
     "summit-observatory", "glacier-passage", "mountain-railway", "lakeside-boathouse", "radio-telescopes",
@@ -70,7 +69,6 @@ export const COVER_TOPICS = {
 
 export type CoverTopic = keyof typeof COVER_TOPICS;
 export type CoverId = typeof COVER_TOPICS[CoverTopic][number];
-/** An empty cover follows the agent's color. */
 export type AgentCover = CoverId | "";
 export const AGENT_COVERS: readonly AgentCover[] = ["", ...Object.values(COVER_TOPICS).flat()];
 

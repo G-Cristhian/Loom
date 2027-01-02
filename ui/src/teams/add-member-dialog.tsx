@@ -12,7 +12,6 @@ import { Field, Hint } from "../shared";
 
 const text = S.teams.addMember;
 
-/** Choose an agent, then give it the role label every member needs. */
 function AddMemberForm({ teamName, agents, onAdd, onDone }: {
   teamName: string; agents: SavedAgent[]; onAdd: (member: TeamMember) => Promise<void>; onDone: () => void;
 }) {

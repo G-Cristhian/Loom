@@ -72,7 +72,6 @@ describe("output guardrails", () => {
 
 it("scans adversarial 200k replies quickly for contact and secrets", () => {
   const contact = rule({ type: "contact" }), secret = rule({ type: "secrets" });
-  // Deterministic base64-like text exercises long words without depending on random timing.
   let state = 1, base64 = "";
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   for (let i = 0; i < 200_000; i++) { state = (state * 1664525 + 1013904223) >>> 0; base64 += alphabet[state >>> 26]; }

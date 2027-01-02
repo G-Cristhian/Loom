@@ -59,7 +59,6 @@ it("shows a QR and countdown, then clears the expired link", async () => {
 it("shows a status error", async () => {
   const api = setup();
   api.get.mockResolvedValueOnce({ ok: true, value: { enabled: false, network: "local", port: 1234, urls: [], error: "Cannot start" } });
-  // The initial request was already made; use the change listener in a separate render instead.
   cleanup(); render(createElement(BrowserAccessSettings));
   expect(await screen.findByText("Cannot start")).toBeTruthy();
   expect((screen.getByRole("switch") as HTMLInputElement).disabled).toBe(false);

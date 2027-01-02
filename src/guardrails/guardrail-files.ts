@@ -22,7 +22,6 @@ export async function prepareGuardrailDirectory(rules: readonly GuardrailRule[])
 export function guardrailHookCommand(rulesFile: string, hash: string, binary = process.execPath,
   entry = fileURLToPath(new URL("../guardrail-hook.js", import.meta.url))) {
   const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
-  // Include the runtime's adjacent resources and the app's package.json/modules.
   return { command: `ELECTRON_RUN_AS_NODE=1 ${quote(binary)} ${quote(entry)} ${quote(rulesFile)} ${quote(hash)} || { printf '%s\\n' 'Guardrail check failed' >&2; exit 2; }`,
     readable: [dirname(binary), dirname(dirname(entry)), dirname(rulesFile)] };
 }

@@ -12,8 +12,7 @@ import type { Keychain } from "./keychain.js";
 import { scheduleWebhookAccount, webhookSecret } from "./schedules/webhook.js";
 import { normalizeSchedule, normalizeSavedSchedule, normalizeScheduleRun, scheduleEnabled, scheduleId } from "./schedules/schedule-validation.js";
 
-export const MAX_RUN_FILE_BYTES = 2 * 1024 * 1024;
-export { MAX_RUNS_BYTES } from "./run-file-reader.js";
+const MAX_RUN_FILE_BYTES = 2 * 1024 * 1024;
 
 export class ScheduleFileStore extends SafeDirectory {
   private readonly directory: string;
@@ -63,7 +62,6 @@ export class ScheduleFileStore extends SafeDirectory {
     const id = scheduleId(rawId);
     const run = normalizeScheduleRun(input);
     return this.queued(async () => {
-      // Share the deletion queue and never create a missing schedule folder.
       if (!(await this.stat(join(this.directory, id, "schedule.json")))) return false;
       if ((await this.read(id)).createdAt !== createdAt) return false;
       const directory = join(this.directory, id, "runs");
@@ -112,7 +110,7 @@ export class ScheduleFileStore extends SafeDirectory {
         try {
           if (previousSecret === undefined) await keychain!.delete(account);
           else await keychain!.set(account, previousSecret);
-        } catch { /* Rollback is best effort; never expose keychain tool output. */ }
+        } catch {}
       }
       throw error;
     }
@@ -139,7 +137,6 @@ export class ScheduleFileStore extends SafeDirectory {
     await this.validateOutputProject(normalized);
     return this.createNormalized(normalized);
   }
-  // Imported schedules have no project, so file output has no safe destination.
   async importDisabled(input: unknown): Promise<SavedSchedule> {
     const normalized = normalizeSchedule(input);
     if (normalized.enabled || normalized.projectId || normalized.output?.webhook) throw new StorageError("invalid");
@@ -152,7 +149,6 @@ export class ScheduleFileStore extends SafeDirectory {
   private createNormalized(normalized: ScheduleSaveInput): Promise<SavedSchedule> {
     return this.queued(async () => {
       const slug = nameSlug(normalized.name, "schedule");
-      // The create form owns the /new route.
       const base = slug === "new" ? "new-schedule" : slug;
       const id = await this.uniqueFolderId(this.directory, base);
       return this.saveOutput(id, normalized, undefined, async (fields) => {
@@ -196,18 +192,16 @@ export class ScheduleFileStore extends SafeDirectory {
       let hasSecret = false;
       try { hasSecret = (await this.read(id)).output?.webhook?.secret === "keychain"; }
       catch (error) {
-        // Invalid or missing schedule data must not prevent folder deletion.
         if (!(error instanceof StorageError) || error.code !== "invalid") throw error;
       }
       await this.removeFolder(this.directory, id, async () => {
         if (!hasSecret) return;
         try { await this.options.keychain?.delete(scheduleWebhookAccount(id)); }
-        catch { /* The schedule is already hidden; cleanup is best effort. */ }
+        catch {}
       });
     });
   }
   async listRuns(rawId: unknown): Promise<ScheduleRun[]> {
-    // The engine must name runs <UTC timestamp as YYYYMMDDTHHmmssSSSZ>-<suffix>.json so filename order is time order.
     const id = scheduleId(rawId);
     return this.queued(async () => (await readRunFiles(join(this.directory, id, "runs"), {
       stat: (path) => this.stat(path), normalize: normalizeScheduleRun,

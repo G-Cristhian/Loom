@@ -1,6 +1,5 @@
 import { S } from "../strings.js";
 
-/** Inclusive boundaries, including single steps and invalid drafts with a trailing flag. */
 export function parallelGroups(steps: readonly { parallel?: true }[]): { start: number; end: number }[] {
   const groups: { start: number; end: number }[] = [];
   for (let start = 0; start < steps.length;) {

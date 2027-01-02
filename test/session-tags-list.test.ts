@@ -191,7 +191,6 @@ it("announces tag counts only after the current search has a response", async ()
   const response = await f.sessionStore.search("Shared");
   await act(async () => pending.resolve({ ok: true, value: response }));
   expect(sidebar().getByText(S.sessions.tags.matches(1))).toBeTruthy();
-  // A previous response must not announce a count for a new pending query.
   const next = deferred<Awaited<ReturnType<typeof f.sessions.search>>>();
   f.sessions.search.mockReturnValueOnce(next.promise);
   fireEvent.change(sidebar().getByRole("searchbox"), { target: { value: "Missing" } });

@@ -50,7 +50,6 @@ export function AgentLibrary({ agents, onImported, onDelete }: {
   const [view, setView] = useState(readView);
   const [exported, setExported] = useState("");
   const roles = [...new Set(agents.map((agent) => agent.identity.role).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  // The chosen role can disappear when its last agent is deleted.
   const role = roles.includes(chosenRole) ? chosenRole : "";
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = agents.filter(({ identity, backend }) => {
@@ -60,7 +59,7 @@ export function AgentLibrary({ agents, onImported, onDelete }: {
   function changeView(value: string) {
     if (value !== "grid" && value !== "list") return;
     setView(value);
-    try { localStorage.setItem(AGENTS_VIEW_KEY, value); } catch { /* Keep the choice for this visit. */ }
+    try { localStorage.setItem(AGENTS_VIEW_KEY, value); } catch {}
   }
   return <ImportAgents onImported={onImported}>{(importButton, importStatus) => <section aria-labelledby="agent-library-title" className="agent-library">
     <div className="page-head">

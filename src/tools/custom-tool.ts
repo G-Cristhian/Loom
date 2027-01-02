@@ -14,13 +14,12 @@ export const MAX_TOOL_CALLS = 5;
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export type ToolStatus = "ok" | "failed" | "timeout" | "refused" | "running" | "stopped";
 export interface ToolResult { status: ToolStatus; detail?: string; output: string; durationMs: number }
-export type ToolErrors = Partial<Record<"id" | "name" | "description" | "type" | "url" | "method" | "headers" | "path" | "args" | "shape", true>>;
+type ToolErrors = Partial<Record<"id" | "name" | "description" | "type" | "url" | "method" | "headers" | "path" | "args" | "shape", true>>;
 
 function record(value: unknown): Record<string, unknown> {
   try { return object(value); } catch { return {}; }
 }
 
-/** Unknown and malformed calls retain the storage fallback type, but have no display type. */
 export function hasToolType(detail?: string): boolean {
   const d = S.tools.custom.details;
   return ![d.unknown, d.invalidJson, d.invalidTool, d.invalidInput, d.inputLimit].some((value) => value === detail);
@@ -32,7 +31,6 @@ export function httpUrl(value: unknown): value is string {
   try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
 }
 
-/** The main process supplies path.isAbsolute; the renderer supplies its platform equivalent. */
 export function customToolErrors(value: unknown, existing: readonly CustomTool[], absolutePath: (path: string) => boolean): ToolErrors {
   const tool = record(value);
   const errors: ToolErrors = {};

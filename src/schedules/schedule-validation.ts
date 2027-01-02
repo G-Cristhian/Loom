@@ -14,7 +14,7 @@ export function scheduleEnabled(value: unknown): boolean {
   if (typeof value !== "boolean") throw new StorageError("invalid");
   return value;
 }
-export function normalizeTrigger(input: unknown): ScheduleTrigger {
+function normalizeTrigger(input: unknown): ScheduleTrigger {
   const raw = object(input);
   if (raw.kind === "interval") {
     onlyKeys(raw, ["kind", "every", "unit"]);
@@ -48,9 +48,9 @@ function parseWebhook(input: unknown, saved: boolean): ScheduleOutputInput["webh
   const secret = hook.secret === undefined || hook.secret === null ? hook.secret : webhookSecret(hook.secret);
   return url ? { url, ...(secret === undefined ? {} : { secret }) } : undefined;
 }
-export function normalizeOutput(input: unknown, saved: true): ScheduleOutput | undefined;
-export function normalizeOutput(input: unknown, saved?: false): ScheduleOutputInput | undefined;
-export function normalizeOutput(input: unknown, saved = false): ScheduleOutputInput | undefined {
+function normalizeOutput(input: unknown, saved: true): ScheduleOutput | undefined;
+function normalizeOutput(input: unknown, saved?: false): ScheduleOutputInput | undefined;
+function normalizeOutput(input: unknown, saved = false): ScheduleOutputInput | undefined {
   if (input === undefined) return undefined;
   const raw = object(input);
   onlyKeys(raw, ["file", "notify", "webhook"]);
@@ -61,7 +61,6 @@ export function normalizeOutput(input: unknown, saved = false): ScheduleOutputIn
   try { webhook = parseWebhook(raw.webhook, saved); }
   catch (error) {
     if (!saved) throw error;
-    // An invalid saved webhook must not hide the schedule.
   }
   return file || raw.notify || webhook ? { ...(file ? { file } : {}), ...(raw.notify ? { notify: true } : {}), ...(webhook ? { webhook } : {}) } : undefined;
 }
@@ -95,7 +94,6 @@ export function normalizeScheduleRun(input: unknown): ScheduleRun {
   const optionalText = (key: "response" | "error" | "reason") => {
     if (raw[key] === undefined && key !== requiredKey) return {};
     if (key === "response") {
-      // Keep the runner's full reply, including formatting, with the same text cap.
       if (typeof raw.response !== "string" || raw.response.length > MAX_REPLY_TEXT || (key === requiredKey && !raw.response.trim())) throw new StorageError("invalid");
       return { response: raw.response };
     }

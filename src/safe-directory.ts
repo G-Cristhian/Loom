@@ -114,7 +114,6 @@ export class SafeDirectory {
         await fs.writeFile(temporary, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
       }
       const written = pending.size > 0;
-      // Stage every changed file before replacing any original, preserving the supplied order.
       for (const [temporary, path] of pending) {
         if (!isCurrent()) return false;
         await fs.rename(temporary, path);
@@ -139,11 +138,9 @@ export class SafeDirectory {
     const temporary = join(directory, `${TEMP_PREFIX}${randomUUID()}`);
     await fs.rename(folder, temporary);
     await afterRename?.();
-    // Startup sweeps any leftover folder if removal is interrupted.
-    try { await fs.rm(temporary, { recursive: true, force: true }); } catch { /* Best effort after hiding the item. */ }
+    try { await fs.rm(temporary, { recursive: true, force: true }); } catch {}
   }
 
-  /** Check every component inside userData before accessing a path. Never follow links. */
   protected async stat(path: string): Promise<Stats | undefined> {
     if (path !== this.root) {
       const parent = await this.stat(dirname(path));
@@ -166,11 +163,10 @@ export class SafeDirectory {
   }
 
   protected async sweepRootTemp(prefix: string): Promise<void> {
-    // Only clean up this store's interrupted files, without blocking startup on failure.
     try {
       const entries = await fs.readdir(this.root, { withFileTypes: true });
       await Promise.allSettled(entries.filter((entry) => entry.isFile() && entry.name.startsWith(prefix))
         .map((entry) => this.remove(join(this.root, entry.name))));
-    } catch { /* Cleanup can be retried on the next startup. */ }
+    } catch {}
   }
 }

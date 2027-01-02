@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { CHUNK_SIZE } from "./knowledge-limits.js";
 const CHUNK_BOUNDARY_WINDOW = 100;
-export const CHUNK_OVERLAP = 50;
+const CHUNK_OVERLAP = 50;
 export interface KnowledgeChunk { id: string; file: string; index: number; text: string }
 
 function safeBoundary(text: string, offset: number): number {
@@ -10,7 +10,6 @@ function safeBoundary(text: string, offset: number): number {
     ? offset - 1 : offset;
 }
 
-/** Keep the original slices so overlap is preserved, including spaces and line breaks. */
 export function* knowledgeChunks(text: string, file: string): Generator<KnowledgeChunk> {
   let start = 0, index = 0;
   while (start < text.length) {

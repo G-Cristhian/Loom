@@ -1,4 +1,3 @@
-/** The page of a saved item, or undefined when it no longer exists. */
 export type RowHref = (id: string) => string | undefined;
 
 export function UsageRowName({ name, href }: { name: string; href?: string }) {

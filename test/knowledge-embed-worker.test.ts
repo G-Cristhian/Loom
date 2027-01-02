@@ -110,7 +110,6 @@ it.each(["regular", "symlink", "missing"])("uses only the checked cache through 
   await fs.writeFile(target, '{"fake":true}');
   if (kind === "symlink") await fs.symlink(target, config);
   if (kind === "regular") await fs.writeFile(config, '{"fake":true}');
-  // Import only the installed file loader and environment, never a pipeline or native runtime.
   const hubUrl = new URL("../node_modules/@huggingface/transformers/src/utils/hub.js", import.meta.url).href;
   const envUrl = new URL("../node_modules/@huggingface/transformers/src/env.js", import.meta.url).href;
   const { getModelFile } = await import(/* @vite-ignore */ hubUrl);

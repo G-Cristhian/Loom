@@ -1,7 +1,6 @@
 import { checkOutput, uniqueHits, validGuardrailRule, type GuardrailHit, type GuardrailRule } from "./guardrails.js";
 import { S } from "../strings.js";
 
-/** Check both the JSON representation and decoded strings, including nested arguments. */
 export function checkToolInput(input: unknown, rules: readonly GuardrailRule[], originalText?: string): GuardrailHit[] {
   const texts = [JSON.stringify(input) ?? "", ...(originalText === undefined ? [] : [originalText])];
   function strings(value: unknown) {
@@ -17,11 +16,10 @@ export function blockedToolReason(hits: readonly GuardrailHit[]): string {
     + (hits.some((hit) => hit.incomplete) ? ` ${S.guardrails.toolIncomplete}` : "");
 }
 
-export function denyTool(reason: string = S.guardrails.toolCheckFailed): string {
+function denyTool(reason: string = S.guardrails.toolCheckFailed): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
 }
 
-/** Pure hook decision. Invalid input always produces a denial without private details. */
 export function guardrailHookOutput(stdin: string, rules: unknown): string {
   try {
     if (!Array.isArray(rules) || !rules.length || rules.length > 200 || !rules.every(validGuardrailRule)) return denyTool();

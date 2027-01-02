@@ -105,7 +105,6 @@ it("budgets actual rows when insertions and deletions surround shared lines", ()
   const fullTurns = Math.floor((MAX_COMPARE_ROWS - 2) / lines);
   const remainder = MAX_COMPARE_ROWS - 2 - fullTurns * lines;
   const before = [...Array<string>(fullTurns).fill(response), Array(remainder).fill("line").join("\n")];
-  // A,B versus B,A needs three aligned rows although each response has two lines.
   const pairs = compareSessions(responses([...before, "A\nB", "tiny"]), responses([...before.map(() => ""), "B\nA", "tiny"]));
   expect(pairs.slice(0, before.length).reduce((sum, pair) => sum + (Array.isArray(pair.diff) ? pair.diff.length : 0), 0)).toBe(MAX_COMPARE_ROWS - 2);
   expect(pairs.slice(before.length).map((pair) => pair.diff)).toEqual([{ tooLarge: true }, { tooLarge: true }]);

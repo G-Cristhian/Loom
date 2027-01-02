@@ -253,7 +253,6 @@ it.each(["finished", "error", "cancelled"] as const)("keeps Running frozen until
   await act(async () => fireEvent.mouseDown(screen.getByRole("tab", { name: S.sessions.trace.label }), { button: 0, ctrlKey: false }));
   expect(summaryValue(S.sessions.trace.status)).toBe("Running");
   expect(readTrace).toHaveBeenCalledExactlyOnceWith("s");
-  // Busy and other sessions' terminal events must not end this trace.
   await act(async () => {
     emit({ type: "error", sessionId: "s", code: "busy" });
     emit({ type: "error", sessionId: "other", code: "failed" });

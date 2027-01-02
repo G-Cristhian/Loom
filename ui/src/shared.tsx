@@ -32,25 +32,6 @@ export function Breadcrumb({ name, href, label, parent }: { name: string; href: 
   </nav>;
 }
 
-export function ProfileHeader({ title, badge, createdAt, startHref, editHref, onDelete }: {
-  title: string; badge: string; createdAt?: string; startHref?: string; editHref: string;
-  onDelete: () => void;
-}) {
-  return <header className="page-head">
-    <div className="profile-identity">
-      <div className="profile-title"><h1>{title}</h1><Badge>{badge}</Badge></div>
-      {createdAt && <Hint>{S.common.created}{" "}<time dateTime={createdAt}>
-        {mediumDateFormat.format(new Date(createdAt))}
-      </time></Hint>}
-    </div>
-    <div className="button-row">
-      {startHref && <Button asChild><a href={startHref}>{S.sessions.startSession}</a></Button>}
-      <Button asChild variant="outline"><a href={editHref}>{S.common.edit}</a></Button>
-      <Button type="button" variant="destructive" onClick={onDelete}>{S.common.delete}</Button>
-    </div>
-  </header>;
-}
-
 export function NotFoundCard({ loading, error = false, message }: { loading: boolean; error?: boolean; message: string }) {
   return <Card className="panel"><EmptyState>
     <Hint error={error}>{message}</Hint>

@@ -10,7 +10,8 @@ import type { createSessionRunner } from "./session-runner.js";
 import { MAX_MESSAGE_TEXT, MAX_REPLY_TEXT, type SessionEvent } from "./sessions/session.js";
 import { parallelGroups, parallelOutput } from "./workflows/parallel-groups.js";
 import type { SavedWorkflow, WorkflowControlResult, WorkflowRun, WorkflowRunChanged, WorkflowRunFailure, WorkflowRunResult, WorkflowRunStep } from "./workflows/workflow.js";
-import { checkRunResources, RUN_TIMEOUT_MS } from "./run-resources.js";
+import { checkRunResources } from "./run-resources.js";
+import { RUN_TIMEOUT_MS } from "./turn-timeouts.js";
 import { S, scheduleDateTime } from "./strings.js";
 import { runReasons } from "./agents/import-review.js";
 
@@ -57,7 +58,7 @@ export function createWorkflowRunner(options: {
     const written = await options.workflows.writeRun(workflow.id, snapshot, workflow.createdAt);
     if (written) {
       try { options.onRunChanged?.({ workflowId: workflow.id, run: snapshot }); }
-      catch { /* Renderer failures must not interrupt a saved run. */ }
+      catch {}
     }
     return written;
   }
@@ -67,28 +68,23 @@ export function createWorkflowRunner(options: {
     let resolve!: (outcome: Outcome) => void;
     const completion = new Promise<Outcome>((done) => { resolve = done; });
     const setup = options.runner.send(null, { agentId: step.agentId, projectId: step.projectId, text: step.prompt }, (event) => {
-      try { options.onSessionEvent?.(event); } catch { /* A renderer failure must not lose the result. */ }
+      try { options.onSessionEvent?.(event); } catch {}
       if (outcome) return;
       if (event.type === "done") outcome = { response: event.message.text, ...(event.message.role === "agent" && event.message.guardrail ? { guardrail: event.message.guardrail } : {}) };
       else if (event.type === "error") outcome = { error: runReasons[event.code === "busy" ? "failed" : event.code] };
       if (outcome && !sending) resolve(outcome);
     }, { timeoutMs: RUN_TIMEOUT_MS, signal,
       title: S.workflows.sessionTitle(workflow.name, index + 1, run.steps.length, scheduleDateTime(now())) }).then((result) => {
-        // Quit can interrupt a stuck setup. Retain a confirmed id if it arrives
-        // before the final snapshot, but never mutate an already finished run.
         if ("sessionId" in result && run.status === "running") step.sessionId = result.sessionId;
         return result;
       }).catch(() => undefined);
     const result = await Promise.race([setup, closed.then(() => undefined)]);
     if (!result) return { error: S.schedules.reasons.failed };
     sending = false;
-    // Setup events may use a temporary ID. Only the send result confirms a saved session.
     if ("sessionId" in result) {
       step.sessionId = result.sessionId;
       if (!stopped) {
-        // The session is already live. Keep its slot until a terminal event even
-        // if this intermediate save fails; the outcome save retries the session id.
-        try { await write(workflow, run); } catch { /* Persist the outcome after completion. */ }
+        try { await write(workflow, run); } catch {}
       }
     } else outcome = { error: runReasons[result.error] };
     if (stopped) return { error: errors.closedDuringRun };
@@ -137,7 +133,6 @@ export function createWorkflowRunner(options: {
       for (const { start: index, end } of parallelGroups(run.steps)) {
         const members = run.steps.slice(index, end + 1);
         const step = members[0];
-        // Resume rebuilds the same ordered input from each capped saved reply.
         if (members.every((member) => member.status === "done")) {
           previous = parallelOutput(members.map((member) => member.response!), index); continue;
         }
@@ -167,7 +162,6 @@ export function createWorkflowRunner(options: {
             finishIfComplete();
             try { if (!await write(workflow, run)) throw new Error(); }
             catch (error) {
-              // A failed transition was not saved. Restore it before recording failure.
               for (const item of skipped) item.status = "pending";
               delete step.route;
               run.status = "running"; delete run.finishedAt;
@@ -256,7 +250,7 @@ export function createWorkflowRunner(options: {
         if (run.status === "paused") return;
       }
     } catch {
-      try { if (control.requested) await finishStopped(); else await fail(errors.storage); } catch { /* Startup recovery retries a run that could not be saved. */ }
+      try { if (control.requested) await finishStopped(); else await fail(errors.storage); } catch {}
     } finally { interruptions.delete(interrupt); controllers.forEach((controller) => controller.abort()); }
   }
   function start(workflow: SavedWorkflow, run: WorkflowRun): Promise<boolean> {

@@ -27,7 +27,6 @@ export function freshMatches(matches: readonly KnowledgeMatch[], seenKeys: reado
   return { fresh, duplicates };
 }
 
-/** Keep the highest-scoring whole chunks within the existing prompt budget. */
 export function fitKnowledgeBlock<T extends KnowledgeMatch>(matches: readonly T[], base: string, platform: string,
   argument = (prompt: string) => prompt): { block: string; kept: T[] } {
   const kept = [...matches].sort((a, b) => b.score - a.score).slice(0, KNOWLEDGE_TOP_K);

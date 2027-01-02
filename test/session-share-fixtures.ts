@@ -8,7 +8,6 @@ export function shareServerFixture(onChanged = vi.fn()) {
   const factory = vi.fn((listener: RequestListener) => {
     const server = createServer(listener); servers.push(server);
     const listen = server.listen.bind(server);
-    // Production validation remains strict; only this factory substitutes an ephemeral port.
     vi.spyOn(server, "listen").mockImplementation(((port: number, host: string) => {
       expectPort(port); return listen(0, host);
     }) as Server["listen"]);

@@ -58,7 +58,6 @@ it.each(["claude", "codex", "gemini"] as const)("chooses, revalidates and resets
   expect(await f.invoke("settings:chooseCliPath", backend)).toMatchObject({ ok: true, value: { [key]: command } });
   expect(f.dialog.showOpenDialog).toHaveBeenCalledExactlyOnceWith(f.window, { properties: ["openFile"] });
   expect(await f.invoke("settings:info")).toMatchObject({ ok: true, value: { cli: { [backend]: { override: command, overrideValid: true } } } });
-  // Cancellation preserves an existing choice even if a dialog returns paths.
   f.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: ["/ignored"] });
   expect(await f.invoke("settings:chooseCliPath", backend)).toMatchObject({ ok: true, value: { [key]: command } });
   await fs.rm(command);

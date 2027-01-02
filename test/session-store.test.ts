@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../src/turn-timeouts.js";
+import { RUN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../src/turn-timeouts.js";
 import { SessionFileStore } from "../src/session-files.js";
 import { MAX_NOTICE_TEXT, normalizeMessage, normalizeSession, sessionAtLimit, sessionSummary, type SessionMessage } from "../src/sessions/session.js";
 
@@ -141,11 +141,11 @@ it("ages a cached unanswered run without reading or writing session files and is
   try {
     expect((await reopened.list())[0]).toMatchObject({ createdAt: saved.createdAt, runs: [] });
     expect(read).toHaveBeenCalledOnce(); read.mockClear();
-    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS);
+    vi.setSystemTime(now + RUN_TIMEOUT_MS);
     expect((await reopened.list())[0].runs).toEqual([]);
-    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS - 1);
+    vi.setSystemTime(now + RUN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS - 1);
     expect((await reopened.list())[0].runs).toEqual([]);
-    vi.setSystemTime(now + LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS);
+    vi.setSystemTime(now + RUN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS);
     const rows = await reopened.list();
     expect(rows[0].runs).toEqual([{ started: saved.createdAt, failed: true }]);
     expect(rows[0]).not.toHaveProperty("usage");
@@ -155,11 +155,11 @@ it("ages a cached unanswered run without reading or writing session files and is
   } finally { read.mockRestore(); write.mockRestore(); }
   expect(await fs.readFile(file, "utf8")).toBe(before);
   expect(JSON.parse(before)).not.toHaveProperty("runs");
-  await reopened.appendMessage(saved.id, { ...message(), createdAt: new Date(now + LONGEST_TURN_TIMEOUT_MS).toISOString() });
+  await reopened.appendMessage(saved.id, { ...message(), createdAt: new Date(now + RUN_TIMEOUT_MS).toISOString() });
   const replied = (await reopened.list())[0];
-  expect(replied.runs).toEqual([{ started: saved.createdAt, durationMs: LONGEST_TURN_TIMEOUT_MS, failed: false }]);
+  expect(replied.runs).toEqual([{ started: saved.createdAt, durationMs: RUN_TIMEOUT_MS, failed: false }]);
   replied.runs[0].durationMs = 999;
-  expect((await reopened.list())[0].runs[0].durationMs).toBe(LONGEST_TURN_TIMEOUT_MS);
+  expect((await reopened.list())[0].runs[0].durationMs).toBe(RUN_TIMEOUT_MS);
   expect(JSON.parse(await fs.readFile(file, "utf8"))).not.toHaveProperty("runs");
 });
 
@@ -374,7 +374,6 @@ it("loads old session files with usage absent and never writes a zero placeholde
 
 it.each([
   { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-5-5", estimatedCost: 0.000094 },
-  // Historical usage must keep its retired id and stored cost on read and later writes.
   { tokensIn: 12, tokensOut: 7, model: "claude-sonnet-4", estimatedCost: 0.000141 },
   { tokensIn: 12, tokensOut: 7, model: "unknown-model" },
   { tokensIn: 0, tokensOut: 0, model: "claude-sonnet-5-5", estimatedCost: 0 },

@@ -56,7 +56,6 @@ it("lists description, icon and cover changes in version history", () => {
     { label: fields.icon, before: S.identity.icons.bot, after: S.identity.icons.book },
     { label: fields.cover, before: S.identity.autoCover, after: "Tall ship" },
   ]);
-  // A cover that follows the color is part of the color change.
   const recolored = versionState(savedAgent({ identity: { ...before.agent.identity, color: "green" } }));
   expect(versionChanges(before, recolored).map((change) => change.label)).toEqual([fields.color]);
 });

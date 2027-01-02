@@ -8,7 +8,6 @@ export function usageSession(overrides: Partial<SessionSummary> = {}): SessionSu
     createdAt: new Date(usageNow).toISOString(), updatedAt: new Date(usageNow).toISOString(), runs: [], ...overrides };
 }
 
-// Each column has a distinct order, including when reversed, to expose header wiring mistakes.
 export const performanceRows: PerformanceRow[] = [
   { id: "b", name: "Beta", runs: 2, averageDurationMs: 190_000, failureRate: 1 / 3, totalTokens: 2000 },
   { id: "a", name: "Alpha", runs: 4, averageDurationMs: 42_000, failureRate: 1, totalTokens: 1000 },

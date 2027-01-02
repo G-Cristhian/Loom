@@ -5,7 +5,6 @@ import { extractKnowledgeText } from "./knowledge-extract.js";
 import { knowledgeChunks, type KnowledgeChunk } from "./agents/knowledge-chunks.js";
 import { knowledgeFileReusable, type KnowledgeIndex } from "./agents/knowledge-index.js";
 
-/** Plain worker logic, with injectable extraction for incremental tests. */
 export async function buildKnowledgeIndex(folder: string, previous?: KnowledgeIndex, options: {
   listing?: KnowledgeBaseListing; force?: boolean; extract?: typeof extractKnowledgeText; progress?: (done: number, total: number) => void;
 } = {}): Promise<KnowledgeIndex> {

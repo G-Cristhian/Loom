@@ -18,7 +18,7 @@ function normalizeState(input: unknown): SchedulerState {
         if (!validSlugId(id)) continue;
         const skip = object(value);
         skips[id] = { slot: normalizeCreatedAt(skip.slot), updatedAt: normalizeCreatedAt(skip.updatedAt) };
-      } catch { /* One invalid skip must not discard the rest of the state. */ }
+      } catch {}
     }
   }
   const watches: NonNullable<SchedulerState["watches"]> = {};
@@ -29,7 +29,7 @@ function normalizeState(input: unknown): SchedulerState {
         if (validSlugId(id) && Array.isArray(entry.seen) && entry.seen.every(validSeenName)) {
           watches[id] = { seen: [...new Set<string>(entry.seen)].slice(-MAX_SEEN_FILES) };
         }
-      } catch { /* An invalid watch entry must not discard the other schedules. */ }
+      } catch {}
     }
   }
   return { ...(lastTick ? { lastTick } : {}), skips, ...(Object.keys(watches).length ? { watches } : {}) };

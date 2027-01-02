@@ -3,5 +3,6 @@ export function openableUrl(input: unknown): URL | undefined {
   try {
     const url = new URL(input);
     if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password) return url;
-  } catch { /* Invalid URLs are not openable. */ }
+  } catch {}
+  return undefined;
 }

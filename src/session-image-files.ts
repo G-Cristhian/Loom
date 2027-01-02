@@ -30,11 +30,10 @@ export async function prepareImageDirectory(input: unknown): Promise<{ directory
   }
 }
 
-/** Retry abandoned image, guardrail and Claude scratch cleanup without holding up startup. */
 export async function sweepSessionTempDirectories(directory = tmpdir()): Promise<void> {
   try {
     const entries = await fs.readdir(directory, { withFileTypes: true });
     await Promise.allSettled(entries.filter((entry) => entry.isDirectory() && ["loom-images-", "loom-claude-", "loom-guard-"].some((prefix) => entry.name.startsWith(prefix)))
       .map((entry) => fs.rm(join(directory, entry.name), { recursive: true, force: true, maxRetries: 3 })));
-  } catch { /* Retry on the next startup. */ }
+  } catch {}
 }

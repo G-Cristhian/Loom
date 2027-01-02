@@ -2,7 +2,6 @@ import { useSyncExternalStore } from "react";
 import { isTheme, type Theme } from "../../../src/settings/settings";
 import { request } from "./bridge-request";
 import { THEME_KEY } from "./storage-keys";
-export type { Theme } from "../../../src/settings/settings";
 
 let theme: Theme = "light";
 let saveFailed = false;
@@ -28,8 +27,8 @@ export async function loadTheme(): Promise<void> {
         catch (error) { saveFailed = true; throw error; }
       }
       localStorage.removeItem(THEME_KEY);
-    } catch { /* Keep the choice for this run and retry an unsaved migration next time. */ }
-  } catch { /* Light is the default when settings are unavailable. */ }
+    } catch {}
+  } catch {}
   applyTheme(value);
 }
 

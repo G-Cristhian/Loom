@@ -82,7 +82,6 @@ export function createSessionShareServer(options: {
             socket.write(`HTTP/1.1 ${status}\r\n${headers}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`, () => socket.destroy());
           });
           server.maxConnections = 32;
-          // Preserve timeout limits for injected factories that only accept a listener.
           server.headersTimeout = 10_000;
           server.requestTimeout = 10_000;
           server.maxHeadersCount = 100;

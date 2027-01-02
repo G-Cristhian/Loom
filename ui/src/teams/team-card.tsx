@@ -17,7 +17,6 @@ const TYPE_COVERS: Record<ItemType, CoverId> = {
   code: "glacier-passage", academic: "university-courtyard", research: "canyon-sunrise", writing: "garden-bridge", other: "karst-river",
 };
 
-/** A team without a chosen cover follows its type. A new team has no type yet. */
 export function teamCover({ type, cover }: { type: ItemType | ""; cover?: TeamInput["cover"] }): CoverId {
   return cover || TYPE_COVERS[type || "other"];
 }

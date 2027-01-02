@@ -1,5 +1,4 @@
 import { S } from "../strings.js";
-/** The persisted trace deliberately contains only bounded, redacted text. */
 export type TraceEnd = { reason: "finished" | "cancelled" | "unknown" } | { reason: "error"; message: string } | { reason: "limit"; limit: string };
 type Timed = { startedAt: string; endedAt?: string; durationMs?: number; tokensIn?: number; tokensOut?: number };
 export type TraceStep =
@@ -19,7 +18,6 @@ function redact(text: string): string {
 }
 
 export function traceText(value: unknown, maxBytes = 4096): string {
-  // Redact string values before JSON escaping hides quotes inside file contents.
   const text = redact(typeof value === "string" ? value : JSON.stringify(value, (_key, item) => typeof item === "string" ? redact(item) : item) ?? "");
   const encoder = new TextEncoder();
   if (encoder.encode(text).length <= maxBytes) return text;
@@ -77,7 +75,6 @@ export function normalizeTrace(value: unknown): SessionTrace {
 
 export function traceSummary(trace: SessionTrace, now?: number) {
   const isOpen = (step: TraceStep) => !step.endedAt && step.durationMs === undefined;
-  // A session can retain unfinished steps from an interrupted earlier run.
   const liveStart = trace.steps.reduce((start, step) => step.kind === "model" && isOpen(step)
     ? Math.max(start, Date.parse(step.startedAt)) : start, -Infinity);
   const timings = trace.steps.map((step) => {

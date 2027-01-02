@@ -18,7 +18,6 @@ export class KeychainError extends Error {
 
 const SERVICE = "loom-agents";
 
-/** Injection is for command-builder tests; they never execute a system keychain tool. */
 export function createSystemKeychain(options: {
   platform?: NodeJS.Platform; spawn?: Exec; onPath?: (command: string) => string | undefined;
 } = {}): Keychain {
@@ -29,7 +28,6 @@ export function createSystemKeychain(options: {
   function check(value: string) {
     if (!value || hasControlCharacters(value)) throw new KeychainError();
   }
-  // security's interactive command parser accepts quoted arguments. No shell is used.
   const quote = (value: string) => '"' + value.replace(/["\\]/g, "\\$&") + '"';
   async function run(account: string, operation: "set" | "get" | "delete", secret?: string): Promise<string | undefined> {
     check(account);
@@ -62,7 +60,6 @@ export function createSystemKeychain(options: {
         child.stdin?.end(input);
       });
     } catch {
-      // Child-process errors may contain args, input or tool output. Never propagate them.
       throw new KeychainError();
     }
   }
@@ -70,7 +67,6 @@ export function createSystemKeychain(options: {
     available: async () => command !== undefined,
     set: async (account, secret) => {
       await run(account, "set", secret);
-      // security -i can exit successfully even when add-generic-password failed.
       if (platform === "darwin" && await run(account, "get") !== secret) throw new KeychainError();
     },
     get: (account) => run(account, "get"),

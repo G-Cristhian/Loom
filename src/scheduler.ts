@@ -6,7 +6,8 @@ import type { ProjectFileStore } from "./project-files.js";
 import type { ScheduleFileStore } from "./schedule-files.js";
 import type { SchedulerState, SchedulerStateStore } from "./scheduler-state.js";
 import type { createSessionRunner } from "./session-runner.js";
-import { checkRunResources, RUN_TIMEOUT_MS } from "./run-resources.js";
+import { checkRunResources } from "./run-resources.js";
+import { RUN_TIMEOUT_MS } from "./turn-timeouts.js";
 import { MAX_MESSAGE_TEXT, MAX_REPLY_TEXT, type SessionEvent } from "./sessions/session.js";
 import type { RunNowResult, SavedSchedule, ScheduleRun, ScheduleStatus, SkipNextResult } from "./schedules/schedule.js";
 import { MAX_MISSED_SLOTS, MINUTE, minute, scheduleSlots, type Slots } from "./schedules/slots.js";
@@ -93,7 +94,6 @@ export function createScheduler(options: {
           if (!running || watchers.get(id) !== entry) return;
           const previous = watches[id];
           watches[id] = { seen };
-          // Queue only after persisting the names, including any overflow.
           try { await saveState(new Map([[id, entry.schedule]])); }
           catch (error) {
             if (previous) watches[id] = previous;
@@ -117,13 +117,13 @@ export function createScheduler(options: {
     for (const id of new Set([...watchDefinitions.keys(), ...Object.keys(watches)])) {
       if (schedules.has(id)) continue;
       try { await syncWatch(id, await options.schedules.get(id)); }
-      catch { /* Preserve seen names if a schedule temporarily cannot be read. */ }
+      catch {}
     }
     drainWatches();
   }
 
   function changed(id: string) {
-    try { options.onStatusChanged?.(id); } catch { /* Renderer failures must not interrupt the scheduler. */ }
+    try { options.onStatusChanged?.(id); } catch {}
   }
   function track<T>(work: Promise<T>): Promise<T> {
     const settled = work.then(() => {}, () => {});
@@ -150,7 +150,7 @@ export function createScheduler(options: {
       try {
         const schedule = schedules.has(id) ? schedules.get(id) : await options.schedules.get(id);
         if (!schedule || !matchingSkip(schedule)) clearSkip(id);
-      } catch { /* Preserve an unreadable schedule's skip without blocking the tick save. */ }
+      } catch {}
     }
   }
   async function saveState(schedules: ReadonlyMap<string, SavedSchedule | undefined>, time = Math.min(lastTick ?? -Infinity, now())) {
@@ -189,7 +189,7 @@ export function createScheduler(options: {
       return false;
     }
     if (written) {
-      try { options.onRunsChanged?.(schedule.id); } catch { /* Renderer failures must not undo a saved run. */ }
+      try { options.onRunsChanged?.(schedule.id); } catch {}
     }
     return written;
   }
@@ -219,7 +219,6 @@ export function createScheduler(options: {
       } catch { return S.schedules.output.writeError(schedule.output?.file ?? ""); }
     } else if (kind === "webhook") {
       try {
-        // A held item must not be sent to a destination edited after its run.
         if (approval) {
           const current = await options.schedules.get(schedule.id);
           if (!current || current.createdAt !== schedule.createdAt || JSON.stringify(current.output?.webhook) !== JSON.stringify(schedule.output?.webhook)) return S.schedules.webhook.missing;
@@ -284,9 +283,8 @@ export function createScheduler(options: {
             if (error) result = { ...result, outputError: error };
           }
           if (!stopped && schedule.output?.notify && result.status !== "skipped") {
-            // Notifications for failed runs preserve their existing error text.
             if (result.status === "ran") await deliver(heldItem, "notification");
-            else try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody(result) }); } catch { /* Optional notification. */ }
+            else try { options.notify?.({ scheduleId: schedule.id, title: schedule.name, body: notificationBody(result) }); } catch {}
           }
           if (result.status === "ran" && schedule.output?.webhook) webhookError = await deliver(heldItem, "webhook");
         }
@@ -297,7 +295,6 @@ export function createScheduler(options: {
       while (true) {
         if (!prepareRun()) { await finish({ status: "failed", error: S.schedules.watch.promptTooLong }); return; }
         const resourceFailure = await checkRunResources(schedule, options.agents, options.projects);
-        // Resource checks can yield to a toggle, edit, deletion or shutdown.
         const current = await options.schedules.get(schedule.id);
         if (!running) { await finish({ status: "failed", error: reasons.closedDuringRun }); return; }
         if (!current || current.createdAt !== schedule.createdAt) { release(); return; }
@@ -306,7 +303,7 @@ export function createScheduler(options: {
             && schedule.trigger.kind === "watch" && current.trigger.folder === schedule.trigger.folder
             && current.trigger.pattern === schedule.trigger.pattern) {
             schedule = current;
-            continue; // Recheck resources and expand the latest prompt before sending.
+            continue;
           }
           if (file !== undefined) await syncWatch(schedule.id, current);
           release(); return;
@@ -330,7 +327,7 @@ export function createScheduler(options: {
         firedMinute.set(schedule.id, minute(at));
       }
       const result = await options.runner.send(null, { agentId: schedule.agentId, projectId: schedule.projectId, text: run.prompt }, (event) => {
-        try { options.onSessionEvent?.(event); } catch { /* A renderer failure must not lose the run result. */ }
+        try { options.onSessionEvent?.(event); } catch {}
         if (event.type === "done") {
           if (event.message.role === "agent") guardrail = event.message.guardrail;
           outcome = { status: "ran", response: event.message.text.slice(0, MAX_REPLY_TEXT) };
@@ -339,7 +336,6 @@ export function createScheduler(options: {
         }
         if (outcome && !sending) void finish(outcome).catch(() => {});
       }, { timeoutMs: SCHEDULE_TIMEOUT_MS, title: (manual ? S.schedules.manualSessionTitle : S.schedules.sessionTitle)(schedule.name, scheduleDateTime(at)) });
-      // Events during setup may carry a temporary ID. Only send's result confirms a saved session.
       sending = false;
       if ("sessionId" in result) sessionId = result.sessionId;
       else outcome = { status: "failed", error: reasons[result.error] };
@@ -374,17 +370,16 @@ export function createScheduler(options: {
               if (slots.count > 1) await missed(schedule, slotsWithoutSkip(schedule, lastTick, slots.last! - MINUTE), reasons.delayed, time);
               if (matchingSkip(schedule)?.slot !== new Date(slots.last!).toISOString()) await fire(schedule, slots.last!);
             }
-          } catch { /* One failed read must not block the other schedules. */ }
+          } catch {}
         }
         for (const id of firedMinute.keys()) if (!current.has(id)) firedMinute.delete(id);
       }
-    } catch { /* A failed evaluation must not repeat these slots on the next tick. */ }
+    } catch {}
     finally {
-      // Do not move backwards if the system clock changes, even during shutdown.
       lastTick = Math.max(lastTick ?? time, time);
       launch = false;
       try { await saveState(current, time); }
-      catch { /* Keep evaluating in memory and try saving again next tick. */ }
+      catch {}
       evaluating = false;
     }
   }
@@ -411,7 +406,6 @@ export function createScheduler(options: {
         await saveState(new Map([[id, schedule]]));
       });
     },
-    // Test hook: wait for scans and their state writes without reconciling schedules.
     async idle() {
       await stateQueue;
       await Promise.all([...watchers.values()].map((entry) => entry.watcher.idle()));
@@ -444,7 +438,6 @@ export function createScheduler(options: {
         if (slot !== expectedSlot) return { ok: false, reason: "slotChanged" };
         const skip = matchingSkip(schedule);
         if (skip && Date.parse(skip.slot) > time) return { ok: false, reason: "alreadySkipped" };
-        // Validate the named slot before any catch-up writes, then account for expired skips.
         if (Object.values(skips).some((skip) => Date.parse(skip.slot) <= time)) await runTick({ inQueue: true });
         if (!running) return { ok: false, reason: "notRunning" };
         const current = new Map([[id, schedule]]);

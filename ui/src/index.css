@@ -481,7 +481,6 @@
   box-shadow: 0 1px 3px var(--border);
 }
 .page-content {
-  /* Keeps visually hidden text inside this scroll area, so the page itself cannot scroll. */
   position: relative;
   display: flex;
   flex: 1;
@@ -520,7 +519,6 @@
 .page-content.home-page {
   padding: 10px 20px 20px;
 }
-/* The empty share live region must stay in the page, but not take up a gap. */
 .home-page > [role="status"]:empty {
   position: absolute;
 }
@@ -748,7 +746,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Short details keep their full text; only the title and very long details shorten. */
 .home-table[data-fit] {
   table-layout: auto;
 }
@@ -790,10 +787,6 @@
   height: 20px;
   margin-right: 10px;
   vertical-align: -4px;
-}
-.home-table td > .home-chevron {
-  float: right;
-  margin: 1px 0 0;
 }
 .home-table td a {
   font-weight: 600;
@@ -1082,7 +1075,6 @@ input:focus-visible {
   font-size: 14px;
   font-weight: 600;
 }
-/* --agent-color fills dots and swatches; --agent-ink is the same hue for icons on a card, and lightens in the dark theme. */
 [data-color] { --agent-ink: var(--agent-color); }
 [data-color="blue"] { --agent-color: #1f52d1; }
 [data-color="green"] { --agent-color: #1c6b52; }
@@ -1360,7 +1352,6 @@ input:focus-visible {
 details[open] > .disclosure-chevron::before { transform: rotate(45deg); margin-top: 3px; }
 .test-result summary > :first-child { margin-right: auto; }
 
-/* Agents */
 .page-content.agents-page { gap: 20px; padding: 24px; }
 .agents-page > [role="status"]:empty, .agent-library > [role="status"]:empty, .export-agents > [role="status"]:empty { position: absolute; }
 .agents-page h1 { font-size: 34px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
@@ -1396,7 +1387,6 @@ details[open] > .disclosure-chevron::before { transform: rotate(45deg); margin-t
 .agent-card-text .hint { margin-top: 4px; font-size: 14px; color: var(--foreground); }
 .agent-card-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 18px; padding: 12px 0 18px; border-top: 1px solid var(--border); }
 .agent-card-badges [data-slot="badge"], .agent-banner .profile-title [data-slot="badge"] { padding: 4px 12px; font-size: 13px; }
-/* The menu sits beside the card's link, level with the name whatever the card's width. */
 .agent-card-menu { position: absolute; z-index: 1; right: 12px; }
 .agent-cards[data-view="grid"] .agent-card-menu { top: calc(50cqw + 20px); }
 .agent-cards[data-view="grid"] > li { container-type: inline-size; }
@@ -1483,7 +1473,6 @@ details[open] > .disclosure-chevron::before { transform: rotate(45deg); margin-t
   .library-view { margin-left: 0; }
 }
 
-/* Projects */
 .with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .with-icon svg { width: 16px; height: 16px; flex-shrink: 0; }
 .row-icon { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); }
@@ -1596,7 +1585,6 @@ details[open] > .disclosure-chevron::before { transform: rotate(45deg); margin-t
 
 .project-banner { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; min-height: 230px; padding: 22px 24px; overflow: hidden; border: 1px solid var(--border); border-radius: calc(var(--radius) + 4px); isolation: isolate; }
 .project-banner > .project-cover { position: absolute; inset: 0 0 0 auto; z-index: -2; width: 72%; height: 100%; }
-/* Keeps the text readable over the picture in both themes. */
 .project-banner::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to right, var(--background) 45%, color-mix(in srgb, var(--background) 55%, transparent) 68%, transparent 90%); }
 .project-banner-text { display: flex; flex-direction: column; gap: 10px; width: min(560px, 52%); min-width: 0; }
 .project-banner .profile-title { margin-top: 10px; }
@@ -1648,7 +1636,6 @@ details[open] > .disclosure-chevron::before { transform: rotate(45deg); margin-t
   .filter-divider { display: none; }
 }
 
-/* Teams */
 .team-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
 .team-card > .project-cover { aspect-ratio: 3.2 / 1; }
 .team-card .project-card-foot { border-top: 0; padding-top: 4px; font-size: 14px; }
@@ -1708,7 +1695,6 @@ details[open] > .disclosure-chevron::before { transform: rotate(45deg); margin-t
 .member-rows .agent-icon svg { width: 26px; height: 26px; }
 .member-row-name { min-width: 0; overflow-wrap: anywhere; }
 .member-row-name h3 { font-weight: 600; }
-/* The column heading shows the label, which stays available to screen readers. */
 .member-rows .field label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .available-agents { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .available-agents h3 { font-size: 15px; font-weight: 600; }

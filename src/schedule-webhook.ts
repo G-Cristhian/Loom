@@ -27,7 +27,6 @@ function networkError(error: unknown): string {
   return text.network;
 }
 
-/** Bound preparation as well as fetch, even if an injected dependency ignores abort. */
 async function withDeadline(options: RequestOptions, work: (signal: AbortSignal) => Promise<string | undefined>): Promise<string | undefined> {
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -57,19 +56,16 @@ async function post(url: string, payload: WebhookPayload, secret: string | undef
   signal.throwIfAborted();
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(secret === undefined ? {} : { "X-Loom-Secret": secret }) };
   const response = await request(url, { method: "POST", headers, body: JSON.stringify(payload), signal, redirect: "manual" });
-  // Ignore response content, including redirects and failures. Cancel instead of buffering it.
-  try { void response.body?.cancel().catch(() => {}); } catch { /* Closing a body cannot change the delivery result. */ }
+  try { void response.body?.cancel().catch(() => {}); } catch {}
   signal.throwIfAborted();
   if (response.status >= 200 && response.status < 300) return undefined;
   return response.status >= 300 && response.status < 400 ? text.redirect(response.status) : text.http(response.status);
 }
 
-// Exported so loopback HTTP tests exercise the request layer without weakening the production HTTPS check.
 export function requestScheduleWebhook(url: string, payload: WebhookPayload, options: RequestOptions & { secret?: string } = {}): Promise<string | undefined> {
   return withDeadline(options, (signal) => post(url, payload, options.secret, signal, options.fetch ?? fetch));
 }
 
-/** Production entry: resolve the current target and validate HTTPS before sending. */
 export async function sendScheduleWebhook(schedule: SavedSchedule, reply: ScheduleReply, options: RequestOptions & {
   schedules: Pick<ScheduleFileStore, "webhookTarget">; agents: Pick<AgentFileStore, "get">;
 }): Promise<string | undefined> {
@@ -90,7 +86,7 @@ export async function sendScheduleWebhook(schedule: SavedSchedule, reply: Schedu
     if (!url) return undefined;
     let agentName = schedule.agentId;
     try { agentName = (await options.agents.get(schedule.agentId))?.identity.name ?? schedule.agentId; }
-    catch { /* A deleted or unreadable agent still has its saved id. */ }
+    catch {}
     signal.throwIfAborted();
     return post(url, { scheduleName: schedule.name, agentName, prompt: schedule.prompt,
       response: reply.response, timestamp: reply.finishedAt }, target.secret, signal, options.fetch ?? fetch);

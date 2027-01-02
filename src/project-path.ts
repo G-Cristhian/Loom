@@ -9,7 +9,6 @@ export const inside = (root: string, target: string) => {
 
 export const sameIdentity = (a: { dev: number; ino: number }, b: { dev: number; ino: number }) => a.dev === b.dev && a.ino === b.ino;
 
-/** Validate every component, including a root that might have been replaced since realpath. */
 export async function walk(root: string, path: string, directory = false) {
   let target = root;
   let info = await fs.lstat(root);
@@ -24,7 +23,6 @@ export async function walk(root: string, path: string, directory = false) {
       throw new StorageError("invalid");
     }
   }
-  // Also detect replacement of an ancestor of the canonical root.
   if (await fs.realpath(target) !== target) throw new StorageError("invalid");
   return { target, info, parent };
 }

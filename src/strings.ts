@@ -3,21 +3,18 @@ import { SESSION_SEARCH_LIMIT } from "./sessions/session-search.js";
 
 const CODEX_MODEL_NOTICE_PREFIX = "Codex doesn't accept ";
 
-// Add or change a model id with USD per 1K input/output tokens, its source URL, and the date checked.
 export const SESSION_MODEL_PRICING: Record<string, { input: number; output: number }> = {
-  "claude-sonnet-4": { input: 0.003, output: 0.015 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud; kept so sessions that still report it get a cost.
-  "claude-opus-4": { input: 0.015, output: 0.075 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; retired except on Google Cloud; kept so sessions that still report it get a cost.
-  "gpt-5-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5-codex checked 2026-12-18; shut down; kept so sessions that still report it get a cost.
-  "gpt-5.1-codex": { input: 0.00125, output: 0.01 }, // https://developers.openai.com/api/docs/models/gpt-5.1-codex checked 2026-12-18; shut down; kept so sessions that still report it get a cost.
-  "claude-sonnet-5-5": { input: 0.002, output: 0.01 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; $2 / $10 per MTok.
-  "claude-opus-5-5": { input: 0.004, output: 0.02 }, // https://platform.claude.com/docs/en/about-claude/pricing checked 2026-12-18; $4 / $20 per MTok.
-  "gpt-6.2-sol": { input: 0.002, output: 0.01 }, // https://developers.openai.com/api/docs/pricing checked 2026-12-18; $2 / $10 per 1M, standard tier, short context.
-  "gpt-6.3-astra": { input: 0.008, output: 0.04 }, // https://developers.openai.com/api/docs/pricing checked 2026-12-18; $8 / $40 per 1M, standard tier, short context.
-  "gemini-3.8-flash": { input: 0.0015, output: 0.0075 }, // https://aistudio.google.com/docs/pricing checked 2026-12-18; Google lists $0.75 / $3.75 per 1M through 2026-12-31 and $1.50 / $7.50 from 2027-01-01; the 2027 rate is stored so the estimate errs high.
-  "gemini-3.5-flash-lite": { input: 0.0003, output: 0.0025 }, // https://aistudio.google.com/docs/pricing checked 2026-12-18; $0.30 / $2.50 per 1M.
+  "claude-sonnet-4": { input: 0.003, output: 0.015 },
+  "claude-opus-4": { input: 0.015, output: 0.075 },
+  "gpt-5-codex": { input: 0.00125, output: 0.01 },
+  "gpt-5.1-codex": { input: 0.00125, output: 0.01 },
+  "claude-sonnet-5-5": { input: 0.002, output: 0.01 },
+  "claude-opus-5-5": { input: 0.004, output: 0.02 },
+  "gpt-6.2-sol": { input: 0.002, output: 0.01 },
+  "gpt-6.3-astra": { input: 0.008, output: 0.04 },
+  "gemini-3.8-flash": { input: 0.0015, output: 0.0075 },
+  "gemini-3.5-flash-lite": { input: 0.0003, output: 0.0025 },
 };
-// Retired Gemini 2.5 ids have no verified price rows; sessions reporting them keep tokens without a cost.
-// OpenAI charges more above 272K input tokens; the table uses the short-context rate, so estimates for very long prompts run low.
 
 export function scheduleDateTime(time: number | string): string {
   return new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -33,7 +30,6 @@ function scheduleSlotTime(slot: string, now = Date.now()): string {
 
 const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
 
-/** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
   browserAccess: {
     title: "Browser access", allow: "Allow browser access", help: "Open Loom in a web browser while this app is running. The browser stops working when you quit Loom.",
@@ -225,7 +221,7 @@ export const S = {
     sessionTitle: (name: string, step: number, count: number, date: string) => `${name}, step ${step} of ${count}, ${date}`,
     status: { held: "Held for review", pending: "Pending", running: "Running", paused: "Paused for review", done: "Done", failed: "Failed", stopped: "Stopped (manual)", cancelled: "Cancelled", skipped: "Skipped" },
     pausedAnnouncement: (step: number) => `Workflow paused for review after step ${step}.`,
-    continuedAnnouncement: "Workflow continued.", stoppedAnnouncement: "Workflow stopped.",
+    continuedAnnouncement: "Workflow continued.",
     announcement: (step: number, status: string) => `Step ${step}: ${status}.`,
     cancelledSteps: (count: number) => `${count} ${count === 1 ? "step" : "steps"} cancelled.`,
     skippedSteps: (count: number) => `${count} ${count === 1 ? "step" : "steps"} skipped.`,
@@ -254,9 +250,9 @@ export const S = {
     },
     runAnnouncement: (status: string) => `Workflow: ${status}.`,
     history: { empty: "No runs yet. Run this workflow to see its history.", paused: "Paused" },
-    title: "Workflows", new: "New workflow", edit: "Edit workflow", empty: "No workflows yet",
+    title: "Workflows", new: "New workflow", empty: "No workflows yet",
     emptyHint: "Create a workflow to arrange agent prompts into steps.",
-    select: "Select a workflow to edit it.", notFound: "This workflow could not be found.",
+    notFound: "This workflow could not be found.",
     loading: "Loading workflows...", loadError: "Workflows could not be loaded.",
     saveError: "The workflow could not be saved. Your edits are still here.",
     invalidError: "Check the workflow fields and try again.", saved: "Workflow saved.",
@@ -519,7 +515,7 @@ export const S = {
       guardrail: "Guardrail", guardrailOutcomes: { blocked: "Blocked", flagged: "Flagged", held: "Held for review", approved: "Approved", discarded: "Discarded" },
       model: "Model turn", tool: "Tool used", toolLimit: "Tool call limit", timeLimit: "Time limit", messageLimit: "Session message limit", knowledge: "Searched knowledge base", duration: "Duration", tokens: "Tokens", steps: "Steps",
       alreadyInConversation: (count: number) => `${count} already in conversation`,
-      ended: "Ended", status: "Status", running: "Running", input: "Input", output: "Output", query: "Query", passages: "Passages", started: "Started", finishedAt: "Finished",
+      ended: "Ended", status: "Status", running: "Running", input: "Input", output: "Output", query: "Query", started: "Started", finishedAt: "Finished",
       statuses: { returned: "Search complete", skipped: "Skipped", timedOut: "Timed out" },
       truncated: "Later steps were not recorded because this session is very long.",
       reasons: { finished: "Finished", error: "Error", cancelled: "Stopped by you", limit: "Limit reached", unknown: "Unknown" },
@@ -604,7 +600,7 @@ export const S = {
     title: "Sessions", newSession: "New session", startSession: "Start session", open: "Open session", continueInNew: "Continue in a new session", viewAll: "View all sessions", noneInProject: "No sessions in this project yet.", list: "Saved sessions", loading: "Loading sessions...",
     listError: "Sessions could not be loaded.", loadError: "This session could not be loaded.",
     empty: "No sessions yet", emptyHint: "Pick an agent and start a conversation.",
-    pickSession: "Pick a session or start a new one", launcher: "Start a conversation",
+    launcher: "Start a conversation",
     agent: "Agent", chooseAgent: "Choose an agent", unsupportedAgent: "not supported yet",
     project: "Project", noProject: "No project", message: "Message", placeholder: "Ask your agent a question.",
     send: "Send", noAgents: "Save an agent to start a conversation.", createAgent: "Create an agent",
@@ -689,7 +685,6 @@ export const S = {
       finished: "Finished today", finishedNote: "vs. this time yesterday",
       scheduled: "Runs left today", scheduledNote: "next run", scheduledNone: "no more runs today", unavailable: "–",
       usage: "Tokens, last 7 days", usageNote: "est. cost", usageNone: "no usage data yet",
-      /** Some sessions used a model without a price, so the real figure is higher. */
       usageAtLeast: (cost: string) => `${cost}+`,
     },
     agentCount: (count: number) => count === 1 ? "1 agent" : `${count} agents`,
@@ -1063,7 +1058,6 @@ export const S = {
       testing: "Plan tests for the behavior that matters.", study: "Break a topic into manageable study sessions.",
       summary: "Pull the main ideas from notes and documents.",
     },
-    /** Sent to the agent. The descriptions above are only shown on screen. */
     instructions: {
       review: "When asked to review code, read the code around the change first. Look for bugs, unclear behavior, security problems and missing tests. List the most serious problems first. For each one, point to the code, explain how it goes wrong and suggest a small fix. Say so if you find no problems.",
       debug: "When asked to debug, restate the expected and actual behavior. Follow the code or data from the symptom back to its cause, and check each guess against evidence. Separate the confirmed cause from possibilities. Suggest the smallest fix and a way to confirm it works.",
@@ -1148,7 +1142,7 @@ export const S = {
       invalidName: "Invalid call",
       details: {
         invalidJson: "Invalid tool call JSON", invalidTool: "Tool must be a string", invalidInput: "Input must be a string",
-        inputLimit: "Input exceeds 20000 characters", unknown: "Unknown tool", limit: "Tool limit reached", stopped: "Stopped",
+        inputLimit: "Input exceeds 20000 characters", unknown: "Unknown tool", stopped: "Stopped",
         skipped: (count: number) => `${count} more tool calls skipped (limit reached)`,
         batch: "Batch files are not supported. Use a .exe or a script run by an interpreter.",
         timeout: "Tool timed out", failed: "Tool could not be completed", nonHttp: "Only HTTP and HTTPS URLs are allowed",

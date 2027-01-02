@@ -30,7 +30,7 @@ export function parseTemplate(source: string, fallbackName: string): TemplateInp
     try {
       name = fieldText(header[1].startsWith('"') ? JSON.parse(header[1]) : header[1],
         { kind: "text", maxLength: MAX_TEMPLATE_NAME, required: true });
-    } catch { /* Unknown or invalid front matter is ordinary Markdown. */ }
+    } catch {}
   }
   if (header && name !== undefined) return normalizeTemplate({ name, text: source.slice(header[0].length) });
   return { name: fallbackName, text: sessionText(source) };

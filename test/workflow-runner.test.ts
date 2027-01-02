@@ -8,7 +8,7 @@ import { StorageError } from "../src/storage-result.js";
 import { S, scheduleDateTime } from "../src/strings.js";
 import { MAX_MESSAGE_TEXT, MAX_REPLY_TEXT, type SessionEvent, type SessionSendResult } from "../src/sessions/session.js";
 import type { SavedWorkflow, WorkflowRun } from "../src/workflows/workflow.js";
-import { RUN_TIMEOUT_MS } from "../src/run-resources.js";
+import { RUN_TIMEOUT_MS } from "../src/turn-timeouts.js";
 import { deferred, savedAgent } from "./agent-fixtures.js";
 import { workflowCondition, workflowDate, workflowInput, workflowRun, workflowStep } from "./workflow-fixtures.js";
 import { normalizeWorkflowRun } from "../src/workflows/workflow-run-validation.js";

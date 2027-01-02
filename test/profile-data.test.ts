@@ -46,7 +46,6 @@ async function fixture() {
   return entries;
 }
 
-// Parse both directory and local records independently of the export implementation.
 function unzip(zip: Buffer): Record<string, Buffer> {
   const end = zip.length - 22;
   expect(zip.readUInt32LE(end)).toBe(0x06054b50);

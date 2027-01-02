@@ -2,7 +2,6 @@ import type { FileHandle } from "node:fs/promises";
 
 export const looksBinary = (bytes: Buffer) => bytes.subarray(0, 8192).includes(0);
 
-/** Read at most limit + 1 bytes, allocating more only when the file grows. */
 export async function readBounded(file: FileHandle, limit: number, size: number, signal?: AbortSignal): Promise<Buffer> {
   let buffer = Buffer.alloc(Math.min(size, limit) + 1);
   let length = 0;

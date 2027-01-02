@@ -11,7 +11,7 @@ import { validateContextFiles } from "./context-files.js";
 import { normalizeKnowledgeBase } from "./knowledge-base-files.js";
 import { versionChanges, versionEqual, stateFromVersion, versionSummary, type AgentVersion, type VersionDetail, type VersionList, type VersionReason, type VersionState } from "./agents/agent-versions.js";
 
-export const VERSION_LIMIT = 50;
+const VERSION_LIMIT = 50;
 export function validVersionFile(file: unknown): file is string {
   return typeof file === "string" && file.length === 34 && /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z-[0-9a-f]{4}\.json$/.test(file);
 }
@@ -35,7 +35,6 @@ function parseVersion(raw: unknown, file: string): AgentVersion {
 }
 
 type StoredVersion = { file: string; version: AgentVersion };
-/** Called only within AgentFileStore's queue, including the settings commit. */
 export class AgentVersionFiles extends SafeDirectory {
   private async directory(id: unknown): Promise<string> {
     if (!validSlugId(id)) throw new StorageError("invalid");
@@ -60,7 +59,6 @@ export class AgentVersionFiles extends SafeDirectory {
         if (latestOnly) break;
       } catch { skipped++; }
     }
-    // At capacity the unchanged file format cannot distinguish a full history from a pruned one.
     return { versions, skipped, firstKnown: files.length < VERSION_LIMIT && skipped === 0 };
   }
 
@@ -86,7 +84,6 @@ export class AgentVersionFiles extends SafeDirectory {
     const files = (await fs.readdir(directory, { withFileTypes: true }))
       .filter((entry) => validVersionFile(entry.name) && (entry.isFile() || entry.isSymbolicLink()))
       .map((entry) => entry.name).sort();
-    // Monotonic milliseconds keep queued saves ordered even with a fixed or backwards clock.
     const lastTime = files.at(-1)?.slice(0, 24).replace(/T(\d{2})-(\d{2})-(\d{2})/, "T$1:$2:$3");
     const savedAt = new Date(Math.max(Date.now(), (Date.parse(lastTime ?? "") || 0) + 1)).toISOString();
     let file: string;
@@ -95,14 +92,12 @@ export class AgentVersionFiles extends SafeDirectory {
     const version: AgentVersion = { version: 1, savedAt, reason, ...(restoredFrom ? { restoredFrom } : {}), ...state };
     await this.replaceFiles(directory, directory, { [file]: json(version) }, { [file]: undefined });
     for (const oldest of [...files, file].sort().slice(0, Math.max(0, files.length + 1 - VERSION_LIMIT))) {
-      // Unlink only a version file. Never recursively remove a directory supplied in its place.
       await fs.unlink(join(directory, oldest));
     }
   }
 
   async recordSave(id: string, previous: VersionState | undefined, next: VersionState, reason: VersionReason, restoredFrom?: string): Promise<void> {
     if (previous && versionEqual(previous, next)) return;
-    // Saves only need to know whether a readable baseline already exists.
     const { versions } = await this.read(id, true);
     if (previous && !versions.length) await this.append(id, previous, "before");
     await this.append(id, next, reason, restoredFrom);

@@ -6,7 +6,6 @@ import { dateTimeLabel } from "../lib/relative-time";
 import { RowMenu, RowMenuItem } from "../row-menu";
 import { Hint, RetryHint } from "../shared";
 
-/** The latest sessions as rows. With projectNames, each row also names its project. */
 export function SessionRows({ sessions, limit, empty, projectNames, loading, loadError, onRetry }: {
   sessions: SessionSummary[]; limit: number; empty: string; projectNames?: ReadonlyMap<string, string>;
   loading: boolean; loadError: boolean; onRetry: () => void;

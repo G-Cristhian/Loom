@@ -1,6 +1,5 @@
 import type { SessionMessage } from "../../../src/sessions/session";
 
-/** Retain live rows until terminal events are merged and older reads have settled. */
 export class SessionReplies {
   private entries = new Map<string, { messages: SessionMessage[]; loads: number; ended: boolean }>();
   private entry(id: string) {

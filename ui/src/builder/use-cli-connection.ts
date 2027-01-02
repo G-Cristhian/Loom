@@ -20,7 +20,6 @@ export function useCliConnection<Status extends { signedIn: boolean }, Extra ext
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState<Action | null>("checking");
   const [error, setError] = useState<Action | "invalid" | "cancelled" | null>(null);
-  // A mount identity also rejects stale responses from Strict Mode's earlier effect.
   const mounted = useRef<symbol | null>(null);
   const running = useRef<{ action: Action } | null>({ action: "checking" });
 

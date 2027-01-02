@@ -47,7 +47,6 @@ export default function EditorPane({ project, root, onUnavailable }: {
     const previous = current.current?.document;
     if (previous && !reload) await previous.flush();
     if (request !== sequence.current) return;
-    // The old document is removed before changing the path, including while a read is pending.
     display({ path, loading: true });
     const key = documentKey(project.id, project.localPath!, path);
     try {
@@ -61,7 +60,6 @@ export default function EditorPane({ project, root, onUnavailable }: {
       else display({ path, notice: result.kind });
     } catch {
       if (request === sequence.current) {
-        // A failed Reload keeps the local draft available for another attempt.
         display({ path, error: true, ...(reload ? { document: previous } : {}) });
       }
     }

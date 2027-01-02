@@ -8,7 +8,6 @@ import { DeleteConfirmation } from "../delete-confirmation";
 import { Field, Hint, NativeSelect } from "../shared";
 
 const s = S.tools.custom;
-// Match Node path.isAbsolute for the renderer's platform, without bundling Node.
 export function absoluteToolPath(path: string, windows = navigator.platform.startsWith("Win")): boolean {
   return windows ? /^[\\/]|^[a-z]:[\\/]/i.test(path) : path.startsWith("/");
 }

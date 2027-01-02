@@ -1,6 +1,6 @@
 import { S } from "../strings.js";
 
-export interface BackendDefinition {
+interface BackendDefinition {
   label: string;
   authMethod?: "cli";
   models: readonly { id: string; label: string }[];
@@ -29,9 +29,7 @@ export function supportsImages(backend: BackendId, _model: string): boolean {
   return backend === "claude" || backend === "gemini";
 }
 
-// Applied while recovering an agent, only when the target is in the saved backend's list;
-// normal saves persist the recovered id.
-export const RETIRED_MODELS: Readonly<Record<string, (typeof BACKENDS)[BackendId]["models"][number]["id"]>> = {
+const RETIRED_MODELS: Readonly<Record<string, (typeof BACKENDS)[BackendId]["models"][number]["id"]>> = {
   "claude-sonnet-4": "claude-sonnet-5-5",
   "claude-opus-4": "claude-opus-5-5",
   "gpt-6.2-sol": "gpt-6-astra",

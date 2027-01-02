@@ -8,7 +8,6 @@ import { Hint } from "./shared";
 
 const text = S.agentPicker;
 
-/** A searchable list of agents. Each row is one button that adds its agent. */
 export function AgentPickerList({ agents, onAdd, disabled }: { agents: SavedAgent[]; onAdd: (agent: SavedAgent) => void; disabled?: boolean }) {
   const [query, setQuery] = useState("");
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -20,7 +19,7 @@ export function AgentPickerList({ agents, onAdd, disabled }: { agents: SavedAgen
     <div className="library-search">
       <Search aria-hidden="true" />
       <input type="search" value={query} aria-label={S.library.search} placeholder={S.library.searchPlaceholder} onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); /* Must not submit a form around the list. */ }} />
+        onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />
     </div>
     {shown.length ? <ul className="agent-picker">{shown.map((agent) => <li key={agent.id}>
       <button type="button" disabled={disabled} aria-label={text.add(agent.identity.name)} onClick={() => onAdd(agent)}>

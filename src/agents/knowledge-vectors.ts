@@ -5,7 +5,7 @@ export const KNOWLEDGE_MODEL = "Xenova/all-MiniLM-L6-v2";
 export const KNOWLEDGE_DTYPE = "q8";
 export const KNOWLEDGE_DIMENSIONS = 384;
 
-export interface KnowledgeVectorMetadata {
+interface KnowledgeVectorMetadata {
   version: 1; model: typeof KNOWLEDGE_MODEL; dtype: typeof KNOWLEDGE_DTYPE;
   dimensions: typeof KNOWLEDGE_DIMENSIONS; folder: string; updatedAt: string; ids: string[];
 }
@@ -24,5 +24,8 @@ export function parseKnowledgeVectorMetadata(value: unknown, index: KnowledgeInd
     || typeof data.updatedAt !== "string" || !Number.isFinite(Date.parse(data.updatedAt))
     || !Array.isArray(data.ids) || data.ids.length !== index.chunks.length
     || data.ids.some((id, row) => id !== index.chunks[row].id)) return;
-  return data as unknown as KnowledgeVectorMetadata;
+  return {
+    version: 1, model: KNOWLEDGE_MODEL, dtype: KNOWLEDGE_DTYPE, dimensions: KNOWLEDGE_DIMENSIONS,
+    folder: index.folder, updatedAt: data.updatedAt, ids: index.chunks.map((chunk) => chunk.id),
+  };
 }

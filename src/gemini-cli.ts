@@ -21,7 +21,6 @@ const systemSettingsObject = {
     "GEMINI_SYSTEM_MD", "DEBUG", "DEBUG_MODE"] },
 };
 const systemSettings = json(systemSettingsObject);
-// Keep in sync with Gemini CLI's ALL_BUILTIN_TOOL_NAMES, including older names.
 const gradingExcludedTools = [
   "glob", "grep_search", "search_file_content", "list_directory", "read_file", "read_many_files",
   "run_shell_command", "write_file", "replace", "google_web_search", "web_fetch", "save_memory",

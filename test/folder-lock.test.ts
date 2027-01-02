@@ -111,7 +111,6 @@ it("merges the args builder's guardrail hook with Mac sandbox settings once", ()
   const base = adapter.args(config);
   expect(adapter.args({ ...config, guardrailHook: undefined })).toEqual(base);
   const guarded = adapter.args({ ...config, guardrailHook: "fixture-hook" });
-  // A prompt that happens to equal a flag must survive unchanged.
   expect(guarded[guarded.indexOf("--system-prompt") + 1]).toBe("--safe-mode");
   for (const args of [guarded, macClaudeArgs(guarded, cwd)]) {
     expect(args.filter((arg) => arg === "--settings")).toHaveLength(1);

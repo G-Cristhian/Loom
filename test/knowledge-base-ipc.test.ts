@@ -154,7 +154,6 @@ it("reads the agent once per status call and reuses the parsed index for status 
   const { buildKnowledgeIndex } = await import("../src/knowledge-index.js");
   const folder = join(root, "docs"); await fs.mkdir(folder); await fs.writeFile(join(folder, "empty.txt"), " ");
   await store.setKnowledgeBase("ada", folder); await store.writeKnowledgeIndex("ada", await buildKnowledgeIndex(folder), () => true);
-  // A new store exercises the cold disk read, then the same-session cache.
   store = new AgentFileStore(root, fakeKeychain(), root);
   const knowledge = new KnowledgeJobs(store, fakeEmbedder()), f = ipcFixture({ store, knowledge });
   const get = vi.spyOn(store, "get"), read = vi.spyOn(fs, "readFile");

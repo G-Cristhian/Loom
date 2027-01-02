@@ -19,7 +19,7 @@ import { AgentBuilder } from "../ui/src/agent-builder";
 import { AgentEdit } from "../ui/src/agent-edit";
 import { deferred, savedAgent } from "./agent-fixtures.js";
 import { fakeToken, privateOutput } from "./cli-fixtures.js";
-import { button, installFakeBridge, select, pickBackend } from "./fake-bridge.js";
+import { button, installFakeBridge, pickBackend } from "./fake-bridge.js";
 
 const text = S.backend.cli;
 const backends = [

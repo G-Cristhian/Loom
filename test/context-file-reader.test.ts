@@ -47,7 +47,7 @@ it("closes and skips a handle that is no longer a regular file after opening", a
 
 it("classifies skipped files and keeps later files that fit the raw byte cap", async () => {
   const path = (name: string) => join(root, name);
-  const first = "é".repeat(150_000); // 300,000 bytes, not 150,000.
+  const first = "é".repeat(150_000);
   const later = "z".repeat(212_000);
   await fs.writeFile(path("first"), first);
   await fs.writeFile(path("too-large"), "L".repeat(MAX_CONTEXT_BYTES + 1));
@@ -142,7 +142,7 @@ it("shares one five-second deadline across stat, open and read", async () => {
 
 it("stats at most eight paths at once and reports timed-out paths as unreadable", async () => {
   const paths = Array.from({ length: 10 }, (_, i) => join(root, `path-${i}`));
-  const info = await fs.stat(root); // A non-file still reports unreadable after the queued call finishes.
+  const info = await fs.stat(root);
   vi.useFakeTimers();
   const stat = vi.spyOn(fs, "stat").mockImplementation(() => new Promise<never>(() => {}));
   const reading = contextFileStatus(paths);

@@ -261,7 +261,6 @@ it.each(["agent", "schedule", "workflow"])("reports saved names and only process
   else vi.spyOn(f.workflows, "create").mockRejectedValueOnce(new Error("Failed"));
   const result = await importAgents(JSON.stringify(file), { a2: "skip" }, f);
   expect(result.savedAgentNames).toEqual(stage === "agent" ? [] : ["Ada"]);
-  // No workflow has been processed when the first save at any stage fails.
   expect(result.skippedWorkflows).toEqual([]);
   expect(result.errors).toEqual([S.transfer.importError]);
 });

@@ -17,8 +17,6 @@ function pick(value: unknown, keys: readonly string[]): Record<string, unknown> 
   return Object.fromEntries(keys.filter((key) => Object.hasOwn(raw, key)).map((key) => [key, raw[key]]));
 }
 
-// Project supported fields before strict validation. Missing or malformed fields
-// stay malformed; unknown fields never become settings, secrets or references.
 function project(value: unknown, shape: unknown): unknown {
   if (!shape || typeof shape !== "object" || Array.isArray(shape)) return value;
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
@@ -31,7 +29,6 @@ function portableAgent(value: unknown): unknown {
   const rawAgent = record(value);
   if (Object.hasOwn(rawAgent, "guardrails")) draft.guardrails = rawAgent.guardrails;
   if (Object.hasOwn(rawAgent, "helpers")) draft.helpers = rawAgent.helpers;
-  // Files exported before these fields existed do not have them.
   if (Object.hasOwn(draft, "identity") && draft.identity && typeof draft.identity === "object") {
     const { description, icon, cover } = createAgentDraft().identity;
     draft.identity = { description, icon, cover, ...draft.identity };
@@ -73,7 +70,6 @@ export function mapHelperIds(ids: readonly string[], refs: ReadonlyMap<string, s
   });
 }
 
-/** Only exported records are traversed. Context paths are never opened. */
 export function buildExport(agents: readonly SavedAgent[], schedules: readonly SavedSchedule[], workflows: readonly SavedWorkflow[],
   exportedAt: string, tests: ReadonlyMap<string, AgentTestCase[]> = new Map()): { file: AgentTransfer; skippedWorkflows: number } {
   const refs = new Map(agents.map((agent, index) => [agent.id, `a${index + 1}`]));

@@ -11,12 +11,11 @@ export { MAX_TOOL_OUTPUT, TOOL_TIMEOUT_MS } from "./custom-tool.js";
 const details = S.tools.custom.details;
 type Outcome = Omit<ToolResult, "durationMs">;
 
-/** POSIX tools own a process group. Windows taskkill /T kills descendants too. */
 export async function killToolTree(child: Pick<ChildProcess, "pid" | "kill">, platform = process.platform,
   kill = process.kill, execute = execFile): Promise<void> {
   if (child.pid) {
     if (platform !== "win32") {
-      try { kill(-child.pid, "SIGKILL"); return; } catch { /* The group may already have exited. */ }
+      try { kill(-child.pid, "SIGKILL"); return; } catch {}
     } else {
       const killed = await new Promise<boolean>((resolve) => {
         try {
@@ -27,17 +26,14 @@ export async function killToolTree(child: Pick<ChildProcess, "pid" | "kill">, pl
       if (killed) return;
     }
   }
-  try { child.kill("SIGKILL"); } catch { /* A missing child is already stopped. */ }
+  try { child.kill("SIGKILL"); } catch {}
 }
 
-/** Includes the note in the byte cap and never splits a UTF-8 character. */
 export function capToolOutput(bytes: Buffer, truncated = false): string {
   const note = S.tools.custom.truncated;
   const clipped = truncated || bytes.length > MAX_TOOL_OUTPUT;
   const decoder = new StringDecoder("utf8");
   const decoded = clipped ? decoder.write(bytes.subarray(0, MAX_TOOL_OUTPUT - Buffer.byteLength(note))) : decoder.end(bytes);
-  // Invalid UTF-8 can expand into replacement characters. Bound that text too,
-  // without encoding and decoding it again or splitting a Unicode character.
   if (Buffer.byteLength(decoded) > MAX_TOOL_OUTPUT - (clipped ? Buffer.byteLength(note) : 0)) {
     let length = 0; let end = 0;
     for (const character of decoded) {
@@ -99,7 +95,6 @@ export async function executeTool(tool: CustomTool | undefined, input: string | 
       partial = () => capToolOutput(chunks.bytes(), chunks.truncated());
       const headers = new Headers();
       for (const header of tool.headers) headers.append(header.name, header.value);
-      // Bytes avoid fetch's automatic text/plain content type for string bodies.
       const body = ["POST", "PUT", "PATCH"].includes(tool.method) && input !== undefined ? Buffer.from(input) : undefined;
       const response = await fetch(tool.url, { method: tool.method, headers, body, signal: controller.signal, redirect: "manual" });
       check();
@@ -145,7 +140,6 @@ export async function executeTool(tool: CustomTool | undefined, input: string | 
       return { status: "refused", detail: details.batch, output: "" };
     }
     const resolvedPath = await fs.realpath(tool.path); check();
-    // This is a guard against obvious elevation, not a sandbox.
     const elevated = ["sudo", "sudoedit", "doas", "pkexec", "su", "runas"];
     if ([tool.path, resolvedPath].some((path) => elevated.includes(basename(path, extname(path)).toLowerCase()))
       || tool.args.some((arg) => elevated.includes(arg.toLowerCase()))) {
@@ -173,7 +167,6 @@ export async function executeTool(tool: CustomTool | undefined, input: string | 
         if (controller.signal.aborted) return;
         resolve({ status: code === null ? "failed" : "ok", detail: code === null ? details.interrupted : details.exit(code), output: partial() });
       });
-      // A program can close stdin without reading its input; that is not an execution failure.
       child.stdin.on("error", () => {});
       child.stdout.on("error", () => {}); child.stderr.on("error", () => {});
       child.stdin.end(input);
@@ -186,7 +179,6 @@ export async function executeTool(tool: CustomTool | undefined, input: string | 
       if (tool?.type === "file" && detail !== details.missing) detail = details.unreadable;
       return { status: "failed", detail, output: partial() };
     })]);
-    // An abort may race a stream or process error; its reason takes precedence.
     const result = controller.signal.aborted ? await interrupted : outcome;
     return { ...result, durationMs: Math.max(0, Math.round(performance.now() - started)) };
   } catch { return { status: "failed", detail: details.failed, output: "", durationMs: Math.max(0, Math.round(performance.now() - started)) }; }

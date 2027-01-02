@@ -33,7 +33,6 @@ export function stateFromVersion(version: VersionState): VersionState {
   return versionState({ ...version.agent, contextFiles: version.contextFiles, knowledgeBase: version.knowledgeBase });
 }
 
-// Object property order is not a settings change. Array order is retained.
 export function versionEqual(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
@@ -69,7 +68,6 @@ export function versionChanges(older: VersionState, newer: VersionState, include
   field("description", text.fields.description, a.identity.description, b.identity.description, true);
   field("color", text.fields.color, S.identity.colors[a.identity.color], S.identity.colors[b.identity.color]);
   field("icon", text.fields.icon, S.identity.icons[a.identity.icon], S.identity.icons[b.identity.icon]);
-  // A cover that only follows the color is not a separate change.
   if (a.identity.cover !== b.identity.cover) field("cover", text.fields.cover, coverName(a.identity), coverName(b.identity));
   field("backend", text.fields.backend, S.backend.names[a.backend.id], S.backend.names[b.backend.id]);
   field("model", text.fields.model, modelLabel(a.backend), modelLabel(b.backend));

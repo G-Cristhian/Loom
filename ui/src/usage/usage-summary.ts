@@ -30,14 +30,14 @@ export function usageAgentNames(sessions: readonly SessionSummary[], agents: rea
   }
   return names;
 }
-export interface UsageTotals {
+interface UsageTotals {
   sessions: number;
   tokensIn: number;
   tokensOut: number;
   estimatedCost?: number;
 }
 export interface UsageRow extends UsageTotals { id: string; name: string }
-export interface UsageSummary {
+interface UsageSummary {
   totals: UsageTotals;
   byAgent: UsageRow[];
   byProject: UsageRow[];
@@ -68,7 +68,6 @@ function sortedRows(rows: Map<string, UsageRow>): UsageRow[] {
     || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
-/** Usage is a session total attributed to updatedAt, never apportioned across days. */
 export function summarizeUsage(sessions: readonly SessionSummary[], period: UsagePeriod, now: number,
   agents: readonly UsageAgent[],
   projects: readonly Pick<SavedProject, "id" | "name">[]): UsageSummary {
@@ -89,7 +88,6 @@ export function summarizeUsage(sessions: readonly SessionSummary[], period: Usag
       name: agentNames.get(session.agentId)! };
     addSession(agent, session);
     byAgent.set(agent.id, agent);
-    // Saved IDs are nonempty slugs, so neither reserved key can collide with a project.
     const projectId = !session.projectId ? "" : projectNames.has(session.projectId) ? session.projectId : ":deleted";
     const project = byProject.get(projectId) ?? { ...emptyTotals(), id: projectId,
       name: projectNames.get(projectId) ?? (session.projectId ? S.usage.deletedProject : S.usage.noProject) };

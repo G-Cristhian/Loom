@@ -50,7 +50,6 @@ it("saves tags, refreshes warm summary and search caches, and keeps dates and li
   const order = (await store.list()).map((item) => item.id);
   await store.search("hello");
   const file = join(root, "sessions", saved.id, "session.json");
-  // A changed disk title makes a stale search cache observable.
   await fs.writeFile(file, JSON.stringify({ ...saved, title: "Disk title" }));
   const updated = await store.setTags(saved.id, [" Draft ", "draft", "Bug"]);
   expect(updated).toEqual({ ...saved, title: "Disk title", tags: ["Draft", "Bug"] });

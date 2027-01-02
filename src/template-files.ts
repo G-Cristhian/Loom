@@ -5,7 +5,6 @@ import { StorageError } from "./storage-result.js";
 import { nameSlug } from "./text-validation.js";
 import { compareTemplates, formatTemplate, MAX_TEMPLATE_NAME, MAX_TEMPLATE_TEXT, normalizeTemplate, parseTemplate, validTemplateFile, type SavedTemplate } from "./templates/template.js";
 
-// Allow UTF-8 text and JSON-escaped names, while bounding reads before decoding.
 const MAX_FILE_BYTES = MAX_TEMPLATE_TEXT * 4 + MAX_TEMPLATE_NAME * 6 + 32;
 
 export class TemplateFileStore extends SafeDirectory {
@@ -56,7 +55,6 @@ export class TemplateFileStore extends SafeDirectory {
     for (let suffix = 1; ; suffix++) {
       const id = `${slug}${suffix === 1 ? "" : `-${suffix}`}.md`;
       if (!taken.has(id)) {
-        // Preserve spelling when reusing this file on a case-insensitive disk.
         return id === previousId?.toLowerCase() ? previousId : id;
       }
     }

@@ -58,7 +58,6 @@ function PreviewPanel({ draft, invalid }: { draft: AgentDraft; invalid: boolean 
   const running = state.status === "running";
   const blocked = !prompt.trim() || invalid || unsupported;
 
-  // Leaving the page must not leave a model running for a reply nobody will see.
   useEffect(() => () => {
     if (run.current) { run.current = null; void stopAgentTest().catch(() => {}); }
   }, []);
@@ -67,7 +66,6 @@ function PreviewPanel({ draft, invalid }: { draft: AgentDraft; invalid: boolean 
     if (blocked || run.current) return;
     const current = run.current = { stopped: false };
     setState({ status: "running", prompt });
-    // An unsaved agent may not have a name yet, and tools play no part in a test.
     const agent = { ...draft, identity: { ...draft.identity, name: draft.identity.name.trim() || S.identity.previewName }, tools: createAgentDraft().tools };
     let next: TestState;
     try { next = { status: "done", prompt, result: await testAgent(agent, prompt) }; }
@@ -94,7 +92,6 @@ function PreviewPanel({ draft, invalid }: { draft: AgentDraft; invalid: boolean 
         <Input value={prompt} maxLength={MAX_MESSAGE_TEXT} placeholder={text.placeholder} onChange={(event) => setPrompt(event.target.value)} />
       </Field>
       <div className="preview-actions">
-        {/* Stays focusable while a test runs, so keyboard focus is not lost. */}
         <Button ref={sendButton} type="submit" disabled={blocked} aria-disabled={running} className="aria-disabled:opacity-50">{text.send}</Button>
         {running && <Button type="button" variant="outline" onClick={stop}>{text.stop}</Button>}
       </div>

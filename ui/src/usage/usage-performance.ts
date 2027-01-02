@@ -14,11 +14,9 @@ export function summarizePerformance(sessions: readonly SessionSummary[], period
     id: row.id, name: row.name, runs: 0, failed: 0, durationTotalMs: 0, durationCount: 0,
     totalTokens: row.tokensIn + row.tokensOut,
   }]));
-  // A run's start can be in the period even when its session's updatedAt is outside it.
   const names = usageAgentNames(sessions, agents);
   for (const session of sessions) {
     for (const run of session.runs) {
-      // All history includes unparseable starts, matching the usage summary.
       if (period !== "all" && !(Date.parse(run.started) >= start)) continue;
       const row = rows.get(session.agentId) ?? { id: session.agentId, name: names.get(session.agentId)!,
         runs: 0, failed: 0, durationTotalMs: 0, durationCount: 0, totalTokens: 0 };

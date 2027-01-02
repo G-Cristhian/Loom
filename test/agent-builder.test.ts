@@ -379,7 +379,6 @@ it("opens the saved agent, completes its home step, hides the home empty state, 
     expect(within(card).getByText("Code helper")).toBeTruthy();
   }
   checkCard();
-  // Home ticks off the first step, now and after a restart.
   const checkStep = async () => expect(within((await screen.findByRole("heading", { name: S.home.start.agent })).closest("li")!).getByText(S.home.start.done)).toBeTruthy();
   await checkStep();
   unmount();

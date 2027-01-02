@@ -5,7 +5,6 @@ import type { LoomBridge } from "./bridge.js";
 
 const sessionErrorCodes = ["unsupported", "notInstalled", "notConnected", "failed", "timeout", "busy", "continuationTooLarge", "importedReviewRequired", "projectFolderUnavailable"] satisfies readonly SessionErrorCode[];
 
-// Sandboxed preloads can require Electron only. Other imports must be types or inlined const enums.
 function validId(value: unknown): value is string {
   return typeof value === "string" && !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
     && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;

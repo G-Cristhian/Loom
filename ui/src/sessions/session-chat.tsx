@@ -109,7 +109,11 @@ export const Reply = memo(function Reply({ message, name, source }: { message: S
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => { if (copied) { const timer = setTimeout(() => setCopied(false), 2000); return () => clearTimeout(timer); } }, [copied]);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
   return <article className="session-reply">
     <strong>{name}</strong>
     {message.role === "agent" && message.guardrail && <div className="rounded-md border border-amber-500 bg-amber-50 p-3 text-amber-950 dark:bg-amber-950 dark:text-amber-100" role="status">
@@ -174,7 +178,7 @@ export function SessionChat({ session, agent, project, agentsReady, turn, sendin
       const result = await updateMemory(session.id);
       setMemoryStatus(S.memory.outcomes[result.outcome]);
       try { onReload?.(await getSession(session.id)); }
-      catch { /* Keep the successful outcome; the next session load can show the notice. */ }
+      catch {}
     } catch (error) {
       setMemoryError(error instanceof StorageError && Object.hasOwn(sessionErrors, error.code) ? error.code as SessionErrorCode : "storage");
     } finally { memoryPending.current = false; setUpdatingMemory(false); }
@@ -196,7 +200,6 @@ export function SessionChat({ session, agent, project, agentsReady, turn, sendin
         if (follow.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
       });
     };
-    // Follow committed text, including the lazy renderer replacing its fallback.
     const observer = new MutationObserver(scroll);
     observer.observe(feed.current!, { childList: true, characterData: true, subtree: true });
     scroll();

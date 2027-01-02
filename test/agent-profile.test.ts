@@ -308,7 +308,6 @@ it.each([
   expect(location.hash).toBe("#/agents/ada/edit");
   expect(main().getByRole("heading", { name: S.common.editAgent, level: 1 })).toBeTruthy();
   check();
-  // A direct hash change also exercises browser history navigation.
   act(() => { location.hash = "#/files"; });
   dialog = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
   await user.click(within(dialog).getByRole("button", { name: "Discard changes" }));
@@ -426,7 +425,6 @@ it("links the agent's teams and its five latest sessions, newest first", async (
   const sessions = within(main().getByRole("region", { name: S.nav.sessions }));
   const links = (await sessions.findAllByRole("link")).map((link) => link.getAttribute("href"));
   expect(links).toEqual([...ids.slice(1).reverse().map((id) => `#/sessions/${id}`), "#/sessions"]);
-  // This agent's API-only model cannot run sessions.
   expect(main().queryByRole("link", { name: S.sessions.startSession })).toBeNull();
 });
 

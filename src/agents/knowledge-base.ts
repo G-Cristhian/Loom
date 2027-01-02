@@ -6,7 +6,6 @@ export type KnowledgeBaseListing = { status: "missing" }
 
 export const MAX_KNOWLEDGE_BASE_ENTRIES = 20_000;
 
-/** Relative paths use forward slashes on every platform. */
 export function knowledgeBaseFileType(path: string): KnowledgeBaseFileType | undefined {
   const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
   return ["txt", "md", "pdf", "docx"].includes(extension) && path.includes(".")

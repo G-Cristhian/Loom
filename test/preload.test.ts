@@ -80,7 +80,6 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
-      // Electron's sandbox cannot load local files or Node builtins.
       expect(name).toBe("electron");
       return { contextBridge: { exposeInMainWorld }, ipcRenderer: renderer };
     });
@@ -125,7 +124,6 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(await bridge.profile.save({ displayName: "  Ada  ", defaultAgentId: "ada" }))
       .toEqual({ ok: true, value: { displayName: "Ada", defaultAgentId: "ada" } });
     expect(await bridge.profile.storage()).toMatchObject({ ok: true, value: { sessions: 0, agents: 0, total: expect.any(Number) } });
-    // Extra arguments cannot cross the preload into the zero-argument export handler.
     expect(await (bridge.profile.export as (...args: unknown[]) => ReturnType<typeof bridge.profile.export>)("/untrusted.zip", ["Cookies"]))
       .toEqual({ ok: true, value: { canceled: true } });
     expect(dialog.showSaveDialog).toHaveBeenCalledOnce();

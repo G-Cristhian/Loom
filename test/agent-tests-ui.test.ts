@@ -31,7 +31,7 @@ it("shows progress, per-check results and history", async () => {
   await fake.store.saveTests(agent.id, [item]);
   const result = { caseId: item.id, name: item.name, status: "failed" as const, checks: [{ check: item.checks[0], passed: false, reason: "Not found" }], answer: "Goodbye", durationMs: 20 };
   let progress!: Parameters<typeof window.loom.agentTests.onProgress>[0];
-  let finish!: (value: any) => void;
+  let finish!: (value: Awaited<ReturnType<typeof window.loom.agentTests.run>>) => void;
   window.loom.agentTests.onProgress = (callback) => { progress = callback; return () => {}; };
   window.loom.agentTests.run = () => new Promise((resolve) => { finish = resolve; });
   const user = userEvent.setup(); render(createElement(TestsPanel, { agent }));

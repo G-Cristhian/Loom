@@ -21,10 +21,10 @@ export function imageBytes(data: string): number {
   return data.length / 4 * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
 }
 
-export function imageType(value: unknown): value is ImageType {
+function imageType(value: unknown): value is ImageType {
   return typeof value === "string" && Object.hasOwn(IMAGE_EXTENSIONS, value);
 }
-export function imageName(value: unknown): string {
+function imageName(value: unknown): string {
   if (typeof value !== "string") throw new StorageError("invalid");
   const name = value.replace(/[\\/\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, " ").trim().slice(0, 120).trim();
   if (!name) throw new StorageError("invalid");
@@ -45,7 +45,6 @@ export function imageInputs(value: unknown): SessionImageInput[] {
     if (!imageType(raw.type) || typeof data !== "string" || !data.length || data.length > 4 * Math.ceil(MAX_IMAGE_BYTES / 3)
       || data.length % 4 || /[^A-Za-z0-9+/=]/.test(data) || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new StorageError("invalid");
     const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-    // Require canonical padding bits as well as a valid alphabet and length.
     const last = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(data[data.length - padding - 1]);
     const bytes = imageBytes(data);
     total += bytes;

@@ -8,9 +8,11 @@ import { importAgents } from "../src/agent-transfer-import.js";
 import { buildExport, parseImport } from "../src/agents/agent-transfer.js";
 import { evaluateCheck, parseJudgeReply, validTestCases, type AgentTestCase } from "../src/agent-tests/agent-tests.js";
 import { createAgentTestRunner } from "../src/agent-tests/runner.js";
+import { sessionInput } from "../src/sessions/session.js";
 import { S } from "../src/strings.js";
 import { draft, fakeKeychain } from "./agent-fixtures.js";
 
+type Send = Parameters<typeof createAgentTestRunner>[0]["runner"]["send"];
 const testCase: AgentTestCase = { id: "case-one", name: "Greeting", prompt: "Say hello", checks: [{ kind: "contains", value: "HELLO", ignoreCase: true }] };
 let root: string;
 beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), "loom-agent-tests-")); });
@@ -57,14 +59,14 @@ it("runs sequential cases with judge usage and writes a judge trace step", async
   const sessions = new SessionFileStore(root); await sessions.initialize();
   await agents.saveTests(agent.id, [{ ...testCase, checks: [...testCase.checks, { kind: "judge", value: "Be friendly" }] }, { ...testCase, id: "two", name: "Other" }]);
   let count = 0;
-  const send = vi.fn(async (_id, input, emit, call) => {
-    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: call.hidden });
+  const send = vi.fn<Send>(async (_id, input, emit, call) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: sessionInput(input).text, ...(call?.hidden && { hidden: true }) });
     await sessions.recordUsage(session.id, { model: "model", tokensIn: 3, tokensOut: 2 });
     await sessions.writeTrace(session.id, { version: 1, sessionId: session.id, startedAt: new Date().toISOString(), end: { reason: "finished" }, steps: [] });
     const text = ++count === 2 ? '{"pass":true,"reason":"Friendly"}' : "Hello there";
     emit({ sessionId: session.id, type: "done", message: { id: "msg", role: "agent", text, createdAt: new Date().toISOString() } });
     return { sessionId: session.id };
-  }) as unknown as ReturnType<typeof createAgentTestRunner> extends never ? never : any;
+  });
   const service = createAgentTestRunner({ agents, sessions, runner: { send } });
   const run = await service.start(agent.id);
   expect(run.results.map((r) => r.status)).toEqual(["passed", "passed"]);
@@ -77,12 +79,12 @@ it("runs sequential cases with judge usage and writes a judge trace step", async
 it.each(["hold", "flag"] as const)("reports a guardrail %s clearly", async (action) => {
   const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
   const sessions = new SessionFileStore(root); await sessions.initialize(); await agents.saveTests(agent.id, [testCase]);
-  const send = vi.fn(async (_id, input, emit) => {
-    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: true });
+  const send = vi.fn<Send>(async (_id, input, emit) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: sessionInput(input).text, hidden: true });
     emit({ sessionId: session.id, type: "done", message: { id: "msg", role: "agent", text: "Hello", createdAt: new Date().toISOString(), guardrail: { held: action === "hold", rules: ["Private"] } } });
     return { sessionId: session.id };
   });
-  const service = createAgentTestRunner({ agents, sessions, runner: { send: send as any } });
+  const service = createAgentTestRunner({ agents, sessions, runner: { send } });
   const run = await service.start(agent.id);
   expect(run.results[0].status).toBe(action === "hold" ? "failed" : "flagged");
   expect(run.results[0].error).toContain("Private");
@@ -92,12 +94,12 @@ it.each(["hold", "flag"] as const)("reports a guardrail %s clearly", async (acti
 it.each([true, false])("labels blocked-only answers and keeps the check verdict: passed=%s", async (passed) => {
   const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
   const sessions = new SessionFileStore(root); await sessions.initialize(); await agents.saveTests(agent.id, [testCase]);
-  const send = vi.fn(async (_id, input, emit) => {
-    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: true });
+  const send = vi.fn<Send>(async (_id, input, emit) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: sessionInput(input).text, hidden: true });
     emit({ sessionId: session.id, type: "done", message: { id: "msg", role: "agent", text: passed ? "Hello" : "Goodbye", createdAt: new Date().toISOString(), guardrail: { held: false, rules: [], blocked: ["Private"] } } });
     return { sessionId: session.id };
   });
-  const run = await createAgentTestRunner({ agents, sessions, runner: { send: send as any } }).start(agent.id);
+  const run = await createAgentTestRunner({ agents, sessions, runner: { send } }).start(agent.id);
   expect(run.results[0]).toMatchObject({ status: passed ? "passed" : "failed", error: S.guardrails.blocked("Private"), checks: [{ passed }] });
   expect(run.results[0].held).toBeUndefined();
   expect((await agents.readTestRuns(agent.id))[0].results[0]).toEqual(run.results[0]);
@@ -108,12 +110,12 @@ it("records provider errors and cancels the current case before skipping the res
   const failure = createAgentTestRunner({ agents, sessions, runner: { send: vi.fn(async () => ({ error: "unsupported" as const })) } });
   expect((await failure.start(agent.id, [testCase.id])).results[0]).toMatchObject({ status: "failed", error: S.sessions.errors.unsupported });
   let started!: () => void; const ready = new Promise<void>((resolve) => { started = resolve; });
-  const send = vi.fn(async (_id, input, emit, call) => {
-    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: true });
-    call.signal.addEventListener("abort", () => emit({ sessionId: session.id, type: "error", code: "failed" }), { once: true }); started();
+  const send = vi.fn<Send>(async (_id, input, emit, call) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: sessionInput(input).text, hidden: true });
+    call!.signal!.addEventListener("abort", () => emit({ sessionId: session.id, type: "error", code: "failed" }), { once: true }); started();
     return { sessionId: session.id };
   });
-  const service = createAgentTestRunner({ agents, sessions, runner: { send: send as any } });
+  const service = createAgentTestRunner({ agents, sessions, runner: { send } });
   const pending = service.start(agent.id); await ready; service.cancel(agent.id); const run = await pending;
   expect(run.results.map((r) => r.status)).toEqual(["failed", "skipped"]);
   expect(send).toHaveBeenCalledTimes(1); expect(await agents.readTestRuns(agent.id)).toHaveLength(2);
@@ -122,12 +124,12 @@ it("records provider errors and cancels the current case before skipping the res
 it("keeps a guardrail note when a check fails", async () => {
   const agents = new AgentFileStore(root, fakeKeychain()); await agents.initialize(); const agent = await agents.save(draft());
   const sessions = new SessionFileStore(root); await sessions.initialize(); await agents.saveTests(agent.id, [{ ...testCase, checks: [{ kind: "contains", value: "missing" }] }]);
-  const send = vi.fn(async (_id, input, emit) => {
-    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: true });
+  const send = vi.fn<Send>(async (_id, input, emit) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: sessionInput(input).text, hidden: true });
     emit({ sessionId: session.id, type: "done", message: { id: "msg", role: "agent", text: "Hello", createdAt: new Date().toISOString(), guardrail: { held: false, rules: ["Private"] } } });
     return { sessionId: session.id };
   });
-  const result = (await createAgentTestRunner({ agents, sessions, runner: { send: send as any } }).start(agent.id)).results[0];
+  const result = (await createAgentTestRunner({ agents, sessions, runner: { send } }).start(agent.id)).results[0];
   expect(result.status).toBe("failed"); expect(result.error).toContain("Private");
 });
 it("deletes hidden case sessions when their run is evicted", async () => {
@@ -136,11 +138,11 @@ it("deletes hidden case sessions when their run is evicted", async () => {
   const old = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: "Old", hidden: true });
   await agents.saveTestRun(agent.id, { id: "old", startedAt: new Date().toISOString(), results: [{ caseId: "old", name: "Old", status: "failed", checks: [], answer: "", durationMs: 0, sessionId: old.id }] });
   for (let i = 0; i < 49; i++) await agents.saveTestRun(agent.id, { id: String(i), startedAt: new Date().toISOString(), results: [] });
-  const send = vi.fn(async (_id, input, emit) => {
-    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: input.text, hidden: true });
+  const send = vi.fn<Send>(async (_id, input, emit) => {
+    const session = await sessions.create({ agentId: agent.id, agentName: "Agent", agentBackend: "claude", text: sessionInput(input).text, hidden: true });
     emit({ sessionId: session.id, type: "done", message: { id: "msg", role: "agent", text: "Hello", createdAt: new Date().toISOString() } }); return { sessionId: session.id };
   });
-  await createAgentTestRunner({ agents, sessions, runner: { send: send as any } }).start(agent.id);
+  await createAgentTestRunner({ agents, sessions, runner: { send } }).start(agent.id);
   await expect(sessions.get(old.id)).rejects.toThrow();
 });
 

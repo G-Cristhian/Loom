@@ -15,7 +15,6 @@ export async function runFiles(directory: string, accept = (name: string) => nam
     .sort((a, b) => b.name.localeCompare(a.name));
 }
 
-/** Spend the read budget newest first, including bytes from invalid files. */
 export async function readRunFiles<T extends { id: string; startedAt: string }>(directory: string, options: {
   stat: (path: string) => Promise<Stats | undefined>;
   normalize: (input: unknown) => T;
@@ -46,7 +45,7 @@ export async function readRunFiles<T extends { id: string; startedAt: string }>(
         if (bytes.length > limit) continue;
         runs.push({ name: entry.name, run: options.normalize(JSON.parse(decoder.decode(bytes))) });
       } finally { await file.close(); }
-    } catch { /* Unreadable or invalid run files do not hide the rest of the history. */ }
+    } catch {}
   }
   const seen = new Set<string>();
   return runs.sort((a, b) => b.run.startedAt.localeCompare(a.run.startedAt) || a.run.id.localeCompare(b.run.id))

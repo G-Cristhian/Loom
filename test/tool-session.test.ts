@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { SessionFileStore } from "../src/session-files.js";
 import { cacheSessionSummary, MAX_SESSION_MESSAGES, normalizeMessage, sessionSummary, type Session, type SessionMessage } from "../src/sessions/session.js";
 import { MAX_TOOL_OUTPUT } from "../src/tools/custom-tool.js";
-import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../src/turn-timeouts.js";
+import { RUN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../src/turn-timeouts.js";
 import { forecastUsage } from "../ui/src/usage/usage-forecast.js";
 import { summarizePerformance } from "../ui/src/usage/usage-performance.js";
 import { summarizeUsage } from "../ui/src/usage/usage-summary.js";
@@ -45,7 +45,7 @@ it("keeps a chain unanswered after a tool row until a follow-up answers, without
   const value = session([message("user", 0), message("agent", 10), row]);
   expect(cacheSessionSummary(value).unansweredRunStarted).toBe(iso());
   expect(sessionSummary(value, at + 1000).runs).toEqual([]);
-  expect(sessionSummary(value, at + 100 + LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS).runs).toEqual([{ started: iso(), failed: true }]);
+  expect(sessionSummary(value, at + 100 + RUN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS).runs).toEqual([{ started: iso(), failed: true }]);
   expect(sessionSummary(session([...value.messages, message("user", 300), message("agent", 500)]), at + 1000).runs)
     .toEqual([{ started: iso(), failed: true }, { started: iso(300), durationMs: 200, failed: false }]);
   expect(sessionSummary(session([row]), at + 1000).runs).toEqual([]);

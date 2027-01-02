@@ -1,4 +1,3 @@
-// Shrinks the original cover art into the files the app ships: node scripts/build-covers.mjs <folder of PNGs>...
 import { readdirSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { basename, join } from "node:path";
@@ -12,7 +11,6 @@ sharp.concurrency(2);
 
 async function work() {
   for (let file = files.pop(); file; file = files.pop()) {
-    // "001-summit-observatory.png" is saved as "summit-observatory".
     const id = basename(file, ".png").replace(/^\d+-/, "");
     await sharp(file).resize(1200).avif({ quality: 40, effort: 3 }).toFile(join(out, `${id}.avif`));
     await sharp(file).resize(320).avif({ quality: 40, effort: 3 }).toFile(join(out, "thumbs", `${id}.avif`));

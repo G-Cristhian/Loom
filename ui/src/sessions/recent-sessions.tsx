@@ -23,7 +23,6 @@ function SessionLinks({ matches, empty }: { matches: (session: SessionSummary) =
   </>;
 }
 
-/** The latest sessions of one agent or project, for its detail page. */
 export function RecentSessions({ icon, ...props }: Parameters<typeof SessionLinks>[0] & { icon?: LucideIcon }) {
   return <ProfileCard title={S.nav.sessions} icon={icon}><SessionLinks {...props} /></ProfileCard>;
 }

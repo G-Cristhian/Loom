@@ -36,6 +36,5 @@ export function normalizeTeam(input: unknown): Omit<Team, "createdAt" | "updated
 export function normalizeSavedTeam(raw: unknown): Team {
   const { name, type, description, members, leadAgentId, cover } = object(raw);
   return { ...normalizeTeam({ name, type, description, members, ...(leadAgentId === undefined ? {} : { leadAgentId }),
-    // A cover this version does not have must not hide the whole team.
     ...(isCover(cover) ? { cover } : {}) }), ...savedDates(raw) };
 }

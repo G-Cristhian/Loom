@@ -6,7 +6,6 @@ import type { WorkflowInput } from "../workflows/workflow.js";
 export const MAX_TRANSFER_AGENTS = 100;
 export const MAX_TRANSFER_SCHEDULES = 50;
 export const MAX_TRANSFER_BYTES = 5 * 1024 * 1024;
-// Generated conflict names use the same 100-character budget as schedules and workflows.
 export const MAX_TRANSFER_NAME = 100;
 export type TransferSchedule = Omit<ScheduleInput, "agentId" | "projectId" | "output"> & {
   output?: { file?: string; notify?: boolean };
@@ -19,7 +18,7 @@ export interface AgentTransfer {
 export type ImportPlan = { ok: true; plan: AgentTransfer } | { ok: false; errors: string[] };
 export type ImportChoice = "skip" | "rename" | "replace";
 export type ImportChoices = Record<string, ImportChoice>;
-export interface TransferCounts { agents: number; schedules: number; workflows: number }
+interface TransferCounts { agents: number; schedules: number; workflows: number }
 export interface AgentExportResult extends TransferCounts { canceled: boolean; skippedWorkflows: number }
 export interface AgentImportResult extends TransferCounts {
   savedAgentNames: string[]; skippedAgents: number; skippedWorkflows: string[]; errors: string[];

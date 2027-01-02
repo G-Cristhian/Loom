@@ -26,7 +26,7 @@ export const PROJECT_FIELDS = {
   additionalContext: field("additionalContext", "multiline", 20_000),
 } as const;
 
-export const PROJECT_TYPES = {
+const PROJECT_TYPES = {
   code: ["name", "description", "framework", "repoUrl", "localPath"],
   academic: ["name", "course", "institution", "dueDate", "brief", "canvasUrl"],
   research: ["name", "question", "description", "sources"],

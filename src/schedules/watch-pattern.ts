@@ -5,7 +5,6 @@ export const MAX_WATCH_PATH = 4096;
 export const MAX_WATCH_PATTERN = 200;
 export const MAX_SEEN_FILES = 10_000;
 
-// Shared with the renderer. Accept POSIX, drive-rooted and UNC absolute paths.
 export function validWatchPath(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_WATCH_PATH && !hasControlCharacters(value)
     && /^(?:\/|[a-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/i.test(value);
@@ -38,7 +37,6 @@ export function ignoredFileName(name: string): boolean {
 }
 
 type Token = "*" | ((character: string) => boolean);
-/** A bounded dynamic-programming glob, with no regex backtracking or shell syntax. */
 export function compileFilePattern(pattern: string | undefined, platform: string): (name: string) => boolean {
   const fold = (text: string) => platform === "win32" || platform === "darwin" ? text.toLowerCase() : text;
   const chars = Array.from(fold(pattern || "*"));

@@ -13,7 +13,6 @@ export function SessionComparePicker({ currentId, sessions, loading, error, onRe
   const [query, setQuery] = useState("");
   const selected = useRef(false);
   const filter = query.trim().toLocaleLowerCase();
-  // SessionsScreen supplies the same updatedAt/id ordering as its Sessions list.
   const items = sessions.filter((session) => session.id !== currentId
     && (session.agentName.toLocaleLowerCase().includes(filter) || (session.title || session.preview).toLocaleLowerCase().includes(filter)));
   const text = S.sessions.compare;

@@ -6,7 +6,6 @@ import type { Embedder } from "./knowledge-embed.js";
 export const KNOWLEDGE_SEARCH_BUDGET_MS = 3_000;
 export interface KnowledgeMatch { file: string; text: string; score: number }
 
-/** Guards search implementations at the session boundary, including injected ones. */
 export async function withKnowledgeSearchBudget(
   work: (signal: AbortSignal) => Promise<KnowledgeMatch[]>,
   signal?: AbortSignal, budgetMs = KNOWLEDGE_SEARCH_BUDGET_MS,
@@ -47,7 +46,6 @@ export class KnowledgeSearch {
     if (signal?.aborted) return [];
     const norm = Math.sqrt(query.reduce((sum, value) => sum + value * value, 0));
     if (!Number.isFinite(norm) || norm === 0) return [];
-    // A change check can replace the index while the prompt is being embedded.
     if ((await this.store.readKnowledgeIndex(agentId))?.chunks !== stored.chunks || signal?.aborted) return [];
     const best: KnowledgeMatch[] = [];
     for (let row = 0; row < stored.chunks.length; row++) {
@@ -61,7 +59,6 @@ export class KnowledgeSearch {
         if (best[duplicate].score >= score) continue;
         best.splice(duplicate, 1);
       }
-      // Insert after equal scores to preserve chunk order, retaining at most five distinct passages.
       const before = best.findIndex((match) => score > match.score);
       const position = before < 0 ? best.length : before;
       if (position >= KNOWLEDGE_TOP_K) continue;

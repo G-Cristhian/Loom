@@ -4,7 +4,6 @@ export { versionEqual as sameShape } from "./agent-versions.js";
 import { hasControlCharacters, nameSlug, validSlugId } from "../text-validation.js";
 import { isAbsolute } from "node:path";
 import { recoverCustomTools } from "../tools/custom-tool.js";
-export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COVERS } from "./agent-covers.js";
 import { AGENT_COLORS, AGENT_ICONS, BACKENDS, backendFor, migrateModel, SKILLS, type BackendId } from "./agent-data.js";
 import { DEFAULT_KNOWLEDGE_SEARCH, KNOWLEDGE_SEARCH_MODES, MAX_HELPER_CALLS, agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
@@ -24,7 +23,7 @@ function fields<T extends Record<string, string | boolean>>(value: unknown, defa
   return result;
 }
 
-export function validHelpers(value: unknown): value is NonNullable<Agent["helpers"]> {
+function validHelpers(value: unknown): value is NonNullable<Agent["helpers"]> {
   const h = record(value);
   return Array.isArray(h.agentIds) && h.agentIds.length <= 200 && h.agentIds.every(validSlugId)
     && new Set(h.agentIds).size === h.agentIds.length && Number.isInteger(h.maxCalls) && (h.maxCalls as number) >= 1 && (h.maxCalls as number) <= MAX_HELPER_CALLS
@@ -67,7 +66,6 @@ export function recoverAgent(value: unknown): Agent | null {
       web: fields(tools.web, draft.tools.web),
       terminal: {
         ...fields(terminal, draft.tools.terminal),
-        // Missing or previously disabled saved terminals remain read-only.
         permission: terminal.enabled === false ? "none" : choice(terminal.permission, ["none", "allowed", "full"], "none"),
       },
     },
@@ -78,7 +76,6 @@ export function agentSlug(name: string): string {
   return nameSlug(name, "agent");
 }
 
-/** Reads recover partial data; saves must already match the complete, supported shape. */
 export function validAgentInput(value: unknown): value is AgentInput {
   const saved = record(value);
   const updating = Object.hasOwn(saved, "id");

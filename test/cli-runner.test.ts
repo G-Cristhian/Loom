@@ -24,7 +24,6 @@ it.each([".local/bin", ".extra/local"])("finds the CLI only in the injected home
   await fs.mkdir(directory, { recursive: true });
   const command = join(directory, "fixture-cli");
   await fs.writeFile(command, "fake executable fixture", { mode: 0o700 });
-  // Only inspect fixture directories, including when the lookup asks about system folders.
   f.onPath.mockImplementation((name, env) => onPath(name, {
     PATH: env!.PATH!.split(delimiter).filter((entry) => entry.startsWith(f.home + "/")).join(delimiter),
   }));

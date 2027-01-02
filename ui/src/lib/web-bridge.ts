@@ -10,7 +10,6 @@ const eventChannels: Record<string, string> = {
   "browserAccess.onChanged": "browserAccess:changed",
 };
 
-/** Installs the same bridge methods as the preload, backed by authenticated HTTP. */
 export async function installWebBridge(): Promise<void> {
   if (window.loom) return;
   const listeners = new Map<string, Set<(value: unknown) => void>>();
@@ -86,7 +85,7 @@ export async function installWebBridge(): Promise<void> {
               if (line.startsWith("event:")) channel = line.slice(6).trim();
               else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
             }
-            if (channel && data.length) try { const value: unknown = JSON.parse(data.join("\n")); listeners.get(channel)?.forEach((callback) => callback(value)); } catch { /* Ignore malformed messages. */ }
+            if (channel && data.length) try { const value: unknown = JSON.parse(data.join("\n")); listeners.get(channel)?.forEach((callback) => callback(value)); } catch {}
           }
         }
         if (!controller.signal.aborted) throw new Error("stream ended");

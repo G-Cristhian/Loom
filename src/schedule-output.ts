@@ -40,7 +40,6 @@ export function createScheduleOutput(dataFolder: string, projects: Pick<ProjectF
       for (const part of parts.slice(0, -1)) {
         const next = parentPath ? `${parentPath}/${part}` : part;
         signal.throwIfAborted();
-        // Never use recursive mkdir: every new component is checked before continuing.
         await fs.mkdir(join(root, next)).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
         parent = await walk(root, next, true);
         parentPath = next;
@@ -60,10 +59,8 @@ export function createScheduleOutput(dataFolder: string, projects: Pick<ProjectF
         signal.throwIfAborted();
         if (!sameIdentity(opened, latest.info) || !sameIdentity(parent.info, latest.parent)
           || (checked && !sameIdentity(opened, checked.info))) throw new StorageError("invalid");
-        // Like the editor, Node's path APIs leave a small ancestor replacement window.
         const entry = Buffer.from((opened.size ? "\n" : "") + S.schedules.output.entry(reply.finishedAt, schedule.name, reply.response), "utf8");
         signal.throwIfAborted();
-        // A write already handed to the OS cannot be cancelled.
         const { bytesWritten } = await file.write(entry);
         if (bytesWritten !== entry.length) throw new StorageError("storage");
         signal.throwIfAborted();

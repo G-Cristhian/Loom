@@ -12,7 +12,6 @@ export interface AgentFormProps {
   onSave: (agent: AgentDraft, apiKey?: string) => Promise<void>;
   onExit: () => void;
   onDirtyChange: (dirty: boolean) => void;
-  /** Roles already in the library, offered as suggestions. */
   roles?: string[];
 }
 

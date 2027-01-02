@@ -249,7 +249,6 @@ it("refuses a colliding run symlink without modifying its target", async () => {
   const saved = await store.create(scheduleInput()); const target = join(root, "target"); await fs.writeFile(target, "private");
   const rename = fs.rename.bind(fs);
   vi.spyOn(fs, "rename").mockImplementation(async (...args) => {
-    // Atomic rename replaces an entry itself; it never follows a final-component link.
     if (String(args[1]).includes("/runs/")) await fs.symlink(target, args[1]);
     return rename(...args);
   });

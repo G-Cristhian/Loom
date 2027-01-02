@@ -8,7 +8,7 @@ import type { KnowledgeFileStatus } from "./agents/knowledge-index.js";
 import { readBounded } from "./bounded-file-reader.js";
 
 import { MAX_KNOWLEDGE_FILE_BYTES } from "./agents/knowledge-limits.js";
-export type ExtractedKnowledge = { status: "ok"; text: string } | { status: Exclude<KnowledgeFileStatus, "ok"> };
+type ExtractedKnowledge = { status: "ok"; text: string } | { status: Exclude<KnowledgeFileStatus, "ok"> };
 export function normalizeKnowledgeText(text: string): string {
   return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ")
     .replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();

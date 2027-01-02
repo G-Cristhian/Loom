@@ -23,7 +23,6 @@ export function singleUsageModel(input: unknown): string | undefined {
   return models.length === 1 ? models[0] : undefined;
 }
 
-/** Price only the finishing turn; previously saved costs are never recalculated. */
 export function priceUsage(usage: SessionUsage): SessionUsage {
   const model = Object.hasOwn(SESSION_MODEL_PRICING, usage.model) ? usage.model : usage.model.replace(/-\d{8}$/, "");
   if (!Object.hasOwn(SESSION_MODEL_PRICING, model)) return usage;
@@ -36,7 +35,6 @@ export function addUsage(previous: SessionUsage | undefined, turn: SessionUsage)
   const tokensIn = (previous?.tokensIn ?? 0) + turn.tokensIn;
   const tokensOut = (previous?.tokensOut ?? 0) + turn.tokensOut;
   if (!validTokenCount(tokensIn) || !validTokenCount(tokensOut)) return;
-  // A saved total without cost means at least one reported turn could not be priced.
   const cost = turn.estimatedCost !== undefined && (!previous || previous.estimatedCost !== undefined)
     ? Number(((previous?.estimatedCost ?? 0) + turn.estimatedCost).toFixed(6)) : undefined;
   const estimatedCost = cost !== undefined && Number.isFinite(cost) ? cost : undefined;

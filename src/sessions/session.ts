@@ -1,6 +1,6 @@
 import { MAX_HELPER_CALLS } from "../agents/agent.js";
 import { normalizeGuardrailSummary, type GuardrailSummary } from "../guardrails/guardrails.js";
-import { LONGEST_TURN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../turn-timeouts.js";
+import { RUN_TIMEOUT_MS, RUN_TIMEOUT_GRACE_MS } from "../turn-timeouts.js";
 import { StorageError } from "../storage-result.js";
 import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
 import { normalizeUsage, type SessionUsage } from "./session-usage.js";
@@ -25,7 +25,6 @@ export interface Session {
   restartAfterStop?: true;
   knowledgeKeys?: string[];
   usage?: SessionUsage;
-  /** Immutable conversation snapshot, bounded in UTF-16 code units like message text. */
   continuedFrom?: { sessionId: string; title: string; context: string };
   tags?: string[];
   hidden?: true;
@@ -40,7 +39,7 @@ export type SessionSummary = Pick<Session, "id" | "agentId" | "agentName" | "pro
 };
 export interface CachedSessionSummary { summary: SessionSummary; unansweredRunStarted?: string; unansweredRunUpdatedAt?: string }
 export type SessionSendResult = { sessionId: string } | { error: "unsupported" | "importedReviewRequired" };
-export interface SessionTestResult { text: string; /** The exact instructions the model received. */ prompt: string }
+export interface SessionTestResult { text: string; prompt: string }
 export const isSessionBackend = (id: unknown): id is Session["agentBackend"] => id === "claude" || id === "codex" || id === "gemini";
 export const sessionAtLimit = (session: Session, notices = 0): boolean => session.messages.length + notices > MAX_SESSION_MESSAGES - 2;
 export interface SessionInput { agentId: string; projectId?: string; text: string; continueFrom?: string; images?: SessionImageInput[] }
@@ -133,7 +132,6 @@ export function normalizeSession(input: unknown): Session {
     ...(raw.cliSessionId === undefined ? {} : { cliSessionId: cliSessionId(raw.cliSessionId) }),
     ...(tags.length ? { tags } : {}) };
 }
-/** One pass; the existing MAX_SESSION_MESSAGES limit also bounds the run array. */
 export function cacheSessionSummary(session: Session): CachedSessionSummary {
   const { id, agentId, agentName, projectId, title, createdAt, updatedAt } = session;
   const runs: SessionRunSummary[] = [];
@@ -167,10 +165,9 @@ export function cacheSessionSummary(session: Session): CachedSessionSummary {
       ...(progress ? { unansweredRunUpdatedAt: progress } : {}) } : {}) };
 }
 
-/** Resolve the time-dependent last run on every list, without rereading or writing files. */
 export function readSessionSummary({ summary, unansweredRunStarted, unansweredRunUpdatedAt }: CachedSessionSummary, now = Date.now()): SessionSummary {
   const runs = summary.runs.map((run) => ({ ...run }));
-  if (unansweredRunStarted !== undefined && !(now - Date.parse(unansweredRunUpdatedAt ?? unansweredRunStarted) < LONGEST_TURN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS)) {
+  if (unansweredRunStarted !== undefined && !(now - Date.parse(unansweredRunUpdatedAt ?? unansweredRunStarted) < RUN_TIMEOUT_MS + RUN_TIMEOUT_GRACE_MS)) {
     runs.push({ started: unansweredRunStarted, failed: true });
   }
   return { ...summary, runs, ...(summary.usage ? { usage: { ...summary.usage } } : {}),

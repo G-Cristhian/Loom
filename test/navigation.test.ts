@@ -145,7 +145,6 @@ it("opens the profile page and its Theme card from the top bar avatar", async ()
 describe("sidebar quick lists", () => {
   const lists = () => document.querySelector(".sidebar-lists");
   type Ids = { agent: string; project: string; team: string };
-  /** Saves one agent, project and team, then opens the app on `route` (a function of the saved ids). */
   async function openAt(route: (ids: Ids) => string) {
     const bridge = await installFakeBridge([savedAgent()], [{ name: "Website", type: "code" }], [{ name: "Writers", type: "writing", members: [] }]);
     const [[project], [team]] = await Promise.all([bridge.projectStore.list(), bridge.teamStore.list()]);

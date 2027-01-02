@@ -72,7 +72,6 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
     let cancelled = false;
     const updates = new Map<string, WorkflowRun>();
     const update = (runs: WorkflowRun[]) => { current.current = runs; setRuns(runs); };
-    // Subscribe before loading, then overlay events so a slow read cannot roll progress back.
     const unsubscribe = onWorkflowRunChanged((change) => {
       if (change.workflowId !== id) return;
       const previous = current.current.find((run) => run.id === change.run.id);
@@ -115,7 +114,6 @@ export function WorkflowDetail({ initial, resources, onSave, onDelete, onDirtyCh
     try {
       const result = await runWorkflow(id);
       if (!result.ok) setRunError(text.runReasons[result.reason]);
-      // Refresh also covers a completed run whose events arrived before this reply.
       setRevision((value) => value + 1);
     } catch (error) { setRunError(requestError(error, text.runError)); }
     finally { setStarting(false); }

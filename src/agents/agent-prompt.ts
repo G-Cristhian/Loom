@@ -4,7 +4,6 @@ import { escapeHarnessBody, harnessToConfig } from "./harness-config.js";
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Everything the agent is told about itself: who it is, its harness and its attached skills. */
 export function agentPrompt({ identity, harness, skills }: Pick<AgentDraft, "identity" | "harness" | "skills">): string {
   const text = S.agentPrompt;
   const about = [text.name(oneLine(identity.name)), identity.role.trim() && text.role(oneLine(identity.role)),

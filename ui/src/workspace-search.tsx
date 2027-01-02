@@ -26,7 +26,6 @@ export function WorkspaceSearch({ agents, projects, teams }: { agents: SavedAgen
   const expanded = open && query.length > 0;
   const sessions = useSessionSearch(expanded ? value : "");
 
-  // Schedules and workflows are not kept by the app shell, so read them whenever a search starts.
   useEffect(() => {
     if (!expanded) return;
     let cancelled = false;
@@ -53,7 +52,6 @@ export function WorkspaceSearch({ agents, projects, teams }: { agents: SavedAgen
     named(S.nav.teams, Users, teamPath, teams.map(({ id, name, type }) => ({ id, name, detail: S.types[type] }))),
     named(S.nav.schedules, Calendar, schedulePath, loaded?.schedules ?? []),
     named(S.nav.workflows, Workflow, workflowPath, loaded?.workflows ?? []),
-    // Session matches come last, so results arriving later never move the highlighted row.
     { label: S.nav.sessions, icon: SquarePlay, items: sessionResults.slice(0, GROUP_LIMIT).map(({ id, title, snippet }) => ({
       key: id, href: sessionPath(id), name: title, detail: `${snippet.before}${snippet.match}${snippet.after}`,
     })) },

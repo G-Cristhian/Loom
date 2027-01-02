@@ -50,7 +50,6 @@ function ComparedTurns({ pair, number }: { pair: TurnPair; number: number }) {
 
 function summary(pairs: TurnPair[]): string {
   const incomplete = pairs.some((pair) => !Array.isArray(pair.diff));
-  // Each replacement row counts once, as do an insertion or a deletion.
   const count = pairs.reduce((total, pair) => total + (Array.isArray(pair.diff) ? pair.diff.filter((row) => row.kind !== "same").length : 0), 0);
   return incomplete ? text.incompleteCount : count ? text.differences(count) : text.identical;
 }
@@ -84,7 +83,6 @@ export function SessionCompare({ leftId, rightId, projects, navigate }: {
     void Promise.all([getSession(leftId), getSession(rightId)]).then((sessions) => {
       if (cancelled) return;
       loaded = true;
-      // A session can contain many individually bounded diffs. Keep their combined work off the renderer.
       worker = new Worker(new URL("./session-compare.worker.ts", import.meta.url), { type: "module" });
       worker.onmessage = (event: MessageEvent<TurnPair[]>) => {
         worker?.terminate();

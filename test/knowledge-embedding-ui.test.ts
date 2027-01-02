@@ -21,7 +21,6 @@ async function fixture(status: KnowledgeBaseStatus) {
   f.knowledgeBaseFiles.mockResolvedValue({ ok: true, value: { status: "ok", files: [], skipped: 0, truncated: false } });
   const check = deferred<StorageResult<KnowledgeBaseStatus>>(); f.checkKnowledgeBase.mockReturnValueOnce(check.promise);
   render(createElement(KnowledgeBase, { agent, onSaved: vi.fn() }));
-  // Resolve listing before asserting the live region, which also reports listing progress.
   await screen.findByText(text.empty);
   await act(async () => check.resolve({ ok: true, value: status }));
   return f;

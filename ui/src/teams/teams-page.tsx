@@ -13,7 +13,6 @@ import { TeamCard } from "./team-card";
 
 const text = S.teams.list;
 
-/** Every agent that is on a team, with its teams. Deleted members are listed on their team's own page. */
 function MembersTable({ teams, agents }: { teams: SavedTeam[]; agents: SavedAgent[] }) {
   const rows = agents.map((agent) => ({ agent, teams: teams.filter((team) => team.members.some((member) => member.agentSlug === agent.id)) }))
     .filter((row) => row.teams.length > 0);
@@ -44,7 +43,6 @@ export function TeamsPage({ teams, agents, loading, loadError, agentsLoading, ag
       </li>)}</ul>
       <section aria-labelledby="team-members-title" className="team-members-section">
         <h2 id="team-members-title">{text.membersTitle}</h2>
-        {/* A failed agent load is reported above the page. */}
         {agentsLoading ? <Hint>{S.library.loading}</Hint> : agentsError ? <Hint>{S.teams.detail.namesLoadError}</Hint>
           : <MembersTable teams={teams} agents={agents} />}
       </section>

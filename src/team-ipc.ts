@@ -18,7 +18,6 @@ export function registerTeamHandlers(
   handle("teams:delete", 1, (id) => store.delete(id));
 }
 
-/** Resolve saved members on the main side so a browser cannot supply helper permissions. */
 export function registerTeamRunHandler(
   ipcMain: Pick<IpcMain, "handle">, contents: WebContents,
   teams: Pick<TeamFileStore, "list">,

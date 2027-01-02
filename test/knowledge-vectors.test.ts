@@ -92,7 +92,6 @@ it("rejects reordered ids and stale chunks", async () => {
 });
 it.each(["vectors.json", "vectors.bin", "chunks.json"])("treats missing, malformed and linked %s as missing", async (name) => {
   await save(); const path = join(directory, name);
-  // Disk corruption is validated on a cold read, before the parsed index is cached.
   store = new AgentFileStore(root, fakeKeychain(), root);
   await fs.writeFile(path, "not valid data"); expect(await store.readKnowledgeVectors("ada")).toBeUndefined();
   await fs.rm(path); expect(await store.readKnowledgeVectors("ada")).toBeUndefined();
@@ -208,7 +207,6 @@ it.each(["reset", "delete", "restore"])("clears decoded vectors on %s even when 
   if (action === "reset") await store.setKnowledgeBase("ada", null);
   if (action === "delete") await store.delete("ada");
   if (action === "restore") await store.restore("ada", (await store.versions("ada")).versions[0].file);
-  // Reintroduce identical files without using the write method that also clears the cache.
   await fs.cp(backup, join(root, "agents", "ada"), { recursive: true });
   const read = vi.spyOn(fs, "readFile"), next = await store.readKnowledgeVectors("ada");
   expect(next).toEqual(previous); expect(next).not.toBe(previous);
@@ -234,7 +232,7 @@ it("keeps only the two most recently used agents in the decoded cache", async ()
     await store.writeKnowledgeVectors(agent.id, index, vectors, () => true);
   }
   const ada = await store.readKnowledgeVectors("ada"), bea = await store.readKnowledgeVectors("bea");
-  expect((await store.readKnowledgeVectors("ada"))!.vectors).toBe(ada!.vectors); // Refresh Ada before inserting Cy.
+  expect((await store.readKnowledgeVectors("ada"))!.vectors).toBe(ada!.vectors);
   const cy = await store.readKnowledgeVectors("cy"), read = vi.spyOn(fs, "readFile");
   expect((await store.readKnowledgeVectors("ada"))!.vectors).toBe(ada!.vectors);
   expect((await store.readKnowledgeVectors("cy"))!.vectors).toBe(cy!.vectors);

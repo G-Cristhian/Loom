@@ -82,7 +82,6 @@ it("offers every kind of new item in the Create menu, on any page", async () => 
 const panel = (name: string) => within(within(screen.getByRole("main")).getByRole("region", { name }));
 const rowTexts = (name: string) => panel(name).getAllByRole("row").slice(1)
   .map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
-/** Value, badge and note of one overview figure. */
 const stat = (label: string) => [...panel(S.home.overview).getByText(label).closest("div")!.querySelectorAll("dd, dd > span")]
   .filter((element) => !element.querySelector("span")).map((element) => element.textContent);
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -108,7 +107,6 @@ it("shows saved items and follows a session while it runs", async () => {
   await waitFor(() => expect(stat(S.home.stats.working)).toEqual(["0", "0 of 1", S.home.stats.workingNote]));
 
   act(() => bridge.emitSession({ sessionId: "older", type: "started" }));
-  // A running session moves to the top and cannot be continued yet.
   expect(rowTexts(S.home.recentSessions)[0]).toEqual(["older", "Ada", S.home.inProgress, "yesterday", ""]);
   expect(stat(S.home.stats.working)).toEqual(["1", "1 of 1", S.home.stats.workingNote]);
   await waitFor(() => expect(bridge.sessions.list).toHaveBeenCalledTimes(2));
@@ -156,10 +154,8 @@ it("counts every run left today and compares finished work with the same time ye
   await bridge.scheduleStore.create(scheduleInput({ name: "Often", trigger: { kind: "cron", expression: "*/30 * * * *" } }));
   bridge.schedules.status.mockResolvedValue({ ok: true, value: { running: false,
     nextRun: new Date(2026, 0, 5, 21, 30).toISOString(), skippedRun: new Date(2026, 0, 5, 21, 30).toISOString() } });
-  // Yesterday at 20:00 and 22:00: only the first had happened by this time.
   bridge.sessions.list.mockResolvedValue({ ok: true, value: [sessionItem("today", hoursAgo(1)), sessionItem("late", hoursAgo(23)), sessionItem("early", hoursAgo(25))] });
   render(createElement(App));
-  // 22:00, 22:30, 23:00 and 23:30 remain; 21:30 is skipped.
   await waitFor(() => expect(stat(S.home.stats.scheduled)[0]).toBe("4"));
   expect(stat(S.home.stats.scheduled)[1]).toMatch(/^10:00/);
   await waitFor(() => expect(stat(S.home.stats.finished)).toEqual(["1", "0", S.home.stats.finishedNote]));
@@ -188,7 +184,6 @@ it("lists waiting work, then failures, and clears them when they are resolved", 
   bridge.schedules.status.mockImplementation(async (id) => ({ ok: true, value: { running: false, ...(id === "inbox" ? { watchError: "Folder not found" } : {}) } }));
   const failedRun = scheduleRun({ status: "failed", startedAt: hoursAgo(2), error: "Timed out", response: undefined, sessionId: "nightly-session" });
   const scheduleRuns: Record<string, ReturnType<typeof scheduleRun>[]> = {
-    // A skipped run does not hide the failure before it.
     nightly: [scheduleRun({ status: "skipped", startedAt: hoursAgo(1) }), failedRun],
     export: [scheduleRun({ startedAt: hoursAgo(4), webhookError: "HTTP 500" })],
     recovered: [scheduleRun({ startedAt: hoursAgo(1) }), failedRun], off: [failedRun],
@@ -204,7 +199,6 @@ it("lists waiting work, then failures, and clears them when they are resolved", 
   render(createElement(App));
   const { attention: words } = S.home;
   await waitFor(() => expect(attentionRows()).toEqual([
-    // The reply waiting for review is shown, so it can be judged from Home.
     ["Release", words.workflowPaused + "Full reply", "Dec 28, 2025", S.home.actions.continue + S.home.actions.stop],
     ["Inbox", words.watchFailed + "Folder not found", words.now, ""],
     ["chat", words.sessionFailed + "With Ada", "1h ago", ""],
@@ -219,7 +213,6 @@ it("lists waiting work, then failures, and clears them when they are resolved", 
   act(() => bridge.emitSession({ sessionId: "chat", type: "started" }));
   scheduleRuns.nightly = [scheduleRun({ id: "run-two", startedAt: hoursAgo(0) }), failedRun];
   act(() => bridge.emitRunsChanged("nightly"));
-  // The recovered schedule also clears the failed session its earlier run started.
   await waitFor(() => expect(attentionRows().map(([name]) => name)).toEqual(["Inbox", "Publish", "Export"]));
 });
 
@@ -306,7 +299,6 @@ it("marks what finished since the last visit and adds up the week's usage", asyn
   ] });
   render(createElement(App));
   const { recentlyFinished: words, stats } = S.home;
-  // The schedule takes one row, for its latest run, while every run is counted.
   await waitFor(() => expect(rowTexts(words.title).map((cells) => cells.map((cell) => cell!.trim()))).toEqual([
     ["Hourly", `${words.new} 1h ago`], ["Release", `${words.new} 3h ago`], ["seen", "6h ago"], ["last-month", "Dec 16, 2025"],
   ]));
@@ -362,17 +354,13 @@ it("renders home and builder wording, labels, placeholders, and errors from stri
     else if (value && typeof value === "object") Object.values(value).forEach(collect);
   }
   collect(S);
-  // Cover names come from their ids.
   collect(Object.values(COVER_TOPICS).flat().map(coverLabel));
-  // New agents can use the terminal, so the Tools badge counts one tool.
   collect(["1"]);
-  // Figures on an empty Home are built from the same strings.
   collect(["0", "$0.00", S.home.stats.countOf(0, 0), S.home.counted(S.nav.projects, 0)]);
   function checkWording() {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let text;
     while ((text = walker.nextNode())) {
-      // User-editable values are content, including the generated Markdown config.
       if (text.parentElement?.tagName === "TEXTAREA") continue;
       const value = text.textContent?.trim();
       if (value) expect(wording.has(value), value).toBe(true);
@@ -415,7 +403,6 @@ it("shows an empty library and a short message when the first load fails", async
   bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   render(createElement(App));
   expect((await screen.findByRole("alert")).textContent).toBe(S.library.loadError);
-  // Agents may exist, so nobody is told to create a first one.
   await waitFor(() => expect(bridge.sessions.list).toHaveBeenCalled());
   expect(screen.queryByText(S.home.start.title)).toBeNull();
   expect(bridge.save).not.toHaveBeenCalled();

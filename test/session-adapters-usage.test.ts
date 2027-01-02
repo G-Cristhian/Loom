@@ -36,7 +36,6 @@ describe.each(providers)("$name usage from fake result lines", ({ adapter, resul
 
   for (const field of ["input_tokens", "output_tokens"]) {
     it.each([undefined, null, -1, "12", 1.5, NaN, Infinity, -Infinity, 1e300, Number.MAX_SAFE_INTEGER + 1, true, {}, []])(`drops invalid ${field} %# without changing completion`, (value) => {
-      // JSON serializes NaN and infinities as null, just as these fake CLI lines do.
       const usage = { input_tokens: 12, output_tokens: 7, [field]: value };
       expect(adapter.parse(JSON.stringify(result(usage, false)))).toEqual(done);
       expect(adapter.parse(JSON.stringify(result(usage, true)))).toEqual(failed);

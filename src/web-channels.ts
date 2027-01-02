@@ -6,8 +6,6 @@ function sanitizeSettings(value: unknown): unknown {
   return safe;
 }
 import { SECRET_MASK, maskUrlQuery } from "./secret-mask.js";
-// Local file paths remain visible to the signed-in browser by owner decision.
-// Versions include serialized custom tools in their change descriptions as well as the snapshot.
 export function sanitizeAgentResponse(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizeAgentResponse);
   const obj = record(value); if (!obj) return value;
@@ -125,43 +123,3 @@ export const WEB_CHANNELS: Readonly<Record<string, ChannelPolicy>> = {
   "codex:status": { sanitize: codexStatus },
   "gemini:status": { sanitize: geminiStatus },
 };
-
-export const DESKTOP_ONLY = [
-  "agents:addContextFiles",
-  "agents:chooseKnowledgeBase",
-  "agents:export",
-  "agents:import",
-  "agents:pickImport",
-  "agents:previewImport",
-  "agents:restore",
-  "browserAccess:createLink",
-  "browserAccess:get",
-  "browserAccess:newPasscode",
-  "browserAccess:revealPasscode",
-  "browserAccess:set",
-  "claude:cancelLogin",
-  "claude:login",
-  "claude:openInstallGuide",
-  "claude:removeToken",
-  "claude:saveToken",
-  "codex:cancelLogin",
-  "codex:login",
-  "codex:logout",
-  "codex:openInstallGuide",
-  "gemini:openInstallGuide",
-  "gemini:openKeyPage",
-  "gemini:remove",
-  "gemini:save",
-  "links:open",
-  "profile:export",
-  "projects:addContextFiles",
-  "schedules:chooseFolder",
-  "sessions:export",
-  "settings:chooseCliPath",
-  "settings:openDataFolder",
-  "settings:openReleases",
-  "settings:resetCliPath",
-  "share:start",
-  "share:status",
-  "share:stop",
-] as const;

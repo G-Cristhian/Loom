@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { MAX_CRON_LENGTH, validCron, matchesCron } from "../src/schedules/cron.js";
+import { compileCron, MAX_CRON_LENGTH, validCron } from "../src/schedules/cron.js";
+
+function matchesCron(expression: unknown, date: Date): boolean {
+  const compiled = compileCron(expression);
+  return !!compiled && compiled.matchesDate(date) && compiled.matchesTime(date);
+}
 
 it.each([
   "* * * * *", "0 0 1 1 0", "59 23 31 12 7", "*/5 */2 */3 */2 */1", "1-59/5 0-23/2 1-31/2 1-12/2 0-7/2",

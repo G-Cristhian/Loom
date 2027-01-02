@@ -1,4 +1,3 @@
-/** Only known diagnostics cross the worker boundary. Runtime messages can contain input or paths. */
 export function embeddingFailureReason(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   if (/Module did not self-register/i.test(message)) return "The native model runtime did not self-register.";

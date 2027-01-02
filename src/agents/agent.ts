@@ -42,7 +42,6 @@ export type AgentDraft = Omit<Agent, "id" | "createdAt" | "hasApiKey" | "importe
 
 export type AgentInput = AgentDraft | Agent;
 
-/** Saved context paths and file metadata for display. */
 export interface SavedAgent extends Agent {
   codexSavedModel?: string;
   contextFiles: string[];

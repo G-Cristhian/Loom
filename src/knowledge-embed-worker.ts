@@ -16,12 +16,9 @@ parentPort!.on("message", async ({ id, texts, cachedOnly = false }: { id: number
       if (cachedOnly && !await cache.hasModel()) throw new Error("Model is not cached");
       const loading = async () => parentPort!.postMessage({ id, type: "model", downloading: !await cache.hasModel() });
       await loading();
-      // Only this long-lived worker imports the native runtime. Repair retries stay here.
       const { env, pipeline } = await import("@huggingface/transformers");
       env.cacheDir = cacheDir;
-      // A search may load the cached model but must never start a download or repair.
       env.allowLocalModels = cachedOnly;
-      // hub.js falls back here after custom-cache misses or errors. Never create this path.
       env.localModelPath = join(cacheDir, ".no-local");
       env.allowRemoteModels = !cachedOnly;
       env.useFSCache = false;
@@ -41,7 +38,6 @@ parentPort!.on("message", async ({ id, texts, cachedOnly = false }: { id: number
     if (!(output.data instanceof Float32Array)) {
       parentPort!.postMessage({ id, type: "invalid" }); return;
     }
-    // Shape and finite values are validated once, at the receiving boundary in main.
     const values = new Float32Array(output.data);
     parentPort!.postMessage({ id, type: "result", buffer: values.buffer }, [values.buffer]);
   } catch (error) {

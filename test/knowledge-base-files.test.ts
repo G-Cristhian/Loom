@@ -93,7 +93,6 @@ it.each([MAX_KNOWLEDGE_BASE_FILES, MAX_KNOWLEDGE_BASE_FILES + 1])("lists %i supp
 });
 
 it("visits sorted sibling subfolders and keeps the first 500 paths when the later folder is large", async () => {
-  // Create the later directory first so neither creation nor stack order decides the subset.
   await fs.mkdir(join(root, "z"));
   await fs.mkdir(join(root, "Upper", "deep"), { recursive: true });
   await fs.mkdir(join(root, "alpha"));

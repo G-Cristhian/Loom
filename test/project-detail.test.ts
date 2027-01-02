@@ -84,7 +84,6 @@ it.each(examples)("opens $input.type from the list with its filled fields in ord
   expect(main().getByText(S.types[project.type])).toBeTruthy();
   expect(navLink(S.nav.projects).getAttribute("aria-current")).toBe("page");
   expect(main().getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([S.library.recentSessions, S.projects.detail.details, S.projects.assigned.title, S.contextFiles.title]);
-  // The description is in the header. Every other field is in Details, in form order.
   const about = labels.indexOf(S.projects.fields.description);
   const banner = main().getByRole("heading", { level: 1 }).closest("header")!;
   expect(banner.querySelector(".profile-text")?.textContent).toBe(about < 0 ? undefined : values[about]);
@@ -168,7 +167,6 @@ it("edits pre-filled fields with a fixed type and updates the detail page and li
   const { bridge, project, user } = await openEdit();
   expect(location.hash).toBe(projectPath(project.id, true));
   expect(main().queryByRole("radiogroup")).toBeNull();
-  // Beside the title and in the preview card.
   expect(main().getAllByText(S.types.writing)).toHaveLength(2);
   expect(textbox(S.projects.fields.name).value).toBe(sample.name);
   expect(textbox(S.projects.fields.description).value).toBe(sample.description);

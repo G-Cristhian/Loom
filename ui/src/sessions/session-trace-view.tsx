@@ -66,7 +66,6 @@ function LiveSessionTrace({ sessionId, running }: { sessionId: string; running: 
     }
     return () => { current = false; clearInterval(timer); };
   }, [sessionId, running]);
-  // Keep the last live time and status until the terminal reload arrives.
   const live = running || snapshot.live;
   return <TraceTimeline trace={snapshot.trace} running={live} now={live ? now : undefined} />;
 }

@@ -32,8 +32,6 @@ export class WorkflowFileStore extends SafeDirectory {
         try {
           workflowId(entry.name);
           const directory = join(this.directory, entry.name, "runs");
-          // Only one run can be active. Bound recovery to the newest five files;
-          // older running records are left unchanged, including hand-edited history.
           for (const { name, run } of await this.readRuns(directory, 5)) {
             if (run.status !== "running") continue;
             try {
@@ -43,9 +41,9 @@ export class WorkflowFileStore extends SafeDirectory {
               for (const step of run.steps) if (step.status === "pending") step.status = "cancelled";
               run.status = "failed"; run.finishedAt = new Date().toISOString();
               await this.replaceFiles(this.directory, directory, { [name]: json(run) });
-            } catch { /* Leave this run on disk for recovery at the next startup. */ }
+            } catch {}
           }
-        } catch { /* A broken workflow folder must not prevent other workflows from recovering. */ }
+        } catch {}
       }
     });
   }
@@ -74,7 +72,6 @@ export class WorkflowFileStore extends SafeDirectory {
       const now = new Date().toISOString();
       const workflow = { ...normalized, createdAt: now, updatedAt: now };
       const slug = nameSlug(workflow.name, "workflow");
-      // Include the final unique id in the same atomic folder creation.
       const id = await this.createUniqueFolder(this.directory, slug === "new" ? "new-workflow" : slug,
         (id) => ({ "workflow.json": json({ ...workflow, id }) }));
       return { ...workflow, id };
@@ -107,7 +104,6 @@ export class WorkflowFileStore extends SafeDirectory {
       if ((await this.read(id)).createdAt !== createdAt) return false;
       const directory = join(this.directory, id, "runs");
       await this.ensureDirectory(directory);
-      // A stable suffix lets every transition atomically replace the same run file.
       const name = `${run.startedAt.replace(/[-:.]/g, "")}-${run.id}.json`;
       const exists = !!await this.stat(join(directory, name));
       await this.replaceFiles(this.directory, directory, { [name]: json(run) });
@@ -131,7 +127,6 @@ export class WorkflowFileStore extends SafeDirectory {
     return latest?.run;
   }
   private readRuns(directory: string, maxFiles?: number, maxBytes = MAX_RUNS_BYTES): Promise<{ name: string; run: WorkflowRun }[]> {
-    // Twenty capped replies and prompts, even with JSON escaping, fit in 32 MiB.
     return readRunFiles(directory, {
       stat: (path) => this.stat(path), normalize: normalizeWorkflowRun, accept: runFileName,
       maxFileBytes: 32 * 1024 * 1024, maxBytes, maxFiles,

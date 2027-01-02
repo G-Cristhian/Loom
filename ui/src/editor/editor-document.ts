@@ -3,7 +3,6 @@ import { writeEditorFile } from "../lib/editor-store";
 
 type SaveStatus = "saved" | "saving" | "error" | "conflict" | "notEditable" | "unavailable";
 type Snapshot = { content: string; status: SaveStatus; dirty: boolean };
-// Failed drafts survive a pane unmount for the lifetime of this window. Saved text is not cached.
 const drafts = new Map<string, EditorDocument>();
 export const documentKey = (projectId: string, root: string, path: string) => JSON.stringify([projectId, root, path]);
 export function pendingDocument(key: string) {

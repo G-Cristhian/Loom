@@ -31,7 +31,6 @@ function sessionMessageParts(session: Session) {
   });
 }
 
-/** Only the public conversation content is shared by Markdown and HTML exports. */
 export function sessionExportParts(session: Session, now: Date) {
   const text = S.sessions.export;
   return {

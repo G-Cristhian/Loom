@@ -8,7 +8,6 @@ type Spawn = (command: string, args: string[], options: SpawnOptions) => Pick<Ch
 interface LoginAttempt { child?: ReturnType<Spawn>; timedOut: boolean }
 
 export interface CliOptions {
-  // null blocks lookup when saved overrides could not be read.
   override?: () => string | undefined | null;
   execFile?: Exec;
   spawn?: Spawn;
@@ -55,7 +54,6 @@ export function createCliRunner(options: CliOptions & {
       const command = lookup();
       return command ? { command, env: childEnv(command) } : undefined;
     },
-    // Output must never reach the renderer or logs. Backends parse it in the main process.
     async run(args: string[]): Promise<{ installed: boolean; ok: boolean; output: string }> {
       try {
         const command = lookup();
@@ -96,7 +94,6 @@ export function createCliRunner(options: CliOptions & {
           child.once("close", (code) => finish(code === 0));
         });
       } catch {
-        // Process errors and output must never reach the renderer or logs.
         throw new StorageError("storage");
       } finally { login = undefined; }
     },

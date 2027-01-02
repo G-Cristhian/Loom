@@ -28,7 +28,6 @@ import { registerClaudeHandlers } from "../src/claude-ipc.js";
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import type { Keychain } from "../src/keychain.js";
 
-/** Fills the identity fields a test does not care about. */
 export function identity(value: Partial<AgentDraft["identity"]> = {}): AgentDraft["identity"] {
   return { ...createAgentDraft().identity, ...value };
 }

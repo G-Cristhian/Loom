@@ -49,7 +49,7 @@ export function createClaudeCli(options: CliOptions & { keychain: Keychain }): C
       let signedIn = false;
       if (status.ok) {
         try { signedIn = JSON.parse(status.output)?.loggedIn === true; }
-        catch { /* Unusable output means the check failed. */ }
+        catch {}
       }
       return { installed: status.installed, signedIn, tokenSaved: !!saved };
     },

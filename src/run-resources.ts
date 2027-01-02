@@ -3,8 +3,7 @@ import type { AgentFileStore } from "./agent-files.js";
 import type { ProjectFileStore } from "./project-files.js";
 import { withFileTimeout } from "./context-file-reader.js";
 
-export { RUN_TIMEOUT_MS } from "./turn-timeouts.js";
-export type ResourceFailure = "agentUnavailable" | "agentDeleted" | "projectUnavailable" | "projectUnreachable" | "projectDeleted" | "importedReviewRequired";
+type ResourceFailure = "agentUnavailable" | "agentDeleted" | "projectUnavailable" | "projectUnreachable" | "projectDeleted" | "importedReviewRequired";
 
 export async function checkRunResources(
   input: { agentId: string; projectId?: string },
@@ -30,4 +29,5 @@ export async function checkRunResources(
     }
     if (!project) return "projectDeleted";
   }
+  return undefined;
 }

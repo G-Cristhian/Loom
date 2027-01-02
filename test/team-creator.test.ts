@@ -129,7 +129,6 @@ it("removes added agents from the picker, blocks duplicates, and restores remove
   const { user, bridge } = await openCreator();
   await add(user);
   expect(addable()).toEqual(["Add Grace"]);
-  // The clicked button is gone, so focus moves to the next thing to fill in.
   expect(document.activeElement).toBe(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }));
   expect(screen.getAllByRole("textbox", { name: S.teams.roleLabel })).toHaveLength(1);
   await add(user, "Grace");

@@ -20,7 +20,6 @@ export type KnowledgeBaseEvent = KnowledgeBaseStatus & { agentId: string };
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
-/** A damaged cache must never prevent loading an agent. */
 export function parseKnowledgeIndex(value: unknown): KnowledgeIndex | undefined {
   if (!object(value) || value.version !== 1 || typeof value.folder !== "string" || !value.folder
     || typeof value.updatedAt !== "string" || !Number.isFinite(Date.parse(value.updatedAt)) || typeof value.truncated !== "boolean"
@@ -55,18 +54,15 @@ export function knowledgeIndexStatus(index: KnowledgeIndex, indexed = false, emb
     error: entries.filter((file) => file.status === "error").length };
 }
 
-/** Compare the metadata in listings and persisted indexes consistently. */
 export function knowledgeFileUnchanged(file: KnowledgeBaseFile, old?: KnowledgeFileEntry): old is KnowledgeFileEntry {
   return !!old && old.size === file.size && old.mtimeMs === file.mtimeMs && old.type === file.type;
 }
 
-/** Files cut off by the chunk cap are reread whenever a rebuild runs, in case space has freed up. */
 export function knowledgeFileReusable(file: KnowledgeBaseFile, previous?: KnowledgeIndex): boolean {
   const old = previous?.files[file.path];
   return knowledgeFileUnchanged(file, old) && old.status !== "error" && !old.truncated;
 }
 
-/** Cut-off files alone do not trigger a rebuild: with nothing else changed, the cap would cut them again. */
 export function knowledgeIndexChanged(folder: string, listing: KnowledgeBaseListing, previous?: KnowledgeIndex): boolean {
   if (!previous || previous.folder !== folder || listing.status !== "ok") return true;
   return Object.keys(previous.files).length !== listing.files.length || listing.files.some((file) => {

@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { Search, type LucideIcon } from "lucide-react";
 import { Input } from "./components/ui/input";
 
-/** Shared page chrome; each screen keeps ownership of its data and actions. */
 export function ScreenHeading({ icon: Icon, title, description, actions }: {
   icon: LucideIcon; title: string; description: string; actions?: ReactNode;
 }) {

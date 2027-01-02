@@ -34,7 +34,6 @@ export async function readAgentImport(path: string): Promise<string | undefined>
 }
 
 export function agentExportFilename(name: string | null, date: Date): string {
-  // Keep the dialog default a filename on both supported path syntaxes.
   const safe = name?.replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/g, "_").replace(/[ .]+$/, "").slice(0, 100);
   return `${safe || `loom-agents-${date.toISOString().slice(0, 10)}`}.loom-agents.json`;
 }

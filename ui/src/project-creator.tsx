@@ -47,7 +47,6 @@ export function ProjectCreator({ initial, onSave, onExit, onDirtyChange }: {
     }
     await submit();
   }
-  // Only this type's fields are saved, so the preview must not show text typed for another type.
   const draft = type && { ...Object.fromEntries(projectFields(type).map(({ key }) => [key, values[key] ?? ""])), type, name: values.name ?? "" };
 
   return <form className="builder project-form" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
@@ -55,7 +54,6 @@ export function ProjectCreator({ initial, onSave, onExit, onDirtyChange }: {
       parent={initial && { name: initial.name, href: projectPath(initial.id) }} />
     <FormHeader title={initial ? S.projects.detail.editTitle : S.home.newProject} badge={initial && S.types[initial.type]}
       saveLabel={initial ? S.edit.save : S.projects.save} saving={saving} error={error} onCancel={onExit} showSave={type !== null} />
-    {/* The cards become tabs once a type is chosen. They stay the same elements, so keyboard focus is kept. */}
     {!initial && <>
       {!type && <p id={hintId} className="type-hint">{S.projects.chooseType}</p>}
       <RadioGroup.Root className={type ? "type-tabs" : "type-cards"} aria-label={S.projects.type} aria-describedby={type ? undefined : hintId}

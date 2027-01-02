@@ -18,7 +18,6 @@ function SkippedWorkflows({ names }: { names: string[] }) {
   return names.length ? <div><p>{text.skippedWorkflowsTitle}</p><ul className="list-disc pl-5">{names.map((name, index) => <li key={index}>{name}</li>)}</ul></div> : null;
 }
 
-/** Mounted only on Agents. Window listeners accept files anywhere on that screen. */
 export function ImportAgents({ children, onImported }: {
   children: (button: ReactNode, status: ReactNode) => ReactNode; onImported: () => Promise<void>;
 }) {

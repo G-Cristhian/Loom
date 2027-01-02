@@ -55,7 +55,6 @@ export class SessionFileStore extends SafeDirectory {
       const cancelled = () => generation !== this.searchGeneration;
       if (cancelled()) return empty();
       let lastYield = performance.now();
-      // Keep the queue held across yields so writes cannot mutate the cache.
       const yieldIfNeeded = async () => {
         if (performance.now() - lastYield >= 8) {
           await this.yieldSearch();
@@ -100,13 +99,10 @@ export class SessionFileStore extends SafeDirectory {
     let remaining = this.searchCacheCharacters;
     const entries = [...this.searchCache.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
     for (const entry of entries) {
-      // Reserve space even if an evicted entry only became eligible after a
-      // later write. Its texts are filled on the next search that reaches it.
       entry.cacheTexts = entry.characters <= remaining;
       if (entry.cacheTexts) remaining -= entry.characters;
       else delete entry.texts;
     }
-    // Map insertion order makes every search scan newest first and stop at 51.
     this.searchCache = new Map(entries.map((entry) => [entry.id, entry]));
   }
   private updateSearchCache(session: Session): void {
@@ -123,7 +119,7 @@ export class SessionFileStore extends SafeDirectory {
         const removals = await Promise.allSettled(entries.map((entry) => {
           const path = join(this.directory, entry.name);
           if (entry.isSymbolicLink()) return fs.unlink(path);
-          if (entry.isDirectory()) return this.remove(path);
+          return entry.isDirectory() ? this.remove(path) : undefined;
         }));
         if (removals.some((result) => result.status === "rejected")) throw new StorageError("storage");
       } catch { throw new StorageError("storage"); }
@@ -163,7 +159,6 @@ export class SessionFileStore extends SafeDirectory {
   async trace(id: unknown): Promise<SessionTrace | null> {
     return (await this.traceForRecording(id)) ?? null;
   }
-  // undefined means an existing trace could not be safely read; null means absent.
   traceForRecording(id: unknown): Promise<SessionTrace | null | undefined> {
     const safeId = sessionId(id);
     return this.queued(async () => {
@@ -343,7 +338,6 @@ export class SessionFileStore extends SafeDirectory {
         const path = join(this.directory, safeId, "attachments", safeFile);
         const info = await this.stat(path);
         if (!info?.isFile() || info.size > MAX_IMAGE_BYTES) throw new StorageError("invalid");
-        // Bound the read too, including when a file grows after stat.
         const handle = await fs.open(path, "r");
         try {
           const bytes = Buffer.alloc(info.size + 1);
@@ -364,7 +358,6 @@ export class SessionFileStore extends SafeDirectory {
       }
     });
   }
-  /** Hold the store queue while staging images, then publish the message last. */
   private async writeImages(session: Session, message: SessionMessage, images: ReturnType<typeof decodeImages>): Promise<void> {
     if (message.role !== "user") throw new StorageError("invalid");
     const folder = join(this.directory, session.id, "attachments");
@@ -389,8 +382,6 @@ export class SessionFileStore extends SafeDirectory {
       throw error;
     } finally { await Promise.all([...pending.keys()].map((path) => fs.rm(path, { force: true }))); }
   }
-  // Every update reads the current session inside queued(), including runner
-  // appends, CLI ID changes and usage writes. Mid-turn tag edits are preserved.
   private async write(session: Session): Promise<void> {
     await this.replaceFiles(this.directory, join(this.directory, session.id), { "session.json": JSON.stringify(session) }, { "session.json": undefined });
     if (!session.hidden) this.summaries?.set(session.id, cacheSessionSummary(session));

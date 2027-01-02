@@ -1,4 +1,3 @@
-/* Browser channel policy is defined in web-channels.ts. */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { networkInterfaces } from "node:os";
@@ -14,7 +13,6 @@ export const BROWSER_CHANNELS = new Set(Object.keys(WEB_CHANNELS));
 const EVENTS = new Set(["agentTests:progress", "guardrails:heldChanged", "agents:knowledgeBaseChanged", "workflows:run-changed", "schedules:open", "schedules:statusChanged", "schedules:runsChanged", "sessions:event", "share:changed"]);
 const FIVE_MINUTES = 300_000, SESSION_LIFETIME = 12 * 60 * 60 * 1000, SESSION_ABSOLUTE = 7 * 24 * 60 * 60 * 1000;
 const BODY_LIMIT = 1024 * 1024, IMAGE_LIMIT = 17 * 1024 * 1024;
-// JSON can encode a single byte as a six-byte \u escape.
 const EDITOR_LIMIT = MAX_EDITOR_BYTES * 6 + BODY_LIMIT;
 const MAX_BODY = Math.max(IMAGE_LIMIT, EDITOR_LIMIT);
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -96,7 +94,6 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
         const ip = req.socket.remoteAddress ?? "unknown";
         if (rateLimited(ip, res)) return;
         let parsed: { value: unknown; size: number }; try { parsed = await body(req, BODY_LIMIT); } catch (error) { json(res, error instanceof BodyTooLarge ? 413 : 400, {}); return; }
-        // Requests can arrive concurrently while their bodies are being read.
         if (rateLimited(ip, res)) return;
         const recent = failures(ip);
         const credentials = record(parsed.value);
@@ -163,7 +160,6 @@ export function createWebAccessServer(options: { registry: ReadonlyMap<string, R
       await stop(); network = config.network; passcode = config.passcode;
       server = createServer({ headersTimeout: 10_000, requestTimeout: 30_000 }, (req, res) => { void handle(req, res).catch(() => { if (!res.headersSent) json(res, 500, {}); else res.end(); }); });
       server.maxConnections = 128; server.maxHeadersCount = 100;
-      // LAN mode uses plain HTTP by design; the Settings UI warns about it.
       const listen = (requested: number) => new Promise<void>((resolve, reject) => { const s = server!; const failed = (e: Error) => { s.off("listening", ready); reject(e); }; const ready = () => { s.off("error", failed); resolve(); }; s.once("error", failed); s.once("listening", ready); s.listen(requested, network === "local" ? "127.0.0.1" : "0.0.0.0"); });
       try { await listen(config.port); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error; await listen(0); }
       heartbeat = setInterval(() => { refreshHosts(); for (const res of streams.keys()) writeStream(res, ": heartbeat\n\n", true); }, 25_000);

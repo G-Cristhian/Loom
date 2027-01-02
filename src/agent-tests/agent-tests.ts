@@ -42,7 +42,7 @@ export function parseJudgeReply(reply: string): { passed: boolean; reason: strin
       const result = value as Record<string, unknown>;
       if (typeof result.pass === "boolean" && typeof result.reason === "string" && result.reason.trim()) return { passed: result.pass, reason: result.reason.trim().split(/\r?\n/)[0].slice(0, 1000) };
     }
-  } catch { /* The judge must return an unambiguous verdict. */ }
+  } catch {}
   return { passed: false, reason: S.agentTests.invalidJudge };
 }
 

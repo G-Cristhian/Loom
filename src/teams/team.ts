@@ -9,7 +9,6 @@ export interface TeamInput {
   description?: string;
   members: TeamMember[];
   leadAgentId?: string;
-  /** Built-in cover art. Without one, the cover follows the team's type. */
   cover?: CoverId;
 }
 export type Team = TeamInput & { description: string; createdAt: string; updatedAt?: string };

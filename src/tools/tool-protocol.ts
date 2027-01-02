@@ -16,7 +16,6 @@ function parseCall(body: string): ToolCall {
   return { name: raw.tool, ...(raw.input === undefined ? {} : { input: raw.input as string }) };
 }
 
-/** Walk Markdown fences so examples inside another code fence remain ordinary text. */
 export function parseToolCalls(reply: string, enabled: boolean): { text: string; calls: ToolCall[] } {
   if (!enabled) return { text: reply, calls: [] };
   const calls: ToolCall[] = [];

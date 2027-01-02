@@ -51,7 +51,6 @@ it.each(["wrong", "short", "root", "query", "suffix", "encoded"])("rejects %s pa
 });
 it.each(["POST", "PUT", "OPTIONS", "DELETE"])("rejects %s and ignores the body", async (method) => {
   const { share } = fixture(); const { url } = await share.start(shareInput);
-  // Frame bodies explicitly, including methods Node does not automatically frame.
   const body = "ignored body";
   const result = await new Promise<Awaited<ReturnType<typeof getShare>>>((resolve, reject) => {
     const req = request(url, { method, agent: false, headers: { "Content-Length": Buffer.byteLength(body) } }, (response) => {

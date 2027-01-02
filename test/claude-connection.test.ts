@@ -11,7 +11,7 @@ import { ClaudeConnection } from "../ui/src/builder/claude-connection";
 import { AgentEdit } from "../ui/src/agent-edit";
 import { deferred, readJson, savedAgent } from "./agent-fixtures.js";
 import { fakeToken, tokenAccount } from "./cli-fixtures.js";
-import { button, installFakeBridge, select, pickBackend } from "./fake-bridge.js";
+import { button, installFakeBridge, pickBackend } from "./fake-bridge.js";
 
 const text = S.backend.claude;
 let bridge: Awaited<ReturnType<typeof installFakeBridge>>;

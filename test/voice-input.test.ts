@@ -32,7 +32,6 @@ let Composer: typeof import("../ui/src/sessions/session-chat").Composer;
 let SessionChat: typeof import("../ui/src/sessions/session-chat").SessionChat;
 let SessionLauncher: typeof import("../ui/src/sessions/session-launcher").SessionLauncher;
 beforeEach(async () => {
-  // A fresh module represents a fresh app session; remounts within a test do not reset it.
   vi.resetModules();
   ({ Composer, SessionChat } = await import("../ui/src/sessions/session-chat"));
   ({ SessionLauncher } = await import("../ui/src/sessions/session-launcher"));
@@ -255,7 +254,7 @@ it("handles aborted silently and allows retry", async () => {
 });
 it("handles a synchronous start failure with the same polite unavailable state", async () => {
   class FailingRecognition extends FakeRecognition {
-    start = vi.fn(() => { throw new DOMException("fixture", "NotAllowedError"); });
+    override start = vi.fn(() => { throw new DOMException("fixture", "NotAllowedError"); });
   }
   vi.stubGlobal("SpeechRecognition", FailingRecognition);
   const f = composer();

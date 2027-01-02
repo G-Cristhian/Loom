@@ -6,7 +6,6 @@ export const MAX_MISSED_SLOTS = 10_000;
 export const minute = (time: number) => Math.floor(time / MINUTE) * MINUTE;
 export interface Slots { count: number; capped: boolean; first?: number; last?: number }
 
-/** Slots in (after, through], never before the current saved version of a schedule. */
 export function scheduleSlots(schedule: SavedSchedule, after: number, through: number): Slots {
   if (schedule.trigger.kind === "watch") return { count: 0, capped: false };
   const anchor = minute(Date.parse(schedule.updatedAt));
@@ -49,7 +48,6 @@ export function scheduleSlots(schedule: SavedSchedule, after: number, through: n
     const next = new Date(day);
     next.setDate(next.getDate() + 1);
     next.setHours(0, 0, 0, 0);
-    // Skip whole nonmatching dates instead of scanning years of irrelevant minutes.
     if (compiled.matchesDate(day)) {
       for (let time = Math.max(start, Math.ceil(day.getTime() / MINUTE) * MINUTE); time <= end && time < next.getTime();) {
         date.setTime(time);

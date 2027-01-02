@@ -377,7 +377,6 @@ it.each(["normal", "non-zero close", "Stop", "timeout", "stopAll"] as const)("cl
   else await vi.advanceTimersByTimeAsync(600_000);
   await f.done();
   if (exit !== "non-zero close") {
-    // A result or kill request alone does not mean the child has exited.
     expect(existsSync(directory)).toBe(true);
     expect(remove).not.toHaveBeenCalledWith(directory, expect.anything());
     if (exit !== "normal") expect(f.kill).toHaveBeenCalledWith(-f.children[0].pid!, "SIGKILL");
@@ -1316,7 +1315,6 @@ it("rounds stored costs after each turn and only applies a changed rate to subse
   f.agent.backend.model = "gpt-6.2-sol";
   const rate = SESSION_MODEL_PRICING["gpt-6.2-sol"];
   const original = rate.input;
-  // A fractional fixture rate exercises rounding with the current model id.
   rate.input = 0.00125;
   const finish = () => {
     f.line({ type: "item.completed", item: { type: "agent_message", text: "Answer" } });
@@ -1550,7 +1548,6 @@ for (const count of [1, 3, 5]) {
     const matches = Array.from({ length: count }, (_, index) => ({ file: `notes/${index}.txt`, text: `Retrieved chunk ${index}`, score: 1 - index / 10 }));
     f.knowledge.search.mockResolvedValue(matches);
     const append = vi.spyOn(f.sessions, "appendMessage");
-    // An unresolved change check must neither delay search nor consume its budget.
     f.knowledge.check.mockReturnValue(new Promise(() => {}));
     const { sessionId } = await f.send(null, "User question"); await f.spawned();
     expect(f.knowledge.check).toHaveBeenCalledExactlyOnceWith("ada");
@@ -1806,7 +1803,6 @@ it("rejects oversized continuation before waiting for hanging retrieval or memor
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const sent = await f.runner.send(null, { agentId: "ada", text: "Question", continueFrom: original.id }, f.emit);
   if (!("sessionId" in sent)) throw new Error("Unsupported fixture");
-  // waitFor's 1 s deadline is shorter than the 3 s search budget.
   await f.done();
   expect(f.events.at(-1)).toEqual({ sessionId: sent.sessionId, type: "error", code: "continuationTooLarge" });
   expect(f.knowledge.search).toHaveBeenCalledOnce();
@@ -2177,7 +2173,6 @@ it.each(["claude", "codex", "gemini"] as const)("%s tests an unsaved agent read-
 it.each((["claude", "codex", "gemini"] as const).flatMap((backend) => (["allowed", "full"] as const).map((permission) => [backend, permission] as const)))(
   "%s tests stay read-only when the agent's terminal permission is %s", async (backend, permission) => {
     const f = await fixture(backend);
-    // A folder lock must not matter: a test never takes the full-access path.
     Object.assign(folderLock, { locked: true, bwrap: "/usr/bin/bwrap" });
     const unsaved = agentDraft({ ...f.agent, backend: backendFor(backend, BACKENDS[backend].models[0].id) });
     unsaved.tools.terminal = { permission, allowedCommands: "npm\ngit" };

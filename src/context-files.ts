@@ -9,7 +9,6 @@ export interface ContextFilesBridge {
   status(scope: ContextFileScope, id: string): Promise<StorageResult<ContextFileStatus[]>>;
 }
 
-// Shared with renderer validation without importing Node's path module.
 export const validContextPath = (value: unknown): value is string => validPathString(value)
   && (value.startsWith("/") || /^[a-z]:[\\/]/i.test(value) || /^\\\\[^\\]+\\[^\\]+/.test(value));
 

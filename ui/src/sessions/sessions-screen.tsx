@@ -122,7 +122,6 @@ export function SessionsScreen({ profile, id, preset, continuing = false, agents
         setSession((current) => current?.id === event.sessionId ? withReplies(current, [event.message]) : current);
         setItems((current) => sortItems(current.map((item) => item.id === event.sessionId ? { ...item, updatedAt: event.message.createdAt } : item)));
       }
-      // Memory updates need the CLI session id saved by the first completed turn.
       const current = sessionRef.current;
       const needsCliId = event.type === "done" && route.current === event.sessionId && current?.id === event.sessionId
         && !current.cliSessionId && agentsRef.current.some((agent) => agent.id === current.agentId && agent.memory.enabled);

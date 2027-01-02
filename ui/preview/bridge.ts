@@ -1,4 +1,3 @@
-// Sample data standing in for the desktop bridge. Nothing here reads or writes Loom's real files.
 import { backendFor, type AgentColor, type AgentIcon, type BackendId } from "../../src/agents/agent-data.js";
 import { agentPrompt } from "../../src/agents/agent-prompt.js";
 import { createAgentDraft, type AgentDraft, type SavedAgent } from "../../src/agents/agent.js";
@@ -63,7 +62,6 @@ const schedules = [
   schedule("tests", "Execute test suite", "atlas", "0 16 * * *"),
 ];
 const nextRuns: Record<string, () => string> = { summary: () => nextAt(10, 0), docs: () => nextAt(13, 30), tests: () => nextAt(16, 0) };
-// One problem of each common kind, so Home's "Needs attention" panel can be seen.
 const failedRun: ScheduleRun = { id: "failed-run", startedAt: ago(5.1), finishedAt: ago(5), status: "failed",
   prompt: "Update product docs", error: "The agent did not answer in time." };
 const workflows: SavedWorkflow[] = [{ id: "release-notes", name: "Release notes", createdAt: ago(90), updatedAt: ago(90), steps: [
@@ -79,7 +77,6 @@ const scheduleRuns: Record<string, ScheduleRun[]> = { docs: [failedRun], tests: 
   { id: "good-run", startedAt: ago(2.6), finishedAt: ago(2.5), status: "ran", prompt: "Execute test suite", response: "All tests passed." },
 ] };
 const skippedRuns: Record<string, string> = {};
-// Loom was last used four hours ago, so Home has something new to show.
 if (!localStorage.getItem(VISIT_KEY)?.includes("since")) {
   localStorage.setItem(VISIT_KEY, JSON.stringify({ started: Date.now() - 5 * HOUR, seen: Date.now() - 4 * HOUR }));
 }
@@ -94,7 +91,6 @@ function finishPausedRun(status: "done" | "stopped") {
 const stored = (key: string) => JSON.parse(localStorage.getItem(key) ?? "{}") as object;
 const PROFILE = "loom-preview-profile";
 const SETTINGS = "loom-preview-settings";
-// The profile and theme are kept in this browser, so the greeting can be tried out.
 function store(key: string, changes: object) {
   const next = { ...stored(key), ...changes };
   localStorage.setItem(key, JSON.stringify(next));
@@ -149,9 +145,7 @@ function onSessionEvent(callback: (event: SessionEvent) => void) {
   const timer = setTimeout(() => callback({ sessionId: "prototype", type: "started" }), 0);
   return () => clearTimeout(timer);
 }
-// The preview shows the desktop screens, so it must not look like Loom's web browser mode.
 window.loom = new Proxy({}, { get: (_, area: string) => area === "isWebBrowser" ? undefined : new Proxy({}, { get: (_, name: string | symbol) => {
-  // React's development tools inspect objects through symbols.
   if (typeof name === "symbol") return undefined;
   if (area === "sessions" && name === "onEvent") return onSessionEvent;
   if (/^on[A-Z]/.test(name)) return (callback: (value: unknown) => void) => {
@@ -161,7 +155,6 @@ window.loom = new Proxy({}, { get: (_, area: string) => area === "isWebBrowser" 
   };
   return async (...args: never[]) => {
     const value = await values[`${area}.${name}`]?.(...args);
-    // Anything else would need the desktop app, so it reports the normal "could not save" style error.
     return value === undefined ? { ok: false, code: "storage" } : { ok: true, value };
   };
 } }) }) as LoomBridge;

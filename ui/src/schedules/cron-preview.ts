@@ -1,4 +1,3 @@
-// The package root exports dist/cronstrue.js, which includes English only.
 import cronstrue from "cronstrue";
 import { normalizeCron, validCron } from "../../../src/schedules/cron.js";
 

@@ -309,18 +309,15 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
 }
 
 type SectionName = keyof typeof S.builder.sections;
-/** The button that opens a section of the agent form. Agent details and Harness are always open and have none. */
 export function sectionToggle(name: Exclude<SectionName, "identity" | "harness">) {
   return within(screen.getByRole("heading", { name: S.builder.sections[name], level: 2 })).getByRole("button");
 }
 export async function openSection(user: User, name: Exclude<SectionName, "identity" | "harness">) {
   if (sectionToggle(name).getAttribute("aria-expanded") === "false") await user.click(sectionToggle(name));
 }
-/** Picks the first model of a provider. */
 export async function pickBackend(user: User, id: BackendId) {
   await user.selectOptions(select(S.backend.model), BACKENDS[id].models[0].id);
 }
-/** Role is a text field with suggestions, which has the combobox role. */
 export function roleInput() { return screen.getByRole("combobox", { name: S.identity.role }) as HTMLInputElement; }
 export function button(name: string) { return screen.getByRole("button", { name }) as HTMLButtonElement; }
 export function textbox(name: string) { return screen.getByRole("textbox", { name }) as HTMLInputElement; }
@@ -331,13 +328,11 @@ export function attachedNames() {
 }
 export const GREETING = /^Good (morning|afternoon|evening)$/;
 type User = ReturnType<typeof userEvent.setup>;
-/** Chooses an entry of the top bar's Create menu. */
 export async function chooseCreate(user: User, name: string) {
   await user.click(button(S.nav.create));
   await user.click(await screen.findByRole("menuitem", { name }));
 }
 export const navLink = (name: string) => within(within(screen.getAllByRole("complementary")[0]).getByRole("navigation")).getByRole("link", { name });
-/** Opens a saved item from its list page. */
 export async function openFromList(user: User, list: string, name: string) {
   await user.click(navLink(list));
   await user.click((await screen.findByRole("heading", { name, level: 3 })).closest("a")!);

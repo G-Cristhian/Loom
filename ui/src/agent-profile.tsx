@@ -24,7 +24,6 @@ import { ExportAgents } from "./transfer/export-agents";
 import { AgentVersionHistory } from "./agent-version-history";
 import { ImportedBanner } from "./transfer/imported-banner";
 
-// Matches the clipped height of .prompt-text in index.css.
 const CLIPPED_LINES = 8;
 
 function PromptPreview({ harness }: { harness: SavedAgent["harness"] }) {

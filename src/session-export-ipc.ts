@@ -83,7 +83,6 @@ export function registerSessionExportHandler(ipcMain: Pick<IpcMain, "handle">, c
     const data = format === "pdf" ? await printPdf(content, options.BrowserWindow,
       options.makeTempDir ?? (() => fs.mkdtemp(join(tmpdir(), "loom-export-"))), closed.signal) : content;
     const files = options.files ?? fs;
-    // Use the same exclusive temporary-file and rename pattern as SafeDirectory.
     const temporary = join(dirname(path), `${TEMP_PREFIX}loom-session-export-${randomUUID()}`);
     try {
       await files.writeFile(temporary, data, { ...(typeof data === "string" ? { encoding: "utf8" as const } : {}), flag: "wx" });

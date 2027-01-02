@@ -73,7 +73,7 @@ it("formats at the streaming limit, uses plain text over it, and formats the sav
   view.update(text + "!", false);
   expect(view.container.querySelector(".session-reply:last-child .markdown-reply strong")?.textContent).toBe(text.slice(2, -2));
   expect(Markdown).toHaveBeenCalledOnce();
-  expect(vi.getTimerCount()).toBeLessThanOrEqual(1); // Only the auto-scroll animation frame may remain.
+  expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
 });
 
 it("cancels the streaming timer on unmount and starts the next turn without stale text", async () => {

@@ -43,7 +43,6 @@ it("keeps the earlier five when more than five chunks tie", async () => {
 });
 
 it.each(["missing agent", "no folder", "no index", "empty index", "wrong folder", "vectors not ready", "no decoded vectors", "unavailable", "empty prompt", "aborted"])("skips %s without embedding", async (reason) => {
-  // The store validates the agent, folder, index and vector metadata before returning rows.
   if (["missing agent", "no folder", "no index", "wrong folder", "vectors not ready", "no decoded vectors"].includes(reason)) {
     store.readKnowledgeVectors.mockResolvedValue(undefined);
   }
@@ -112,7 +111,6 @@ it("counts scoring against the budget even before the timer can run", async () =
   const now = vi.spyOn(performance, "now").mockReturnValue(0);
   const vectors = (await store.readKnowledgeVectors())!;
   store.readKnowledgeVectors.mockResolvedValue({ ...vectors, get chunks() {
-    // The first access verifies the snapshot, the second begins scoring.
     if (embedder.embed.mock.calls.length) now.mockReturnValue(KNOWLEDGE_SEARCH_BUDGET_MS);
     return chunks;
   } });

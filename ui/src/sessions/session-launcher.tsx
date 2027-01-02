@@ -56,7 +56,6 @@ export function SessionLauncher({ profile, agents, projects, templates, loading,
   }
   function changeText(value: string) {
     setText(value);
-    // Reset the selection when cleared so choosing that same option emits a change.
     if (!value.trim()) setTemplateId("");
   }
   let content;
